@@ -1,0 +1,178 @@
+name,f_nom,r_per_length,x_per_length,c_per_length,i_nom,mounting,cross_section,references
+"('low', '149-AL1/24-ST1A 10.0')",,0.194,0.315,11.25,0.47,,149.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '149-AL1/24-ST1A 110.0')",,0.194,0.41,8.75,0.47,,149.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '149-AL1/24-ST1A 20.0')",,0.194,0.337,10.5,0.47,,149.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '15-AL1/3-ST1A 0.4')",,1.8769,0.35,11.0,0.105,,16.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '184-AL1/30-ST1A 110.0')",,0.1571,0.4,8.8,0.535,,184.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '184-AL1/30-ST1A 20.0')",,0.1571,0.33,10.75,0.535,,184.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '24-AL1/4-ST1A 0.4')",,1.2012,0.335,11.25,0.14,,24.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '243-AL1/39-ST1A 110.0')",,0.1188,0.39,9.0,0.645,,243.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '243-AL1/39-ST1A 20.0')",,0.1188,0.32,11.0,0.645,,243.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '305-AL1/39-ST1A 110.0')",,0.0949,0.38,9.2,0.74,,305.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '34-AL1/6-ST1A 10.0')",,0.8342,0.36,9.7,0.17,,34.0,pandapower
+"('low', '34-AL1/6-ST1A 20.0')",,0.8342,0.382,9.15,0.17,,34.0,pandapower
+"('low', '48-AL1/8-ST1A 0.4')",,0.5939,0.3,12.2,0.21,,48.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '48-AL1/8-ST1A 10.0')",,0.5939,0.35,10.1,0.21,,48.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '48-AL1/8-ST1A 20.0')",,0.5939,0.372,9.5,0.21,,48.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '48-AL1/8-ST1A 110.0')",,0.5939,0.46,8.0,0.21,,48.0,pandapower
+"('low', '70-AL1/11-ST1A 10.0')",,0.4132,0.339,10.4,0.29,,70.0,pandapower
+"('low', '70-AL1/11-ST1A 20.0')",,0.4132,0.36,9.7,0.29,,70.0,pandapower
+"('low', '70-AL1/11-ST1A 110.0')",,0.4132,0.45,8.4,0.29,,70.0,pandapower
+"('low', '94-AL1/15-ST1A 0.4')",,0.306,0.29,13.2,0.35,,94.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '94-AL1/15-ST1A 10.0')",,0.306,0.33,10.75,0.35,,94.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '94-AL1/15-ST1A 20.0')",,0.306,0.35,10.0,0.35,,94.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('low', '94-AL1/15-ST1A 110.0')",,0.306,0.44,8.65,0.35,,94.0,pandapower
+"('low', '122-AL1/20-ST1A 10.0')",,0.2376,0.323,11.1,0.41,,122.0,pandapower
+"('low', '122-AL1/20-ST1A 20.0')",,0.2376,0.344,10.3,0.41,,122.0,pandapower
+"('low', '122-AL1/20-ST1A 110.0')",,0.2376,0.43,8.5,0.41,,122.0,pandapower
+"('low', '490-AL1/64-ST1A 220.0')",,0.059,0.285,10.0,0.96,,490.0,pandapower
+"('low', '490-AL1/64-ST1A 380.0')",,0.059,0.253,11.0,0.96,,490.0,pandapower
+"('low', '490-AL1/64-ST1A 110.0')",,0.059,0.37,9.75,0.96,,490.0,pandapower
+"('low', '679-AL1/86-ST1A 110.0')",,0.042,0.36,9.95,1.15,,679.0,pandapower
+"('low', '679-AL1/86-ST1A 220.0')",,0.042,0.275,11.7,1.15,,679.0,pandapower
+"('low', '679-AL1/86-ST1A 380.0')",,0.042,0.25,14.6,1.15,,679.0,pandapower
+"('low', 'N2XS(FL)2Y 1x120 RM/35 64/110 kV')",,0.153,0.166,112.0,0.366,cs,120.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('low', 'N2XS(FL)2Y 1x185 RM/35 64/110 kV')",,0.099,0.156,125.0,0.457,cs,185.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('low', 'N2XS(FL)2Y 1x240 RM/35 64/110 kV')",,0.075,0.149,135.0,0.526,cs,240.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('low', 'N2XS(FL)2Y 1x300 RM/35 64/110 kV')",,0.06,0.144,144.0,0.588,cs,300.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('low', 'NA2XS2Y 1x95 RM/25 6/10 kV')",,0.313,0.123,315.0,0.249,cs,95.0,pandapower
+"('low', 'NA2XS2Y 1x185 RM/25 6/10 kV')",,0.161,0.11,406.0,0.358,cs,185.0,pandapower
+"('low', 'NA2XS2Y 1x240 RM/25 6/10 kV')",,0.122,0.105,456.0,0.416,cs,240.0,pandapower
+"('low', 'NA2XS2Y 1x150 RM/25 12/20 kV')",,0.206,0.116,250.0,0.319,cs,150.0,pandapower
+"('low', 'NA2XS2Y 1x185 RM/25 12/20 kV')",,0.161,0.117,273.0,0.362,cs,185.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('low', 'NA2XS2Y 1x240 RM/25 12/20 kV')",,0.122,0.112,304.0,0.421,cs,240.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('low', 'NA2XS2Y 1x120 RM/25 12/20 kV')",,0.253,0.119,230.0,0.283,cs,120.0,pandapower
+"('low', 'NA2XS2Y 1x70 RM/25 12/20 kV')",,0.443,0.132,190.0,0.22,cs,70.0,pandapower
+"('low', 'NA2XS2Y 1x95 RM/25 12/20 kV')",,0.313,0.132,216.0,0.252,cs,95.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('low', 'NA2XS2Y 1x150 RM/25 6/10 kV')",,0.206,0.11,360.0,0.315,cs,150.0,pandapower
+"('low', 'NA2XS2Y 1x120 RM/25 6/10 kV')",,0.253,0.113,340.0,0.28,cs,120.0,pandapower
+"('low', 'NA2XS2Y 1x70 RM/25 6/10 kV')",,0.443,0.123,280.0,0.217,cs,70.0,pandapower
+"('low', 'NAYY 4x120 SE')",,0.225,0.08,264.0,0.242,cs,120.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner
+"('low', 'NAYY 4x150 SE')",,0.208,0.08,261.0,0.27,cs,150.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('low', 'NAYY 4x50 SE')",,0.642,0.083,210.0,0.142,cs,50.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('low', 'Al/St 240/40 2-bundle 220.0')",,0.06,0.301,12.5,1.29,,240.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Chapter 9"
+"('low', 'Al/St 240/40 3-bundle 300.0')",,0.04,0.265,13.2,1.935,,240.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Chapter 9"
+"('low', 'Al/St 240/40 4-bundle 380.0')",,0.03,0.246,13.8,2.58,,240.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Chapter 9"
+"('low', 'Al/St 490/64 4-bundle 380.0')",,0.015,0.16,16.5,3.84,,490.0,Calculation similar to Al/St 240/40 4-bundle 380.0 using the conductor 490-AL1/64-ST1A 380.0
+"('low', 'HTLS 4-bundle 380.0')",,0.02,0.26,13.9,4.0,,240.0,"HTLS based on line Oudon-Taute line in JAO Static Grid model, compared also to similar lines in Germany"
+"('low', 'Al/St 560/50 4-bundle 750.0')",,0.013,0.276,13.13,4.16,,560.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Appendix"
+"('low', 'HVDC XLPE 1000')",0.0,0.0022,1e-06,10000.0,1.638,,2500.0,"Regional Group North Sea, “Offshore Transmission Technology,”ENTSO-E AISBL, Brussels, Belgium, Tech. Rep., 2011. P.21-22"
+"('low', 'HVDC Oil filled 1400')",0.0,0.00264,1e-06,10000.0,2.8,,3000.0,"Regional Group North Sea, “Offshore Transmission Technology,”ENTSO-E AISBL, Brussels, Belgium, Tech. Rep., 2011. P.19-20"
+"('med', '149-AL1/24-ST1A 10.0')",,0.194,0.315,11.25,0.47,,149.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '149-AL1/24-ST1A 110.0')",,0.194,0.41,8.75,0.47,,149.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '149-AL1/24-ST1A 20.0')",,0.194,0.337,10.5,0.47,,149.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '15-AL1/3-ST1A 0.4')",,1.8769,0.35,11.0,0.105,,16.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '184-AL1/30-ST1A 110.0')",,0.1571,0.4,8.8,0.535,,184.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '184-AL1/30-ST1A 20.0')",,0.1571,0.33,10.75,0.535,,184.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '24-AL1/4-ST1A 0.4')",,1.2012,0.335,11.25,0.14,,24.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '243-AL1/39-ST1A 110.0')",,0.1188,0.39,9.0,0.645,,243.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '243-AL1/39-ST1A 20.0')",,0.1188,0.32,11.0,0.645,,243.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '305-AL1/39-ST1A 110.0')",,0.0949,0.38,9.2,0.74,,305.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '34-AL1/6-ST1A 10.0')",,0.8342,0.36,9.7,0.17,,34.0,pandapower
+"('med', '34-AL1/6-ST1A 20.0')",,0.8342,0.382,9.15,0.17,,34.0,pandapower
+"('med', '48-AL1/8-ST1A 0.4')",,0.5939,0.3,12.2,0.21,,48.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '48-AL1/8-ST1A 10.0')",,0.5939,0.35,10.1,0.21,,48.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '48-AL1/8-ST1A 20.0')",,0.5939,0.372,9.5,0.21,,48.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '48-AL1/8-ST1A 110.0')",,0.5939,0.46,8.0,0.21,,48.0,pandapower
+"('med', '70-AL1/11-ST1A 10.0')",,0.4132,0.339,10.4,0.29,,70.0,pandapower
+"('med', '70-AL1/11-ST1A 20.0')",,0.4132,0.36,9.7,0.29,,70.0,pandapower
+"('med', '70-AL1/11-ST1A 110.0')",,0.4132,0.45,8.4,0.29,,70.0,pandapower
+"('med', '94-AL1/15-ST1A 0.4')",,0.306,0.29,13.2,0.35,,94.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '94-AL1/15-ST1A 10.0')",,0.306,0.33,10.75,0.35,,94.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '94-AL1/15-ST1A 20.0')",,0.306,0.35,10.0,0.35,,94.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('med', '94-AL1/15-ST1A 110.0')",,0.306,0.44,8.65,0.35,,94.0,pandapower
+"('med', '122-AL1/20-ST1A 10.0')",,0.2376,0.323,11.1,0.41,,122.0,pandapower
+"('med', '122-AL1/20-ST1A 20.0')",,0.2376,0.344,10.3,0.41,,122.0,pandapower
+"('med', '122-AL1/20-ST1A 110.0')",,0.2376,0.43,8.5,0.41,,122.0,pandapower
+"('med', '490-AL1/64-ST1A 220.0')",,0.059,0.285,10.0,0.96,,490.0,pandapower
+"('med', '490-AL1/64-ST1A 380.0')",,0.059,0.253,11.0,0.96,,490.0,pandapower
+"('med', '490-AL1/64-ST1A 110.0')",,0.059,0.37,9.75,0.96,,490.0,pandapower
+"('med', '679-AL1/86-ST1A 110.0')",,0.042,0.36,9.95,1.15,,679.0,pandapower
+"('med', '679-AL1/86-ST1A 220.0')",,0.042,0.275,11.7,1.15,,679.0,pandapower
+"('med', '679-AL1/86-ST1A 380.0')",,0.042,0.25,14.6,1.15,,679.0,pandapower
+"('med', 'N2XS(FL)2Y 1x120 RM/35 64/110 kV')",,0.153,0.166,112.0,0.366,cs,120.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('med', 'N2XS(FL)2Y 1x185 RM/35 64/110 kV')",,0.099,0.156,125.0,0.457,cs,185.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('med', 'N2XS(FL)2Y 1x240 RM/35 64/110 kV')",,0.075,0.149,135.0,0.526,cs,240.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('med', 'N2XS(FL)2Y 1x300 RM/35 64/110 kV')",,0.06,0.144,144.0,0.588,cs,300.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('med', 'NA2XS2Y 1x95 RM/25 6/10 kV')",,0.313,0.123,315.0,0.249,cs,95.0,pandapower
+"('med', 'NA2XS2Y 1x185 RM/25 6/10 kV')",,0.161,0.11,406.0,0.358,cs,185.0,pandapower
+"('med', 'NA2XS2Y 1x240 RM/25 6/10 kV')",,0.122,0.105,456.0,0.416,cs,240.0,pandapower
+"('med', 'NA2XS2Y 1x150 RM/25 12/20 kV')",,0.206,0.116,250.0,0.319,cs,150.0,pandapower
+"('med', 'NA2XS2Y 1x185 RM/25 12/20 kV')",,0.161,0.117,273.0,0.362,cs,185.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('med', 'NA2XS2Y 1x240 RM/25 12/20 kV')",,0.122,0.112,304.0,0.421,cs,240.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('med', 'NA2XS2Y 1x120 RM/25 12/20 kV')",,0.253,0.119,230.0,0.283,cs,120.0,pandapower
+"('med', 'NA2XS2Y 1x70 RM/25 12/20 kV')",,0.443,0.132,190.0,0.22,cs,70.0,pandapower
+"('med', 'NA2XS2Y 1x95 RM/25 12/20 kV')",,0.313,0.132,216.0,0.252,cs,95.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('med', 'NA2XS2Y 1x150 RM/25 6/10 kV')",,0.206,0.11,360.0,0.315,cs,150.0,pandapower
+"('med', 'NA2XS2Y 1x120 RM/25 6/10 kV')",,0.253,0.113,340.0,0.28,cs,120.0,pandapower
+"('med', 'NA2XS2Y 1x70 RM/25 6/10 kV')",,0.443,0.123,280.0,0.217,cs,70.0,pandapower
+"('med', 'NAYY 4x120 SE')",,0.225,0.08,264.0,0.242,cs,120.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner
+"('med', 'NAYY 4x150 SE')",,0.208,0.08,261.0,0.27,cs,150.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('med', 'NAYY 4x50 SE')",,0.642,0.083,210.0,0.142,cs,50.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('med', 'Al/St 240/40 2-bundle 220.0')",,0.06,0.301,12.5,1.29,,240.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Chapter 9"
+"('med', 'Al/St 240/40 3-bundle 300.0')",,0.04,0.265,13.2,1.935,,240.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Chapter 9"
+"('med', 'Al/St 240/40 4-bundle 380.0')",,0.03,0.246,13.8,2.58,,240.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Chapter 9"
+"('med', 'Al/St 490/64 4-bundle 380.0')",,0.015,0.16,16.5,3.84,,490.0,Calculation similar to Al/St 240/40 4-bundle 380.0 using the conductor 490-AL1/64-ST1A 380.0
+"('med', 'HTLS 4-bundle 380.0')",,0.02,0.26,13.9,4.0,,240.0,"HTLS based on line Oudon-Taute line in JAO Static Grid model, compared also to similar lines in Germany"
+"('med', 'Al/St 560/50 4-bundle 750.0')",,0.013,0.276,13.13,4.16,,560.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Appendix"
+"('med', 'HVDC XLPE 1000')",0.0,0.0022,1e-06,10000.0,1.638,,2500.0,"Regional Group North Sea, “Offshore Transmission Technology,”ENTSO-E AISBL, Brussels, Belgium, Tech. Rep., 2011. P.21-22"
+"('med', 'HVDC Oil filled 1400')",0.0,0.00264,1e-06,10000.0,2.8,,3000.0,"Regional Group North Sea, “Offshore Transmission Technology,”ENTSO-E AISBL, Brussels, Belgium, Tech. Rep., 2011. P.19-20"
+"('high', '149-AL1/24-ST1A 10.0')",,0.194,0.315,11.25,0.47,,149.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '149-AL1/24-ST1A 110.0')",,0.194,0.41,8.75,0.47,,149.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '149-AL1/24-ST1A 20.0')",,0.194,0.337,10.5,0.47,,149.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '15-AL1/3-ST1A 0.4')",,1.8769,0.35,11.0,0.105,,16.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '184-AL1/30-ST1A 110.0')",,0.1571,0.4,8.8,0.535,,184.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '184-AL1/30-ST1A 20.0')",,0.1571,0.33,10.75,0.535,,184.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '24-AL1/4-ST1A 0.4')",,1.2012,0.335,11.25,0.14,,24.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '243-AL1/39-ST1A 110.0')",,0.1188,0.39,9.0,0.645,,243.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '243-AL1/39-ST1A 20.0')",,0.1188,0.32,11.0,0.645,,243.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '305-AL1/39-ST1A 110.0')",,0.0949,0.38,9.2,0.74,,305.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '34-AL1/6-ST1A 10.0')",,0.8342,0.36,9.7,0.17,,34.0,pandapower
+"('high', '34-AL1/6-ST1A 20.0')",,0.8342,0.382,9.15,0.17,,34.0,pandapower
+"('high', '48-AL1/8-ST1A 0.4')",,0.5939,0.3,12.2,0.21,,48.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '48-AL1/8-ST1A 10.0')",,0.5939,0.35,10.1,0.21,,48.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '48-AL1/8-ST1A 20.0')",,0.5939,0.372,9.5,0.21,,48.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '48-AL1/8-ST1A 110.0')",,0.5939,0.46,8.0,0.21,,48.0,pandapower
+"('high', '70-AL1/11-ST1A 10.0')",,0.4132,0.339,10.4,0.29,,70.0,pandapower
+"('high', '70-AL1/11-ST1A 20.0')",,0.4132,0.36,9.7,0.29,,70.0,pandapower
+"('high', '70-AL1/11-ST1A 110.0')",,0.4132,0.45,8.4,0.29,,70.0,pandapower
+"('high', '94-AL1/15-ST1A 0.4')",,0.306,0.29,13.2,0.35,,94.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '94-AL1/15-ST1A 10.0')",,0.306,0.33,10.75,0.35,,94.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '94-AL1/15-ST1A 20.0')",,0.306,0.35,10.0,0.35,,94.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013)
+"('high', '94-AL1/15-ST1A 110.0')",,0.306,0.44,8.65,0.35,,94.0,pandapower
+"('high', '122-AL1/20-ST1A 10.0')",,0.2376,0.323,11.1,0.41,,122.0,pandapower
+"('high', '122-AL1/20-ST1A 20.0')",,0.2376,0.344,10.3,0.41,,122.0,pandapower
+"('high', '122-AL1/20-ST1A 110.0')",,0.2376,0.43,8.5,0.41,,122.0,pandapower
+"('high', '490-AL1/64-ST1A 220.0')",,0.059,0.285,10.0,0.96,,490.0,pandapower
+"('high', '490-AL1/64-ST1A 380.0')",,0.059,0.253,11.0,0.96,,490.0,pandapower
+"('high', '490-AL1/64-ST1A 110.0')",,0.059,0.37,9.75,0.96,,490.0,pandapower
+"('high', '679-AL1/86-ST1A 110.0')",,0.042,0.36,9.95,1.15,,679.0,pandapower
+"('high', '679-AL1/86-ST1A 220.0')",,0.042,0.275,11.7,1.15,,679.0,pandapower
+"('high', '679-AL1/86-ST1A 380.0')",,0.042,0.25,14.6,1.15,,679.0,pandapower
+"('high', 'N2XS(FL)2Y 1x120 RM/35 64/110 kV')",,0.153,0.166,112.0,0.366,cs,120.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('high', 'N2XS(FL)2Y 1x185 RM/35 64/110 kV')",,0.099,0.156,125.0,0.457,cs,185.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('high', 'N2XS(FL)2Y 1x240 RM/35 64/110 kV')",,0.075,0.149,135.0,0.526,cs,240.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('high', 'N2XS(FL)2Y 1x300 RM/35 64/110 kV')",,0.06,0.144,144.0,0.588,cs,300.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('high', 'NA2XS2Y 1x95 RM/25 6/10 kV')",,0.313,0.123,315.0,0.249,cs,95.0,pandapower
+"('high', 'NA2XS2Y 1x185 RM/25 6/10 kV')",,0.161,0.11,406.0,0.358,cs,185.0,pandapower
+"('high', 'NA2XS2Y 1x240 RM/25 6/10 kV')",,0.122,0.105,456.0,0.416,cs,240.0,pandapower
+"('high', 'NA2XS2Y 1x150 RM/25 12/20 kV')",,0.206,0.116,250.0,0.319,cs,150.0,pandapower
+"('high', 'NA2XS2Y 1x185 RM/25 12/20 kV')",,0.161,0.117,273.0,0.362,cs,185.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('high', 'NA2XS2Y 1x240 RM/25 12/20 kV')",,0.122,0.112,304.0,0.421,cs,240.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('high', 'NA2XS2Y 1x120 RM/25 12/20 kV')",,0.253,0.119,230.0,0.283,cs,120.0,pandapower
+"('high', 'NA2XS2Y 1x70 RM/25 12/20 kV')",,0.443,0.132,190.0,0.22,cs,70.0,pandapower
+"('high', 'NA2XS2Y 1x95 RM/25 12/20 kV')",,0.313,0.132,216.0,0.252,cs,95.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('high', 'NA2XS2Y 1x150 RM/25 6/10 kV')",,0.206,0.11,360.0,0.315,cs,150.0,pandapower
+"('high', 'NA2XS2Y 1x120 RM/25 6/10 kV')",,0.253,0.113,340.0,0.28,cs,120.0,pandapower
+"('high', 'NA2XS2Y 1x70 RM/25 6/10 kV')",,0.443,0.123,280.0,0.217,cs,70.0,pandapower
+"('high', 'NAYY 4x120 SE')",,0.225,0.08,264.0,0.242,cs,120.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner
+"('high', 'NAYY 4x150 SE')",,0.208,0.08,261.0,0.27,cs,150.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('high', 'NAYY 4x50 SE')",,0.642,0.083,210.0,0.142,cs,50.0,pandapower;Heuck et al. Elektrische Energieversorgung 8. Auflage (2010); Vierweg+Teubner (2013);Werth Netzberechnung mit Erzeugungsprofilen
+"('high', 'Al/St 240/40 2-bundle 220.0')",,0.06,0.301,12.5,1.29,,240.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Chapter 9"
+"('high', 'Al/St 240/40 3-bundle 300.0')",,0.04,0.265,13.2,1.935,,240.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Chapter 9"
+"('high', 'Al/St 240/40 4-bundle 380.0')",,0.03,0.246,13.8,2.58,,240.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Chapter 9"
+"('high', 'Al/St 490/64 4-bundle 380.0')",,0.015,0.16,16.5,3.84,,490.0,Calculation similar to Al/St 240/40 4-bundle 380.0 using the conductor 490-AL1/64-ST1A 380.0
+"('high', 'HTLS 4-bundle 380.0')",,0.02,0.26,13.9,4.0,,240.0,"HTLS based on line Oudon-Taute line in JAO Static Grid model, compared also to similar lines in Germany"
+"('high', 'Al/St 560/50 4-bundle 750.0')",,0.013,0.276,13.13,4.16,,560.0,"Oeding and Oswald ""Elektrische Kraftwerke und Netze"", 2011, Appendix"
+"('high', 'HVDC XLPE 1000')",0.0,0.0022,1e-06,10000.0,1.638,,2500.0,"Regional Group North Sea, “Offshore Transmission Technology,”ENTSO-E AISBL, Brussels, Belgium, Tech. Rep., 2011. P.21-22"
+"('high', 'HVDC Oil filled 1400')",0.0,0.00264,1e-06,10000.0,2.8,,3000.0,"Regional Group North Sea, “Offshore Transmission Technology,”ENTSO-E AISBL, Brussels, Belgium, Tech. Rep., 2011. P.19-20"

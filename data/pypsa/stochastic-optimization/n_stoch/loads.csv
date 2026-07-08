@@ -1,0 +1,4 @@
+name,bus,carrier,type,p_set,q_set,sign,active
+"('low', 'DE_load')",DE,,,1.0,,,
+"('med', 'DE_load')",DE,,,1.0,,,
+"('high', 'DE_load')",DE,,,1.0,,,

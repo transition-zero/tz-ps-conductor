@@ -1,0 +1,5 @@
+name,bus,control,type,p_nom,p_nom_mod,p_nom_extendable,p_nom_min,p_nom_max,p_nom_set,p_min_pu,p_max_pu,p_set,p_init,e_sum_min,e_sum_max,q_set,sign,carrier,marginal_cost,marginal_cost_quadratic,active,build_year,lifetime,capital_cost,overnight_cost,discount_rate,fom_cost,efficiency,committable,start_up_cost,shut_down_cost,stand_by_cost,min_up_time,min_down_time,up_time_before,down_time_before,ramp_limit_up,ramp_limit_down,ramp_limit_start_up,ramp_limit_shut_down,weight
+solar,DE,,,,,True,,,,,,,,,,,,,0.01,,,,,87427.87103912777,,,,,,,,,,,,,,,,,
+wind,DE,,,,,True,,,,,,,,,,,,,0.02,,,,,174855.74207825554,,,,,,,,,,,,,,,,,
+gas,DE,,,,,True,,,,,,,,,,,,,111.66666666666667,,,,,61199.50972738944,,,,0.6,,,,,,,,,,,,,
+lignite,DE,,,,,True,,,,,,,,,,,,,130.0,,,,,113656.2323508661,,,,0.4,,,,,,,,,,,,,
