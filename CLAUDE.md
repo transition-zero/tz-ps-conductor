@@ -32,6 +32,11 @@ Caveat: because of the `paths:` filter, do not mark these jobs as *required*
 status checks as-is — a PR touching only the other subproject would leave the
 required check pending forever.
 
+Every workflow action must be pinned to a full commit SHA (with a `# vX` comment)
+— never a tag or `@main`. This is enforced by `scripts/check_action_pins.sh`,
+which runs as a pre-commit hook and in the `Lint Actions` workflow. Dependabot
+bumps the SHAs and their comments.
+
 ## Pre-commit
 
 There is **one** pre-commit config, at the repo root (`.pre-commit-config.yaml`) —

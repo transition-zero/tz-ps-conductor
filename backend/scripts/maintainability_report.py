@@ -118,7 +118,7 @@ def _function_end_lines(source: str) -> dict[int, int]:
 
 
 def _score_file(path: Path) -> FileScore:
-    source = path.read_text()
+    source = path.read_text(encoding="utf-8")
     source_lines = source.splitlines()
     file_mi = mi_visit(source, True)
     end_by_def_line = _function_end_lines(source)
@@ -239,17 +239,19 @@ def main() -> int:
     try:
         files = [_score_file(path) for path in sorted(_SOURCE_ROOT.rglob("*.py"))]
     except Exception as exc:  # noqa: BLE001 - report any failure to the PR comment, then fail CI
-        report_path.write_text(_render_failure(str(exc), traceback.format_exc()))
+        report_path.write_text(_render_failure(str(exc), traceback.format_exc()), encoding="utf-8")
         print(f"Maintainability report failed: {exc}", file=sys.stderr)
         return 1
 
     if not files:
-        report_path.write_text(_render_failure(f"no .py files under {_SOURCE_ROOT}", ""))
+        report_path.write_text(
+            _render_failure(f"no .py files under {_SOURCE_ROOT}", ""), encoding="utf-8"
+        )
         print(f"No source files found under {_SOURCE_ROOT}", file=sys.stderr)
         return 1
 
     report = _render(files)
-    report_path.write_text(report)
+    report_path.write_text(report, encoding="utf-8")
     print(report)
     below_a = [f.path for f in files if f.grade != "A"]
     if below_a:

@@ -19,6 +19,17 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=2000]
 
+  # --- GitHub Actions pinning (repo-wide) ---------------------------------
+  # Fail if any workflow `uses:` is not pinned to an immutable commit SHA.
+  - repo: local
+    hooks:
+      - id: check-action-pins
+        name: github actions pinned to SHA
+        entry: scripts/check_action_pins.sh
+        language: script
+        files: ^\.github/workflows/.*\.ya?ml$
+        pass_filenames: false
+
   # --- Secret scanning (repo-wide) ----------------------------------------
   # Runs locally BEFORE the commit is created, so a detected secret never
   # enters git history and thus never reaches GitHub. The wrapper installs the
