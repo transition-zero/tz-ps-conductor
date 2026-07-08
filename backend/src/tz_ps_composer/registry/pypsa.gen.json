@@ -1,0 +1,3483 @@
+{
+  "schema_version": 1,
+  "source": {
+    "repository": "PyPSA/PyPSA",
+    "tag": "v1.2.4",
+    "pypsa_version": "1.2.4"
+  },
+  "components": {
+    "Bus": {
+      "list_name": "buses",
+      "description": "Fundamental node where all components attach.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "v_nom",
+          "type": "float",
+          "unit": "kV",
+          "default": "1",
+          "description": "Nominal voltage",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Placeholder for bus type. Not implemented.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "x",
+          "type": "float",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Longitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "y",
+          "type": "float",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Latitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "carrier",
+          "type": "string",
+          "unit": "n/a",
+          "default": "AC",
+          "description": "Carrier, such as \"AC\", \"DC\", \"heat\" or \"gas\".",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "unit",
+          "type": "string",
+          "unit": "n/a",
+          "default": "None",
+          "description": "Unit of the bus' carrier if the implicitly assumed unit (\"MW\") is inappropriate (e.g. \"t/h\"). Only descriptive. Does not influence any PyPSA functions.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "location",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Location of the bus. Does not influence the optimisation model but can be used for aggregation with `n.statistics`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "v_mag_pu_set",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Voltage magnitude set point, per unit of `v_nom`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "v_mag_pu_min",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Minimum desired voltage, per unit of `v_nom`. Placeholder attribute not currently used by any functions.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "v_mag_pu_max",
+          "type": "float",
+          "unit": "per unit",
+          "default": "inf",
+          "description": "Maximum desired voltage, per unit of `v_nom`.  Placeholder attribute not currently used by any functions.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "control",
+          "type": "string",
+          "unit": "n/a",
+          "default": "PQ",
+          "description": "P,Q,V control strategy for power flow, must be \"PQ\", \"PV\" or \"Slack\". Note that this attribute is an output inherited from the controls of the generators attached to the bus. Do not set by hand.",
+          "status": "Output"
+        },
+        {
+          "attribute": "generator",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of slack generator attached to slack bus.",
+          "status": "Output"
+        },
+        {
+          "attribute": "sub_network",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of connected sub-network to which bus belongs. This attribute is set by `n.determine_network_topology()`. Do not set by hand.",
+          "status": "Output"
+        },
+        {
+          "attribute": "p",
+          "type": "series",
+          "unit": "MW",
+          "default": "0.",
+          "description": "active power at bus (positive if net generation at bus)",
+          "status": "Output"
+        },
+        {
+          "attribute": "q",
+          "type": "series",
+          "unit": "MVar",
+          "default": "0.",
+          "description": "reactive power (positive if net generation at bus)",
+          "status": "Output"
+        },
+        {
+          "attribute": "v_mag_pu",
+          "type": "series",
+          "unit": "per unit",
+          "default": "1.",
+          "description": "Voltage magnitude, per unit of `v_nom`",
+          "status": "Output"
+        },
+        {
+          "attribute": "v_ang",
+          "type": "series",
+          "unit": "radians",
+          "default": "0.",
+          "description": "Voltage angle",
+          "status": "Output"
+        },
+        {
+          "attribute": "marginal_price",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Shadow price from energy balance constraint",
+          "status": "Output"
+        }
+      ]
+    },
+    "Carrier": {
+      "list_name": "carriers",
+      "description": "Energy carriers of buses (e.g. \"AC\" for alternating current, \"DC\" for direct current, \"hydrogen\", or \"heat\") or technologies of other components (e.g. \"wind\", \"gas turbine\", \"electrolyser\", or \"heat pump\")",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "co2_emissions",
+          "type": "float",
+          "unit": "tonnes/MWh",
+          "default": "0",
+          "description": "Emissions in tCO~2~ per MWh of primary energy (e.g. methane has 0.2 tCO~2~/MWh~thermal~).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "color",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Color for plotting (e.g. `matplotlib` [named colors](https://matplotlib.org/stable/gallery/color/named_colors.html) or hexadecimal color codes like \"#AB9812\")",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "nice_name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Descriptive name for statistics and visualisations (e.g. \"Natural Gas\" for carrier `gas`)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "max_growth",
+          "type": "float",
+          "unit": "MW",
+          "default": "inf",
+          "description": "Maximum new installed capacity per investment period",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "max_relative_growth",
+          "type": "float",
+          "unit": "nan",
+          "default": "0",
+          "description": "Maximum capacity ratio for new installed capacity per investment period",
+          "status": "Input (optional)"
+        }
+      ]
+    },
+    "Generator": {
+      "list_name": "generators",
+      "description": "Power generator for the bus carrier it attaches to.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of bus to which generator is attached",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "control",
+          "type": "string",
+          "unit": "n/a",
+          "default": "PQ",
+          "description": "P,Q,V control strategy for power flow, must be \"PQ\", \"PV\" or \"Slack\". Only relevant for \"AC\" and \"DC\" buses.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Placeholder for generator type. Not implemented.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Nominal power for limits  on `p` in optimization. Ignored if `p_nom_extendable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_mod",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Nominal power of the generator module (e.g. fixed unit size of a nuclear power plant). Introduces integer variables if set.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_extendable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch to allow capacity `p_nom` to be extended in optimization.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_min",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "If `p_nom` is extendable in optimization, set its minimum value.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_max",
+          "type": "float",
+          "unit": "MW",
+          "default": "inf",
+          "description": "If `p_nom` is extendable in optimization, set its maximum value (e.g. limited by technical potential).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_set",
+          "type": "float",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "If `p_nom` is extendable in optimization, set its value.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_min_pu",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "0.",
+          "description": "The minimum output for each snapshot per unit of `p_nom` for the optimization (e.g. a minimal dispatch level for conventional power plants). Note that if `committable=False` and `p_min_pu>0`, this represents a must-run condition.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_max_pu",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "The maximum output for each snapshot per unit of `p_nom` for the optimization (e.g. changing availability of renewable generators due to weather conditions or a de-rating of conventional power plants).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_set",
+          "type": "static or series",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "Active power set point (for optimisation and power flow)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_init",
+          "type": "static",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "Active power used as a starting point for limiting the ramp in the very first snapshot (for optimisation)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_sum_min",
+          "type": "float",
+          "unit": "MWh",
+          "default": "-inf",
+          "description": "The minimum total energy produced during a single optimization horizon.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_sum_max",
+          "type": "float",
+          "unit": "MWh",
+          "default": "inf",
+          "description": "The maximum total energy produced during a single optimization horizon.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "q_set",
+          "type": "static or series",
+          "unit": "MVar",
+          "default": "0.",
+          "description": "Reactive power set point (for power flow)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "sign",
+          "type": "float",
+          "unit": "n/a",
+          "default": "1",
+          "description": "Sign denoting the orientation of the dispatch variable (e.g. positive for generation, negative for consumption).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "carrier",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Prime mover energy carrier (e.g. coal, gas, wind, solar); required for global constraints on primary energy in optimisation",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Marginal cost of production of 1 MWh.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost_quadratic",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Quadratic marginal cost of production of 1 MWh.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "active",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether to consider the component in optimization or not",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "build_year",
+          "type": "int",
+          "unit": "year",
+          "default": "0",
+          "description": "Build year of the generator.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "lifetime",
+          "type": "float",
+          "unit": "years",
+          "default": "inf",
+          "description": "Lifetime of the generator.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "capital_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0",
+          "description": "Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized investment costs). Used directly in optimization unless `overnight_cost` is specified.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "overnight_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "NaN",
+          "description": "Overnight (upfront) investment cost per MW. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "discount_rate",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "fom_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0",
+          "description": "Fixed period operation and maintenance costs per MW, added to annuitized investment cost.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "efficiency",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~). This is required for global constraints on primary energy in optimization.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "committable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Apply unit commitment constraints.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "start_up_cost",
+          "type": "float",
+          "unit": "currency",
+          "default": "0",
+          "description": "Cost to start up the generator. Only used if `committable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "shut_down_cost",
+          "type": "float",
+          "unit": "currency",
+          "default": "0",
+          "description": "Cost to shut down the generator. Only used if `committable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "stand_by_cost",
+          "type": "static or series",
+          "unit": "currency/h",
+          "default": "0.",
+          "description": "Stand-by cost for running the generator. This cost is incurred whenever the status is 1 (including when the dispatch decision is zero).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "min_up_time",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "0",
+          "description": "Minimum number of snapshots for status to be 1. Only used if `committable=True`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "min_down_time",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "0",
+          "description": "Minimum number of snapshots for status to be 0. Only used if `committable=True`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "up_time_before",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "1",
+          "description": "Number of snapshots that the generator was online before `n.snapshots` start. Only used if `committable=True` and `min_up_time>0`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "down_time_before",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "0",
+          "description": "Number of snapshots that the generator was offline before `n.snapshots` start. Only used if `committable=True` and `min_down_time>0`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_up",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum active power increase from one snapshot to the next, per unit of the nominal power. Ignored if NaN. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_down",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum active power decrease from one snapshot to the next, per unit of the nominal power. Ignored if NaN. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_start_up",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum active power increase at start up, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_shut_down",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum active power decrease at shut down, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "weight",
+          "type": "float",
+          "unit": "n/a",
+          "default": "1",
+          "description": "Weighting of a generator. Only used for network clustering.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p",
+          "type": "series",
+          "unit": "MW",
+          "default": "0.",
+          "description": "Active power at bus (positive if net generation)",
+          "status": "Output"
+        },
+        {
+          "attribute": "q",
+          "type": "series",
+          "unit": "MVar",
+          "default": "0.",
+          "description": "Reactive power (positive if net generation)",
+          "status": "Output"
+        },
+        {
+          "attribute": "p_nom_opt",
+          "type": "float",
+          "unit": "MW",
+          "default": "0.",
+          "description": "Optimised nominal capacity.",
+          "status": "Output"
+        },
+        {
+          "attribute": "status",
+          "type": "series",
+          "unit": "n/a",
+          "default": "1",
+          "description": "Status in the snapshot (1 is on, 0 is off). Only returned if `committable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "start_up",
+          "type": "series",
+          "unit": "n/a",
+          "default": "1.",
+          "description": "Whether the unit was started in the snapshot (1 is yes, 0 is no). Only returned if `committable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "shut_down",
+          "type": "series",
+          "unit": "n/a",
+          "default": "1.",
+          "description": "Whether the unit was shut down in the snapshot (1 is yes, 0 is no).  Only returned if `committable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_upper",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of upper `p_nom` limit",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_lower",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of lower `p_nom` limit",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_p_set",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of fixed power generation `p_set`",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_ramp_limit_up",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of upper ramp up limit",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_ramp_limit_down",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of lower ramp down limit",
+          "status": "Output"
+        }
+      ]
+    },
+    "GlobalConstraint": {
+      "list_name": "global_constraints",
+      "description": "Constraints in the optimisation problem that apply to multiple components at once.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "primary_energy",
+          "description": "Type of constraint (e.g. \"primary energy\", \"tech_capacity_expansion_limit\", \"operational_limit\", \"transmission_volume_expansion_limit\", \"transmission_expansion_cost_limit\")",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "investment_period",
+          "type": "float",
+          "unit": "n/a",
+          "default": "NaN",
+          "description": "Investment period for which the constraint is applied. If not specified, the constraint is applied to all investment periods together.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "bus",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Bus to which the global constraint applies. Only relevant for `type=\"tech_expansion_limit\". If not specified, the constraint applies to all buses.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "carrier_attribute",
+          "type": "string",
+          "unit": "n/a",
+          "default": "co2_emissions",
+          "description": "If the global constraint is connected with a carrier, name the associated carrier attribute. This must appear as a column in `n.carriers`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "sense",
+          "type": "string",
+          "unit": "n/a",
+          "default": "==",
+          "description": "Constraint sense; must be one of <=, == or >=",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "constant",
+          "type": "float",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Constant for right-hand-side of constraint for optimisation period. For a CO~2~ constraint, this would be tonnes of CO~2~.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "mu",
+          "type": "float",
+          "unit": "currency/constant",
+          "default": "0",
+          "description": "Shadow price of global constraint",
+          "status": "Output"
+        }
+      ]
+    },
+    "Line": {
+      "list_name": "lines",
+      "description": "Lines include distribution and transmission lines, overhead lines and cables.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus0",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of origin bus to which branch is attached.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus1",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of destination bus to which branch is attached.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of line standard type. If this is not an empty string \"\", the line standard type impedance parameters are multiplied with the `length` and divided/multiplied by `num_parallel` to compute `x`, `r`, etc. This will override any values set in `r`, `x, and `b`. If the string is empty, values manually provided for `r`, `x`, etc. are taken.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "x",
+          "type": "float",
+          "unit": "Ohm",
+          "default": "0",
+          "description": "Series reactance, must be non-zero for AC branch for linearised power flow equations. If the line has series inductance $L$ in Henries then $x = 2\\\\pi f L$ where $f$ is the frequency in Hertz. Series impedance $z = r + jx$ must be non-zero for non-linear power flow calculations. Ignored if `type` defined.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "r",
+          "type": "float",
+          "unit": "Ohm",
+          "default": "0",
+          "description": "Series resistance, must be non-zero for DC branch for linearised power flow equations. Series impedance $z = r + jx$ must be non-zero for the non-linear power flow. Ignored if `type` defined.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "g",
+          "type": "float",
+          "unit": "Siemens",
+          "default": "0",
+          "description": "Shunt conductivity. Shunt admittance is $y = g + jb$.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "b",
+          "type": "float",
+          "unit": "Siemens",
+          "default": "0",
+          "description": "Shunt susceptance. If the line has shunt capacitance $C$ in Farads then $b = 2\\\\pi f C$ where $f$ is the frequency in Hertz. Shunt admittance is $y = g + jb$. Ignored if `type` defined.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom",
+          "type": "float",
+          "unit": "MVA",
+          "default": "0",
+          "description": "Limit of apparent power which can pass through branch in either direction. Ignored if `s_nom_extendable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom_mod",
+          "type": "float",
+          "unit": "MVA",
+          "default": "0",
+          "description": "Modular unit size of line expansion of `s_nom` (e.g. fixed rating of added circuit). Introduces integer variables.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom_extendable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch to allow capacity `s_nom` to be extended in optimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom_min",
+          "type": "float",
+          "unit": "MVA",
+          "default": "0",
+          "description": "If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom_max",
+          "type": "float",
+          "unit": "MVA",
+          "default": "inf",
+          "description": "If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom_set",
+          "type": "float",
+          "unit": "MVA",
+          "default": "n/a",
+          "description": "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_max_pu",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "The maximum allowed absolute apparent power flow per unit of `s_nom` for the optimisation (e.g. can set `s_max_pu<1` to approximate $N-1$ contingency factor, or can be time-varying to represent weather-dependent dynamic line rating for overhead lines).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "capital_cost",
+          "type": "float",
+          "unit": "currency/MVA",
+          "default": "0",
+          "description": "Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified. Any `length` factor must already be included.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "overnight_cost",
+          "type": "float",
+          "unit": "currency/MVA",
+          "default": "NaN",
+          "description": "Overnight (upfront) investment cost per MVA. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "discount_rate",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "fom_cost",
+          "type": "float",
+          "unit": "currency/MVA",
+          "default": "0",
+          "description": "Fixed period operation and maintenance cost per MVA, added to annuitized investment cost.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "active",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether to consider the component in optimisation or not",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "build_year",
+          "type": "int",
+          "unit": "year",
+          "default": "0",
+          "description": "Build year of line.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "lifetime",
+          "type": "float",
+          "unit": "years",
+          "default": "inf",
+          "description": "Lifetime of line.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "length",
+          "type": "float",
+          "unit": "km",
+          "default": "0",
+          "description": "Length of line used when `type` is set. Also useful for calculating `capital_cost`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "carrier",
+          "type": "string",
+          "unit": "n/a",
+          "default": "",
+          "description": "Type of current. \"AC\" is the only valid value for lines.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "terrain_factor",
+          "type": "float",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Terrain factor for increasing `length` for `capital_cost` calculation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "num_parallel",
+          "type": "float",
+          "unit": "n/a",
+          "default": "1",
+          "description": "When `type` is set, this is the number of parallel circuits. Can also be fractional. If `type` is empty \"\" this value is ignored.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "v_ang_min",
+          "type": "float",
+          "unit": "degrees",
+          "default": "-inf",
+          "description": "Minimum voltage angle difference across the line.  Placeholder attribute not currently used.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "v_ang_max",
+          "type": "float",
+          "unit": "degrees",
+          "default": "inf",
+          "description": "Maximum voltage angle difference across the line. Placeholder attribute not currently used.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "sub_network",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of sub-network to which lines belongs, as calculated by `n.determine_network_topology()`. Do not set by hand.",
+          "status": "Output"
+        },
+        {
+          "attribute": "p0",
+          "type": "series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Active power at `bus0` (positive if branch is withdrawing power from `bus0`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "q0",
+          "type": "series",
+          "unit": "MVar",
+          "default": "0",
+          "description": "Reactive power at `bus0` (positive if branch is withdrawing power from `bus0`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "p1",
+          "type": "series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Active power at `bus1` (positive if branch is withdrawing power from `bus1`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "q1",
+          "type": "series",
+          "unit": "MVar",
+          "default": "0",
+          "description": "Reactive power at `bus1` (positive if branch is withdrawing power from `bus1`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "x_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Per unit series reactance calculated by `n.calculate_dependent_values()` from `x` and `n.buses.v_nom`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "r_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Per unit series resistance calculated by `n.calculate_dependent_values()` from `r` and `n.buses.v_nom`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "g_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Per unit shunt conductivity calculated by `n.calculate_dependent_values()` from `g` and `n.buses.v_nom`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "b_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Per unit shunt susceptance calculated by `n.calculate_dependent_values()` from `b` and `n.buses.v_nom`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "x_pu_eff",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Effective per unit series reactance for linear power flow, calculated by `n.calculate_dependent_values()` from `x` and `n.buses.v_nom`",
+          "status": "Output"
+        },
+        {
+          "attribute": "r_pu_eff",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Effective per unit series resistance for linear power flow, calculated by `n.calculate_dependent_values()` from `r` and `n.buses.v_nom`",
+          "status": "Output"
+        },
+        {
+          "attribute": "s_nom_opt",
+          "type": "float",
+          "unit": "MVA",
+          "default": "0",
+          "description": "Optimised nominal capacity for apparent power.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_lower",
+          "type": "series",
+          "unit": "currency/MVA",
+          "default": "0",
+          "description": "Shadow price of lower `s_nom` limit $-F \\\\leq f$. Always non-negative.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_upper",
+          "type": "series",
+          "unit": "currency/MVA",
+          "default": "0",
+          "description": "Shadow price of upper `s_nom` limit $f \\\\leq F$. Always non-negative.",
+          "status": "Output"
+        }
+      ]
+    },
+    "LineType": {
+      "list_name": "line_types",
+      "description": "Standard line types with per length values for impedances.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "f_nom",
+          "type": "float",
+          "unit": "Hz",
+          "default": "50.",
+          "description": "Nominal frequency",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "r_per_length",
+          "type": "float",
+          "unit": "Ohm per km",
+          "default": "0.",
+          "description": "Series resistance per length",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "x_per_length",
+          "type": "float",
+          "unit": "Ohm per km",
+          "default": "0.",
+          "description": "Series reactance per length",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "c_per_length",
+          "type": "float",
+          "unit": "nF per km",
+          "default": "0.",
+          "description": "Shunt capacitance per length",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "i_nom",
+          "type": "float",
+          "unit": "kA",
+          "default": "0.",
+          "description": "Nominal current",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "mounting",
+          "type": "string",
+          "unit": "n/a",
+          "default": "ol",
+          "description": "Can be \"ol\" for overhead line or \"cs\" for cable",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "cross_section",
+          "type": "float",
+          "unit": "mm2",
+          "default": "0.",
+          "description": "Wire cross-section",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "references",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "References for electrical parameters",
+          "status": "Input (optional)"
+        }
+      ]
+    },
+    "Link": {
+      "list_name": "links",
+      "description": "Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus0",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of origin bus to which link is attached.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus1",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of first destination bus to which link is attached. Further destination buses (`bus2`, `bus3`, etc.) are automatically expanded as needed.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Placeholder for link type. Not implemented.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "carrier",
+          "type": "string",
+          "unit": "n/a",
+          "default": "",
+          "description": "Carrier of the link describing its technology (e.g. gas boiler, electrolyser, HVDC link).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "efficiency",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Efficiency of energy transfer from `bus0` to `bus1`. Can be time-dependent (e.g. to represent temperature-dependent heat pump COP).  Further efficiency attributes for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g. `efficiency2`, `efficiency3`, etc.).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "active",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether to consider the component in basic functionality or not",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "build_year",
+          "type": "int",
+          "unit": "year",
+          "default": "0",
+          "description": "Build year",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "lifetime",
+          "type": "float",
+          "unit": "years",
+          "default": "inf",
+          "description": "Lifetime",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Limit of power which can pass through link (in units of `bus0`). Ignored if `p_nom_extendable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_mod",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Unit size of link module (e.g. fixed blocks of 100 MW).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_extendable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch to allow capacity `p_nom` to be extended.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_min",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "If `p_nom_extendable=True`, set its minimum value.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_max",
+          "type": "float",
+          "unit": "MW",
+          "default": "inf",
+          "description": "If `p_nom_extendable=True`, set its maximum value.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_set",
+          "type": "float",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "If `p_nom` is extendable in optimization, set its value.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_set",
+          "type": "static or series",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "The dispatch set point for `p0` of the link (for optimisation and power flow).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_init",
+          "type": "static",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "Active power used as a starting point for limiting the ramp in the very first snapshot (for optimisation)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_min_pu",
+          "type": "static or series",
+          "unit": "per unit of p_nom",
+          "default": "0.",
+          "description": "Minimal dispatch per unit of `p_nom` for the link. Can also be negative.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_max_pu",
+          "type": "static or series",
+          "unit": "per unit of p_nom",
+          "default": "1.",
+          "description": "Maximal dispatch per unit of `p_nom` for the link. Can also be negative.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "capital_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0",
+          "description": "Fixed period costs of extending `p_nom` by 1 MW (unit of `bus0`, e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified. Any `length` factor must already be included.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "overnight_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "NaN",
+          "description": "Overnight (upfront) investment cost per MW (unit of `bus0`). If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "discount_rate",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "fom_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0",
+          "description": "Fixed period operation and maintenance costs per MW (unit of `bus0`), added to annuitized investment cost.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable operation and maintenance costs of an electrolyser but excluding electricity costs).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost_quadratic",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Quadratic marginal cost for 1 MWh of consumption from `bus0`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "stand_by_cost",
+          "type": "static or series",
+          "unit": "currency/h",
+          "default": "0.",
+          "description": "Stand-by cost for operating the link. This cost is incurred whenever the status is 1 (including when dispatch decision is zero).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "length",
+          "type": "float",
+          "unit": "km",
+          "default": "0",
+          "description": "Length of the link. Useful for calculating `capital_cost` for HVDC connections.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "terrain_factor",
+          "type": "float",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Terrain factor for increasing `capital_cost` calculated from `length`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "committable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Apply unit commitment constraints.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "start_up_cost",
+          "type": "float",
+          "unit": "currency",
+          "default": "0",
+          "description": "Cost to start up the link. Only used if `committable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "shut_down_cost",
+          "type": "float",
+          "unit": "currency",
+          "default": "0",
+          "description": "Cost to shut down the link. Only used if `committable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "min_up_time",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "0",
+          "description": "Minimum number of snapshots for status to be 1.  Only used if `committable=True`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "min_down_time",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "0",
+          "description": "Minimum number of snapshots for status to be 0.  Only used if `committable=True`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "up_time_before",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "1",
+          "description": "Number of snapshots that the link was online before network.snapshots start. Only read if `committable=True` and `min_up_time>0`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "down_time_before",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "0",
+          "description": "Number of snapshots that the link was offline before network.snapshots start. Only read if `committable=True` and `min_down_time>0`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_up",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum increase from one snapshot to the next, per unit of `p_nom`. Ignored if NaN. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_down",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum decrease from one snapshot to the next, per unit of `p_nom`. Ignored if NaN. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_start_up",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum increase at start up, per unit of `p_nom`. Only used if `committable=True`. Ignored if NaN.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_shut_down",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum decrease at shut down, per unit of `p_nom`. Only used if `committable=True`. Ignored if NaN.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "delay",
+          "type": "int",
+          "unit": "snapshot weighting units",
+          "default": "0",
+          "description": "Delay of energy delivery to `bus1` in units of `n.snapshot_weightings.generators`. Energy withdrawn from `bus0` at snapshot `t` arrives at the first snapshot whose cumulative generator weighting start is at least `delay` units later. Auto-expanded as `delay2`, `delay3`, etc. for additional ports.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "cyclic_delay",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether delayed energy wraps cyclically from end to start of the optimization period. If False, energy is lost at the tail and first snapshots receive nothing from delayed links. Auto-expanded as `cyclic_delay2`, `cyclic_delay3`, etc. for additional ports.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p",
+          "type": "series",
+          "unit": "MW",
+          "default": "0.",
+          "description": "Internal power (positive if link is withdrawing from `bus0`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "p0",
+          "type": "series",
+          "unit": "MW",
+          "default": "0.",
+          "description": "Power at `bus0` (positive if link is withdrawing from `bus0`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "p1",
+          "type": "series",
+          "unit": "MW",
+          "default": "0.",
+          "description": "Power at `bus1` (positive if link is withdrawing from `bus1`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "p_nom_opt",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Optimised nominal capacity.",
+          "status": "Output"
+        },
+        {
+          "attribute": "status",
+          "type": "series",
+          "unit": "n/a",
+          "default": "1.",
+          "description": "Status in the snapshot (1 is on, 0 is off). Only returned if `committable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "start_up",
+          "type": "series",
+          "unit": "n/a",
+          "default": "1.",
+          "description": "Whether the unit was started in the snapshot (1 is yes, 0 is no). Only returned if `committable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "shut_down",
+          "type": "series",
+          "unit": "n/a",
+          "default": "1.",
+          "description": "Whether the unit was shut down in the snapshot (1 is yes, 0 is no).  Only returned if `committable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_lower",
+          "type": "series",
+          "unit": "currency/MW",
+          "default": "n/a",
+          "description": "Shadow price of lower `p_nom` limit  $-F \\\\leq f$. Always non-negative.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_upper",
+          "type": "series",
+          "unit": "currency/MW",
+          "default": "n/a",
+          "description": "Shadow price of upper `p_nom` limit $f \\\\leq F$. Always non-negative.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_p_set",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of fixed dispatch `p_set`",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_ramp_limit_up",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of upper ramp up limit",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_ramp_limit_down",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of lower ramp down limit",
+          "status": "Output"
+        }
+      ]
+    },
+    "Load": {
+      "list_name": "loads",
+      "description": "Loads represent a demand at the bus they are connected to (e.g. PQ power consumer).",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of bus to which load is attached.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "carrier",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Carrier of the load.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Placeholder for load type. Not implemented.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_set",
+          "type": "static or series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Active power consumption (positive if the load is consuming power).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "q_set",
+          "type": "static or series",
+          "unit": "MVar",
+          "default": "0",
+          "description": "Reactive power consumption (positive if the load is inductive).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "sign",
+          "type": "float",
+          "unit": "n/a",
+          "default": "-1",
+          "description": "Sign (opposite sign to generator)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p",
+          "type": "series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Active power at bus (positive if net load)",
+          "status": "Output"
+        },
+        {
+          "attribute": "q",
+          "type": "series",
+          "unit": "MVar",
+          "default": "0",
+          "description": "Reactive power (positive if net load)",
+          "status": "Output"
+        },
+        {
+          "attribute": "active",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether to consider the component in optimisation or not.",
+          "status": "Input (optional)"
+        }
+      ]
+    },
+    "Process": {
+      "list_name": "processes",
+      "description": "Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus0",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of first bus to which process is attached.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus1",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of second bus to which process is attached. Further buses (`bus2`, `bus3`, etc.) are automatically expanded as needed.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Placeholder for process type. Not implemented.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "carrier",
+          "type": "string",
+          "unit": "n/a",
+          "default": "",
+          "description": "Carrier of the process describing its technology (e.g. gas boiler, electrolyser, HVDC process).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "rate0",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "-1",
+          "description": "Rate of energy transfer at `bus0` relative to internal power `p`. Can be time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g. `rate2`, `rate3`, etc.).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "rate1",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Rate of energy transfer at `bus1` relative to internal power `p`. Can be time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g. `rate2`, `rate3`, etc.).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "active",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether to consider the component in basic functionality or not",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "build_year",
+          "type": "int",
+          "unit": "year",
+          "default": "0",
+          "description": "Build year",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "lifetime",
+          "type": "float",
+          "unit": "years",
+          "default": "inf",
+          "description": "Lifetime",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Limit of internal power `p` which can pass through process (in units of `p`, which equals the flow at any bus whose `rate` is set to \u00b11; with the default `rate0=-1` this is the flow at `bus0`). Ignored if `p_nom_extendable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_mod",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Unit size of process module (e.g. fixed blocks of 100 MW).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_extendable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch to allow capacity `p_nom` to be extended.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_min",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "If `p_nom_extendable=True`, set its minimum value.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_max",
+          "type": "float",
+          "unit": "MW",
+          "default": "inf",
+          "description": "If `p_nom_extendable=True`, set its maximum value.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_set",
+          "type": "float",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "If `p_nom` is extendable in optimization, set its value.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_set",
+          "type": "static or series",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "The dispatch set point for `p0` of the process (for optimisation and power flow).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_init",
+          "type": "static",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "Active power used as a starting point for limiting the ramp in the very first snapshot (for optimisation)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_min_pu",
+          "type": "static or series",
+          "unit": "per unit of p_nom",
+          "default": "0.",
+          "description": "Minimal dispatch per unit of `p_nom` for the process. Can also be negative.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_max_pu",
+          "type": "static or series",
+          "unit": "per unit of p_nom",
+          "default": "1.",
+          "description": "Maximal dispatch per unit of `p_nom` for the process. Can also be negative.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "capital_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0",
+          "description": "Fixed period costs of extending `p_nom` by 1 MW (unit of internal power `p`, e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified. Any `length` factor must already be included.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "overnight_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "NaN",
+          "description": "Overnight (upfront) investment cost per MW (unit of internal power `p`). If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "discount_rate",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "fom_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0",
+          "description": "Fixed period operation and maintenance costs per MW (unit of internal power `p`), added to annuitized investment cost.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Marginal cost of 1 MWh of internal power `p` (e.g. including variable operation and maintenance costs of an electrolyser but excluding electricity costs). Equals the cost per MWh at `bus0` when `rate0=-1`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost_quadratic",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Quadratic marginal cost for 1 MWh of internal power `p`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "stand_by_cost",
+          "type": "static or series",
+          "unit": "currency/h",
+          "default": "0.",
+          "description": "Stand-by cost for operating the process. This cost is incurred whenever the status is 1 (including when dispatch decision is zero).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "length",
+          "type": "float",
+          "unit": "km",
+          "default": "0",
+          "description": "Length of the process. Useful for calculating `capital_cost` for HVDC connections.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "terrain_factor",
+          "type": "float",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Terrain factor for increasing `capital_cost` calculated from `length`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "committable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Apply unit commitment constraints.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "start_up_cost",
+          "type": "float",
+          "unit": "currency",
+          "default": "0",
+          "description": "Cost to start up the process. Only used if `committable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "shut_down_cost",
+          "type": "float",
+          "unit": "currency",
+          "default": "0",
+          "description": "Cost to shut down the process. Only used if `committable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "min_up_time",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "0",
+          "description": "Minimum number of snapshots for status to be 1.  Only used if `committable=True`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "min_down_time",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "0",
+          "description": "Minimum number of snapshots for status to be 0.  Only used if `committable=True`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "up_time_before",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "1",
+          "description": "Number of snapshots that the process was online before network.snapshots start. Only read if `committable=True` and `min_up_time>0`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "down_time_before",
+          "type": "int",
+          "unit": "snapshots",
+          "default": "0",
+          "description": "Number of snapshots that the process was offline before network.snapshots start. Only read if `committable=True` and `min_down_time>0`. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_up",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum increase from one snapshot to the next, per unit of `p_nom`. Ignored if NaN. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_down",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum decrease from one snapshot to the next, per unit of `p_nom`. Ignored if NaN. Does not consider snapshot weightings.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_start_up",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum increase at start up, per unit of `p_nom`. Only used if `committable=True`. Ignored if NaN.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "ramp_limit_shut_down",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Maximum decrease at shut down, per unit of `p_nom`. Only used if `committable=True`. Ignored if NaN.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "delay0",
+          "type": "int",
+          "unit": "snapshot weighting units",
+          "default": "0",
+          "description": "Delay of energy delivery to `bus0` in units of `n.snapshot_weightings.generators`. Energy withdrawn at snapshot `t` arrives at the first snapshot whose cumulative generator weighting start is at least `delay0` units later. Auto-expanded as `delay2`, `delay3`, etc. for additional ports.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "cyclic_delay0",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether delayed energy wraps cyclically from end to start of the optimization period. If False, energy is lost at the tail and first snapshots receive nothing from delayed processes. Auto-expanded as `cyclic_delay2`, `cyclic_delay3`, etc. for additional ports.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "delay1",
+          "type": "int",
+          "unit": "snapshot weighting units",
+          "default": "0",
+          "description": "Delay of energy delivery to `bus1` in units of `n.snapshot_weightings.generators`. Energy withdrawn at snapshot `t` arrives at the first snapshot whose cumulative generator weighting start is at least `delay1` units later. Auto-expanded as `delay2`, `delay3`, etc. for additional ports.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "cyclic_delay1",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether delayed energy wraps cyclically from end to start of the optimization period. If False, energy is lost at the tail and first snapshots receive nothing from delayed processes. Auto-expanded as `cyclic_delay2`, `cyclic_delay3`, etc. for additional ports.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p",
+          "type": "series",
+          "unit": "MW",
+          "default": "0.",
+          "description": "Power in component.",
+          "status": "Output"
+        },
+        {
+          "attribute": "p0",
+          "type": "series",
+          "unit": "MW",
+          "default": "0.",
+          "description": "Power at `bus0` (positive if process is withdrawing from `bus0`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "p1",
+          "type": "series",
+          "unit": "MW",
+          "default": "0.",
+          "description": "Power at `bus1` (positive if process is withdrawing from `bus1`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "p_nom_opt",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Optimised nominal capacity.",
+          "status": "Output"
+        },
+        {
+          "attribute": "status",
+          "type": "series",
+          "unit": "n/a",
+          "default": "1.",
+          "description": "Status in the snapshot (1 is on, 0 is off). Only returned if `committable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "start_up",
+          "type": "series",
+          "unit": "n/a",
+          "default": "1.",
+          "description": "Whether the unit was started in the snapshot (1 is yes, 0 is no). Only returned if `committable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "shut_down",
+          "type": "series",
+          "unit": "n/a",
+          "default": "1.",
+          "description": "Whether the unit was shut down in the snapshot (1 is yes, 0 is no).  Only returned if `committable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_lower",
+          "type": "series",
+          "unit": "currency/MW",
+          "default": "n/a",
+          "description": "Shadow price of lower `p_nom` limit  $-F \\\\leq f$. Always non-negative.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_upper",
+          "type": "series",
+          "unit": "currency/MW",
+          "default": "n/a",
+          "description": "Shadow price of upper `p_nom` limit $f \\\\leq F$. Always non-negative.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_p_set",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of fixed dispatch `p_set`",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_ramp_limit_up",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of upper ramp up limit",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_ramp_limit_down",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of lower ramp down limit",
+          "status": "Output"
+        }
+      ]
+    },
+    "Shape": {
+      "list_name": "shapes",
+      "description": "Geographical shapes of network components.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "geometry",
+          "type": "geometry",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Geometry",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "component",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Component type",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "idx",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of the component in index.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Type of geometry",
+          "status": "Input (optional)"
+        }
+      ]
+    },
+    "ShuntImpedance": {
+      "list_name": "shunt_impedances",
+      "description": "Shunt with voltage-dependent admittance.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of bus to which shunt impedance is attached.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "g",
+          "type": "float",
+          "unit": "Siemens",
+          "default": "0.",
+          "description": "Shunt conductivity.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "b",
+          "type": "float",
+          "unit": "Siemens",
+          "default": "0.",
+          "description": "Shunt susceptance.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "sign",
+          "type": "float",
+          "unit": "n/a",
+          "default": "-1.",
+          "description": "Power sign (sign convention so that `g>0` withdraws `p` from bus)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p",
+          "type": "series",
+          "unit": "MW",
+          "default": "0.",
+          "description": "Active power at bus (positive if net load)",
+          "status": "Output"
+        },
+        {
+          "attribute": "q",
+          "type": "series",
+          "unit": "MVar",
+          "default": "0.",
+          "description": "Reactive power (positive if net generation)",
+          "status": "Output"
+        },
+        {
+          "attribute": "g_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0.",
+          "description": "Calculated from `g` and `n.buses.v_nom`",
+          "status": "Output"
+        },
+        {
+          "attribute": "b_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0.",
+          "description": "Calculated from `b` and `n.buses.v_nom`",
+          "status": "Output"
+        },
+        {
+          "attribute": "active",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether to consider the component as active component or not",
+          "status": "Input (optional)"
+        }
+      ]
+    },
+    "StorageUnit": {
+      "list_name": "storage_units",
+      "description": "Storage units enable inter-temporal energy shifting with fixed nominal-energy-to-nominal-power ratio.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of bus to which storage unit is attached.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "control",
+          "type": "string",
+          "unit": "n/a",
+          "default": "PQ",
+          "description": "P,Q,V control strategy for PF, must be \"PQ\", \"PV\" or \"Slack\".",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Placeholder for storage unit type. Not yet implemented.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Nominal power for limits on `p` in optimisation. Ignored if `p_nom_extendable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_mod",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Nominal power of the storage unit module. Introduces integer variables if set.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_extendable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch to allow capacity `p_nom` to be extended in optimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_min",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "If `p_nom_extendable=True`, set the minimum value of `p_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_max",
+          "type": "float",
+          "unit": "MW",
+          "default": "inf",
+          "description": "If `p_nom_extendable=True`, set the maximum value of `p_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_nom_set",
+          "type": "float",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "If `p_nom_extendable=True`, set the value of `p_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_min_pu",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "-1",
+          "description": "The minimum output for each snapshot per unit of `p_nom` for the optimisation. Negative sign implies storing mode withdrawing power from bus.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_max_pu",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "The maximum output for each snapshot per unit of `p_nom` for the optimisation. Positive sign implies discharging mode injecting power into bus.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_set",
+          "type": "static or series",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "Active power set point. Sets p directly in power flow. In LOPF optimisation constrains net power (p_dispatch - p_store)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "q_set",
+          "type": "static or series",
+          "unit": "MVar",
+          "default": "0",
+          "description": "Reactive power set point (for power flow only)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_dispatch_set",
+          "type": "static or series",
+          "unit": "MW",
+          "default": "NaN",
+          "description": "Active power dispatch set point (for optimisation only)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_store_set",
+          "type": "static or series",
+          "unit": "MW",
+          "default": "NaN",
+          "description": "Active power charging set point (for optimisation only)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "sign",
+          "type": "float",
+          "unit": "n/a",
+          "default": "1",
+          "description": "Sign denoting the orientation of the dispatch variable.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "carrier",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Prime mover energy carrier (e.g. coal, gas, wind, solar); required for global constraints on primary energy in optimisation",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "spill_cost",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0",
+          "description": "Cost of spilling 1 MWh",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0",
+          "description": "Marginal cost of production (discharge) of 1 MWh.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost_quadratic",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0",
+          "description": "Quadratic marginal cost of production (discharge) of 1 MWh.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost_storage",
+          "type": "static or series",
+          "unit": "currency/MWh/h",
+          "default": "0",
+          "description": "Marginal cost of energy storage of 1 MWh for one hour.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "capital_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0",
+          "description": "Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "overnight_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "NaN",
+          "description": "Overnight (upfront) investment cost per MW. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "discount_rate",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "fom_cost",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0",
+          "description": "Fixed period operation and maintenance costs per MW, added to annuitized investment cost.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "active",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether to consider the component in optimisation or not",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "build_year",
+          "type": "int",
+          "unit": "year",
+          "default": "0",
+          "description": "Build year",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "lifetime",
+          "type": "float",
+          "unit": "years",
+          "default": "inf",
+          "description": "Lifetime",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "state_of_charge_initial",
+          "type": "float",
+          "unit": "MWh",
+          "default": "0",
+          "description": "State of charge before the snapshots in the optimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "state_of_charge_initial_per_period",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch: if True, the state of charge at the beginning of an investment period is set to `state_of_charge_initial`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "state_of_charge_set",
+          "type": "static or series",
+          "unit": "MWh",
+          "default": "NaN",
+          "description": "State of charge set points for snapshots in the optimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "cyclic_state_of_charge",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch: if True, then `state_of_charge_initial` is ignored and the initial state of charge is set to the final state of charge for the group of snapshots in the optimisation (`soc[-1] = soc[len(snapshots)-1]`).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "cyclic_state_of_charge_per_period",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch: if True, the cyclic constraints are applied to each investment period separately.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "max_hours",
+          "type": "float",
+          "unit": "hours",
+          "default": "1",
+          "description": "Maximum state of charge capacity in terms of hours at full output power capacity `p_nom`",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "efficiency_store",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Efficiency of storage on the way into the storage.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "efficiency_dispatch",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Efficiency of storage on the way out of the storage.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "standing_loss",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Losses per hour to state of charge.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "inflow",
+          "type": "static or series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Inflow to the state of charge (e.g. due to river inflow in hydro reservoir).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p",
+          "type": "series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Active power at bus (positive if net generation)",
+          "status": "Output"
+        },
+        {
+          "attribute": "p_dispatch",
+          "type": "series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Active power dispatch at bus",
+          "status": "Output"
+        },
+        {
+          "attribute": "p_store",
+          "type": "series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Active power charging at bus",
+          "status": "Output"
+        },
+        {
+          "attribute": "q",
+          "type": "series",
+          "unit": "MVar",
+          "default": "0",
+          "description": "Reactive power (positive if net generation)",
+          "status": "Output"
+        },
+        {
+          "attribute": "state_of_charge",
+          "type": "series",
+          "unit": "MWh",
+          "default": "NaN",
+          "description": "State of charge as calculated by the optimisation.",
+          "status": "Output"
+        },
+        {
+          "attribute": "spill",
+          "type": "series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Spillage for each snapshot (e.g. hydro-dam letting water flow over the spillway without generating electricity).",
+          "status": "Output"
+        },
+        {
+          "attribute": "p_nom_opt",
+          "type": "float",
+          "unit": "MW",
+          "default": "0",
+          "description": "Optimised nominal power.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_upper",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of upper p_nom limit",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_lower",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of lower p_nom limit",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_state_of_charge_set",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of fixed state of charge state_of_charge_set",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_energy_balance",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of storage consistency equations",
+          "status": "Output"
+        }
+      ]
+    },
+    "Store": {
+      "list_name": "stores",
+      "description": "Stores provide fundamental inter-temporal storage functionality not limited in charging or discharging power.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of bus to which store is attached.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Placeholder for store type. Not yet implemented.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "carrier",
+          "type": "string",
+          "unit": "n/a",
+          "default": "",
+          "description": "Carrier of the store.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_nom",
+          "type": "float",
+          "unit": "MWh",
+          "default": "0",
+          "description": "Nominal energy capacity (i.e. limit on `e`). Ignored if `e_nom_extendable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_nom_mod",
+          "type": "float",
+          "unit": "MWh",
+          "default": "0",
+          "description": "Nominal energy capacity of the store module. Introduces integer variables if set.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_nom_extendable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch to allow capacity `e_nom` to be extended in optimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_nom_min",
+          "type": "float",
+          "unit": "MWh",
+          "default": "0",
+          "description": "If `e_nom_extendable=True`, set the minimum value of `e_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_nom_max",
+          "type": "float",
+          "unit": "MWh",
+          "default": "inf",
+          "description": "If `e_nom_extendable=True`, set the maximum value of `e_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_nom_set",
+          "type": "float",
+          "unit": "MWh",
+          "default": "n/a",
+          "description": "If `e_nom_extendable=True`, set the value of `e_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_min_pu",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Minimal value of `e` relative to `e_nom` for the optimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_max_pu",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Maximal value of `e` relative to `e_nom` for the optimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_initial",
+          "type": "float",
+          "unit": "MWh",
+          "default": "0",
+          "description": "Energy before the snapshots in the optimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_initial_per_period",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch: if True, then at the beginning of each investment period `e` is set to `e_initial`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_cyclic",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch: if True, then `e_initial` is ignored and the initial energy is set to the final energy for the group of snapshots in the optimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_cyclic_per_period",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch: if True, then the cyclic constraints are applied to each investment period separately.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p_set",
+          "type": "static or series",
+          "unit": "MW",
+          "default": "n/a",
+          "description": "Active power set point (for optimisation and power flow)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "q_set",
+          "type": "static or series",
+          "unit": "MVar",
+          "default": "0",
+          "description": "Reactive power set point (for power flow only)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "e_set",
+          "type": "static or series",
+          "unit": "MWh",
+          "default": "NaN",
+          "description": "Fixed energy filling level set point (for optimisation only)",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "sign",
+          "type": "float",
+          "unit": "n/a",
+          "default": "1",
+          "description": "Sign denoting orientation of the energy variable (`e`).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0",
+          "description": "Marginal cost applied to both charging and discharging of 1 MWh.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost_quadratic",
+          "type": "static or series",
+          "unit": "currency/MWh",
+          "default": "0",
+          "description": "Quadratic marginal cost of applied to charging and discharging of 1 MWh.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "marginal_cost_storage",
+          "type": "static or series",
+          "unit": "currency/MWh/h",
+          "default": "0",
+          "description": "Marginal cost of energy storage of 1 MWh for one hour.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "capital_cost",
+          "type": "float",
+          "unit": "currency/MWh",
+          "default": "0",
+          "description": "Fixed period costs of extending `e_nom` by 1 MWh (e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "overnight_cost",
+          "type": "float",
+          "unit": "currency/MWh",
+          "default": "NaN",
+          "description": "Overnight (upfront) investment cost per MWh. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "discount_rate",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "fom_cost",
+          "type": "float",
+          "unit": "currency/MWh",
+          "default": "0",
+          "description": "Fixed period operation and maintenance costs per MWh, added to annuitized investment cost.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "standing_loss",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Losses per hour to energy level.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "active",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether to consider the component in optimisation or not",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "build_year",
+          "type": "int",
+          "unit": "year",
+          "default": "0",
+          "description": "Build year",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "lifetime",
+          "type": "float",
+          "unit": "years",
+          "default": "inf",
+          "description": "Lifetime",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "p",
+          "type": "series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Power at bus (positive if net supply)",
+          "status": "Output"
+        },
+        {
+          "attribute": "q",
+          "type": "series",
+          "unit": "MVar",
+          "default": "0",
+          "description": "Reactive power (positive if net supply)",
+          "status": "Output"
+        },
+        {
+          "attribute": "e",
+          "type": "series",
+          "unit": "MWh",
+          "default": "0",
+          "description": "Energy level of store as calculated by the optimisation.",
+          "status": "Output"
+        },
+        {
+          "attribute": "e_nom_opt",
+          "type": "float",
+          "unit": "MWh",
+          "default": "0",
+          "description": "Optimised nominal energy capacity outputed by optimisation.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_upper",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of upper `e_nom` limit",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_lower",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of lower `e_nom` limit",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_energy_balance",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "n/a",
+          "description": "Shadow price of storage consistency equations (i.e. water values)",
+          "status": "Output"
+        }
+      ]
+    },
+    "SubNetwork": {
+      "list_name": "sub_networks",
+      "description": "Subsets of buses and passive branches (i.e. lines and transformers) that are connected (i.e. synchronous areas).",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name assigned based on order of sub-network in list of sub-networks.",
+          "status": "Output"
+        },
+        {
+          "attribute": "carrier",
+          "type": "string",
+          "unit": "n/a",
+          "default": "AC",
+          "description": "Carrier determined from the buses in the sub-network.",
+          "status": "Output"
+        },
+        {
+          "attribute": "slack_bus",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of slack bus.",
+          "status": "Output"
+        }
+      ]
+    },
+    "Transformer": {
+      "list_name": "transformers",
+      "description": "2-winding transformer.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus0",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of origin bus (typically higher voltage) to which transformer is attached.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "bus1",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of destination bus (typically lower voltage) to which transformer is attached.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "type",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of 2-winding transformer standard type. If this is not an empty string \"\", the transformer type impedance parameters are taken from the standard type along with `num_parallel`. This will override any values set in `r`, `x`, `g`, `b`, `s_nom`, `tap_ratio`, `tap_side` and `phase_shift`. If the string is empty, values manually provided for `r`, `x`, etc. are taken.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "model",
+          "type": "string",
+          "unit": "n/a",
+          "default": "t",
+          "description": "Model used for admittance matrix; can be \"t\" or \"pi\"; defaults to \"t\" following physics and DIgSILENT PowerFactory",
+          "status": " Input (required)"
+        },
+        {
+          "attribute": "x",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Series reactance (per unit, using `s_nom` as base power and `v_nom` as base voltage); must be non-zero for AC branch in linear power flow. Series impedance $z = r + jx$ must be non-zero for the non-linear power flow. Ignored if type defined.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "r",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Series resistance (per unit, using `s_nom` as base power and `v_nom` as base voltage); must be non-zero for DC branch in linear power flow. Series impedance $z = r + jx$ must be non-zero for the non-linear power flow. Ignored if type defined.",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "g",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Shunt conductivity (per unit, using `s_nom` as base power and `v_nom` as base voltage). Ignored if type defined.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "b",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Shunt susceptance (per unit, using `s_nom` as base power and `v_nom` as base voltage). Ignored if type defined.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom",
+          "type": "float",
+          "unit": "MVA",
+          "default": "0",
+          "description": "Limit of apparent power which can pass through branch in either direction. Ignored if `s_nom_extendable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom_mod",
+          "type": "float",
+          "unit": "MVA",
+          "default": "0",
+          "description": "Modular unit size of transformer expansion of `s_nom`. Introduces integer variables.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom_extendable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Switch to allow capacity `s_nom` to be extended in optimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom_min",
+          "type": "float",
+          "unit": "MVA",
+          "default": "0",
+          "description": "If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom_max",
+          "type": "float",
+          "unit": "MVA",
+          "default": "inf",
+          "description": "If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_nom_set",
+          "type": "float",
+          "unit": "MVA",
+          "default": "n/a",
+          "description": "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "s_max_pu",
+          "type": "static or series",
+          "unit": "per unit",
+          "default": "1",
+          "description": "The maximum allowed absolute flow per unit of `s_nom` for the oprimisation.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "capital_cost",
+          "type": "float",
+          "unit": "currency/MVA",
+          "default": "0",
+          "description": "Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "overnight_cost",
+          "type": "float",
+          "unit": "currency/MVA",
+          "default": "NaN",
+          "description": "Overnight (upfront) investment cost per MVA. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "discount_rate",
+          "type": "float",
+          "unit": "per unit",
+          "default": "NaN",
+          "description": "Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation).",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "fom_cost",
+          "type": "float",
+          "unit": "currency/MVA",
+          "default": "0",
+          "description": "Fixed period operation and maintenance costs, added to annuitized investment cost.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "num_parallel",
+          "type": "float",
+          "unit": "n/a",
+          "default": "1",
+          "description": "When `type` is set, this is the number of parallel transformers (can also be fractional). If `type` is empty \"\" this value is ignored.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "tap_ratio",
+          "type": "float",
+          "unit": "per unit",
+          "default": "1",
+          "description": "Ratio of per unit voltages at each bus for tap changed. Ignored if type defined.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "tap_side",
+          "type": "int",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Defines if tap changer is modelled at the primary 0 side (usually high-voltage) or the secondary 1 side (usually low voltage) (must be 0 or 1, defaults to 0). Ignored if type defined.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "tap_position",
+          "type": "int",
+          "unit": "n/a",
+          "default": "0",
+          "description": "If the transformer has a `type`, the absolute tap position on the same scale as `tap_min`/`tap_neutral`/`tap_max`. The off-nominal voltage ratio is computed from the offset to `tap_neutral`, so the nominal ratio (`tap_ratio` = 1) is obtained when `tap_position == tap_neutral`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "phase_shift",
+          "type": "float",
+          "unit": "Degrees",
+          "default": "0",
+          "description": "Voltage phase angle shift. Ignored if type defined.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "active",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "True",
+          "description": "Whether to consider the component in optimisation or not",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "build_year",
+          "type": "int",
+          "unit": "year",
+          "default": "0",
+          "description": "Build year of transformer.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "lifetime",
+          "type": "float",
+          "unit": "years",
+          "default": "inf",
+          "description": "Lifetime of transformer.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "v_ang_min",
+          "type": "float",
+          "unit": "Degrees",
+          "default": "-inf",
+          "description": "Minimum voltage angle difference across the transformer.Placeholder attribute not currently used.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "v_ang_max",
+          "type": "float",
+          "unit": "Degrees",
+          "default": "inf",
+          "description": "Maximum voltage angle difference across the transformer.Placeholder attribute not currently used.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "sub_network",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Name of connected sub-network to which transformer belongs, as calculated by `n.determine_network_topology()`. Do not set by hand.",
+          "status": "Output"
+        },
+        {
+          "attribute": "p0",
+          "type": "series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Active power at `bus0` (positive if branch is withdrawing power from `bus0`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "q0",
+          "type": "series",
+          "unit": "MVar",
+          "default": "0",
+          "description": "Reactive power at `bus0` (positive if branch is withdrawing power from `bus0`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "p1",
+          "type": "series",
+          "unit": "MW",
+          "default": "0",
+          "description": "Active power at `bus1` (positive if branch is withdrawing power from `bus1`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "q1",
+          "type": "series",
+          "unit": "MVar",
+          "default": "0",
+          "description": "Reactive power at `bus1` (positive if branch is withdrawing power from `bus1`).",
+          "status": "Output"
+        },
+        {
+          "attribute": "x_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Per unit series reactance rescaled to a 1 MVA base power by `n.calculate_dependent_values()` from `x` via `x_pu = x / s_nom`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "r_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Per unit series resistance rescaled to a 1 MVA base power by `n.calculate_dependent_values()` from `r` via `r_pu = r / s_nom`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "g_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Per unit shunt conductivity rescaled to a 1 MVA base power by `n.calculate_dependent_values()` from `g` via `g_pu = g * s_nom`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "b_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Per unit shunt susceptance rescaled to a 1 MVA base power by `n.calculate_dependent_values()` from `b` via `b_pu = b * s_nom`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "x_pu_eff",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Effective per unit series reactance for linear power flow, calculated by `n.calculate_dependent_values()` from `x_pu` and `tap_ratio` via `x_pu_eff = x_pu * tap_ratio`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "r_pu_eff",
+          "type": "float",
+          "unit": "per unit",
+          "default": "0",
+          "description": "Effective per unit series resistance for linear power flow, calculated by `n.calculate_dependent_values()` from `r_pu` and `tap_ratio` via `r_pu_eff = r_pu * tap_ratio`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "s_nom_opt",
+          "type": "float",
+          "unit": "MVA",
+          "default": "0",
+          "description": "Optimised nominal capacity for apparent power.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_lower",
+          "type": "series",
+          "unit": "currency/MVA",
+          "default": "0",
+          "description": "Shadow price of lower `s_nom` limit. Always non-negative.",
+          "status": "Output"
+        },
+        {
+          "attribute": "mu_upper",
+          "type": "series",
+          "unit": "currency/MVA",
+          "default": "0",
+          "description": "Shadow price of upper `s_nom` limit. Always non-negative.",
+          "status": "Output"
+        }
+      ]
+    },
+    "TransformerType": {
+      "list_name": "transformer_types",
+      "description": "Standard 2-winding transformer types.",
+      "attributes": [
+        {
+          "attribute": "name",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "Unique name",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "f_nom",
+          "type": "float",
+          "unit": "Hz",
+          "default": "50.",
+          "description": "Nominal frequency",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "s_nom",
+          "type": "float",
+          "unit": "MVA",
+          "default": "0.",
+          "description": "Rated apparent power",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "v_nom_0",
+          "type": "float",
+          "unit": "kV",
+          "default": "0.",
+          "description": "Nominal voltage on high voltage side",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "v_nom_1",
+          "type": "float",
+          "unit": "kV",
+          "default": "0.",
+          "description": "Nominal voltage on low voltage side",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "vsc",
+          "type": "float",
+          "unit": "Percent",
+          "default": "0.",
+          "description": "Short circuit voltage",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "vscr",
+          "type": "float",
+          "unit": "Percent",
+          "default": "0.",
+          "description": "Real part of short circuit voltage",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "pfe",
+          "type": "float",
+          "unit": "kW",
+          "default": "0.",
+          "description": "No load (open circuit) iron losses",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "i0",
+          "type": "float",
+          "unit": "Percent",
+          "default": "0.",
+          "description": "No load (open circuit) current",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "phase_shift",
+          "type": "float",
+          "unit": "Degrees",
+          "default": "0.",
+          "description": "Phase shift angle",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "tap_side",
+          "type": "int",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Defines if tap changer is modelled at the primary 0 side (usually high-voltage) or the secondary 1 side (usually low voltage) (must be 0 or 1, defaults to 0)",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "tap_neutral",
+          "type": "int",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Rated tap position, i.e. position at which the winding ratio corresponds to the ratio of the rated voltages",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "tap_min",
+          "type": "int",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Minimum tap position",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "tap_max",
+          "type": "int",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Maximum tap position",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "tap_step",
+          "type": "float",
+          "unit": "Percent",
+          "default": "0.",
+          "description": "Tap step size in percentage of voltage change",
+          "status": "Input (required)"
+        },
+        {
+          "attribute": "references",
+          "type": "string",
+          "unit": "n/a",
+          "default": "n/a",
+          "description": "References for electrical parameters",
+          "status": "Input (optional)"
+        }
+      ]
+    }
+  },
+  "content_hash": "sha256:7b6b06d8bc228ae61fae81b952f3446b63c1ce4ffe09defed9657e058f2befb5"
+}

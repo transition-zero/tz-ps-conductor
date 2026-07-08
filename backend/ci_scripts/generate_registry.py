@@ -1,0 +1,145 @@
+"""Generate the PyPSA component registry artefact.
+
+Reads the pinned PyPSA version from the ``registry`` dependency-group in
+``pyproject.toml``, fetches the component definition CSVs from the PyPSA
+GitHub repository at the matching tag, and writes a content-hashed JSON
+registry into the package source tree.
+
+The ``registry`` dependency-group exists solely as the Dependabot-bumpable
+source of truth for the version -- PyPSA itself is never installed or
+imported by this script.
+
+Usage:
+    uv run ci_scripts/generate_registry.py          # (re)generate the artefact
+    uv run ci_scripts/generate_registry.py --check  # CI drift check, exits 1 on mismatch
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+import re
+import sys
+import tomllib
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+PYPROJECT = BACKEND_DIR / "pyproject.toml"
+OUTPUT = BACKEND_DIR / "src" / "tz_ps_composer" / "registry" / "pypsa.gen.json"
+RAW_BASE = "https://raw.githubusercontent.com/PyPSA/PyPSA"
+SCHEMA_VERSION = 1
+
+
+class RegistryError(RuntimeError):
+    """Raised when the registry cannot be generated."""
+
+
+def pinned_pypsa_version(pyproject: Path) -> str:
+    """Return the version from the ``registry`` dependency-group's pypsa pin."""
+    with pyproject.open("rb") as stream:
+        data = tomllib.load(stream)
+    requirements: list[str] = data.get("dependency-groups", {}).get("registry", [])
+    for requirement in requirements:
+        match = re.fullmatch(r"pypsa==(\d+(?:\.\d+)*)", requirement.strip())
+        if match:
+            return match.group(1)
+    raise RegistryError(
+        f"no `pypsa==X.Y.Z` pin found in the `registry` dependency-group of {pyproject}"
+    )
+
+
+def fetch_text(url: str) -> str:
+    """Fetch a URL and return its body as UTF-8 text."""
+    request = urllib.request.Request(url, headers={"User-Agent": "tz-ps-composer-registry"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            body: bytes = response.read()
+    except OSError as exc:
+        raise RegistryError(f"failed to fetch {url}: {exc}") from exc
+    return body.decode("utf-8")
+
+
+def read_csv_rows(text: str) -> list[dict[str, str]]:
+    """Parse CSV text into a list of row dicts, mapping missing cells to ''."""
+    reader = csv.DictReader(io.StringIO(text))
+    return [{key: (value or "") for key, value in row.items() if key is not None} for row in reader]
+
+
+def content_hash(registry: dict[str, Any]) -> str:
+    """Return the sha256 of the registry's canonical JSON, excluding the hash itself."""
+    payload = {key: value for key, value in registry.items() if key != "content_hash"}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def build_registry(version: str) -> dict[str, Any]:
+    """Fetch component definitions at the tag for `version` and assemble the registry."""
+    tag = f"v{version}"
+    index = read_csv_rows(fetch_text(f"{RAW_BASE}/{tag}/pypsa/data/components.csv"))
+    components: dict[str, dict[str, Any]] = {}
+    for row in sorted(index, key=lambda item: item["component"]):
+        list_name = row["list_name"]
+        attrs_url = f"{RAW_BASE}/{tag}/pypsa/data/component_attrs/{list_name}.csv"
+        components[row["component"]] = {
+            "list_name": list_name,
+            "description": row["description"],
+            "attributes": read_csv_rows(fetch_text(attrs_url)),
+        }
+    registry: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "source": {"repository": "PyPSA/PyPSA", "tag": tag, "pypsa_version": version},
+        "components": components,
+    }
+    registry["content_hash"] = content_hash(registry)
+    return registry
+
+
+def render(registry: dict[str, Any]) -> str:
+    """Serialise the registry deterministically."""
+    return json.dumps(registry, indent=2, sort_keys=False) + "\n"
+
+
+def check(generated: str, version: str) -> int:
+    """Compare the committed artefact against `generated`; return an exit code."""
+    current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
+    if current != generated:
+        print(f"{OUTPUT} is out of date for pypsa=={version}; run `make registry`.")
+        return 1
+    print(f"{OUTPUT} is up to date for pypsa=={version}.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Generate the PyPSA component registry.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="verify the committed artefact matches the pinned version, without writing",
+    )
+    args = parser.parse_args(argv)
+
+    version = pinned_pypsa_version(PYPROJECT)
+    registry = build_registry(version)
+    generated = render(registry)
+
+    if args.check:
+        return check(generated, version)
+
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text(generated, encoding="utf-8")
+    component_count = len(registry["components"])
+    print(f"wrote {OUTPUT} ({component_count} components, pypsa {version})")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except RegistryError as error:
+        print(f"error: {error}", file=sys.stderr)
+        sys.exit(2)

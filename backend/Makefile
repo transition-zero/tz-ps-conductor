@@ -1,4 +1,4 @@
-.PHONY: install lint test coverage maintainability
+.PHONY: install lint test coverage maintainability registry registry-check
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -19,3 +19,9 @@ coverage:
 
 maintainability:
 	uv run python ci_scripts/maintainability_report.py
+
+registry:
+	uv run python ci_scripts/generate_registry.py
+
+registry-check:
+	uv run python ci_scripts/generate_registry.py --check
