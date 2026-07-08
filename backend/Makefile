@@ -1,4 +1,4 @@
-.PHONY: install lint test coverage maintainability registry registry-check
+.PHONY: install lint test coverage maintainability registry registry-check openapi openapi-check
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -25,3 +25,9 @@ registry:
 
 registry-check:
 	uv run python ci_scripts/generate_registry.py --check
+
+openapi:
+	uv run --group codegen python ci_scripts/generate_openapi_components.py
+
+openapi-check:
+	uv run --group codegen python ci_scripts/generate_openapi_components.py --check
