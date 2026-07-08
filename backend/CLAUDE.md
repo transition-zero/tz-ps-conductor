@@ -12,7 +12,7 @@ backend/
   src/
     tz_ps_composer/       # the application package (import as `tz_ps_composer`)
   tests/                  # pytest suite; shared fixtures live in tests/conftest.py
-  scripts/                # dev/CI scripts (e.g. maintainability_report.py)
+  ci_scripts/             # dev/CI scripts (e.g. maintainability_report.py)
 ```
 
 This is a **src layout**: the package lives under `src/`, so tests run against the

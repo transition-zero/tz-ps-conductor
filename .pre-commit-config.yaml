@@ -25,7 +25,7 @@ repos:
     hooks:
       - id: check-action-pins
         name: github actions pinned to SHA
-        entry: scripts/check_action_pins.sh
+        entry: ci_scripts/check_action_pins.sh
         language: script
         files: ^\.github/workflows/.*\.ya?ml$
         pass_filenames: false
@@ -38,7 +38,7 @@ repos:
     hooks:
       - id: trufflehog
         name: trufflehog (secret scan)
-        entry: scripts/trufflehog.sh
+        entry: ci_scripts/trufflehog.sh
         language: script
         pass_filenames: true
         require_serial: true
@@ -50,14 +50,14 @@ repos:
     hooks:
       - id: backend-ruff-check
         name: backend ruff check
-        entry: bash -c 'cd backend && exec uv run ruff check --fix --force-exclude src tests scripts'
+        entry: bash -c 'cd backend && exec uv run ruff check --fix --force-exclude src tests ci_scripts'
         language: system
         files: ^backend/.*\.py$
         pass_filenames: false
 
       - id: backend-ruff-format
         name: backend ruff format
-        entry: bash -c 'cd backend && exec uv run ruff format --force-exclude src tests scripts'
+        entry: bash -c 'cd backend && exec uv run ruff format --force-exclude src tests ci_scripts'
         language: system
         files: ^backend/.*\.py$
         pass_filenames: false

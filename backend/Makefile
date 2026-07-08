@@ -18,4 +18,4 @@ coverage:
 	uv run pytest --cov
 
 maintainability:
-	uv run python scripts/maintainability_report.py
+	uv run python ci_scripts/maintainability_report.py

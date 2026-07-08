@@ -22,4 +22,4 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Check actions are pinned to a commit SHA
-        run: scripts/check_action_pins.sh
+        run: ci_scripts/check_action_pins.sh
