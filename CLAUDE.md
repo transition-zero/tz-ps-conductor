@@ -41,6 +41,27 @@ are scoped with `files: ^backend/…` and `cd` into their subproject so `uv run`
 resolves the right project. `make -C backend lint` points pre-commit at this root
 config via `--config`.
 
+## Secrets
+
+- **Never commit real credentials.** Secret scanning runs at two layers: a local
+  pre-commit hook (TruffleHog, blocks before the commit is created) and a CI check
+  on PRs and pushes to `main`. Both run in **strict mode**
+  (`--results=verified,unknown,unverified`) — any detected secret-shaped string is
+  flagged, verified or not.
+- Config: local wrapper `scripts/trufflehog.sh`, CI `.github/workflows/secret-scan.yml`,
+  shared path exclusions `.trufflehogignore` (repo root).
+- If a scan flags a genuine **non-secret**, suppress it in a reviewable way:
+  - one line → append a `trufflehog:ignore` comment (in the language's comment
+    syntax) to that line;
+  - a whole path → add a repo-relative regex to `.trufflehogignore`.
+
+  Prefer the inline comment; keep exclusions narrow so the scanner stays useful.
+- If a scan flags a **real** credential, treat it as compromised: rotate/revoke it
+  (it has already reached GitHub if pushed), then remove it — deleting the line is
+  not enough once it is in history.
+- Local-hook escape hatch (use sparingly, e.g. an offline commit):
+  `SKIP=trufflehog git commit` or `git commit --no-verify`.
+
 ## Conventions
 
 - Keep cross-cutting changes (shared `.gitignore`, root CI, repo docs) at the root;

@@ -19,6 +19,19 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=2000]
 
+  # --- Secret scanning (repo-wide) ----------------------------------------
+  # Runs locally BEFORE the commit is created, so a detected secret never
+  # enters git history and thus never reaches GitHub. The wrapper installs the
+  # TruffleHog binary into a user cache on first use. CI re-scans as a backstop.
+  - repo: local
+    hooks:
+      - id: trufflehog
+        name: trufflehog (secret scan)
+        entry: scripts/trufflehog.sh
+        language: script
+        pass_filenames: true
+        require_serial: true
+
   # --- Backend (Python) ---------------------------------------------------
   # pre-commit runs from the repo root; each hook cd's into backend/ so that
   # `uv run` resolves the backend project and the paths are relative to it.

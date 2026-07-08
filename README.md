@@ -4,10 +4,10 @@
 
 A data warehouse and orchestration platform for energy-modelling. It allows creating and editing
 networks as well as running the model optimisation and analysing the results. Networks and results
-are pesisted in either a database or object/file store.
+are persisted in either a database or object/file store.
 
-It is designed to have a modular architecture allowing it run on a single laptop with no external
-dependencies through to be in configured to use cloud-based databases and object storage with various
+It is designed with a modular architecture, allowing it to run on a single laptop with no external
+dependencies, through to being configured to use cloud-based databases and object storage with various
 options for executing models.
 
 ## Goals
@@ -25,3 +25,33 @@ options for executing models.
   work on Windows, ARM Mac and Linux easily.
 - **Python native.** All backend code will be developed in Python.
 - Has both a CLI (via Python) and UI (React-based front-end).
+
+## Secret scanning
+
+Secrets are scanned in two places, both using
+[TruffleHog](https://github.com/trufflesecurity/trufflehog) in strict mode (any
+detected secret-shaped string is flagged, whether or not it can be verified):
+
+- a **local pre-commit hook** that blocks a secret before it is ever committed
+  (installed by `make -C backend install`; the TruffleHog binary is fetched on
+  first use), and
+- a **CI check** on every PR and push to `main`.
+
+If a scan flags something that is genuinely **not** a secret, suppress it in a
+way a reviewer can see:
+
+- **Single line** — add a `trufflehog:ignore` comment on that line:
+
+  ```py
+  EXAMPLE_TOKEN = "AKIA...not-a-real-key..."  # trufflehog:ignore
+  ```
+
+- **A whole file or directory** (test fixtures, sample data) — add a
+  repo-relative regex to [`.trufflehogignore`](.trufflehogignore) at the repo root.
+
+If the flagged value is a **real** credential, do **not** suppress it: rotate or
+revoke it immediately (if pushed, it has already reached GitHub), then remove it
+from the code — deleting the line is not enough once it is in history.
+
+To bypass the local hook for a single commit (use sparingly, e.g. an offline
+commit): `SKIP=trufflehog git commit ...`.
