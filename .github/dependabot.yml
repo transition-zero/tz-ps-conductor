@@ -1,0 +1,33 @@
+version: 2
+updates:
+  # GitHub Actions used across all workflows in .github/workflows.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # Backend Python dependencies (uv reads pyproject.toml + uv.lock).
+  - package-ecosystem: "uv"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      # Group dev tooling into a single PR to cut review noise.
+      dev-dependencies:
+        dependency-type: "development"
+      # Group non-major production updates together.
+      production-minor-patch:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]
+
+  # Frontend npm dependencies — enable once frontend/package.json exists.
+  # - package-ecosystem: "npm"
+  #   directory: "/frontend"
+  #   schedule:
+  #     interval: "weekly"
+  #   open-pull-requests-limit: 5

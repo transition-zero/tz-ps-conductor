@@ -1,0 +1,46 @@
+# Repo-root pre-commit config. pre-commit installs a single git hook and runs it
+# from the repository root, so this MUST live at the root (not in backend/).
+# Run `make -C backend install` (or `uv run --project backend pre-commit install`)
+# once after cloning to wire the hook.
+#
+# Language-specific hooks are scoped per subproject: they only trigger on files
+# under that subproject (`files:`) and cd into it so `uv run` finds the right
+# project. Frontend hooks can be added the same way once it has tooling.
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=2000]
+
+  # --- Backend (Python) ---------------------------------------------------
+  # pre-commit runs from the repo root; each hook cd's into backend/ so that
+  # `uv run` resolves the backend project and the paths are relative to it.
+  - repo: local
+    hooks:
+      - id: backend-ruff-check
+        name: backend ruff check
+        entry: bash -c 'cd backend && exec uv run ruff check --fix --force-exclude src tests scripts'
+        language: system
+        files: ^backend/.*\.py$
+        pass_filenames: false
+
+      - id: backend-ruff-format
+        name: backend ruff format
+        entry: bash -c 'cd backend && exec uv run ruff format --force-exclude src tests scripts'
+        language: system
+        files: ^backend/.*\.py$
+        pass_filenames: false
+
+      - id: backend-mypy
+        name: backend mypy (strict)
+        entry: bash -c 'cd backend && exec uv run mypy src tests'
+        language: system
+        files: ^backend/.*\.py$
+        pass_filenames: false

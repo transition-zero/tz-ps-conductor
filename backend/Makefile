@@ -1,0 +1,21 @@
+.PHONY: install lint test coverage maintainability
+
+# The pre-commit config lives at the repo root (one git hook per repo), so
+# point pre-commit at it explicitly since we run from backend/.
+PRE_COMMIT_CONFIG = ../.pre-commit-config.yaml
+
+install:
+	uv sync
+	uv run pre-commit install --config $(PRE_COMMIT_CONFIG)
+
+lint:
+	uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
+
+test:
+	uv run pytest
+
+coverage:
+	uv run pytest --cov
+
+maintainability:
+	uv run python scripts/maintainability_report.py
