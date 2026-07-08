@@ -26,6 +26,49 @@ options for executing models.
 - **Python native.** All backend code will be developed in Python.
 - Has both a CLI (via Python) and UI (React-based front-end).
 
+## Local development
+
+This is a monorepo: a Python `backend/` and a (forthcoming) `frontend/`. Cross-cutting
+config (CI, pre-commit, this README) lives at the repo root; stack-specific tooling
+lives in each subproject.
+
+### Prerequisites
+
+- [uv](https://docs.astral.sh/uv/) — manages the backend's Python version, virtual
+  environment, and dependencies. Install it via uv's
+  [installation instructions](https://docs.astral.sh/uv/getting-started/installation/).
+- Git.
+
+### Getting started
+
+```bash
+git clone https://github.com/transition-zero/tz-ps-composer.git
+cd tz-ps-composer
+
+# Backend: install dependencies and wire the git pre-commit hook.
+make -C backend install
+```
+
+`make -C backend install` runs `uv sync` (creating `backend/.venv/` with the backend
+and its dev tools) and installs the repo-wide pre-commit hook — ruff, mypy, secret
+scanning, and the GitHub Actions pin check. The hook then runs on every commit; the
+first commit also fetches the TruffleHog binary (see [Secret scanning](#secret-scanning)).
+
+Common backend tasks are exposed as make targets — run them from `backend/` or with
+`make -C backend <target>`:
+
+| Command | Description |
+| --- | --- |
+| `make -C backend lint` | Run all pre-commit hooks over the repo. |
+| `make -C backend test` | Run the test suite with pytest. |
+| `make -C backend coverage` | Run the tests with coverage reporting. |
+| `make -C backend maintainability` | Score each source file's maintainability index. |
+
+See [`backend/README.md`](backend/README.md) for the full backend layout and details.
+
+**Frontend** — tooling is not set up yet; setup instructions will be added when the
+frontend stack lands.
+
 ## Secret scanning
 
 Secrets are scanned in two places, both using
