@@ -10,13 +10,21 @@ Projects the registry artefact (``pypsa.gen.json``, produced by
     one input field. Components with none (e.g. SubNetwork -- wholly derived
     by PyPSA, every attribute is Output) are omitted entirely.
 
+The registry is a verbatim snapshot of upstream (typos and all); all
+interpretation happens here, at the projection boundary. Each registry row
+is parsed into a typed :class:`Attribute` whose constructor normalises
+whitespace and validates the ``type``/``status`` vocabulary -- an unknown
+token raises rather than silently mis-projecting, so a future PyPSA bump
+that introduces new vocabulary fails loudly in CI.
+
 Encoding rules applied mechanically:
 
   - only registry attributes whose status is Input are projected
-  - float and static-or-series fields with a non-finite registry default are
-    ``$ref``s to the shared ``ExtendedFloat`` schema (number | the string
-    encodings "Infinity" / "-Infinity" / "NaN"), with per-field default and
-    description as ``$ref`` siblings (OpenAPI 3.1 semantics)
+  - numeric fields (float / static / static-or-series) with a non-finite
+    registry default are ``$ref``s to the shared ``ExtendedFloat`` schema
+    (number | the string encodings "Infinity" / "-Infinity" / "NaN"), with
+    per-field default and description as ``$ref`` siblings (OpenAPI 3.1
+    semantics)
   - registry defaults (raw PyPSA strings) are interpreted: "n/a"/""/"None"
     mean unset; "inf"/"-inf"/"nan" map to the string encodings above;
     "True"/"False" to booleans; numeric text to numbers
@@ -37,6 +45,8 @@ import argparse
 import hashlib
 import json
 import sys
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 
@@ -77,6 +87,75 @@ HEADER = """\
 """
 
 
+class FieldType(StrEnum):
+    """The registry's ``type`` vocabulary. Exhaustive: an unknown token raises."""
+
+    FLOAT = "float"
+    INT = "int"
+    BOOLEAN = "boolean"
+    STRING = "string"
+    STATIC = "static"
+    STATIC_OR_SERIES = "static or series"
+    SERIES = "series"
+    GEOMETRY = "geometry"
+
+
+class Status(StrEnum):
+    """The registry's ``status`` vocabulary. Exhaustive: an unknown token raises."""
+
+    INPUT_REQUIRED = "Input (required)"
+    INPUT_OPTIONAL = "Input (optional)"
+    OUTPUT = "Output"
+
+
+@dataclass(frozen=True)
+class Attribute:
+    """One registry attribute row, normalised and vocabulary-checked."""
+
+    name: str
+    type: FieldType
+    unit: str
+    default: str
+    description: str
+    status: Status
+
+    @classmethod
+    def from_row(cls, row: dict[str, str]) -> Attribute:
+        """Parse a raw registry row; whitespace is normalised, vocabulary enforced.
+
+        The ``.strip()`` calls absorb upstream data typos (PyPSA 1.2.4's
+        transformers.csv has ``' Input (required)'`` on ``model``); an
+        unrecognised type or status raises ``ValueError``.
+        """
+        return cls(
+            name=row["attribute"].strip(),
+            type=FieldType(row["type"].strip()),
+            unit=row["unit"],
+            default=row["default"],
+            description=row["description"],
+            status=Status(row["status"].strip()),
+        )
+
+    @property
+    def is_input(self) -> bool:
+        """Whether this attribute is writable (projected into Input schemas)."""
+        return self.status is not Status.OUTPUT
+
+
+def parse_attributes(stem: str, component: dict[str, Any]) -> list[Attribute]:
+    """Parse one component's registry rows, with component/field error context."""
+    attributes: list[Attribute] = []
+    for row in component["attributes"]:
+        try:
+            attributes.append(Attribute.from_row(row))
+        except ValueError as error:
+            raise ValueError(
+                f"{stem}.{row.get('attribute', '?')}: unrecognised registry vocabulary "
+                f"({error}); extend FieldType/Status if PyPSA has added a token."
+            ) from error
+    return attributes
+
+
 def interpret_default(raw: str) -> object:
     """Interpret a raw registry default value; returns _UNSET when none applies."""
     text = raw.strip()
@@ -101,40 +180,51 @@ def interpret_default(raw: str) -> object:
         return text
 
 
-def _base_schema(ftype: str, default: object) -> dict[str, Any]:
-    """Return the type skeleton for one registry field type."""
-    if ftype in {"float", "static or series"}:
-        if default in NON_FINITE:
-            return {"$ref": "#/ExtendedFloat"}
-        return {"type": "number"}
-    if ftype == "int":
-        return {"type": "integer"}
-    if ftype == "boolean":
-        return {"type": "boolean"}
-    return {"type": "string"}
+def _base_schema(ftype: FieldType, default: object) -> dict[str, Any]:
+    """Return the type skeleton for one registry field type.
+
+    The match is exhaustive over :class:`FieldType` with no catch-all: a new
+    registry type token fails at :meth:`Attribute.from_row`, and an
+    unprojected member fails here -- never a silent ``string`` fallback.
+    """
+    match ftype:
+        case FieldType.FLOAT | FieldType.STATIC | FieldType.STATIC_OR_SERIES:
+            if default in NON_FINITE:
+                return {"$ref": "#/ExtendedFloat"}
+            return {"type": "number"}
+        case FieldType.INT:
+            return {"type": "integer"}
+        case FieldType.BOOLEAN:
+            return {"type": "boolean"}
+        case FieldType.STRING | FieldType.GEOMETRY:
+            return {"type": "string"}
+        case FieldType.SERIES:
+            raise ValueError(
+                "series-typed attributes are Output-only in the registry and are "
+                "never projected; an Input series field needs an explicit decision here."
+            )
 
 
-def _description(attr: dict[str, str], ftype: str) -> str:
+def _description(attr: Attribute) -> str:
     """Compose the property description from description, unit, and type notes."""
-    desc = attr["description"].strip()
-    unit = attr["unit"].strip()
+    desc = attr.description.strip()
+    unit = attr.unit.strip()
     if unit and unit != "n/a":
         desc = f"{desc} [{unit}]" if desc else f"[{unit}]"
-    if ftype == "static or series":
+    if attr.type is FieldType.STATIC_OR_SERIES:
         desc += " Static scalar here; per-snapshot series via the profile endpoints."
-    if ftype == "geometry":
+    if attr.type is FieldType.GEOMETRY:
         desc += " WKT geometry string."
     return desc.strip()
 
 
-def prop_schema(attr: dict[str, str]) -> dict[str, Any]:
-    """Project one registry attribute row onto an OpenAPI property schema."""
-    ftype = attr["type"]
-    default = interpret_default(attr["default"])
-    schema = _base_schema(ftype, default)
+def prop_schema(attr: Attribute) -> dict[str, Any]:
+    """Project one registry attribute onto an OpenAPI property schema."""
+    default = interpret_default(attr.default)
+    schema = _base_schema(attr.type, default)
     if default is not _UNSET and default != "":
         schema["default"] = default
-    description = _description(attr, ftype)
+    description = _description(attr)
     if description:
         schema["description"] = description
     return schema
@@ -153,27 +243,29 @@ def _discriminator(list_name: str) -> dict[str, str]:
     }
 
 
-def component_properties(component: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    """Return (properties, required) for one registry component's input fields."""
+def component_properties(
+    list_name: str, attributes: list[Attribute]
+) -> tuple[dict[str, Any], list[str]]:
+    """Return (properties, required) for one component's input fields."""
     properties: dict[str, Any] = {}
     required: list[str] = []
-    for attr in component["attributes"]:
-        if not attr["status"].startswith("Input"):
+    for attr in attributes:
+        if not attr.is_input:
             continue
-        properties[attr["attribute"]] = prop_schema(attr)
-        if attr["attribute"] == "name":  # discriminator sits right after name
-            properties["component_type"] = _discriminator(component["list_name"])
-        if attr["status"] == "Input (required)":
-            required.append(attr["attribute"])
+        properties[attr.name] = prop_schema(attr)
+        if attr.name == "name":  # discriminator sits right after name
+            properties["component_type"] = _discriminator(list_name)
+        if attr.status is Status.INPUT_REQUIRED:
+            required.append(attr.name)
     if "component_type" not in properties:
-        properties["component_type"] = _discriminator(component["list_name"])
+        properties["component_type"] = _discriminator(list_name)
     required.insert(required.index("name") + 1 if "name" in required else 0, "component_type")
     return properties, required
 
 
-def component_schemas(stem: str, component: dict[str, Any]) -> dict[str, Any]:
+def component_schemas(stem: str, list_name: str, attributes: list[Attribute]) -> dict[str, Any]:
     """Build the Input and Update schemas for one component type."""
-    properties, required = component_properties(component)
+    properties, required = component_properties(list_name, attributes)
     return {
         f"{stem}Input": {
             "type": "object",
@@ -242,20 +334,16 @@ def content_hash(spec: dict[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _has_input_fields(component: dict[str, Any]) -> bool:
-    """A component with no input fields is wholly derived and gets no schemas."""
-    return any(attr["status"].startswith("Input") for attr in component["attributes"])
-
-
 def build(registry: dict[str, Any]) -> dict[str, Any]:
     """Project the registry onto the OpenAPI schema mapping."""
     spec: dict[str, Any] = {"ExtendedFloat": EXTENDED_FLOAT}
     list_names: dict[str, str] = {}
     for stem, component in registry["components"].items():
-        if not _has_input_fields(component):
-            continue
+        attributes = parse_attributes(stem, component)
+        if not any(attr.is_input for attr in attributes):
+            continue  # wholly derived (e.g. SubNetwork) -- no schemas
         list_names[stem] = component["list_name"]
-        spec.update(component_schemas(stem, component))
+        spec.update(component_schemas(stem, component["list_name"], attributes))
     spec.update(generic_schemas(list_names))
     spec["x-content-hash"] = content_hash(spec)
     return spec

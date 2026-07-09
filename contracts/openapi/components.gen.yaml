@@ -199,7 +199,7 @@ GeneratorInput:
       description: Active power set point (for optimisation and power flow) [MW] Static scalar
         here; per-snapshot series via the profile endpoints.
     p_init:
-      type: string
+      type: number
       description: Active power used as a starting point for limiting the ramp in the very
         first snapshot (for optimisation) [MW]
     e_sum_min:
@@ -687,7 +687,7 @@ LinkInput:
       description: The dispatch set point for `p0` of the link (for optimisation and power
         flow). [MW] Static scalar here; per-snapshot series via the profile endpoints.
     p_init:
-      type: string
+      type: number
       description: Active power used as a starting point for limiting the ramp in the very
         first snapshot (for optimisation) [MW]
     p_min_pu:
@@ -963,7 +963,7 @@ ProcessInput:
       description: The dispatch set point for `p0` of the process (for optimisation and power
         flow). [MW] Static scalar here; per-snapshot series via the profile endpoints.
     p_init:
-      type: string
+      type: number
       description: Active power used as a starting point for limiting the ramp in the very
         first snapshot (for optimisation) [MW]
     p_min_pu:
@@ -1555,6 +1555,7 @@ TransformerInput:
   - component_type
   - bus0
   - bus1
+  - model
   - x
   - r
   properties: &id014
@@ -1579,6 +1580,11 @@ TransformerInput:
         with `num_parallel`. This will override any values set in `r`, `x`, `g`, `b`, `s_nom`,
         `tap_ratio`, `tap_side` and `phase_shift`. If the string is empty, values manually
         provided for `r`, `x`, etc. are taken.
+    model:
+      type: string
+      default: t
+      description: Model used for admittance matrix; can be "t" or "pi"; defaults to "t" following
+        physics and DIgSILENT PowerFactory
     x:
       type: number
       default: 0
@@ -1899,4 +1905,4 @@ ComponentUpdate:
       stores: '#/StoreUpdate'
       transformers: '#/TransformerUpdate'
       transformer_types: '#/TransformerTypeUpdate'
-x-content-hash: sha256:ce224e279186464ecbf627d4b564e8604a969bfba2b8a1959271a8b2bf448f26
+x-content-hash: sha256:e6fea9996464deca81a5c8352a9527be6a21bd18d4514bc5c0f15cb53a1b1a53
