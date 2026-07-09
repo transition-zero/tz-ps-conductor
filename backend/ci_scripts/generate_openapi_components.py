@@ -147,12 +147,22 @@ def parse_attributes(stem: str, component: dict[str, Any]) -> list[Attribute]:
     attributes: list[Attribute] = []
     for row in component["attributes"]:
         try:
-            attributes.append(Attribute.from_row(row))
+            attribute = Attribute.from_row(row)
+        except KeyError as error:
+            raise ValueError(
+                f"{stem}.{row.get('attribute', '?')}: registry row is missing column {error}."
+            ) from error
         except ValueError as error:
             raise ValueError(
                 f"{stem}.{row.get('attribute', '?')}: unrecognised registry vocabulary "
                 f"({error}); extend FieldType/Status if PyPSA has added a token."
             ) from error
+        if attribute.is_input and attribute.type is FieldType.SERIES:
+            raise ValueError(
+                f"{stem}.{attribute.name}: series-typed Input attribute -- these are "
+                "never projected; an Input series field needs an explicit decision."
+            )
+        attributes.append(attribute)
     return attributes
 
 
@@ -342,8 +352,14 @@ def build(registry: dict[str, Any]) -> dict[str, Any]:
         attributes = parse_attributes(stem, component)
         if not any(attr.is_input for attr in attributes):
             continue  # wholly derived (e.g. SubNetwork) -- no schemas
-        list_names[stem] = component["list_name"]
-        spec.update(component_schemas(stem, component["list_name"], attributes))
+        list_name: str = component["list_name"]
+        if list_name in list_names.values():
+            raise ValueError(
+                f"{stem}: duplicate list_name {list_name!r} in registry -- would corrupt "
+                "the ComponentTypeName enum and discriminator mapping."
+            )
+        list_names[stem] = list_name
+        spec.update(component_schemas(stem, list_name, attributes))
     spec.update(generic_schemas(list_names))
     spec["x-content-hash"] = content_hash(spec)
     return spec
