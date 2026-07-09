@@ -43,7 +43,13 @@ from radon.visitors import Function
 W_FUNCTION: float = 0.7
 W_FILE: float = 0.3
 
-_SOURCE_ROOT = Path("src/tz_ps_composer")
+# First-party Python held to the grade-A bar: the shipped package plus the codegen
+# and CI tooling in ci_scripts/. Test files are intentionally excluded — an MI gate
+# on parametrised test tables fights their natural shape rather than improving them.
+_SOURCE_ROOTS: tuple[Path, ...] = (
+    Path("src/tz_ps_composer"),
+    Path("ci_scripts"),
+)
 
 # Letter grade to shields.io color (MI has only three grades).
 _GRADE_COLORS: dict[str, str] = {
@@ -236,18 +242,18 @@ def _render_failure(reason: str, detail: str) -> str:
 
 def main() -> int:
     report_path = Path("maintainability_report.md")
+    roots = ", ".join(str(root) for root in _SOURCE_ROOTS)
     try:
-        files = [_score_file(path) for path in sorted(_SOURCE_ROOT.rglob("*.py"))]
+        paths = sorted(path for root in _SOURCE_ROOTS for path in root.rglob("*.py"))
+        files = [_score_file(path) for path in paths]
     except Exception as exc:  # noqa: BLE001 - report any failure to the PR comment, then fail CI
         report_path.write_text(_render_failure(str(exc), traceback.format_exc()), encoding="utf-8")
         print(f"Maintainability report failed: {exc}", file=sys.stderr)
         return 1
 
     if not files:
-        report_path.write_text(
-            _render_failure(f"no .py files under {_SOURCE_ROOT}", ""), encoding="utf-8"
-        )
-        print(f"No source files found under {_SOURCE_ROOT}", file=sys.stderr)
+        report_path.write_text(_render_failure(f"no .py files under {roots}", ""), encoding="utf-8")
+        print(f"No source files found under {roots}", file=sys.stderr)
         return 1
 
     report = _render(files)
