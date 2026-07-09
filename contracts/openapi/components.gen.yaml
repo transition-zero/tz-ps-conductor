@@ -1,0 +1,1908 @@
+# =========================================================================
+# GENERATED FILE -- DO NOT EDIT.
+#
+# Per-component-type OpenAPI schemas projected from the PyPSA component
+# registry (pypsa.gen.json) by ci_scripts/generate_openapi_components.py.
+#
+# Registry source: PyPSA/PyPSA v1.2.4 (sha256:7b6b06d8bc228ae61fae81b952f3446b63c1ce4ffe09defed9657e058f2befb5)
+#
+# Regenerate with `make openapi`; CI runs `make openapi-check` and fails
+# on drift. The x-content-hash key fingerprints the schema payload.
+# =========================================================================
+ExtendedFloat:
+  description: A numeric field that can also carry an unbounded or unset sentinel. A plain
+    JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express
+    an unbounded upper/lower limit, and "NaN" expresses "unset" (PyPSA's own NaN-means-unset
+    convention for these fields) -- null is reserved for genuinely absent fields elsewhere
+    in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
+  oneOf:
+  - type: number
+  - type: string
+    enum:
+    - Infinity
+    - -Infinity
+    - NaN
+BusInput:
+  type: object
+  description: Bus write schema (input fields only). Exact validation is performed at runtime
+    against the registry.
+  required:
+  - name
+  - component_type
+  properties: &id001
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: buses
+      description: Component-type discriminator; always `buses`.
+    v_nom:
+      type: number
+      default: 1
+      description: Nominal voltage [kV]
+    type:
+      type: string
+      description: Placeholder for bus type. Not implemented.
+    x:
+      type: number
+      default: 0
+      description: Longitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`.
+    y:
+      type: number
+      default: 0
+      description: Latitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`.
+    carrier:
+      type: string
+      default: AC
+      description: Carrier, such as "AC", "DC", "heat" or "gas".
+    unit:
+      type: string
+      description: Unit of the bus' carrier if the implicitly assumed unit ("MW") is inappropriate
+        (e.g. "t/h"). Only descriptive. Does not influence any PyPSA functions.
+    location:
+      type: string
+      description: Location of the bus. Does not influence the optimisation model but can
+        be used for aggregation with `n.statistics`.
+    v_mag_pu_set:
+      type: number
+      default: 1
+      description: Voltage magnitude set point, per unit of `v_nom`. [per unit] Static scalar
+        here; per-snapshot series via the profile endpoints.
+    v_mag_pu_min:
+      type: number
+      default: 0
+      description: Minimum desired voltage, per unit of `v_nom`. Placeholder attribute not
+        currently used by any functions. [per unit]
+    v_mag_pu_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Maximum desired voltage, per unit of `v_nom`.  Placeholder attribute not
+        currently used by any functions. [per unit]
+BusUpdate:
+  type: object
+  description: Bus partial-update schema -- BusInput without required-field constraints, for
+    JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+  properties: *id001
+CarrierInput:
+  type: object
+  description: Carrier write schema (input fields only). Exact validation is performed at
+    runtime against the registry.
+  required:
+  - name
+  - component_type
+  properties: &id002
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: carriers
+      description: Component-type discriminator; always `carriers`.
+    co2_emissions:
+      type: number
+      default: 0
+      description: Emissions in tCO~2~ per MWh of primary energy (e.g. methane has 0.2 tCO~2~/MWh~thermal~).
+        [tonnes/MWh]
+    color:
+      type: string
+      description: Color for plotting (e.g. `matplotlib` [named colors](https://matplotlib.org/stable/gallery/color/named_colors.html)
+        or hexadecimal color codes like "#AB9812")
+    nice_name:
+      type: string
+      description: Descriptive name for statistics and visualisations (e.g. "Natural Gas"
+        for carrier `gas`)
+    max_growth:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Maximum new installed capacity per investment period [MW]
+    max_relative_growth:
+      type: number
+      default: 0
+      description: Maximum capacity ratio for new installed capacity per investment period
+        [nan]
+CarrierUpdate:
+  type: object
+  description: Carrier partial-update schema -- CarrierInput without required-field constraints,
+    for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
+    it).
+  properties: *id002
+GeneratorInput:
+  type: object
+  description: Generator write schema (input fields only). Exact validation is performed at
+    runtime against the registry.
+  required:
+  - name
+  - component_type
+  - bus
+  properties: &id003
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: generators
+      description: Component-type discriminator; always `generators`.
+    bus:
+      type: string
+      description: Name of bus to which generator is attached
+    control:
+      type: string
+      default: PQ
+      description: P,Q,V control strategy for power flow, must be "PQ", "PV" or "Slack". Only
+        relevant for "AC" and "DC" buses.
+    type:
+      type: string
+      description: Placeholder for generator type. Not implemented.
+    p_nom:
+      type: number
+      default: 0
+      description: Nominal power for limits  on `p` in optimization. Ignored if `p_nom_extendable=True`.
+        [MW]
+    p_nom_mod:
+      type: number
+      default: 0
+      description: Nominal power of the generator module (e.g. fixed unit size of a nuclear
+        power plant). Introduces integer variables if set. [MW]
+    p_nom_extendable:
+      type: boolean
+      default: false
+      description: Switch to allow capacity `p_nom` to be extended in optimization.
+    p_nom_min:
+      type: number
+      default: 0
+      description: If `p_nom` is extendable in optimization, set its minimum value. [MW]
+    p_nom_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: If `p_nom` is extendable in optimization, set its maximum value (e.g. limited
+        by technical potential). [MW]
+    p_nom_set:
+      type: number
+      description: If `p_nom` is extendable in optimization, set its value. [MW]
+    p_min_pu:
+      type: number
+      default: 0.0
+      description: The minimum output for each snapshot per unit of `p_nom` for the optimization
+        (e.g. a minimal dispatch level for conventional power plants). Note that if `committable=False`
+        and `p_min_pu>0`, this represents a must-run condition. [per unit] Static scalar here;
+        per-snapshot series via the profile endpoints.
+    p_max_pu:
+      type: number
+      default: 1
+      description: The maximum output for each snapshot per unit of `p_nom` for the optimization
+        (e.g. changing availability of renewable generators due to weather conditions or a
+        de-rating of conventional power plants). [per unit] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    p_set:
+      type: number
+      description: Active power set point (for optimisation and power flow) [MW] Static scalar
+        here; per-snapshot series via the profile endpoints.
+    p_init:
+      type: number
+      description: Active power used as a starting point for limiting the ramp in the very
+        first snapshot (for optimisation) [MW]
+    e_sum_min:
+      $ref: '#/ExtendedFloat'
+      default: -Infinity
+      description: The minimum total energy produced during a single optimization horizon.
+        [MWh]
+    e_sum_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: The maximum total energy produced during a single optimization horizon.
+        [MWh]
+    q_set:
+      type: number
+      default: 0.0
+      description: Reactive power set point (for power flow) [MVar] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    sign:
+      type: number
+      default: 1
+      description: Sign denoting the orientation of the dispatch variable (e.g. positive for
+        generation, negative for consumption).
+    carrier:
+      type: string
+      description: Prime mover energy carrier (e.g. coal, gas, wind, solar); required for
+        global constraints on primary energy in optimisation
+    marginal_cost:
+      type: number
+      default: 0.0
+      description: Marginal cost of production of 1 MWh. [currency/MWh] Static scalar here;
+        per-snapshot series via the profile endpoints.
+    marginal_cost_quadratic:
+      type: number
+      default: 0.0
+      description: Quadratic marginal cost of production of 1 MWh. [currency/MWh] Static scalar
+        here; per-snapshot series via the profile endpoints.
+    active:
+      type: boolean
+      default: true
+      description: Whether to consider the component in optimization or not
+    build_year:
+      type: integer
+      default: 0
+      description: Build year of the generator. [year]
+    lifetime:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Lifetime of the generator. [years]
+    capital_cost:
+      type: number
+      default: 0
+      description: Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized investment
+        costs). Used directly in optimization unless `overnight_cost` is specified. [currency/MW]
+    overnight_cost:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Overnight (upfront) investment cost per MW. If specified, PyPSA calculates
+        annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.
+        [currency/MW]
+    discount_rate:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Discount rate for annuity calculation when using `overnight_cost`. Supports
+        0% rate (simple depreciation). [per unit]
+    fom_cost:
+      type: number
+      default: 0
+      description: Fixed period operation and maintenance costs per MW, added to annuitized
+        investment cost. [currency/MW]
+    efficiency:
+      type: number
+      default: 1
+      description: Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~).
+        This is required for global constraints on primary energy in optimization. [per unit]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    committable:
+      type: boolean
+      default: false
+      description: Apply unit commitment constraints.
+    start_up_cost:
+      type: number
+      default: 0
+      description: Cost to start up the generator. Only used if `committable=True`. [currency]
+    shut_down_cost:
+      type: number
+      default: 0
+      description: Cost to shut down the generator. Only used if `committable=True`. [currency]
+    stand_by_cost:
+      type: number
+      default: 0.0
+      description: Stand-by cost for running the generator. This cost is incurred whenever
+        the status is 1 (including when the dispatch decision is zero). [currency/h] Static
+        scalar here; per-snapshot series via the profile endpoints.
+    min_up_time:
+      type: integer
+      default: 0
+      description: Minimum number of snapshots for status to be 1. Only used if `committable=True`.
+        Does not consider snapshot weightings. [snapshots]
+    min_down_time:
+      type: integer
+      default: 0
+      description: Minimum number of snapshots for status to be 0. Only used if `committable=True`.
+        Does not consider snapshot weightings. [snapshots]
+    up_time_before:
+      type: integer
+      default: 1
+      description: Number of snapshots that the generator was online before `n.snapshots`
+        start. Only used if `committable=True` and `min_up_time>0`. Does not consider snapshot
+        weightings. [snapshots]
+    down_time_before:
+      type: integer
+      default: 0
+      description: Number of snapshots that the generator was offline before `n.snapshots`
+        start. Only used if `committable=True` and `min_down_time>0`. Does not consider snapshot
+        weightings. [snapshots]
+    ramp_limit_up:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum active power increase from one snapshot to the next, per unit of
+        the nominal power. Ignored if NaN. Does not consider snapshot weightings. [per unit]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    ramp_limit_down:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum active power decrease from one snapshot to the next, per unit of
+        the nominal power. Ignored if NaN. Does not consider snapshot weightings. [per unit]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    ramp_limit_start_up:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum active power increase at start up, per unit of the nominal power.
+        Only used if `committable=True`. Ignored if NaN. [per unit]
+    ramp_limit_shut_down:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum active power decrease at shut down, per unit of the nominal power.
+        Only used if `committable=True`. Ignored if NaN. [per unit]
+    weight:
+      type: number
+      default: 1
+      description: Weighting of a generator. Only used for network clustering.
+GeneratorUpdate:
+  type: object
+  description: Generator partial-update schema -- GeneratorInput without required-field constraints,
+    for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
+    it).
+  properties: *id003
+GlobalConstraintInput:
+  type: object
+  description: GlobalConstraint write schema (input fields only). Exact validation is performed
+    at runtime against the registry.
+  required:
+  - name
+  - component_type
+  properties: &id004
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: global_constraints
+      description: Component-type discriminator; always `global_constraints`.
+    type:
+      type: string
+      default: primary_energy
+      description: Type of constraint (e.g. "primary energy", "tech_capacity_expansion_limit",
+        "operational_limit", "transmission_volume_expansion_limit", "transmission_expansion_cost_limit")
+    investment_period:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Investment period for which the constraint is applied. If not specified,
+        the constraint is applied to all investment periods together.
+    bus:
+      type: string
+      description: Bus to which the global constraint applies. Only relevant for `type="tech_expansion_limit".
+        If not specified, the constraint applies to all buses.
+    carrier_attribute:
+      type: string
+      default: co2_emissions
+      description: If the global constraint is connected with a carrier, name the associated
+        carrier attribute. This must appear as a column in `n.carriers`.
+    sense:
+      type: string
+      default: ==
+      description: Constraint sense; must be one of <=, == or >=
+    constant:
+      type: number
+      default: 0
+      description: Constant for right-hand-side of constraint for optimisation period. For
+        a CO~2~ constraint, this would be tonnes of CO~2~.
+GlobalConstraintUpdate:
+  type: object
+  description: GlobalConstraint partial-update schema -- GlobalConstraintInput without required-field
+    constraints, for JSON Merge Patch bodies (include `component_type` when discriminated
+    codegen needs it).
+  properties: *id004
+LineInput:
+  type: object
+  description: Line write schema (input fields only). Exact validation is performed at runtime
+    against the registry.
+  required:
+  - name
+  - component_type
+  - bus0
+  - bus1
+  - x
+  - r
+  properties: &id005
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: lines
+      description: Component-type discriminator; always `lines`.
+    bus0:
+      type: string
+      description: Name of origin bus to which branch is attached.
+    bus1:
+      type: string
+      description: Name of destination bus to which branch is attached.
+    type:
+      type: string
+      description: Name of line standard type. If this is not an empty string "", the line
+        standard type impedance parameters are multiplied with the `length` and divided/multiplied
+        by `num_parallel` to compute `x`, `r`, etc. This will override any values set in `r`,
+        `x, and `b`. If the string is empty, values manually provided for `r`, `x`, etc. are
+        taken.
+    x:
+      type: number
+      default: 0
+      description: Series reactance, must be non-zero for AC branch for linearised power flow
+        equations. If the line has series inductance $L$ in Henries then $x = 2\\pi f L$ where
+        $f$ is the frequency in Hertz. Series impedance $z = r + jx$ must be non-zero for
+        non-linear power flow calculations. Ignored if `type` defined. [Ohm]
+    r:
+      type: number
+      default: 0
+      description: Series resistance, must be non-zero for DC branch for linearised power
+        flow equations. Series impedance $z = r + jx$ must be non-zero for the non-linear
+        power flow. Ignored if `type` defined. [Ohm]
+    g:
+      type: number
+      default: 0
+      description: Shunt conductivity. Shunt admittance is $y = g + jb$. [Siemens]
+    b:
+      type: number
+      default: 0
+      description: Shunt susceptance. If the line has shunt capacitance $C$ in Farads then
+        $b = 2\\pi f C$ where $f$ is the frequency in Hertz. Shunt admittance is $y = g +
+        jb$. Ignored if `type` defined. [Siemens]
+    s_nom:
+      type: number
+      default: 0
+      description: Limit of apparent power which can pass through branch in either direction.
+        Ignored if `s_nom_extendable=True`. [MVA]
+    s_nom_mod:
+      type: number
+      default: 0
+      description: Modular unit size of line expansion of `s_nom` (e.g. fixed rating of added
+        circuit). Introduces integer variables. [MVA]
+    s_nom_extendable:
+      type: boolean
+      default: false
+      description: Switch to allow capacity `s_nom` to be extended in optimisation.
+    s_nom_min:
+      type: number
+      default: 0
+      description: If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`. [MVA]
+    s_nom_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`. [MVA]
+    s_nom_set:
+      type: number
+      description: If `s_nom` is extendable in optimization, set the value of `s_nom_opt`.
+        [MVA]
+    s_max_pu:
+      type: number
+      default: 1
+      description: The maximum allowed absolute apparent power flow per unit of `s_nom` for
+        the optimisation (e.g. can set `s_max_pu<1` to approximate $N-1$ contingency factor,
+        or can be time-varying to represent weather-dependent dynamic line rating for overhead
+        lines). [per unit] Static scalar here; per-snapshot series via the profile endpoints.
+    capital_cost:
+      type: number
+      default: 0
+      description: Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment
+        costs). Used directly unless `overnight_cost` is specified. Any `length` factor must
+        already be included. [currency/MVA]
+    overnight_cost:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Overnight (upfront) investment cost per MVA. If specified, PyPSA calculates
+        annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.
+        [currency/MVA]
+    discount_rate:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Discount rate for annuity calculation when using `overnight_cost`. Supports
+        0% rate (simple depreciation). [per unit]
+    fom_cost:
+      type: number
+      default: 0
+      description: Fixed period operation and maintenance cost per MVA, added to annuitized
+        investment cost. [currency/MVA]
+    active:
+      type: boolean
+      default: true
+      description: Whether to consider the component in optimisation or not
+    build_year:
+      type: integer
+      default: 0
+      description: Build year of line. [year]
+    lifetime:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Lifetime of line. [years]
+    length:
+      type: number
+      default: 0
+      description: Length of line used when `type` is set. Also useful for calculating `capital_cost`.
+        [km]
+    carrier:
+      type: string
+      description: Type of current. "AC" is the only valid value for lines.
+    terrain_factor:
+      type: number
+      default: 1
+      description: Terrain factor for increasing `length` for `capital_cost` calculation.
+        [per unit]
+    num_parallel:
+      type: number
+      default: 1
+      description: When `type` is set, this is the number of parallel circuits. Can also be
+        fractional. If `type` is empty "" this value is ignored.
+    v_ang_min:
+      $ref: '#/ExtendedFloat'
+      default: -Infinity
+      description: Minimum voltage angle difference across the line.  Placeholder attribute
+        not currently used. [degrees]
+    v_ang_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Maximum voltage angle difference across the line. Placeholder attribute
+        not currently used. [degrees]
+LineUpdate:
+  type: object
+  description: Line partial-update schema -- LineInput without required-field constraints,
+    for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
+    it).
+  properties: *id005
+LineTypeInput:
+  type: object
+  description: LineType write schema (input fields only). Exact validation is performed at
+    runtime against the registry.
+  required:
+  - name
+  - component_type
+  - f_nom
+  - r_per_length
+  - x_per_length
+  properties: &id006
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: line_types
+      description: Component-type discriminator; always `line_types`.
+    f_nom:
+      type: number
+      default: 50.0
+      description: Nominal frequency [Hz]
+    r_per_length:
+      type: number
+      default: 0.0
+      description: Series resistance per length [Ohm per km]
+    x_per_length:
+      type: number
+      default: 0.0
+      description: Series reactance per length [Ohm per km]
+    c_per_length:
+      type: number
+      default: 0.0
+      description: Shunt capacitance per length [nF per km]
+    i_nom:
+      type: number
+      default: 0.0
+      description: Nominal current [kA]
+    mounting:
+      type: string
+      default: ol
+      description: Can be "ol" for overhead line or "cs" for cable
+    cross_section:
+      type: number
+      default: 0.0
+      description: Wire cross-section [mm2]
+    references:
+      type: string
+      description: References for electrical parameters
+LineTypeUpdate:
+  type: object
+  description: LineType partial-update schema -- LineTypeInput without required-field constraints,
+    for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
+    it).
+  properties: *id006
+LinkInput:
+  type: object
+  description: Link write schema (input fields only). Exact validation is performed at runtime
+    against the registry.
+  required:
+  - name
+  - component_type
+  - bus0
+  - bus1
+  properties: &id007
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: links
+      description: Component-type discriminator; always `links`.
+    bus0:
+      type: string
+      description: Name of origin bus to which link is attached.
+    bus1:
+      type: string
+      description: Name of first destination bus to which link is attached. Further destination
+        buses (`bus2`, `bus3`, etc.) are automatically expanded as needed.
+    type:
+      type: string
+      description: Placeholder for link type. Not implemented.
+    carrier:
+      type: string
+      description: Carrier of the link describing its technology (e.g. gas boiler, electrolyser,
+        HVDC link).
+    efficiency:
+      type: number
+      default: 1
+      description: Efficiency of energy transfer from `bus0` to `bus1`. Can be time-dependent
+        (e.g. to represent temperature-dependent heat pump COP).  Further efficiency attributes
+        for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed
+        (e.g. `efficiency2`, `efficiency3`, etc.). [per unit] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    active:
+      type: boolean
+      default: true
+      description: Whether to consider the component in basic functionality or not
+    build_year:
+      type: integer
+      default: 0
+      description: Build year [year]
+    lifetime:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Lifetime [years]
+    p_nom:
+      type: number
+      default: 0
+      description: Limit of power which can pass through link (in units of `bus0`). Ignored
+        if `p_nom_extendable=True`. [MW]
+    p_nom_mod:
+      type: number
+      default: 0
+      description: Unit size of link module (e.g. fixed blocks of 100 MW). [MW]
+    p_nom_extendable:
+      type: boolean
+      default: false
+      description: Switch to allow capacity `p_nom` to be extended.
+    p_nom_min:
+      type: number
+      default: 0
+      description: If `p_nom_extendable=True`, set its minimum value. [MW]
+    p_nom_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: If `p_nom_extendable=True`, set its maximum value. [MW]
+    p_nom_set:
+      type: number
+      description: If `p_nom` is extendable in optimization, set its value. [MW]
+    p_set:
+      type: number
+      description: The dispatch set point for `p0` of the link (for optimisation and power
+        flow). [MW] Static scalar here; per-snapshot series via the profile endpoints.
+    p_init:
+      type: number
+      description: Active power used as a starting point for limiting the ramp in the very
+        first snapshot (for optimisation) [MW]
+    p_min_pu:
+      type: number
+      default: 0.0
+      description: Minimal dispatch per unit of `p_nom` for the link. Can also be negative.
+        [per unit of p_nom] Static scalar here; per-snapshot series via the profile endpoints.
+    p_max_pu:
+      type: number
+      default: 1.0
+      description: Maximal dispatch per unit of `p_nom` for the link. Can also be negative.
+        [per unit of p_nom] Static scalar here; per-snapshot series via the profile endpoints.
+    capital_cost:
+      type: number
+      default: 0
+      description: Fixed period costs of extending `p_nom` by 1 MW (unit of `bus0`, e.g. annuitized
+        investment costs). Used directly unless `overnight_cost` is specified. Any `length`
+        factor must already be included. [currency/MW]
+    overnight_cost:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Overnight (upfront) investment cost per MW (unit of `bus0`). If specified,
+        PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over
+        `capital_cost`. [currency/MW]
+    discount_rate:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Discount rate for annuity calculation when using `overnight_cost`. Supports
+        0% rate (simple depreciation). [per unit]
+    fom_cost:
+      type: number
+      default: 0
+      description: Fixed period operation and maintenance costs per MW (unit of `bus0`), added
+        to annuitized investment cost. [currency/MW]
+    marginal_cost:
+      type: number
+      default: 0.0
+      description: Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable
+        operation and maintenance costs of an electrolyser but excluding electricity costs).
+        [currency/MWh] Static scalar here; per-snapshot series via the profile endpoints.
+    marginal_cost_quadratic:
+      type: number
+      default: 0.0
+      description: Quadratic marginal cost for 1 MWh of consumption from `bus0`. [currency/MWh]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    stand_by_cost:
+      type: number
+      default: 0.0
+      description: Stand-by cost for operating the link. This cost is incurred whenever the
+        status is 1 (including when dispatch decision is zero). [currency/h] Static scalar
+        here; per-snapshot series via the profile endpoints.
+    length:
+      type: number
+      default: 0
+      description: Length of the link. Useful for calculating `capital_cost` for HVDC connections.
+        [km]
+    terrain_factor:
+      type: number
+      default: 1
+      description: Terrain factor for increasing `capital_cost` calculated from `length`.
+        [per unit]
+    committable:
+      type: boolean
+      default: false
+      description: Apply unit commitment constraints.
+    start_up_cost:
+      type: number
+      default: 0
+      description: Cost to start up the link. Only used if `committable=True`. [currency]
+    shut_down_cost:
+      type: number
+      default: 0
+      description: Cost to shut down the link. Only used if `committable=True`. [currency]
+    min_up_time:
+      type: integer
+      default: 0
+      description: Minimum number of snapshots for status to be 1.  Only used if `committable=True`.
+        Does not consider snapshot weightings. [snapshots]
+    min_down_time:
+      type: integer
+      default: 0
+      description: Minimum number of snapshots for status to be 0.  Only used if `committable=True`.
+        Does not consider snapshot weightings. [snapshots]
+    up_time_before:
+      type: integer
+      default: 1
+      description: Number of snapshots that the link was online before network.snapshots start.
+        Only read if `committable=True` and `min_up_time>0`. Does not consider snapshot weightings.
+        [snapshots]
+    down_time_before:
+      type: integer
+      default: 0
+      description: Number of snapshots that the link was offline before network.snapshots
+        start. Only read if `committable=True` and `min_down_time>0`. Does not consider snapshot
+        weightings. [snapshots]
+    ramp_limit_up:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum increase from one snapshot to the next, per unit of `p_nom`. Ignored
+        if NaN. Does not consider snapshot weightings. [per unit] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    ramp_limit_down:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum decrease from one snapshot to the next, per unit of `p_nom`. Ignored
+        if NaN. Does not consider snapshot weightings. [per unit] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    ramp_limit_start_up:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum increase at start up, per unit of `p_nom`. Only used if `committable=True`.
+        Ignored if NaN. [per unit]
+    ramp_limit_shut_down:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum decrease at shut down, per unit of `p_nom`. Only used if `committable=True`.
+        Ignored if NaN. [per unit]
+    delay:
+      type: integer
+      default: 0
+      description: Delay of energy delivery to `bus1` in units of `n.snapshot_weightings.generators`.
+        Energy withdrawn from `bus0` at snapshot `t` arrives at the first snapshot whose cumulative
+        generator weighting start is at least `delay` units later. Auto-expanded as `delay2`,
+        `delay3`, etc. for additional ports. [snapshot weighting units]
+    cyclic_delay:
+      type: boolean
+      default: true
+      description: Whether delayed energy wraps cyclically from end to start of the optimization
+        period. If False, energy is lost at the tail and first snapshots receive nothing from
+        delayed links. Auto-expanded as `cyclic_delay2`, `cyclic_delay3`, etc. for additional
+        ports.
+LinkUpdate:
+  type: object
+  description: Link partial-update schema -- LinkInput without required-field constraints,
+    for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
+    it).
+  properties: *id007
+LoadInput:
+  type: object
+  description: Load write schema (input fields only). Exact validation is performed at runtime
+    against the registry.
+  required:
+  - name
+  - component_type
+  - bus
+  properties: &id008
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: loads
+      description: Component-type discriminator; always `loads`.
+    bus:
+      type: string
+      description: Name of bus to which load is attached.
+    carrier:
+      type: string
+      description: Carrier of the load.
+    type:
+      type: string
+      description: Placeholder for load type. Not implemented.
+    p_set:
+      type: number
+      default: 0
+      description: Active power consumption (positive if the load is consuming power). [MW]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    q_set:
+      type: number
+      default: 0
+      description: Reactive power consumption (positive if the load is inductive). [MVar]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    sign:
+      type: number
+      default: -1
+      description: Sign (opposite sign to generator)
+    active:
+      type: boolean
+      default: true
+      description: Whether to consider the component in optimisation or not.
+LoadUpdate:
+  type: object
+  description: Load partial-update schema -- LoadInput without required-field constraints,
+    for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
+    it).
+  properties: *id008
+ProcessInput:
+  type: object
+  description: Process write schema (input fields only). Exact validation is performed at
+    runtime against the registry.
+  required:
+  - name
+  - component_type
+  - bus0
+  - bus1
+  properties: &id009
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: processes
+      description: Component-type discriminator; always `processes`.
+    bus0:
+      type: string
+      description: Name of first bus to which process is attached.
+    bus1:
+      type: string
+      description: Name of second bus to which process is attached. Further buses (`bus2`,
+        `bus3`, etc.) are automatically expanded as needed.
+    type:
+      type: string
+      description: Placeholder for process type. Not implemented.
+    carrier:
+      type: string
+      description: Carrier of the process describing its technology (e.g. gas boiler, electrolyser,
+        HVDC process).
+    rate0:
+      type: number
+      default: -1
+      description: Rate of energy transfer at `bus0` relative to internal power `p`. Can be
+        time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for
+        further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g.
+        `rate2`, `rate3`, etc.). [per unit] Static scalar here; per-snapshot series via the
+        profile endpoints.
+    rate1:
+      type: number
+      default: 1
+      description: Rate of energy transfer at `bus1` relative to internal power `p`. Can be
+        time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for
+        further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g.
+        `rate2`, `rate3`, etc.). [per unit] Static scalar here; per-snapshot series via the
+        profile endpoints.
+    active:
+      type: boolean
+      default: true
+      description: Whether to consider the component in basic functionality or not
+    build_year:
+      type: integer
+      default: 0
+      description: Build year [year]
+    lifetime:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Lifetime [years]
+    p_nom:
+      type: number
+      default: 0
+      description: Limit of internal power `p` which can pass through process (in units of
+        `p`, which equals the flow at any bus whose `rate` is set to ±1; with the default
+        `rate0=-1` this is the flow at `bus0`). Ignored if `p_nom_extendable=True`. [MW]
+    p_nom_mod:
+      type: number
+      default: 0
+      description: Unit size of process module (e.g. fixed blocks of 100 MW). [MW]
+    p_nom_extendable:
+      type: boolean
+      default: false
+      description: Switch to allow capacity `p_nom` to be extended.
+    p_nom_min:
+      type: number
+      default: 0
+      description: If `p_nom_extendable=True`, set its minimum value. [MW]
+    p_nom_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: If `p_nom_extendable=True`, set its maximum value. [MW]
+    p_nom_set:
+      type: number
+      description: If `p_nom` is extendable in optimization, set its value. [MW]
+    p_set:
+      type: number
+      description: The dispatch set point for `p0` of the process (for optimisation and power
+        flow). [MW] Static scalar here; per-snapshot series via the profile endpoints.
+    p_init:
+      type: number
+      description: Active power used as a starting point for limiting the ramp in the very
+        first snapshot (for optimisation) [MW]
+    p_min_pu:
+      type: number
+      default: 0.0
+      description: Minimal dispatch per unit of `p_nom` for the process. Can also be negative.
+        [per unit of p_nom] Static scalar here; per-snapshot series via the profile endpoints.
+    p_max_pu:
+      type: number
+      default: 1.0
+      description: Maximal dispatch per unit of `p_nom` for the process. Can also be negative.
+        [per unit of p_nom] Static scalar here; per-snapshot series via the profile endpoints.
+    capital_cost:
+      type: number
+      default: 0
+      description: Fixed period costs of extending `p_nom` by 1 MW (unit of internal power
+        `p`, e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified.
+        Any `length` factor must already be included. [currency/MW]
+    overnight_cost:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Overnight (upfront) investment cost per MW (unit of internal power `p`).
+        If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes
+        precedence over `capital_cost`. [currency/MW]
+    discount_rate:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Discount rate for annuity calculation when using `overnight_cost`. Supports
+        0% rate (simple depreciation). [per unit]
+    fom_cost:
+      type: number
+      default: 0
+      description: Fixed period operation and maintenance costs per MW (unit of internal power
+        `p`), added to annuitized investment cost. [currency/MW]
+    marginal_cost:
+      type: number
+      default: 0.0
+      description: Marginal cost of 1 MWh of internal power `p` (e.g. including variable operation
+        and maintenance costs of an electrolyser but excluding electricity costs). Equals
+        the cost per MWh at `bus0` when `rate0=-1`. [currency/MWh] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    marginal_cost_quadratic:
+      type: number
+      default: 0.0
+      description: Quadratic marginal cost for 1 MWh of internal power `p`. [currency/MWh]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    stand_by_cost:
+      type: number
+      default: 0.0
+      description: Stand-by cost for operating the process. This cost is incurred whenever
+        the status is 1 (including when dispatch decision is zero). [currency/h] Static scalar
+        here; per-snapshot series via the profile endpoints.
+    length:
+      type: number
+      default: 0
+      description: Length of the process. Useful for calculating `capital_cost` for HVDC connections.
+        [km]
+    terrain_factor:
+      type: number
+      default: 1
+      description: Terrain factor for increasing `capital_cost` calculated from `length`.
+        [per unit]
+    committable:
+      type: boolean
+      default: false
+      description: Apply unit commitment constraints.
+    start_up_cost:
+      type: number
+      default: 0
+      description: Cost to start up the process. Only used if `committable=True`. [currency]
+    shut_down_cost:
+      type: number
+      default: 0
+      description: Cost to shut down the process. Only used if `committable=True`. [currency]
+    min_up_time:
+      type: integer
+      default: 0
+      description: Minimum number of snapshots for status to be 1.  Only used if `committable=True`.
+        Does not consider snapshot weightings. [snapshots]
+    min_down_time:
+      type: integer
+      default: 0
+      description: Minimum number of snapshots for status to be 0.  Only used if `committable=True`.
+        Does not consider snapshot weightings. [snapshots]
+    up_time_before:
+      type: integer
+      default: 1
+      description: Number of snapshots that the process was online before network.snapshots
+        start. Only read if `committable=True` and `min_up_time>0`. Does not consider snapshot
+        weightings. [snapshots]
+    down_time_before:
+      type: integer
+      default: 0
+      description: Number of snapshots that the process was offline before network.snapshots
+        start. Only read if `committable=True` and `min_down_time>0`. Does not consider snapshot
+        weightings. [snapshots]
+    ramp_limit_up:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum increase from one snapshot to the next, per unit of `p_nom`. Ignored
+        if NaN. Does not consider snapshot weightings. [per unit] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    ramp_limit_down:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum decrease from one snapshot to the next, per unit of `p_nom`. Ignored
+        if NaN. Does not consider snapshot weightings. [per unit] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    ramp_limit_start_up:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum increase at start up, per unit of `p_nom`. Only used if `committable=True`.
+        Ignored if NaN. [per unit]
+    ramp_limit_shut_down:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Maximum decrease at shut down, per unit of `p_nom`. Only used if `committable=True`.
+        Ignored if NaN. [per unit]
+    delay0:
+      type: integer
+      default: 0
+      description: Delay of energy delivery to `bus0` in units of `n.snapshot_weightings.generators`.
+        Energy withdrawn at snapshot `t` arrives at the first snapshot whose cumulative generator
+        weighting start is at least `delay0` units later. Auto-expanded as `delay2`, `delay3`,
+        etc. for additional ports. [snapshot weighting units]
+    cyclic_delay0:
+      type: boolean
+      default: true
+      description: Whether delayed energy wraps cyclically from end to start of the optimization
+        period. If False, energy is lost at the tail and first snapshots receive nothing from
+        delayed processes. Auto-expanded as `cyclic_delay2`, `cyclic_delay3`, etc. for additional
+        ports.
+    delay1:
+      type: integer
+      default: 0
+      description: Delay of energy delivery to `bus1` in units of `n.snapshot_weightings.generators`.
+        Energy withdrawn at snapshot `t` arrives at the first snapshot whose cumulative generator
+        weighting start is at least `delay1` units later. Auto-expanded as `delay2`, `delay3`,
+        etc. for additional ports. [snapshot weighting units]
+    cyclic_delay1:
+      type: boolean
+      default: true
+      description: Whether delayed energy wraps cyclically from end to start of the optimization
+        period. If False, energy is lost at the tail and first snapshots receive nothing from
+        delayed processes. Auto-expanded as `cyclic_delay2`, `cyclic_delay3`, etc. for additional
+        ports.
+ProcessUpdate:
+  type: object
+  description: Process partial-update schema -- ProcessInput without required-field constraints,
+    for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
+    it).
+  properties: *id009
+ShapeInput:
+  type: object
+  description: Shape write schema (input fields only). Exact validation is performed at runtime
+    against the registry.
+  required:
+  - name
+  - component_type
+  properties: &id010
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: shapes
+      description: Component-type discriminator; always `shapes`.
+    geometry:
+      type: string
+      description: Geometry WKT geometry string.
+    component:
+      type: string
+      description: Component type
+    idx:
+      type: string
+      description: Name of the component in index.
+    type:
+      type: string
+      description: Type of geometry
+ShapeUpdate:
+  type: object
+  description: Shape partial-update schema -- ShapeInput without required-field constraints,
+    for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
+    it).
+  properties: *id010
+ShuntImpedanceInput:
+  type: object
+  description: ShuntImpedance write schema (input fields only). Exact validation is performed
+    at runtime against the registry.
+  required:
+  - name
+  - component_type
+  - bus
+  properties: &id011
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: shunt_impedances
+      description: Component-type discriminator; always `shunt_impedances`.
+    bus:
+      type: string
+      description: Name of bus to which shunt impedance is attached.
+    g:
+      type: number
+      default: 0.0
+      description: Shunt conductivity. [Siemens]
+    b:
+      type: number
+      default: 0.0
+      description: Shunt susceptance. [Siemens]
+    sign:
+      type: number
+      default: -1.0
+      description: Power sign (sign convention so that `g>0` withdraws `p` from bus)
+    active:
+      type: boolean
+      default: true
+      description: Whether to consider the component as active component or not
+ShuntImpedanceUpdate:
+  type: object
+  description: ShuntImpedance partial-update schema -- ShuntImpedanceInput without required-field
+    constraints, for JSON Merge Patch bodies (include `component_type` when discriminated
+    codegen needs it).
+  properties: *id011
+StorageUnitInput:
+  type: object
+  description: StorageUnit write schema (input fields only). Exact validation is performed
+    at runtime against the registry.
+  required:
+  - name
+  - component_type
+  - bus
+  properties: &id012
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: storage_units
+      description: Component-type discriminator; always `storage_units`.
+    bus:
+      type: string
+      description: Name of bus to which storage unit is attached.
+    control:
+      type: string
+      default: PQ
+      description: P,Q,V control strategy for PF, must be "PQ", "PV" or "Slack".
+    type:
+      type: string
+      description: Placeholder for storage unit type. Not yet implemented.
+    p_nom:
+      type: number
+      default: 0
+      description: Nominal power for limits on `p` in optimisation. Ignored if `p_nom_extendable=True`.
+        [MW]
+    p_nom_mod:
+      type: number
+      default: 0
+      description: Nominal power of the storage unit module. Introduces integer variables
+        if set. [MW]
+    p_nom_extendable:
+      type: boolean
+      default: false
+      description: Switch to allow capacity `p_nom` to be extended in optimisation.
+    p_nom_min:
+      type: number
+      default: 0
+      description: If `p_nom_extendable=True`, set the minimum value of `p_nom_opt`. [MW]
+    p_nom_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: If `p_nom_extendable=True`, set the maximum value of `p_nom_opt`. [MW]
+    p_nom_set:
+      type: number
+      description: If `p_nom_extendable=True`, set the value of `p_nom_opt`. [MW]
+    p_min_pu:
+      type: number
+      default: -1
+      description: The minimum output for each snapshot per unit of `p_nom` for the optimisation.
+        Negative sign implies storing mode withdrawing power from bus. [per unit] Static scalar
+        here; per-snapshot series via the profile endpoints.
+    p_max_pu:
+      type: number
+      default: 1
+      description: The maximum output for each snapshot per unit of `p_nom` for the optimisation.
+        Positive sign implies discharging mode injecting power into bus. [per unit] Static
+        scalar here; per-snapshot series via the profile endpoints.
+    p_set:
+      type: number
+      description: Active power set point. Sets p directly in power flow. In LOPF optimisation
+        constrains net power (p_dispatch - p_store) [MW] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    q_set:
+      type: number
+      default: 0
+      description: Reactive power set point (for power flow only) [MVar] Static scalar here;
+        per-snapshot series via the profile endpoints.
+    p_dispatch_set:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Active power dispatch set point (for optimisation only) [MW] Static scalar
+        here; per-snapshot series via the profile endpoints.
+    p_store_set:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Active power charging set point (for optimisation only) [MW] Static scalar
+        here; per-snapshot series via the profile endpoints.
+    sign:
+      type: number
+      default: 1
+      description: Sign denoting the orientation of the dispatch variable.
+    carrier:
+      type: string
+      description: Prime mover energy carrier (e.g. coal, gas, wind, solar); required for
+        global constraints on primary energy in optimisation
+    spill_cost:
+      type: number
+      default: 0
+      description: Cost of spilling 1 MWh [currency/MWh] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    marginal_cost:
+      type: number
+      default: 0
+      description: Marginal cost of production (discharge) of 1 MWh. [currency/MWh] Static
+        scalar here; per-snapshot series via the profile endpoints.
+    marginal_cost_quadratic:
+      type: number
+      default: 0
+      description: Quadratic marginal cost of production (discharge) of 1 MWh. [currency/MWh]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    marginal_cost_storage:
+      type: number
+      default: 0
+      description: Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    capital_cost:
+      type: number
+      default: 0
+      description: Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized investment
+        costs). Used directly unless `overnight_cost` is specified. [currency/MW]
+    overnight_cost:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Overnight (upfront) investment cost per MW. If specified, PyPSA calculates
+        annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.
+        [currency/MW]
+    discount_rate:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Discount rate for annuity calculation when using `overnight_cost`. Supports
+        0% rate (simple depreciation). [per unit]
+    fom_cost:
+      type: number
+      default: 0
+      description: Fixed period operation and maintenance costs per MW, added to annuitized
+        investment cost. [currency/MW]
+    active:
+      type: boolean
+      default: true
+      description: Whether to consider the component in optimisation or not
+    build_year:
+      type: integer
+      default: 0
+      description: Build year [year]
+    lifetime:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Lifetime [years]
+    state_of_charge_initial:
+      type: number
+      default: 0
+      description: State of charge before the snapshots in the optimisation. [MWh]
+    state_of_charge_initial_per_period:
+      type: boolean
+      default: false
+      description: 'Switch: if True, the state of charge at the beginning of an investment
+        period is set to `state_of_charge_initial`.'
+    state_of_charge_set:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: State of charge set points for snapshots in the optimisation. [MWh] Static
+        scalar here; per-snapshot series via the profile endpoints.
+    cyclic_state_of_charge:
+      type: boolean
+      default: false
+      description: 'Switch: if True, then `state_of_charge_initial` is ignored and the initial
+        state of charge is set to the final state of charge for the group of snapshots in
+        the optimisation (`soc[-1] = soc[len(snapshots)-1]`).'
+    cyclic_state_of_charge_per_period:
+      type: boolean
+      default: false
+      description: 'Switch: if True, the cyclic constraints are applied to each investment
+        period separately.'
+    max_hours:
+      type: number
+      default: 1
+      description: Maximum state of charge capacity in terms of hours at full output power
+        capacity `p_nom` [hours]
+    efficiency_store:
+      type: number
+      default: 1
+      description: Efficiency of storage on the way into the storage. [per unit] Static scalar
+        here; per-snapshot series via the profile endpoints.
+    efficiency_dispatch:
+      type: number
+      default: 1
+      description: Efficiency of storage on the way out of the storage. [per unit] Static
+        scalar here; per-snapshot series via the profile endpoints.
+    standing_loss:
+      type: number
+      default: 0
+      description: Losses per hour to state of charge. [per unit] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    inflow:
+      type: number
+      default: 0
+      description: Inflow to the state of charge (e.g. due to river inflow in hydro reservoir).
+        [MW] Static scalar here; per-snapshot series via the profile endpoints.
+StorageUnitUpdate:
+  type: object
+  description: StorageUnit partial-update schema -- StorageUnitInput without required-field
+    constraints, for JSON Merge Patch bodies (include `component_type` when discriminated
+    codegen needs it).
+  properties: *id012
+StoreInput:
+  type: object
+  description: Store write schema (input fields only). Exact validation is performed at runtime
+    against the registry.
+  required:
+  - name
+  - component_type
+  - bus
+  properties: &id013
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: stores
+      description: Component-type discriminator; always `stores`.
+    bus:
+      type: string
+      description: Name of bus to which store is attached.
+    type:
+      type: string
+      description: Placeholder for store type. Not yet implemented.
+    carrier:
+      type: string
+      description: Carrier of the store.
+    e_nom:
+      type: number
+      default: 0
+      description: Nominal energy capacity (i.e. limit on `e`). Ignored if `e_nom_extendable=True`.
+        [MWh]
+    e_nom_mod:
+      type: number
+      default: 0
+      description: Nominal energy capacity of the store module. Introduces integer variables
+        if set. [MWh]
+    e_nom_extendable:
+      type: boolean
+      default: false
+      description: Switch to allow capacity `e_nom` to be extended in optimisation.
+    e_nom_min:
+      type: number
+      default: 0
+      description: If `e_nom_extendable=True`, set the minimum value of `e_nom_opt`. [MWh]
+    e_nom_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: If `e_nom_extendable=True`, set the maximum value of `e_nom_opt`. [MWh]
+    e_nom_set:
+      type: number
+      description: If `e_nom_extendable=True`, set the value of `e_nom_opt`. [MWh]
+    e_min_pu:
+      type: number
+      default: 0
+      description: Minimal value of `e` relative to `e_nom` for the optimisation. [per unit]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    e_max_pu:
+      type: number
+      default: 1
+      description: Maximal value of `e` relative to `e_nom` for the optimisation. [per unit]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    e_initial:
+      type: number
+      default: 0
+      description: Energy before the snapshots in the optimisation. [MWh]
+    e_initial_per_period:
+      type: boolean
+      default: false
+      description: 'Switch: if True, then at the beginning of each investment period `e` is
+        set to `e_initial`.'
+    e_cyclic:
+      type: boolean
+      default: false
+      description: 'Switch: if True, then `e_initial` is ignored and the initial energy is
+        set to the final energy for the group of snapshots in the optimisation.'
+    e_cyclic_per_period:
+      type: boolean
+      default: false
+      description: 'Switch: if True, then the cyclic constraints are applied to each investment
+        period separately.'
+    p_set:
+      type: number
+      description: Active power set point (for optimisation and power flow) [MW] Static scalar
+        here; per-snapshot series via the profile endpoints.
+    q_set:
+      type: number
+      default: 0
+      description: Reactive power set point (for power flow only) [MVar] Static scalar here;
+        per-snapshot series via the profile endpoints.
+    e_set:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Fixed energy filling level set point (for optimisation only) [MWh] Static
+        scalar here; per-snapshot series via the profile endpoints.
+    sign:
+      type: number
+      default: 1
+      description: Sign denoting orientation of the energy variable (`e`).
+    marginal_cost:
+      type: number
+      default: 0
+      description: Marginal cost applied to both charging and discharging of 1 MWh. [currency/MWh]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    marginal_cost_quadratic:
+      type: number
+      default: 0
+      description: Quadratic marginal cost of applied to charging and discharging of 1 MWh.
+        [currency/MWh] Static scalar here; per-snapshot series via the profile endpoints.
+    marginal_cost_storage:
+      type: number
+      default: 0
+      description: Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h]
+        Static scalar here; per-snapshot series via the profile endpoints.
+    capital_cost:
+      type: number
+      default: 0
+      description: Fixed period costs of extending `e_nom` by 1 MWh (e.g. annuitized investment
+        costs). Used directly unless `overnight_cost` is specified. [currency/MWh]
+    overnight_cost:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Overnight (upfront) investment cost per MWh. If specified, PyPSA calculates
+        annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.
+        [currency/MWh]
+    discount_rate:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Discount rate for annuity calculation when using `overnight_cost`. Supports
+        0% rate (simple depreciation). [per unit]
+    fom_cost:
+      type: number
+      default: 0
+      description: Fixed period operation and maintenance costs per MWh, added to annuitized
+        investment cost. [currency/MWh]
+    standing_loss:
+      type: number
+      default: 0
+      description: Losses per hour to energy level. [per unit] Static scalar here; per-snapshot
+        series via the profile endpoints.
+    active:
+      type: boolean
+      default: true
+      description: Whether to consider the component in optimisation or not
+    build_year:
+      type: integer
+      default: 0
+      description: Build year [year]
+    lifetime:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Lifetime [years]
+StoreUpdate:
+  type: object
+  description: Store partial-update schema -- StoreInput without required-field constraints,
+    for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
+    it).
+  properties: *id013
+TransformerInput:
+  type: object
+  description: Transformer write schema (input fields only). Exact validation is performed
+    at runtime against the registry.
+  required:
+  - name
+  - component_type
+  - bus0
+  - bus1
+  - model
+  - x
+  - r
+  properties: &id014
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: transformers
+      description: Component-type discriminator; always `transformers`.
+    bus0:
+      type: string
+      description: Name of origin bus (typically higher voltage) to which transformer is attached.
+    bus1:
+      type: string
+      description: Name of destination bus (typically lower voltage) to which transformer
+        is attached.
+    type:
+      type: string
+      description: Name of 2-winding transformer standard type. If this is not an empty string
+        "", the transformer type impedance parameters are taken from the standard type along
+        with `num_parallel`. This will override any values set in `r`, `x`, `g`, `b`, `s_nom`,
+        `tap_ratio`, `tap_side` and `phase_shift`. If the string is empty, values manually
+        provided for `r`, `x`, etc. are taken.
+    model:
+      type: string
+      default: t
+      description: Model used for admittance matrix; can be "t" or "pi"; defaults to "t" following
+        physics and DIgSILENT PowerFactory
+    x:
+      type: number
+      default: 0
+      description: Series reactance (per unit, using `s_nom` as base power and `v_nom` as
+        base voltage); must be non-zero for AC branch in linear power flow. Series impedance
+        $z = r + jx$ must be non-zero for the non-linear power flow. Ignored if type defined.
+        [per unit]
+    r:
+      type: number
+      default: 0
+      description: Series resistance (per unit, using `s_nom` as base power and `v_nom` as
+        base voltage); must be non-zero for DC branch in linear power flow. Series impedance
+        $z = r + jx$ must be non-zero for the non-linear power flow. Ignored if type defined.
+        [per unit]
+    g:
+      type: number
+      default: 0
+      description: Shunt conductivity (per unit, using `s_nom` as base power and `v_nom` as
+        base voltage). Ignored if type defined. [per unit]
+    b:
+      type: number
+      default: 0
+      description: Shunt susceptance (per unit, using `s_nom` as base power and `v_nom` as
+        base voltage). Ignored if type defined. [per unit]
+    s_nom:
+      type: number
+      default: 0
+      description: Limit of apparent power which can pass through branch in either direction.
+        Ignored if `s_nom_extendable=True`. [MVA]
+    s_nom_mod:
+      type: number
+      default: 0
+      description: Modular unit size of transformer expansion of `s_nom`. Introduces integer
+        variables. [MVA]
+    s_nom_extendable:
+      type: boolean
+      default: false
+      description: Switch to allow capacity `s_nom` to be extended in optimisation.
+    s_nom_min:
+      type: number
+      default: 0
+      description: If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`. [MVA]
+    s_nom_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`. [MVA]
+    s_nom_set:
+      type: number
+      description: If `s_nom` is extendable in optimization, set the value of `s_nom_opt`.
+        [MVA]
+    s_max_pu:
+      type: number
+      default: 1
+      description: The maximum allowed absolute flow per unit of `s_nom` for the oprimisation.
+        [per unit] Static scalar here; per-snapshot series via the profile endpoints.
+    capital_cost:
+      type: number
+      default: 0
+      description: Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment
+        costs). Used directly unless `overnight_cost` is specified. [currency/MVA]
+    overnight_cost:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Overnight (upfront) investment cost per MVA. If specified, PyPSA calculates
+        annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.
+        [currency/MVA]
+    discount_rate:
+      $ref: '#/ExtendedFloat'
+      default: NaN
+      description: Discount rate for annuity calculation when using `overnight_cost`. Supports
+        0% rate (simple depreciation). [per unit]
+    fom_cost:
+      type: number
+      default: 0
+      description: Fixed period operation and maintenance costs, added to annuitized investment
+        cost. [currency/MVA]
+    num_parallel:
+      type: number
+      default: 1
+      description: When `type` is set, this is the number of parallel transformers (can also
+        be fractional). If `type` is empty "" this value is ignored.
+    tap_ratio:
+      type: number
+      default: 1
+      description: Ratio of per unit voltages at each bus for tap changed. Ignored if type
+        defined. [per unit]
+    tap_side:
+      type: integer
+      default: 0
+      description: Defines if tap changer is modelled at the primary 0 side (usually high-voltage)
+        or the secondary 1 side (usually low voltage) (must be 0 or 1, defaults to 0). Ignored
+        if type defined.
+    tap_position:
+      type: integer
+      default: 0
+      description: If the transformer has a `type`, the absolute tap position on the same
+        scale as `tap_min`/`tap_neutral`/`tap_max`. The off-nominal voltage ratio is computed
+        from the offset to `tap_neutral`, so the nominal ratio (`tap_ratio` = 1) is obtained
+        when `tap_position == tap_neutral`.
+    phase_shift:
+      type: number
+      default: 0
+      description: Voltage phase angle shift. Ignored if type defined. [Degrees]
+    active:
+      type: boolean
+      default: true
+      description: Whether to consider the component in optimisation or not
+    build_year:
+      type: integer
+      default: 0
+      description: Build year of transformer. [year]
+    lifetime:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Lifetime of transformer. [years]
+    v_ang_min:
+      $ref: '#/ExtendedFloat'
+      default: -Infinity
+      description: Minimum voltage angle difference across the transformer.Placeholder attribute
+        not currently used. [Degrees]
+    v_ang_max:
+      $ref: '#/ExtendedFloat'
+      default: Infinity
+      description: Maximum voltage angle difference across the transformer.Placeholder attribute
+        not currently used. [Degrees]
+TransformerUpdate:
+  type: object
+  description: Transformer partial-update schema -- TransformerInput without required-field
+    constraints, for JSON Merge Patch bodies (include `component_type` when discriminated
+    codegen needs it).
+  properties: *id014
+TransformerTypeInput:
+  type: object
+  description: TransformerType write schema (input fields only). Exact validation is performed
+    at runtime against the registry.
+  required:
+  - name
+  - component_type
+  - f_nom
+  - s_nom
+  - v_nom_0
+  - v_nom_1
+  - vsc
+  - vscr
+  - pfe
+  - i0
+  - phase_shift
+  - tap_side
+  - tap_neutral
+  - tap_min
+  - tap_max
+  - tap_step
+  properties: &id015
+    name:
+      type: string
+      description: Unique name
+    component_type:
+      type: string
+      const: transformer_types
+      description: Component-type discriminator; always `transformer_types`.
+    f_nom:
+      type: number
+      default: 50.0
+      description: Nominal frequency [Hz]
+    s_nom:
+      type: number
+      default: 0.0
+      description: Rated apparent power [MVA]
+    v_nom_0:
+      type: number
+      default: 0.0
+      description: Nominal voltage on high voltage side [kV]
+    v_nom_1:
+      type: number
+      default: 0.0
+      description: Nominal voltage on low voltage side [kV]
+    vsc:
+      type: number
+      default: 0.0
+      description: Short circuit voltage [Percent]
+    vscr:
+      type: number
+      default: 0.0
+      description: Real part of short circuit voltage [Percent]
+    pfe:
+      type: number
+      default: 0.0
+      description: No load (open circuit) iron losses [kW]
+    i0:
+      type: number
+      default: 0.0
+      description: No load (open circuit) current [Percent]
+    phase_shift:
+      type: number
+      default: 0.0
+      description: Phase shift angle [Degrees]
+    tap_side:
+      type: integer
+      default: 0
+      description: Defines if tap changer is modelled at the primary 0 side (usually high-voltage)
+        or the secondary 1 side (usually low voltage) (must be 0 or 1, defaults to 0)
+    tap_neutral:
+      type: integer
+      default: 0
+      description: Rated tap position, i.e. position at which the winding ratio corresponds
+        to the ratio of the rated voltages
+    tap_min:
+      type: integer
+      default: 0
+      description: Minimum tap position
+    tap_max:
+      type: integer
+      default: 0
+      description: Maximum tap position
+    tap_step:
+      type: number
+      default: 0.0
+      description: Tap step size in percentage of voltage change [Percent]
+    references:
+      type: string
+      description: References for electrical parameters
+TransformerTypeUpdate:
+  type: object
+  description: TransformerType partial-update schema -- TransformerTypeInput without required-field
+    constraints, for JSON Merge Patch bodies (include `component_type` when discriminated
+    codegen needs it).
+  properties: *id015
+ComponentTypeName:
+  type: string
+  enum:
+  - buses
+  - carriers
+  - generators
+  - global_constraints
+  - lines
+  - line_types
+  - links
+  - loads
+  - processes
+  - shapes
+  - shunt_impedances
+  - storage_units
+  - stores
+  - transformers
+  - transformer_types
+  description: Registry-derived component-type tokens -- used as URI segments and as the `component_type`
+    discriminator value.
+ComponentInput:
+  description: A component write body for the generic component routes; the `component_type`
+    discriminator selects the variant and must match the component-type path parameter.
+  oneOf:
+  - $ref: '#/BusInput'
+  - $ref: '#/CarrierInput'
+  - $ref: '#/GeneratorInput'
+  - $ref: '#/GlobalConstraintInput'
+  - $ref: '#/LineInput'
+  - $ref: '#/LineTypeInput'
+  - $ref: '#/LinkInput'
+  - $ref: '#/LoadInput'
+  - $ref: '#/ProcessInput'
+  - $ref: '#/ShapeInput'
+  - $ref: '#/ShuntImpedanceInput'
+  - $ref: '#/StorageUnitInput'
+  - $ref: '#/StoreInput'
+  - $ref: '#/TransformerInput'
+  - $ref: '#/TransformerTypeInput'
+  discriminator:
+    propertyName: component_type
+    mapping:
+      buses: '#/BusInput'
+      carriers: '#/CarrierInput'
+      generators: '#/GeneratorInput'
+      global_constraints: '#/GlobalConstraintInput'
+      lines: '#/LineInput'
+      line_types: '#/LineTypeInput'
+      links: '#/LinkInput'
+      loads: '#/LoadInput'
+      processes: '#/ProcessInput'
+      shapes: '#/ShapeInput'
+      shunt_impedances: '#/ShuntImpedanceInput'
+      storage_units: '#/StorageUnitInput'
+      stores: '#/StoreInput'
+      transformers: '#/TransformerInput'
+      transformer_types: '#/TransformerTypeInput'
+ComponentUpdate:
+  description: A component merge-patch body for the generic routes.
+  oneOf:
+  - $ref: '#/BusUpdate'
+  - $ref: '#/CarrierUpdate'
+  - $ref: '#/GeneratorUpdate'
+  - $ref: '#/GlobalConstraintUpdate'
+  - $ref: '#/LineUpdate'
+  - $ref: '#/LineTypeUpdate'
+  - $ref: '#/LinkUpdate'
+  - $ref: '#/LoadUpdate'
+  - $ref: '#/ProcessUpdate'
+  - $ref: '#/ShapeUpdate'
+  - $ref: '#/ShuntImpedanceUpdate'
+  - $ref: '#/StorageUnitUpdate'
+  - $ref: '#/StoreUpdate'
+  - $ref: '#/TransformerUpdate'
+  - $ref: '#/TransformerTypeUpdate'
+  discriminator:
+    propertyName: component_type
+    mapping:
+      buses: '#/BusUpdate'
+      carriers: '#/CarrierUpdate'
+      generators: '#/GeneratorUpdate'
+      global_constraints: '#/GlobalConstraintUpdate'
+      lines: '#/LineUpdate'
+      line_types: '#/LineTypeUpdate'
+      links: '#/LinkUpdate'
+      loads: '#/LoadUpdate'
+      processes: '#/ProcessUpdate'
+      shapes: '#/ShapeUpdate'
+      shunt_impedances: '#/ShuntImpedanceUpdate'
+      storage_units: '#/StorageUnitUpdate'
+      stores: '#/StoreUpdate'
+      transformers: '#/TransformerUpdate'
+      transformer_types: '#/TransformerTypeUpdate'
+x-content-hash: sha256:e6fea9996464deca81a5c8352a9527be6a21bd18d4514bc5c0f15cb53a1b1a53
