@@ -1,0 +1,406 @@
+openapi: 3.1.0
+
+info:
+  title: TZ Power System Composer — core API
+  version: 0.1.0
+  summary: Create power system networks, populate them with components, run optimisations, and retrieve results.
+  description: |
+    The TZ Power System Composer API provides programmatic access to the
+    power system modelling lifecycle:
+
+      * **Networks** — create and inspect modelling networks.
+      * **Components** — create and list network components with
+        strongly typed, per-type request and response schemas.
+      * **Component types** — discover at runtime which component types
+        a deployment accepts.
+      * **Runs** — submit asynchronous optimisation runs, track their
+        progress, and retrieve objective values and result series.
+
+    Component request and response bodies are strongly typed per
+    component type and form a discriminated union: the `component_type`
+    property selects the concrete schema and must match the `{type}`
+    path segment; a mismatch is rejected with 422. The available
+    component types and their fields are defined by the modelling
+    framework this deployment is configured with — discover them at
+    runtime via `GET /component-types`.
+
+    ### Conventions
+
+      * JSON bodies use snake_case field names; resource identifiers
+        are UUID v7.
+      * All error responses follow RFC 7807 Problem Details
+        (`application/problem+json`).
+      * Optimisation is asynchronous: submission returns 202 with a job
+        reference. Poll the run resource until it reaches a terminal
+        state, then retrieve its results.
+      * Component attributes are stored sparsely: supply only the
+        fields you intend to set. Unset fields take their default
+        values, documented per field in the component schemas.
+      * Non-finite numeric values are encoded as the JSON strings
+        `"Infinity"`, `"-Infinity"` and `"NaN"` (see `ExtendedFloat`
+        in the component schemas).
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+
+servers:
+  - url: http://localhost:8080
+    description: Local dev
+
+tags:
+  - name: networks
+  - name: components
+  - name: registry
+  - name: runs
+
+components:
+
+  parameters:
+    NetworkId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+      description: UUID v7 of a network.
+    ComponentType:
+      name: type
+      in: path
+      required: true
+      schema:
+        $ref: './components.gen.yaml#/ComponentTypeName'
+      description: |
+        A component-type token. Discover the accepted set at runtime via
+        GET /component-types. Tokens admitted by the schema but not
+        enabled in a deployment are rejected with 422.
+    RunId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+      description: UUID v7 of a run.
+  schemas:
+
+    Error:
+      type: object
+      description: RFC 7807 Problem Details, served as application/problem+json.
+      required: [type, title, status, detail]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+
+    Network:
+      type: object
+      required: [id, name, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+
+    NetworkCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1}
+
+    NetworkPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Network'}
+
+    ComponentPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: './components.gen.yaml#/ComponentInput'
+          description: Concrete typed records for the requested {type}.
+
+    ComponentTypesResponse:
+      type: object
+      description: |
+        The component types this deployment accepts — always consistent
+        with the component schemas in this document, as both derive from
+        the same registry.
+      required: [registry_revision, component_types]
+      properties:
+        registry_revision:
+          type: string
+          description: |
+            Opaque revision identifier for the component-type catalogue.
+            Changes only when the deployment is upgraded; suitable as a
+            cache key.
+        component_types:
+          type: array
+          items:
+            $ref: './components.gen.yaml#/ComponentTypeName'
+
+    RunCreate:
+      type: object
+      properties:
+        description: {type: string}
+
+    Run:
+      type: object
+      required: [id, network_id, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        network_id: {type: string, format: uuid}
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed, cancelled]
+        created_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time, nullable: true}
+        error:
+          type: string
+          nullable: true
+          description: Failure detail (set when status is `failed`).
+
+    RunResults:
+      type: object
+      description: |
+        Results of a completed run: the objective value plus output
+        series addressable as
+        `outputs.{component_type}.{field}.{component_name}`. Every
+        series is aligned to the `snapshots` array.
+      required: [run_id, objective, snapshots, outputs]
+      properties:
+        run_id: {type: string, format: uuid}
+        objective:
+          type: number
+          description: Objective value of the optimisation.
+        snapshots:
+          type: array
+          items: {type: string}
+          description: Snapshot labels the output series are indexed by.
+        outputs:
+          type: object
+          description: component_type → output field → component name → series.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties:
+                type: array
+                items: {type: number}
+
+paths:
+
+  /networks:
+    get:
+      tags: [networks]
+      operationId: list_networks
+      summary: List networks.
+      responses:
+        '200':
+          description: The networks, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkPage'}
+    post:
+      tags: [networks]
+      operationId: create_network
+      summary: Create a network.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkCreate'}
+      responses:
+        '201':
+          description: Created. Location header points at the new network.
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Network'}
+        '422':
+          description: Validation error.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /networks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/NetworkId'
+    get:
+      tags: [networks]
+      operationId: get_network
+      summary: Get one network.
+      responses:
+        '200':
+          description: The network.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Network'}
+        '404':
+          description: Network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /networks/{id}/components/{type}:
+    parameters:
+      - $ref: '#/components/parameters/NetworkId'
+      - $ref: '#/components/parameters/ComponentType'
+    get:
+      tags: [components]
+      operationId: list_components
+      summary: List components of one type.
+      responses:
+        '200':
+          description: The components, as concrete typed records.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentPage'}
+        '404':
+          description: Network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    post:
+      tags: [components]
+      operationId: create_component
+      summary: Create a component.
+      description: |
+        The body's `component_type` discriminator must match the `{type}`
+        path segment. Attributes are stored sparsely — supply only the
+        fields you intend to set. Unset fields take their default
+        values, documented per field in the component schemas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './components.gen.yaml#/ComponentInput'
+      responses:
+        '201':
+          description: Created.
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                $ref: './components.gen.yaml#/ComponentInput'
+        '404':
+          description: Network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: Name conflict, or a referenced component does not exist.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error — discriminator/path mismatch, unknown
+            attribute for the component type, wrong value type, or
+            missing required attribute.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /component-types:
+    get:
+      tags: [registry]
+      operationId: list_component_types
+      summary: List the component types this deployment accepts.
+      description: |
+        Runtime discovery of the `{type}` vocabulary — useful for
+        clients that build requests dynamically, such as form builders
+        and generic UIs. Independent of any network, and stable for the
+        lifetime of a deployment; cache on `registry_revision`.
+      responses:
+        '200':
+          description: The available component types.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentTypesResponse'}
+
+  /networks/{id}/runs:
+    parameters:
+      - $ref: '#/components/parameters/NetworkId'
+    post:
+      tags: [runs]
+      operationId: create_run
+      summary: Submit an asynchronous optimisation run.
+      description: |
+        Queues an optimisation run for the network and returns
+        immediately with a job reference. Poll GET /runs/{id} until the
+        status is terminal, then retrieve GET /runs/{id}/results.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RunCreate'}
+      responses:
+        '202':
+          description: Accepted. Location header points at the run resource.
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Run'}
+        '404':
+          description: Network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The network is not runnable (e.g. no components).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [runs]
+      operationId: get_run
+      summary: Get a run's status.
+      responses:
+        '200':
+          description: The run.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Run'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/results:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [runs]
+      operationId: get_run_results
+      summary: Get a completed run's objective and output series.
+      responses:
+        '200':
+          description: The results.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunResults'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The run is not in a terminal state yet — retry after polling.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
