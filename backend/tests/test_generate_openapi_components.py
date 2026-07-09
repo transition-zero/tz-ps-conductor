@@ -66,6 +66,34 @@ class TestAttributeFromRow:
             gen.Attribute.from_row(_row(type="complex"))
 
 
+class TestInterpretDefault:
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("0", 0),
+            ("0.", 0.0),
+            ("0.005", 0.005),
+            ("True", True),
+            ("False", False),
+            ("inf", "Infinity"),
+            ("-inf", "-Infinity"),
+            ("nan", "NaN"),
+            ("PQ", "PQ"),
+            ("  t  ", "t"),
+        ],
+    )
+    def test_mappings(self, raw: str, expected: object) -> None:
+        result = gen.interpret_default(raw)
+        assert result == expected
+        # == alone can't pin coercion: 0.0 == 0 and 1 == True in Python,
+        # so also require the exact type (int vs float vs bool vs str)
+        assert type(result) is type(expected)
+
+    @pytest.mark.parametrize("raw", ["", "n/a", "None", "  "])
+    def test_unset_sentinels(self, raw: str) -> None:
+        assert gen.interpret_default(raw) is gen._UNSET
+
+
 class TestBaseSchema:
     def test_static_is_numeric(self) -> None:
         """p_init regression: static-typed fields are numbers, not strings."""
@@ -147,6 +175,15 @@ class TestBuild:
         }
         with pytest.raises(ValueError, match="duplicate list_name"):
             gen.build(_registry(components))
+
+    def test_update_schema_has_no_required(self) -> None:
+        spec = gen.build(_registry({"Widget": self._component("widgets")}))
+        assert "required" not in spec["WidgetUpdate"]  # merge-patch bodies are partial
+
+    def test_discriminator_const_matches_mapping_token(self) -> None:
+        spec = gen.build(_registry({"Widget": self._component("widgets")}))
+        assert spec["WidgetInput"]["properties"]["component_type"]["const"] == "widgets"
+        assert spec["ComponentInput"]["discriminator"]["mapping"] == {"widgets": "#/WidgetInput"}
 
     def test_content_hash_is_stable(self) -> None:
         registry = _registry({"Widget": self._component("widgets")})
