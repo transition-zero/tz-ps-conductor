@@ -36,7 +36,8 @@ class Line(ComponentModel):
             "values manually provided for `r`, `x`, etc. are taken."
         ),
     )
-    x: float = Field(
+    x: float | None = Field(
+        default=None,
         description=(
             "Series reactance, must be non-zero for AC branch for linearised power "
             "flow equations. If the line has series inductance $L$ in Henries then $x "
@@ -46,7 +47,8 @@ class Line(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    r: float = Field(
+    r: float | None = Field(
+        default=None,
         description=(
             "Series resistance, must be non-zero for DC branch for linearised power "
             "flow equations. Series impedance $z = r + jx$ must be non-zero for the "

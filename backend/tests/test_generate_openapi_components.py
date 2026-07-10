@@ -73,11 +73,17 @@ def _component(row: Row, list_name: str) -> dict[str, Any]:
 
 
 class TestBuild:
-    def test_typo_field_is_projected_and_required(self, registry_row: Row) -> None:
+    def test_typo_field_is_projected_but_not_required(self, registry_row: Row) -> None:
+        """The typo'd status parses and projects; the registry default makes
+        it omittable (required-with-default fields are filled by PyPSA, so
+        write schemas must not demand them -- Line.r would otherwise break
+        the canonical example-1 flow). Only name, which has no default,
+        stays required."""
         spec = gen.build(_registry({"Widget": _component(registry_row, "widgets")}))
         widget = spec["WidgetInput"]
         assert "model" in widget["properties"]
-        assert widget["required"] == ["name", "component_type", "model"]
+        assert widget["properties"]["model"]["default"] == "t"
+        assert widget["required"] == ["name", "component_type"]
         assert widget["properties"]["p_init"]["type"] == "number"
         assert "p" not in widget["properties"]  # Output never projected
 

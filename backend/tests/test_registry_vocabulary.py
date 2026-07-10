@@ -44,6 +44,25 @@ class TestAttributeFromRow:
             Attribute.from_row(registry_row(type="complex"))
 
 
+class TestIsRequiredInput:
+    """Required means required-with-no-default: PyPSA's `Input (required)`
+    status is optimisation guidance, and where a registry default exists
+    (Line.r default 0, Transformer.model default "t") PyPSA fills it on add,
+    so writes may omit the field. Example-1 adds its line without r."""
+
+    def test_required_without_default(self, registry_row: Row) -> None:
+        attr = Attribute.from_row(registry_row(status="Input (required)", default=""))
+        assert attr.is_required_input
+
+    def test_required_with_default_is_omittable(self, registry_row: Row) -> None:
+        attr = Attribute.from_row(registry_row(status="Input (required)", default="0"))
+        assert not attr.is_required_input
+
+    def test_optional_never_required(self, registry_row: Row) -> None:
+        attr = Attribute.from_row(registry_row(status="Input (optional)", default=""))
+        assert not attr.is_required_input
+
+
 class TestParseAttributes:
     def test_unknown_vocabulary_carries_component_context(self, registry_row: Row) -> None:
         component = {"attributes": [registry_row(attribute="p_max_pu", type="mystery")]}

@@ -3,7 +3,9 @@
 Projects the registry artefact (``pypsa.gen.json``, produced by
 ``generate_registry.py``) into per-component-type OpenAPI schemas:
 
-  - ``<Type>Input``  -- full write schema; ``required`` from the registry status
+  - ``<Type>Input``  -- full write schema; ``required`` means a required
+    registry status with **no** default (``Attribute.is_required_input`` --
+    fields with defaults are filled by the framework, so writes may omit them)
   - ``<Type>Update`` -- same properties, no required (JSON Merge Patch bodies)
   - ``ComponentTypeName`` / ``ComponentInput`` / ``ComponentUpdate`` -- the
     generic component route family: every registry component with at least
@@ -55,7 +57,6 @@ from tz_ps_composer.registry.vocabulary import (
     UNSET,
     Attribute,
     FieldType,
-    Status,
     interpret_default,
     parse_attributes,
 )
@@ -167,7 +168,7 @@ def component_properties(
         properties[attr.name] = prop_schema(attr)
         if attr.name == "name":  # discriminator sits right after name
             properties["component_type"] = _discriminator(list_name)
-        if attr.status is Status.INPUT_REQUIRED:
+        if attr.is_required_input:
             required.append(attr.name)
     if "component_type" not in properties:
         properties["component_type"] = _discriminator(list_name)

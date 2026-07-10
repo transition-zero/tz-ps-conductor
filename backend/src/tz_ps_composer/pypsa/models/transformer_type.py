@@ -20,43 +20,53 @@ class TransformerType(ComponentModel):
         description="Unique name",
     )
     component_type: Literal["transformer_types"] = "transformer_types"
-    f_nom: float = Field(
+    f_nom: float | None = Field(
+        default=None,
         description="Nominal frequency [Hz]",
         json_schema_extra={"registry_default": 50.0},
     )
-    s_nom: float = Field(
+    s_nom: float | None = Field(
+        default=None,
         description="Rated apparent power [MVA]",
         json_schema_extra={"registry_default": 0.0},
     )
-    v_nom_0: float = Field(
+    v_nom_0: float | None = Field(
+        default=None,
         description="Nominal voltage on high voltage side [kV]",
         json_schema_extra={"registry_default": 0.0},
     )
-    v_nom_1: float = Field(
+    v_nom_1: float | None = Field(
+        default=None,
         description="Nominal voltage on low voltage side [kV]",
         json_schema_extra={"registry_default": 0.0},
     )
-    vsc: float = Field(
+    vsc: float | None = Field(
+        default=None,
         description="Short circuit voltage [Percent]",
         json_schema_extra={"registry_default": 0.0},
     )
-    vscr: float = Field(
+    vscr: float | None = Field(
+        default=None,
         description="Real part of short circuit voltage [Percent]",
         json_schema_extra={"registry_default": 0.0},
     )
-    pfe: float = Field(
+    pfe: float | None = Field(
+        default=None,
         description="No load (open circuit) iron losses [kW]",
         json_schema_extra={"registry_default": 0.0},
     )
-    i0: float = Field(
+    i0: float | None = Field(
+        default=None,
         description="No load (open circuit) current [Percent]",
         json_schema_extra={"registry_default": 0.0},
     )
-    phase_shift: float = Field(
+    phase_shift: float | None = Field(
+        default=None,
         description="Phase shift angle [Degrees]",
         json_schema_extra={"registry_default": 0.0},
     )
-    tap_side: int = Field(
+    tap_side: int | None = Field(
+        default=None,
         description=(
             "Defines if tap changer is modelled at the primary 0 side (usually "
             "high-voltage) or the secondary 1 side (usually low voltage) (must be 0 "
@@ -64,22 +74,26 @@ class TransformerType(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    tap_neutral: int = Field(
+    tap_neutral: int | None = Field(
+        default=None,
         description=(
             "Rated tap position, i.e. position at which the winding ratio corresponds "
             "to the ratio of the rated voltages"
         ),
         json_schema_extra={"registry_default": 0},
     )
-    tap_min: int = Field(
+    tap_min: int | None = Field(
+        default=None,
         description="Minimum tap position",
         json_schema_extra={"registry_default": 0},
     )
-    tap_max: int = Field(
+    tap_max: int | None = Field(
+        default=None,
         description="Maximum tap position",
         json_schema_extra={"registry_default": 0},
     )
-    tap_step: float = Field(
+    tap_step: float | None = Field(
+        default=None,
         description="Tap step size in percentage of voltage change [Percent]",
         json_schema_extra={"registry_default": 0.0},
     )

@@ -405,8 +405,6 @@ LineInput:
   - component_type
   - bus0
   - bus1
-  - x
-  - r
   properties: &id005
     name:
       type: string
@@ -559,9 +557,6 @@ LineTypeInput:
   required:
   - name
   - component_type
-  - f_nom
-  - r_per_length
-  - x_per_length
   properties: &id006
     name:
       type: string
@@ -1555,9 +1550,6 @@ TransformerInput:
   - component_type
   - bus0
   - bus1
-  - model
-  - x
-  - r
   properties: &id014
     name:
       type: string
@@ -1723,20 +1715,6 @@ TransformerTypeInput:
   required:
   - name
   - component_type
-  - f_nom
-  - s_nom
-  - v_nom_0
-  - v_nom_1
-  - vsc
-  - vscr
-  - pfe
-  - i0
-  - phase_shift
-  - tap_side
-  - tap_neutral
-  - tap_min
-  - tap_max
-  - tap_step
   properties: &id015
     name:
       type: string
@@ -1905,4 +1883,4 @@ ComponentUpdate:
       stores: '#/StoreUpdate'
       transformers: '#/TransformerUpdate'
       transformer_types: '#/TransformerTypeUpdate'
-x-content-hash: sha256:e6fea9996464deca81a5c8352a9527be6a21bd18d4514bc5c0f15cb53a1b1a53
+x-content-hash: sha256:c3081d81866ba285e5332deebfefcceb0f534ee8a28f2135d58478214edc61af

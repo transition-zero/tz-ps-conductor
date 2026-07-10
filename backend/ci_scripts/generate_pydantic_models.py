@@ -15,7 +15,10 @@ Rules applied mechanically (see issue #25):
   - numeric fields with a non-finite registry default use ``ExtendedFloat``
     (number | "Infinity" / "-Infinity" / "NaN"), matching the OpenAPI
     projection byte-for-byte in semantics
-  - registry-required fields are required model fields
+  - a field is a required model field only when its registry status is
+    required AND it has no default (``Attribute.is_required_input``);
+    required-with-default fields (Line.r, Transformer.model) are filled by
+    the framework and must stay omittable
 
 Emitted modules are piped through ``ruff format`` so the committed output
 is format-stable by construction; ``--check`` formats a scratch copy before
@@ -45,7 +48,6 @@ from tz_ps_composer.registry.vocabulary import (
     UNSET,
     Attribute,
     FieldType,
-    Status,
     interpret_default,
     parse_attributes,
 )
@@ -124,7 +126,7 @@ def _field_lines(attr: Attribute) -> list[str]:
     """Emit one model field: annotation plus Field(...) metadata."""
     default = interpret_default(attr.default)
     annotation = _python_type(attr, default)
-    required = attr.status is Status.INPUT_REQUIRED
+    required = attr.is_required_input
     if not required:
         annotation += " | None"
 
