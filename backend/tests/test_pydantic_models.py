@@ -1,0 +1,138 @@
+"""Tests for the registry -> Pydantic projection and the generated models.
+
+Two layers: emission rules of ``ci_scripts/generate_pydantic_models.py``
+(loaded by file path, like the OpenAPI projection tests), and behaviour of
+the committed generated package (``tz_ps_composer.pypsa.models``), which is
+what #8's PyPSA <-> Network conversion will build on.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+from pydantic import TypeAdapter, ValidationError
+
+from tz_ps_composer.pypsa.models import Bus, Component, Generator, Transformer
+
+Row = Callable[..., dict[str, str]]
+
+
+def _load_generator() -> ModuleType:
+    path = Path(__file__).parents[1] / "ci_scripts" / "generate_pydantic_models.py"
+    spec = importlib.util.spec_from_file_location("generate_pydantic_models", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gen = _load_generator()
+
+
+def _registry(row: Row, list_name: str = "widgets") -> dict[str, Any]:
+    return {
+        "source": {"repository": "PyPSA/PyPSA", "tag": "vX", "pypsa_version": "X"},
+        "content_hash": "sha256:test",
+        "components": {
+            "Widget": {
+                "list_name": list_name,
+                "attributes": [
+                    row(
+                        attribute="name",
+                        type="string",
+                        unit="",
+                        default="",
+                        status="Input (required)",
+                    ),
+                    row(attribute="model", status=" Input (required)", type="string", default="t"),
+                    row(attribute="p_init", type="static", default=""),
+                    row(attribute="e_sum_min", type="float", default="-inf"),
+                    row(attribute="p", type="series", status="Output"),
+                ],
+            }
+        },
+    }
+
+
+class TestGeneratorEmission:
+    def test_module_set(self, registry_row: Row) -> None:
+        files = gen.build(_registry(registry_row))
+        assert set(files) == {"widget.py", "__init__.py"}
+
+    def test_registry_defaults_are_not_pydantic_defaults(self, registry_row: Row) -> None:
+        """The sparse principle: defaults are documentation, never values."""
+        widget = gen.build(_registry(registry_row))["widget.py"]
+        assert '"registry_default": "t"' in widget
+        assert "default=None" in widget
+        assert 'default="t"' not in widget
+
+    def test_static_field_is_float_and_non_finite_uses_extended_float(
+        self, registry_row: Row
+    ) -> None:
+        widget = gen.build(_registry(registry_row))["widget.py"]
+        assert "p_init: float | None" in widget
+        assert "e_sum_min: ExtendedFloat | None" in widget
+
+    def test_output_fields_never_emitted(self, registry_row: Row) -> None:
+        widget = gen.build(_registry(registry_row))["widget.py"]
+        assert "\n    p:" not in widget
+
+    def test_discriminator_literal_after_name(self, registry_row: Row) -> None:
+        widget = gen.build(_registry(registry_row))["widget.py"]
+        assert 'component_type: Literal["widgets"] = "widgets"' in widget
+
+    def test_union_in_init(self, registry_row: Row) -> None:
+        init = gen.build(_registry(registry_row))["__init__.py"]
+        assert 'Field(discriminator="component_type")' in init
+        assert "Component: TypeAlias" in init
+
+    def test_discriminator_emitted_without_name_input(self, registry_row: Row) -> None:
+        """A type with no `name` input still gets its Literal discriminator."""
+        registry = _registry(registry_row)
+        attributes = registry["components"]["Widget"]["attributes"]
+        registry["components"]["Widget"]["attributes"] = [
+            row for row in attributes if row["attribute"] != "name"
+        ]
+        widget = gen.build(registry)["widget.py"]
+        assert 'component_type: Literal["widgets"] = "widgets"' in widget
+
+
+class TestGeneratedModels:
+    def test_to_wire_is_sparse_plus_identity(self) -> None:
+        g = Generator(name="gen_1", bus="zone_1", p_nom=2000)
+        assert g.to_wire() == {
+            "name": "gen_1",
+            "component_type": "generators",
+            "bus": "zone_1",
+            "p_nom": 2000.0,
+        }
+
+    def test_explicit_none_is_omitted_from_wire(self) -> None:
+        """Write bodies have no nullable fields: set-to-None means not set."""
+        g = Generator(name="gen_1", bus="zone_1", p_nom=None)
+        assert "p_nom" not in g.to_wire()
+
+    def test_unknown_attribute_rejected(self) -> None:
+        with pytest.raises(ValidationError):
+            Bus(name="b", p_nomm=5)  # type: ignore[call-arg]
+
+    def test_extended_float_accepts_string_encodings(self) -> None:
+        bus = Bus(name="b", v_mag_pu_max="Infinity")
+        assert bus.to_wire()["v_mag_pu_max"] == "Infinity"
+
+    def test_union_discriminates_on_component_type(self) -> None:
+        adapter: TypeAdapter[Component] = TypeAdapter(Component)
+        parsed = adapter.validate_python({"name": "zone_1", "component_type": "buses"})
+        assert isinstance(parsed, Bus)
+
+    def test_transformer_model_is_required(self) -> None:
+        """The transformers.csv leading-space typo, enforced client-side."""
+        with pytest.raises(ValidationError, match="model"):
+            Transformer(name="t1", bus0="a", bus1="b", x=0.1, r=0.01)  # type: ignore[call-arg]

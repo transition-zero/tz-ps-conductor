@@ -3,7 +3,7 @@ name = "tz-ps-composer-backend"
 version = "0.1.0"
 description = "Backend for the TZ Power System Composer."
 requires-python = ">=3.11,<3.14"
-dependencies = []
+dependencies = ["pydantic>=2.7"]
 
 [dependency-groups]
 # Source of truth for the PyPSA version the component registry is generated

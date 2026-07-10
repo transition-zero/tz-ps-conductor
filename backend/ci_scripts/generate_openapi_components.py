@@ -10,12 +10,12 @@ Projects the registry artefact (``pypsa.gen.json``, produced by
     one input field. Components with none (e.g. SubNetwork -- wholly derived
     by PyPSA, every attribute is Output) are omitted entirely.
 
-The registry is a verbatim snapshot of upstream (typos and all); all
-interpretation happens here, at the projection boundary. Each registry row
-is parsed into a typed :class:`Attribute` whose constructor normalises
-whitespace and validates the ``type``/``status`` vocabulary -- an unknown
-token raises rather than silently mis-projecting, so a future PyPSA bump
-that introduces new vocabulary fails loudly in CI.
+The registry is a verbatim snapshot of upstream (typos and all); its
+interpretation -- vocabulary enums, typed row parsing, default handling --
+lives in ``tz_ps_composer.registry.vocabulary``, shared with the Pydantic
+model generator so every projection reads rows identically. An unknown
+type or status token raises rather than silently mis-projecting, so a
+future PyPSA bump that introduces new vocabulary fails loudly in CI.
 
 Encoding rules applied mechanically:
 
@@ -45,19 +45,24 @@ import argparse
 import hashlib
 import json
 import sys
-from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 
 import yaml
 
+from tz_ps_composer.registry.vocabulary import (
+    NON_FINITE,
+    UNSET,
+    Attribute,
+    FieldType,
+    Status,
+    interpret_default,
+    parse_attributes,
+)
+
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 REGISTRY_DEFAULT = BACKEND_DIR / "src" / "tz_ps_composer" / "registry" / "pypsa.gen.json"
 OUTPUT_DEFAULT = BACKEND_DIR.parent / "contracts" / "openapi" / "components.gen.yaml"
-
-NON_FINITE: Final = ("Infinity", "-Infinity", "NaN")
-_UNSET: Final = object()
 
 EXTENDED_FLOAT: Final[dict[str, Any]] = {
     "description": (
@@ -85,109 +90,6 @@ HEADER = """\
 # on drift. The x-content-hash key fingerprints the schema payload.
 # =========================================================================
 """
-
-
-class FieldType(StrEnum):
-    """The registry's ``type`` vocabulary. Exhaustive: an unknown token raises."""
-
-    FLOAT = "float"
-    INT = "int"
-    BOOLEAN = "boolean"
-    STRING = "string"
-    STATIC = "static"
-    STATIC_OR_SERIES = "static or series"
-    SERIES = "series"
-    GEOMETRY = "geometry"
-
-
-class Status(StrEnum):
-    """The registry's ``status`` vocabulary. Exhaustive: an unknown token raises."""
-
-    INPUT_REQUIRED = "Input (required)"
-    INPUT_OPTIONAL = "Input (optional)"
-    OUTPUT = "Output"
-
-
-@dataclass(frozen=True)
-class Attribute:
-    """One registry attribute row, normalised and vocabulary-checked."""
-
-    name: str
-    type: FieldType
-    unit: str
-    default: str
-    description: str
-    status: Status
-
-    @classmethod
-    def from_row(cls, row: dict[str, str]) -> Attribute:
-        """Parse a raw registry row; whitespace is normalised, vocabulary enforced.
-
-        The ``.strip()`` calls absorb upstream data typos (PyPSA 1.2.4's
-        transformers.csv has ``' Input (required)'`` on ``model``); an
-        unrecognised type or status raises ``ValueError``.
-        """
-        return cls(
-            name=row["attribute"].strip(),
-            type=FieldType(row["type"].strip()),
-            unit=row["unit"],
-            default=row["default"],
-            description=row["description"],
-            status=Status(row["status"].strip()),
-        )
-
-    @property
-    def is_input(self) -> bool:
-        """Whether this attribute is writable (projected into Input schemas)."""
-        return self.status is not Status.OUTPUT
-
-
-def parse_attributes(stem: str, component: dict[str, Any]) -> list[Attribute]:
-    """Parse one component's registry rows, with component/field error context."""
-    attributes: list[Attribute] = []
-    for row in component["attributes"]:
-        try:
-            attribute = Attribute.from_row(row)
-        except KeyError as error:
-            raise ValueError(
-                f"{stem}.{row.get('attribute', '?')}: registry row is missing column {error}."
-            ) from error
-        except ValueError as error:
-            raise ValueError(
-                f"{stem}.{row.get('attribute', '?')}: unrecognised registry vocabulary "
-                f"({error}); extend FieldType/Status if PyPSA has added a token."
-            ) from error
-        if attribute.is_input and attribute.type is FieldType.SERIES:
-            raise ValueError(
-                f"{stem}.{attribute.name}: series-typed Input attribute -- these are "
-                "never projected; an Input series field needs an explicit decision."
-            )
-        attributes.append(attribute)
-    return attributes
-
-
-def interpret_default(raw: str) -> object:
-    """Interpret a raw registry default value; returns _UNSET when none applies."""
-    text = raw.strip()
-    if text in {"", "n/a", "None"}:
-        return _UNSET
-    lowered = text.lower()
-    if lowered in {"inf", "infinity"}:
-        return "Infinity"
-    if lowered in {"-inf", "-infinity"}:
-        return "-Infinity"
-    if lowered == "nan":
-        return "NaN"
-    if text in {"True", "False"}:
-        return text == "True"
-    try:
-        return int(text)
-    except ValueError:
-        pass
-    try:
-        return float(text)
-    except ValueError:
-        return text
 
 
 def _base_schema(ftype: FieldType, default: object) -> dict[str, Any]:
@@ -232,7 +134,7 @@ def prop_schema(attr: Attribute) -> dict[str, Any]:
     """Project one registry attribute onto an OpenAPI property schema."""
     default = interpret_default(attr.default)
     schema = _base_schema(attr.type, default)
-    if default is not _UNSET and default != "":
+    if default is not UNSET and default != "":
         schema["default"] = default
     description = _description(attr)
     if description:
