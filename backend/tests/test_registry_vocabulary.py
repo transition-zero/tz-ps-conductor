@@ -1,0 +1,96 @@
+"""Tests for the shared registry vocabulary (tz_ps_composer.registry).
+
+Moved from the OpenAPI projection's tests when the vocabulary was promoted
+into the package; these lock the row-parsing behaviours every projection
+depends on:
+
+  - PyPSA 1.2.4's transformers.csv carries ``' Input (required)'`` with a
+    leading space on ``model``; parsing must normalise it
+  - unknown registry vocabulary must fail loudly with component/field
+    context instead of silently mis-projecting
+  - default interpretation must pin exact types (0 vs 0.0 vs False)
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+
+from tz_ps_composer.registry.vocabulary import (
+    UNSET,
+    Attribute,
+    Status,
+    interpret_default,
+    parse_attributes,
+)
+
+Row = Callable[..., dict[str, str]]
+
+
+class TestAttributeFromRow:
+    def test_strips_leading_space_in_status(self, registry_row: Row) -> None:
+        """The transformers.csv typo: ' Input (required)' must parse as required."""
+        attr = Attribute.from_row(registry_row(attribute="model", status=" Input (required)"))
+        assert attr.status is Status.INPUT_REQUIRED
+        assert attr.is_input
+
+    def test_unknown_status_raises(self, registry_row: Row) -> None:
+        with pytest.raises(ValueError):
+            Attribute.from_row(registry_row(status="Output (statistics)"))
+
+    def test_unknown_type_raises(self, registry_row: Row) -> None:
+        with pytest.raises(ValueError):
+            Attribute.from_row(registry_row(type="complex"))
+
+
+class TestParseAttributes:
+    def test_unknown_vocabulary_carries_component_context(self, registry_row: Row) -> None:
+        component = {"attributes": [registry_row(attribute="p_max_pu", type="mystery")]}
+        with pytest.raises(ValueError, match=r"Generator\.p_max_pu"):
+            parse_attributes("Generator", component)
+
+    def test_missing_column_carries_component_context(self, registry_row: Row) -> None:
+        broken = registry_row()
+        del broken["status"]
+        with pytest.raises(ValueError, match=r"Generator\.p_nom.*missing column"):
+            parse_attributes("Generator", {"attributes": [broken]})
+
+    def test_input_series_rejected_with_context(self, registry_row: Row) -> None:
+        component = {"attributes": [registry_row(attribute="p_series", type="series")]}
+        with pytest.raises(ValueError, match=r"Generator\.p_series.*series-typed Input"):
+            parse_attributes("Generator", component)
+
+    def test_output_series_is_fine(self, registry_row: Row) -> None:
+        component = {"attributes": [registry_row(attribute="p", type="series", status="Output")]}
+        attributes = parse_attributes("Generator", component)
+        assert len(attributes) == 1
+        assert not attributes[0].is_input
+
+
+class TestInterpretDefault:
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("0", 0),
+            ("0.", 0.0),
+            ("0.005", 0.005),
+            ("True", True),
+            ("False", False),
+            ("inf", "Infinity"),
+            ("-inf", "-Infinity"),
+            ("nan", "NaN"),
+            ("PQ", "PQ"),
+            ("  t  ", "t"),
+        ],
+    )
+    def test_mappings(self, raw: str, expected: object) -> None:
+        result = interpret_default(raw)
+        assert result == expected
+        # == alone can't pin coercion: 0.0 == 0 and 1 == True in Python,
+        # so also require the exact type (int vs float vs bool vs str)
+        assert type(result) is type(expected)
+
+    @pytest.mark.parametrize("raw", ["", "n/a", "None", "  "])
+    def test_unset_sentinels(self, raw: str) -> None:
+        assert interpret_default(raw) is UNSET
