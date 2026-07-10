@@ -145,7 +145,7 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
     uses_extended = any(
-        _python_type(a, interpret_default(a.default)).startswith("ExtendedFloat") for a in inputs
+        _python_type(a, interpret_default(a.default)) == "ExtendedFloat" for a in inputs
     )
     types_import = (
         "from tz_ps_composer.pypsa.types import ComponentModel, ExtendedFloat"
