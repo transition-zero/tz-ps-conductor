@@ -7,8 +7,9 @@ these tests lock the projection itself:
 
   - ``static``-typed fields are numbers, not strings (the p_init regression)
   - non-finite defaults select ``ExtendedFloat``
-  - build-level behaviour: the typo'd required field is projected, wholly
-    derived components are omitted, duplicate list_names fail loudly
+  - build-level behaviour: the typo'd required-with-default field is
+    projected but not required, wholly derived components are omitted,
+    duplicate list_names fail loudly
 """
 
 from __future__ import annotations
