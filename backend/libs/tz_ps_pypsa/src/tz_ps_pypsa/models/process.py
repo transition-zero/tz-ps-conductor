@@ -1,0 +1,349 @@
+# GENERATED FILE -- DO NOT EDIT.
+# Projected from the component registry by ci_scripts/generate_pydantic_models.py.
+# Registry source: PyPSA/PyPSA v1.2.4
+# Registry hash: sha256:7b6b06d8bc228ae61fae81b952f3446b63c1ce4ffe09defed9657e058f2befb5
+# Regenerate with `make models`; CI runs `make models-check`.
+
+"""Process component model (input fields only)."""
+
+from typing import Literal
+
+from pydantic import Field
+
+from tz_ps_pypsa.types import ComponentModel, ExtendedFloat
+
+
+class Process(ComponentModel):
+    """Process write model; exact validation happens server-side against the registry."""
+
+    name: str = Field(
+        description="Unique name",
+    )
+    component_type: Literal["processes"] = "processes"
+    bus0: str = Field(
+        description="Name of first bus to which process is attached.",
+    )
+    bus1: str = Field(
+        description=(
+            "Name of second bus to which process is attached. Further buses (`bus2`, "
+            "`bus3`, etc.) are automatically expanded as needed."
+        ),
+    )
+    type: str | None = Field(
+        default=None,
+        description="Placeholder for process type. Not implemented.",
+    )
+    carrier: str | None = Field(
+        default=None,
+        description=(
+            "Carrier of the process describing its technology (e.g. gas boiler, "
+            "electrolyser, HVDC process)."
+        ),
+    )
+    rate0: float | None = Field(
+        default=None,
+        description=(
+            "Rate of energy transfer at `bus0` relative to internal power `p`. Can be "
+            "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
+            "`Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically "
+            "expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] Static "
+            "scalar here; per-snapshot series via the profile endpoints."
+        ),
+        json_schema_extra={"registry_default": -1},
+    )
+    rate1: float | None = Field(
+        default=None,
+        description=(
+            "Rate of energy transfer at `bus1` relative to internal power `p`. Can be "
+            "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
+            "`Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically "
+            "expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] Static "
+            "scalar here; per-snapshot series via the profile endpoints."
+        ),
+        json_schema_extra={"registry_default": 1},
+    )
+    active: bool | None = Field(
+        default=None,
+        description="Whether to consider the component in basic functionality or not",
+        json_schema_extra={"registry_default": True},
+    )
+    build_year: int | None = Field(
+        default=None,
+        description="Build year [year]",
+        json_schema_extra={"registry_default": 0},
+    )
+    lifetime: ExtendedFloat | None = Field(
+        default=None,
+        description="Lifetime [years]",
+        json_schema_extra={"registry_default": "Infinity"},
+    )
+    p_nom: float | None = Field(
+        default=None,
+        description=(
+            "Limit of internal power `p` which can pass through process (in units of "
+            "`p`, which equals the flow at any bus whose `rate` is set to \u00b11; with "
+            "the default `rate0=-1` this is the flow at `bus0`). Ignored if "
+            "`p_nom_extendable=True`. [MW]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    p_nom_mod: float | None = Field(
+        default=None,
+        description="Unit size of process module (e.g. fixed blocks of 100 MW). [MW]",
+        json_schema_extra={"registry_default": 0},
+    )
+    p_nom_extendable: bool | None = Field(
+        default=None,
+        description="Switch to allow capacity `p_nom` to be extended.",
+        json_schema_extra={"registry_default": False},
+    )
+    p_nom_min: float | None = Field(
+        default=None,
+        description="If `p_nom_extendable=True`, set its minimum value. [MW]",
+        json_schema_extra={"registry_default": 0},
+    )
+    p_nom_max: ExtendedFloat | None = Field(
+        default=None,
+        description="If `p_nom_extendable=True`, set its maximum value. [MW]",
+        json_schema_extra={"registry_default": "Infinity"},
+    )
+    p_nom_set: float | None = Field(
+        default=None,
+        description="If `p_nom` is extendable in optimization, set its value. [MW]",
+    )
+    p_set: float | None = Field(
+        default=None,
+        description=(
+            "The dispatch set point for `p0` of the process (for optimisation and "
+            "power flow). [MW] Static scalar here; per-snapshot series via the "
+            "profile endpoints."
+        ),
+    )
+    p_init: float | None = Field(
+        default=None,
+        description=(
+            "Active power used as a starting point for limiting the ramp in the very "
+            "first snapshot (for optimisation) [MW]"
+        ),
+    )
+    p_min_pu: float | None = Field(
+        default=None,
+        description=(
+            "Minimal dispatch per unit of `p_nom` for the process. Can also be "
+            "negative. [per unit of p_nom] Static scalar here; per-snapshot series "
+            "via the profile endpoints."
+        ),
+        json_schema_extra={"registry_default": 0.0},
+    )
+    p_max_pu: float | None = Field(
+        default=None,
+        description=(
+            "Maximal dispatch per unit of `p_nom` for the process. Can also be "
+            "negative. [per unit of p_nom] Static scalar here; per-snapshot series "
+            "via the profile endpoints."
+        ),
+        json_schema_extra={"registry_default": 1.0},
+    )
+    capital_cost: float | None = Field(
+        default=None,
+        description=(
+            "Fixed period costs of extending `p_nom` by 1 MW (unit of internal power "
+            "`p`, e.g. annuitized investment costs). Used directly unless "
+            "`overnight_cost` is specified. Any `length` factor must already be "
+            "included. [currency/MW]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    overnight_cost: ExtendedFloat | None = Field(
+        default=None,
+        description=(
+            "Overnight (upfront) investment cost per MW (unit of internal power `p`). "
+            "If specified, PyPSA calculates annuity using `discount_rate` and "
+            "`lifetime`. Takes precedence over `capital_cost`. [currency/MW]"
+        ),
+        json_schema_extra={"registry_default": "NaN"},
+    )
+    discount_rate: ExtendedFloat | None = Field(
+        default=None,
+        description=(
+            "Discount rate for annuity calculation when using `overnight_cost`. "
+            "Supports 0% rate (simple depreciation). [per unit]"
+        ),
+        json_schema_extra={"registry_default": "NaN"},
+    )
+    fom_cost: float | None = Field(
+        default=None,
+        description=(
+            "Fixed period operation and maintenance costs per MW (unit of internal "
+            "power `p`), added to annuitized investment cost. [currency/MW]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    marginal_cost: float | None = Field(
+        default=None,
+        description=(
+            "Marginal cost of 1 MWh of internal power `p` (e.g. including variable "
+            "operation and maintenance costs of an electrolyser but excluding "
+            "electricity costs). Equals the cost per MWh at `bus0` when `rate0=-1`. "
+            "[currency/MWh] Static scalar here; per-snapshot series via the profile "
+            "endpoints."
+        ),
+        json_schema_extra={"registry_default": 0.0},
+    )
+    marginal_cost_quadratic: float | None = Field(
+        default=None,
+        description=(
+            "Quadratic marginal cost for 1 MWh of internal power `p`. [currency/MWh] "
+            "Static scalar here; per-snapshot series via the profile endpoints."
+        ),
+        json_schema_extra={"registry_default": 0.0},
+    )
+    stand_by_cost: float | None = Field(
+        default=None,
+        description=(
+            "Stand-by cost for operating the process. This cost is incurred whenever "
+            "the status is 1 (including when dispatch decision is zero). [currency/h] "
+            "Static scalar here; per-snapshot series via the profile endpoints."
+        ),
+        json_schema_extra={"registry_default": 0.0},
+    )
+    length: float | None = Field(
+        default=None,
+        description=(
+            "Length of the process. Useful for calculating `capital_cost` for HVDC "
+            "connections. [km]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    terrain_factor: float | None = Field(
+        default=None,
+        description=(
+            "Terrain factor for increasing `capital_cost` calculated from `length`. [per unit]"
+        ),
+        json_schema_extra={"registry_default": 1},
+    )
+    committable: bool | None = Field(
+        default=None,
+        description="Apply unit commitment constraints.",
+        json_schema_extra={"registry_default": False},
+    )
+    start_up_cost: float | None = Field(
+        default=None,
+        description=("Cost to start up the process. Only used if `committable=True`. [currency]"),
+        json_schema_extra={"registry_default": 0},
+    )
+    shut_down_cost: float | None = Field(
+        default=None,
+        description=("Cost to shut down the process. Only used if `committable=True`. [currency]"),
+        json_schema_extra={"registry_default": 0},
+    )
+    min_up_time: int | None = Field(
+        default=None,
+        description=(
+            "Minimum number of snapshots for status to be 1.  Only used if "
+            "`committable=True`. Does not consider snapshot weightings. [snapshots]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    min_down_time: int | None = Field(
+        default=None,
+        description=(
+            "Minimum number of snapshots for status to be 0.  Only used if "
+            "`committable=True`. Does not consider snapshot weightings. [snapshots]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    up_time_before: int | None = Field(
+        default=None,
+        description=(
+            "Number of snapshots that the process was online before network.snapshots "
+            "start. Only read if `committable=True` and `min_up_time>0`. Does not "
+            "consider snapshot weightings. [snapshots]"
+        ),
+        json_schema_extra={"registry_default": 1},
+    )
+    down_time_before: int | None = Field(
+        default=None,
+        description=(
+            "Number of snapshots that the process was offline before "
+            "network.snapshots start. Only read if `committable=True` and "
+            "`min_down_time>0`. Does not consider snapshot weightings. [snapshots]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    ramp_limit_up: ExtendedFloat | None = Field(
+        default=None,
+        description=(
+            "Maximum increase from one snapshot to the next, per unit of `p_nom`. "
+            "Ignored if NaN. Does not consider snapshot weightings. [per unit] Static "
+            "scalar here; per-snapshot series via the profile endpoints."
+        ),
+        json_schema_extra={"registry_default": "NaN"},
+    )
+    ramp_limit_down: ExtendedFloat | None = Field(
+        default=None,
+        description=(
+            "Maximum decrease from one snapshot to the next, per unit of `p_nom`. "
+            "Ignored if NaN. Does not consider snapshot weightings. [per unit] Static "
+            "scalar here; per-snapshot series via the profile endpoints."
+        ),
+        json_schema_extra={"registry_default": "NaN"},
+    )
+    ramp_limit_start_up: ExtendedFloat | None = Field(
+        default=None,
+        description=(
+            "Maximum increase at start up, per unit of `p_nom`. Only used if "
+            "`committable=True`. Ignored if NaN. [per unit]"
+        ),
+        json_schema_extra={"registry_default": "NaN"},
+    )
+    ramp_limit_shut_down: ExtendedFloat | None = Field(
+        default=None,
+        description=(
+            "Maximum decrease at shut down, per unit of `p_nom`. Only used if "
+            "`committable=True`. Ignored if NaN. [per unit]"
+        ),
+        json_schema_extra={"registry_default": "NaN"},
+    )
+    delay0: int | None = Field(
+        default=None,
+        description=(
+            "Delay of energy delivery to `bus0` in units of "
+            "`n.snapshot_weightings.generators`. Energy withdrawn at snapshot `t` "
+            "arrives at the first snapshot whose cumulative generator weighting start "
+            "is at least `delay0` units later. Auto-expanded as `delay2`, `delay3`, "
+            "etc. for additional ports. [snapshot weighting units]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    cyclic_delay0: bool | None = Field(
+        default=None,
+        description=(
+            "Whether delayed energy wraps cyclically from end to start of the "
+            "optimization period. If False, energy is lost at the tail and first "
+            "snapshots receive nothing from delayed processes. Auto-expanded as "
+            "`cyclic_delay2`, `cyclic_delay3`, etc. for additional ports."
+        ),
+        json_schema_extra={"registry_default": True},
+    )
+    delay1: int | None = Field(
+        default=None,
+        description=(
+            "Delay of energy delivery to `bus1` in units of "
+            "`n.snapshot_weightings.generators`. Energy withdrawn at snapshot `t` "
+            "arrives at the first snapshot whose cumulative generator weighting start "
+            "is at least `delay1` units later. Auto-expanded as `delay2`, `delay3`, "
+            "etc. for additional ports. [snapshot weighting units]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    cyclic_delay1: bool | None = Field(
+        default=None,
+        description=(
+            "Whether delayed energy wraps cyclically from end to start of the "
+            "optimization period. If False, energy is lost at the tail and first "
+            "snapshots receive nothing from delayed processes. Auto-expanded as "
+            "`cyclic_delay2`, `cyclic_delay3`, etc. for additional ports."
+        ),
+        json_schema_extra={"registry_default": True},
+    )

@@ -20,8 +20,7 @@ integrity is registry/server-side work.
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
-
-from tz_ps_composer.pypsa.models import Component
+from tz_ps_pypsa.models import Component
 
 _COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)
 
@@ -30,20 +29,32 @@ def _duplicate_error(component: Component) -> str:
     return f"duplicate component {component.name!r} of type {component.component_type!r}"
 
 
+def _component_key(component: Component) -> tuple[str, str]:
+    """The identity a Network enforces uniqueness on. One definition so the
+    incremental-add guard and the bulk-load validator can never disagree."""
+    return (component.component_type, component.name)
+
+
 class Network(BaseModel):
     """A named collection of components, unique per (component_type, name)."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     name: str = Field(min_length=1)
-    components: list[Component] = Field(default_factory=list)
+    # A tuple, not a list, so the (component_type, name) invariant cannot be
+    # bypassed by in-place mutation: ``n.components.append(dup)`` has no append
+    # to call. Every mutation flows through the helpers below (which check
+    # uniqueness) or through validated assignment (which re-runs the validator).
+    components: tuple[Component, ...] = Field(default_factory=tuple)
 
     @model_validator(mode="after")
     def _components_unique(self) -> Network:
-        """Uniqueness holds on load/parse, not only through the helpers."""
+        """Guards bulk construction/load, where a whole tuple arrives at once
+        (e.g. re-hydrated from storage). The incremental path is guarded
+        separately, and atomically, by :meth:`add_component`."""
         seen: set[tuple[str, str]] = set()
         for component in self.components:
-            key = (component.component_type, component.name)
+            key = _component_key(component)
             if key in seen:
                 raise ValueError(_duplicate_error(component))
             seen.add(key)
@@ -68,10 +79,16 @@ class Network(BaseModel):
 
         ``n.add_component(Generator(name="gen_1", bus="zone_1"))`` — every
         attribute statically checked, unlike the string-keyed :meth:`add`.
+
+        The guard rejects a duplicate *before* the tuple is reassigned, so a
+        rejected add leaves the Network unchanged. That atomicity is why the
+        check lives here and not only in :meth:`_components_unique`: under
+        ``validate_assignment`` the validator runs *after* the field is set,
+        so on its own it would raise yet leave the duplicate in place.
         """
         if self.get(component.component_type, component.name) is not None:
             raise ValueError(_duplicate_error(component))
-        self.components.append(component)
+        self.components = (*self.components, component)
         return component
 
     def remove(self, component_type: str, name: str) -> Component:
@@ -85,7 +102,7 @@ class Network(BaseModel):
         component = self.get(component_type, name)
         if component is None:
             raise ValueError(f"no component {name!r} of type {component_type!r}")
-        self.components.remove(component)
+        self.components = tuple(c for c in self.components if c is not component)
         return component
 
     def remove_component(self, component: Component) -> Component:
@@ -99,7 +116,7 @@ class Network(BaseModel):
         path if networks grow to thousands of components.
         """
         for component in self.components:
-            if component.component_type == component_type and component.name == name:
+            if _component_key(component) == (component_type, name):
                 return component
         return None
 

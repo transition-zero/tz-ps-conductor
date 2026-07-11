@@ -7,6 +7,7 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 from collections.abc import Callable
 
 import pytest
+from tz_ps_pypsa.registry.testing import make_registry_row
 
 
 @pytest.fixture
@@ -17,18 +18,5 @@ def example_fixture() -> str:
 
 @pytest.fixture
 def registry_row() -> Callable[..., dict[str, str]]:
-    """Factory for raw registry attribute rows, with sensible overridable defaults."""
-
-    def _row(**overrides: str) -> dict[str, str]:
-        row = {
-            "attribute": "p_nom",
-            "type": "float",
-            "unit": "MW",
-            "default": "0",
-            "description": "Nominal power.",
-            "status": "Input (optional)",
-        }
-        row.update(overrides)
-        return row
-
-    return _row
+    """Factory for raw registry attribute rows (shared: tz_ps_pypsa.registry.testing)."""
+    return make_registry_row

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 from pydantic import ValidationError
+from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
-from tz_ps_composer.pypsa.models import Bus, Generator, Line, Load
 
 
 def _example_1() -> Network:
@@ -37,7 +37,7 @@ class TestAdd:
         n = Network(name="n")
         with pytest.raises(ValidationError):
             n.add("generators", "gen_1", bus="zone_1", p_nomm=2000)
-        assert n.components == []
+        assert n.components == ()
 
     def test_duplicate_type_and_name_rejected(self) -> None:
         n = Network(name="n")
@@ -123,7 +123,7 @@ class TestValidation:
         with pytest.raises(ValidationError):
             n.name = ""
         with pytest.raises(ValidationError, match="duplicate component"):
-            n.components = [Bus(name="b"), Bus(name="b")]
+            n.components = (Bus(name="b"), Bus(name="b"))
 
     def test_duplicates_rejected_on_load_not_just_via_add(self) -> None:
         payload = {

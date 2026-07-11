@@ -14,7 +14,7 @@ Projects the registry artefact (``pypsa.gen.json``, produced by
 
 The registry is a verbatim snapshot of upstream (typos and all); its
 interpretation -- vocabulary enums, typed row parsing, default handling --
-lives in ``tz_ps_composer.registry.vocabulary``, shared with the Pydantic
+lives in ``tz_ps_pypsa.registry.vocabulary``, shared with the Pydantic
 model generator so every projection reads rows identically. An unknown
 type or status token raises rather than silently mis-projecting, so a
 future PyPSA bump that introduces new vocabulary fails loudly in CI.
@@ -51,8 +51,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import yaml
-
-from tz_ps_composer.registry.vocabulary import (
+from tz_ps_pypsa.registry import (
     NON_FINITE,
     UNSET,
     Attribute,
@@ -62,7 +61,9 @@ from tz_ps_composer.registry.vocabulary import (
 )
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-REGISTRY_DEFAULT = BACKEND_DIR / "src" / "tz_ps_composer" / "registry" / "pypsa.gen.json"
+REGISTRY_DEFAULT = (
+    BACKEND_DIR / "libs" / "tz_ps_pypsa" / "src" / "tz_ps_pypsa" / "registry" / "pypsa.gen.json"
+)
 OUTPUT_DEFAULT = BACKEND_DIR.parent / "contracts" / "openapi" / "components.gen.yaml"
 
 EXTENDED_FLOAT: Final[dict[str, Any]] = {

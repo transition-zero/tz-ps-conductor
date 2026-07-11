@@ -30,7 +30,9 @@ from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PYPROJECT = BACKEND_DIR / "pyproject.toml"
-OUTPUT = BACKEND_DIR / "src" / "tz_ps_composer" / "registry" / "pypsa.gen.json"
+OUTPUT = (
+    BACKEND_DIR / "libs" / "tz_ps_pypsa" / "src" / "tz_ps_pypsa" / "registry" / "pypsa.gen.json"
+)
 RAW_BASE = "https://raw.githubusercontent.com/PyPSA/PyPSA"
 SCHEMA_VERSION = 1
 

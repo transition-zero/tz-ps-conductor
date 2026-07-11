@@ -3,7 +3,7 @@ name = "tz-ps-composer-backend"
 version = "0.1.0"
 description = "Backend for the TZ Power System Composer."
 requires-python = ">=3.11,<3.14"
-dependencies = ["pydantic>=2.7"]
+dependencies = ["pydantic>=2.7", "tz-ps-dw", "tz-ps-dw-models", "tz-ps-pypsa"]
 
 [dependency-groups]
 # Source of truth for the PyPSA version the component registry is generated
@@ -30,7 +30,12 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_composer"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# `testpaths` spans the app suite (tests/) and every workspace member's own
+# suite (libs/*/tests/) so `make test` / `uv run pytest` from backend/ runs
+# everything. Each member also declares its own `testpaths` so it can run in
+# isolation (`uv run --directory libs/<member> pytest`) — the proof the split
+# is real.
+testpaths = ["tests", "libs"]
 addopts = ["--import-mode=importlib"]
 
 [tool.ruff]
@@ -42,14 +47,35 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.mypy]
 strict = true
+# Each source root is a package base so files map to their real import names
+# (tz_ps_composer, tz_ps_pypsa, ...) rather than src.*/libs.*. Without this,
+# the app's tests/conftest.py and a member's libs/*/tests/conftest.py both
+# resolve to the bare module `conftest` and collide. Mirrors pytest's
+# `--import-mode=importlib`: no __init__.py in any tests/ dir (see backend/CLAUDE.md).
+explicit_package_bases = true
+namespace_packages = true
+mypy_path = [
+    "src",
+    "libs/tz_ps_pypsa/src",
+    "libs/tz_ps_dw/src",
+    "libs/tz_ps_dw_models/src",
+]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.11/3.12/3.13) type-checks against its own version. Pinning to
 # 3.11 broke on 3.12+ because numpy 2.5.1's stubs use the 3.12 `type` statement.
 
 [tool.coverage.run]
-source = ["tz_ps_composer"]
+source = ["tz_ps_composer", "tz_ps_pypsa"]
 branch = true
 
 [tool.coverage.report]
 show_missing = true
 skip_covered = false
+
+[tool.uv.workspace]
+members = ["libs/*"]
+
+[tool.uv.sources]
+tz-ps-dw = { workspace = true }
+tz-ps-dw-models = { workspace = true }
+tz-ps-pypsa = { workspace = true }
