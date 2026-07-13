@@ -65,7 +65,7 @@ def _header(source: dict[str, str], registry_hash: str) -> str:
     return (
         "# GENERATED FILE -- DO NOT EDIT.\n"
         "# Projected from the component registry by"
-        " ci_scripts/generate_pydantic_models.py.\n"
+        " backend/ci_scripts/generate_pydantic_models.py.\n"
         f"# Registry source: {source['repository']} {source['tag']}\n"
         f"# Registry hash: {registry_hash}\n"
         "# Regenerate with `make models`; CI runs `make models-check`.\n"
@@ -152,9 +152,9 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
         _python_type(a, interpret_default(a.default)) == "ExtendedFloat" for a in inputs
     )
     types_import = (
-        "from tz_ps_pypsa.types import ComponentModel, ExtendedFloat"
+        "from tz_ps_dw_models.types import ComponentModel, ExtendedFloat"
         if uses_extended
-        else "from tz_ps_pypsa.types import ComponentModel"
+        else "from tz_ps_dw_models.types import ComponentModel"
     )
     lines = [
         header,

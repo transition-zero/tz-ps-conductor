@@ -1,5 +1,5 @@
 # GENERATED FILE -- DO NOT EDIT.
-# Projected from the component registry by ci_scripts/generate_pydantic_models.py.
+# Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.2.4
 # Registry hash: sha256:7b6b06d8bc228ae61fae81b952f3446b63c1ce4ffe09defed9657e058f2befb5
 # Regenerate with `make models`; CI runs `make models-check`.
@@ -9,8 +9,7 @@
 from typing import Literal
 
 from pydantic import Field
-
-from tz_ps_pypsa.types import ComponentModel, ExtendedFloat
+from tz_ps_dw_models.types import ComponentModel, ExtendedFloat
 
 
 class Carrier(ComponentModel):
