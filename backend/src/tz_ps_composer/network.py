@@ -58,6 +58,11 @@ class Network(BaseModel):
         typed alternative is :meth:`add_component` with an
         already-constructed model.
         """
+        if name == "" or name.strip() != name:
+            if name.strip() == "":
+                raise ValueError("name must be non-empty")
+            raise ValueError(f"name {name!r} has leading/trailing whitespace")
+
         component = _COMPONENT_ADAPTER.validate_python(
             {"component_type": component_type, "name": name, **attributes}
         )
@@ -71,6 +76,7 @@ class Network(BaseModel):
         """
         if self.get(component.component_type, component.name) is not None:
             raise ValueError(_duplicate_error(component))
+
         self.components.append(component)
         return component
 
