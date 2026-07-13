@@ -87,7 +87,7 @@ source_modules = ["tz_ps_dw_models"]
 forbidden_modules = ["tz_ps_pypsa", "tz_ps_dw"]
 
 [tool.coverage.run]
-source = ["tz_ps_composer", "tz_ps_pypsa"]
+source = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw_models", "tz_ps_dw"]
 branch = true
 
 [tool.coverage.report]

@@ -20,6 +20,8 @@ class NamedModel(BaseModel):
     with leading or trailing whitespace.
     """
 
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
     name: str
 
     @field_validator("name")
@@ -41,8 +43,6 @@ class ComponentModel(NamedModel):
     absent, and the registry default is applied downstream when a run is
     prepared. :meth:`to_wire` produces the matching sparse body.
     """
-
-    model_config = ConfigDict(extra="forbid", frozen=False)
 
     # Declared here so to_wire can rely on them; every generated subclass
     # redeclares name with its registry metadata and narrows component_type
