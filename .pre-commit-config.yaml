@@ -73,5 +73,5 @@ repos:
         name: backend import-linter (package boundaries)
         entry: bash -c 'cd backend && exec uv run lint-imports'
         language: system
-        files: ^backend/.*\.py$
+        files: ^backend/(.*\.py|pyproject\.toml)$
         pass_filenames: false
