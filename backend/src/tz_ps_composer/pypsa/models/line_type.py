@@ -20,15 +20,18 @@ class LineType(ComponentModel):
         description="Unique name",
     )
     component_type: Literal["line_types"] = "line_types"
-    f_nom: float = Field(
+    f_nom: float | None = Field(
+        default=None,
         description="Nominal frequency [Hz]",
         json_schema_extra={"registry_default": 50.0},
     )
-    r_per_length: float = Field(
+    r_per_length: float | None = Field(
+        default=None,
         description="Series resistance per length [Ohm per km]",
         json_schema_extra={"registry_default": 0.0},
     )
-    x_per_length: float = Field(
+    x_per_length: float | None = Field(
+        default=None,
         description="Series reactance per length [Ohm per km]",
         json_schema_extra={"registry_default": 0.0},
     )

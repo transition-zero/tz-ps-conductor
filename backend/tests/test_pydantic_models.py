@@ -132,7 +132,18 @@ class TestGeneratedModels:
         parsed = adapter.validate_python({"name": "zone_1", "component_type": "buses"})
         assert isinstance(parsed, Bus)
 
-    def test_transformer_model_is_required(self) -> None:
-        """The transformers.csv leading-space typo, enforced client-side."""
-        with pytest.raises(ValidationError, match="model"):
-            Transformer(name="t1", bus0="a", bus1="b", x=0.1, r=0.01)  # type: ignore[call-arg]
+    def test_required_with_default_is_omittable(self) -> None:
+        """`model`/`x`/`r` are Input (required) with registry defaults: PyPSA
+        fills them on add, so the write model must not demand them --
+        example-1 adds its line with only x and s_nom."""
+        t = Transformer(name="t1", bus0="a", bus1="b")
+        assert t.to_wire() == {
+            "name": "t1",
+            "component_type": "transformers",
+            "bus0": "a",
+            "bus1": "b",
+        }
+
+    def test_required_without_default_is_enforced(self) -> None:
+        with pytest.raises(ValidationError, match="bus1"):
+            Transformer(name="t1", bus0="a")  # type: ignore[call-arg]

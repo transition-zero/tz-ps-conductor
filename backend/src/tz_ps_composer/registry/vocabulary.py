@@ -79,6 +79,19 @@ class Attribute:
         """Whether this attribute is writable (projected into Input schemas)."""
         return self.status is not Status.OUTPUT
 
+    @property
+    def is_required_input(self) -> bool:
+        """Whether a write must supply this attribute.
+
+        PyPSA's ``Input (required)`` status is optimisation guidance, not an
+        API constraint: fields like ``Line.r`` (required, default ``0``) and
+        ``Transformer.model`` (required, default ``"t"``) are omittable in
+        PyPSA itself — ``n.add`` fills the default. Only a required status
+        with **no** registry default is a genuine write-time requirement
+        (e.g. ``name``, ``Generator.bus``).
+        """
+        return self.status is Status.INPUT_REQUIRED and interpret_default(self.default) is UNSET
+
 
 def parse_attributes(stem: str, component: dict[str, Any]) -> list[Attribute]:
     """Parse one component's registry rows, with component/field error context."""

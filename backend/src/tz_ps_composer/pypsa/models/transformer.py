@@ -41,14 +41,16 @@ class Transformer(ComponentModel):
             "`x`, etc. are taken."
         ),
     )
-    model: str = Field(
+    model: str | None = Field(
+        default=None,
         description=(
             'Model used for admittance matrix; can be "t" or "pi"; defaults to "t" '
             "following physics and DIgSILENT PowerFactory"
         ),
         json_schema_extra={"registry_default": "t"},
     )
-    x: float = Field(
+    x: float | None = Field(
+        default=None,
         description=(
             "Series reactance (per unit, using `s_nom` as base power and `v_nom` as "
             "base voltage); must be non-zero for AC branch in linear power flow. "
@@ -57,7 +59,8 @@ class Transformer(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    r: float = Field(
+    r: float | None = Field(
+        default=None,
         description=(
             "Series resistance (per unit, using `s_nom` as base power and `v_nom` as "
             "base voltage); must be non-zero for DC branch in linear power flow. "
