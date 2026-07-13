@@ -29,6 +29,14 @@ class TestAdd:
         assert isinstance(generator, Generator)
         assert generator.p_nom == 2000.0
 
+    def test_add_rejects_invalid_name(self) -> None:
+        with pytest.raises(ValueError, match="non-empty"):
+            Network(name="n").add("buses", "")
+        with pytest.raises(ValueError, match="non-empty"):
+            Network(name="n").add("buses", " ")
+        with pytest.raises(ValueError, match="leading/trailing whitespace"):
+            Network(name="n").add("buses", " zone_1 ")
+
     def test_unknown_type_rejected(self) -> None:
         with pytest.raises(ValidationError, match="component_type"):
             Network(name="n").add("widgets", "w1")
