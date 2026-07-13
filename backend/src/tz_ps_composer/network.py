@@ -94,7 +94,7 @@ class Network(BaseModel):
         if self.get(component.component_type, component.name) is not None:
             raise ValueError(_duplicate_error(component))
 
-        self.components.append(component)
+        self.components = (*self.components, component)
         return component
 
     def remove(self, component_type: str, name: str) -> Component:
