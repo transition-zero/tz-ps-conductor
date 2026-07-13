@@ -1,8 +1,8 @@
 [project]
-name = "tz_ps_pypsa"
+name = "tz-ps-pypsa"
 version = "0.1.0"
 requires-python = ">=3.11,<3.14"
-dependencies = ["pydantic>=2.7", "tz_ps_dw_models"]
+dependencies = ["pydantic>=2.7", "tz-ps-dw-models"]
 
 [build-system]
 requires = ["hatchling"]

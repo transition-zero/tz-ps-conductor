@@ -19,7 +19,8 @@ integrity is registry/server-side work.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import ConfigDict, Field, TypeAdapter, model_validator
+from tz_ps_dw_models.types import NamedModel
 from tz_ps_pypsa.models import Component
 
 _COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)
@@ -35,12 +36,11 @@ def _component_key(component: Component) -> tuple[str, str]:
     return (component.component_type, component.name)
 
 
-class Network(BaseModel):
+class Network(NamedModel):
     """A named collection of components, unique per (component_type, name)."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    name: str = Field(min_length=1)
     # A tuple, not a list, so the (component_type, name) invariant cannot be
     # bypassed by in-place mutation: ``n.components.append(dup)`` has no append
     # to call. Every mutation flows through the helpers below (which check
@@ -69,11 +69,6 @@ class Network(BaseModel):
         typed alternative is :meth:`add_component` with an
         already-constructed model.
         """
-        if name == "" or name.strip() != name:
-            if name.strip() == "":
-                raise ValueError("name must be non-empty")
-            raise ValueError(f"name {name!r} has leading/trailing whitespace")
-
         component = _COMPONENT_ADAPTER.validate_python(
             {"component_type": component_type, "name": name, **attributes}
         )

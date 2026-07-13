@@ -2031,7 +2031,6 @@ source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-dw" },
-    { name = "tz-ps-dw-models" },
     { name = "tz-ps-pypsa" },
 ]
 
@@ -2057,7 +2056,6 @@ registry = [
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-dw", editable = "libs/tz_ps_dw" },
-    { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
 ]
 
@@ -2081,10 +2079,14 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_dw" }
 dependencies = [
     { name = "pydantic" },
+    { name = "tz-ps-dw-models" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
+]
 
 [[package]]
 name = "tz-ps-dw-models"
