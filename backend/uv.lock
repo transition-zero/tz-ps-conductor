@@ -12,6 +12,14 @@ resolution-markers = [
     "python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
+[manifest]
+members = [
+    "tz-ps-composer-backend",
+    "tz-ps-dw",
+    "tz-ps-dw-models",
+    "tz-ps-pypsa",
+]
+
 [[package]]
 name = "annotated-types"
 version = "0.7.0"
@@ -1913,6 +1921,9 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
+    { name = "tz-ps-dw" },
+    { name = "tz-ps-dw-models" },
+    { name = "tz-ps-pypsa" },
 ]
 
 [package.dev-dependencies]
@@ -1933,7 +1944,12 @@ registry = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tz-ps-dw", editable = "libs/tz_ps_dw" },
+    { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
+]
 
 [package.metadata.requires-dev]
 codegen = [{ name = "pyyaml", specifier = ">=6" }]
@@ -1947,6 +1963,39 @@ dev = [
     { name = "types-pyyaml", specifier = ">=6" },
 ]
 registry = [{ name = "pypsa", specifier = "==1.2.4" }]
+
+[[package]]
+name = "tz-ps-dw"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_dw" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
+
+[[package]]
+name = "tz-ps-dw-models"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_dw_models" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
+
+[[package]]
+name = "tz-ps-pypsa"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_pypsa" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
 
 [[package]]
 name = "tzdata"

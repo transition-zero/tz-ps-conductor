@@ -50,21 +50,21 @@ repos:
     hooks:
       - id: backend-ruff-check
         name: backend ruff check
-        entry: bash -c 'cd backend && exec uv run ruff check --fix --force-exclude src tests ci_scripts'
+        entry: bash -c 'cd backend && exec uv run ruff check --fix --force-exclude src tests ci_scripts libs'
         language: system
         files: ^backend/.*\.py$
         pass_filenames: false
 
       - id: backend-ruff-format
         name: backend ruff format
-        entry: bash -c 'cd backend && exec uv run ruff format --force-exclude src tests ci_scripts'
+        entry: bash -c 'cd backend && exec uv run ruff format --force-exclude src tests ci_scripts libs'
         language: system
         files: ^backend/.*\.py$
         pass_filenames: false
 
       - id: backend-mypy
         name: backend mypy (strict)
-        entry: bash -c 'cd backend && exec uv run mypy src tests'
+        entry: bash -c 'cd backend && exec uv run mypy src tests libs'
         language: system
         files: ^backend/.*\.py$
         pass_filenames: false

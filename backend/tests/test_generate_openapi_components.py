@@ -22,8 +22,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-
-from tz_ps_composer.registry.vocabulary import UNSET, FieldType
+from tz_ps_pypsa.registry import UNSET, FieldType
 
 Row = Callable[..., dict[str, str]]
 

@@ -1,0 +1,89 @@
+# GENERATED FILE -- DO NOT EDIT.
+# Projected from the component registry by ci_scripts/generate_pydantic_models.py.
+# Registry source: PyPSA/PyPSA v1.2.4
+# Registry hash: sha256:7b6b06d8bc228ae61fae81b952f3446b63c1ce4ffe09defed9657e058f2befb5
+# Regenerate with `make models`; CI runs `make models-check`.
+
+"""Bus component model (input fields only)."""
+
+from typing import Literal
+
+from pydantic import Field
+
+from tz_ps_pypsa.types import ComponentModel, ExtendedFloat
+
+
+class Bus(ComponentModel):
+    """Bus write model; exact validation happens server-side against the registry."""
+
+    name: str = Field(
+        description="Unique name",
+    )
+    component_type: Literal["buses"] = "buses"
+    v_nom: float | None = Field(
+        default=None,
+        description="Nominal voltage [kV]",
+        json_schema_extra={"registry_default": 1},
+    )
+    type: str | None = Field(
+        default=None,
+        description="Placeholder for bus type. Not implemented.",
+    )
+    x: float | None = Field(
+        default=None,
+        description=(
+            "Longitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`."
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    y: float | None = Field(
+        default=None,
+        description=(
+            "Latitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`."
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    carrier: str | None = Field(
+        default=None,
+        description='Carrier, such as "AC", "DC", "heat" or "gas".',
+        json_schema_extra={"registry_default": "AC"},
+    )
+    unit: str | None = Field(
+        default=None,
+        description=(
+            'Unit of the bus\' carrier if the implicitly assumed unit ("MW") is '
+            'inappropriate (e.g. "t/h"). Only descriptive. Does not influence any '
+            "PyPSA functions."
+        ),
+    )
+    location: str | None = Field(
+        default=None,
+        description=(
+            "Location of the bus. Does not influence the optimisation model but can "
+            "be used for aggregation with `n.statistics`."
+        ),
+    )
+    v_mag_pu_set: float | None = Field(
+        default=None,
+        description=(
+            "Voltage magnitude set point, per unit of `v_nom`. [per unit] Static "
+            "scalar here; per-snapshot series via the profile endpoints."
+        ),
+        json_schema_extra={"registry_default": 1},
+    )
+    v_mag_pu_min: float | None = Field(
+        default=None,
+        description=(
+            "Minimum desired voltage, per unit of `v_nom`. Placeholder attribute not "
+            "currently used by any functions. [per unit]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    v_mag_pu_max: ExtendedFloat | None = Field(
+        default=None,
+        description=(
+            "Maximum desired voltage, per unit of `v_nom`.  Placeholder attribute not "
+            "currently used by any functions. [per unit]"
+        ),
+        json_schema_extra={"registry_default": "Infinity"},
+    )

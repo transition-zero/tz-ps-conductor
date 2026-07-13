@@ -2,7 +2,7 @@
 
 Third projection from ``pypsa.gen.json`` (alongside the OpenAPI schemas):
 one Pydantic model per component type with at least one input field,
-emitted as committed source under ``src/tz_ps_composer/pypsa/models/``,
+emitted as committed source under ``libs/tz_ps_pypsa/src/tz_ps_pypsa/models/``,
 plus a generated ``__init__`` exposing a discriminated union.
 
 Rules applied mechanically (see issue #25):
@@ -43,7 +43,7 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
-from tz_ps_composer.registry.vocabulary import (
+from tz_ps_pypsa.registry.vocabulary import (
     NON_FINITE,
     UNSET,
     Attribute,
@@ -53,8 +53,10 @@ from tz_ps_composer.registry.vocabulary import (
 )
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-REGISTRY_DEFAULT = BACKEND_DIR / "src" / "tz_ps_composer" / "registry" / "pypsa.gen.json"
-OUTPUT_DEFAULT = BACKEND_DIR / "src" / "tz_ps_composer" / "pypsa" / "models"
+REGISTRY_DEFAULT = (
+    BACKEND_DIR / "libs" / "tz_ps_pypsa" / "src" / "tz_ps_pypsa" / "registry" / "pypsa.gen.json"
+)
+OUTPUT_DEFAULT = BACKEND_DIR / "libs" / "tz_ps_pypsa" / "src" / "tz_ps_pypsa" / "models"
 
 _WRAP = 72  # description chunk width; keeps emitted lines inside the 100 limit
 
@@ -150,9 +152,9 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
         _python_type(a, interpret_default(a.default)) == "ExtendedFloat" for a in inputs
     )
     types_import = (
-        "from tz_ps_composer.pypsa.types import ComponentModel, ExtendedFloat"
+        "from tz_ps_pypsa.types import ComponentModel, ExtendedFloat"
         if uses_extended
-        else "from tz_ps_composer.pypsa.types import ComponentModel"
+        else "from tz_ps_pypsa.types import ComponentModel"
     )
     lines = [
         header,
@@ -193,7 +195,7 @@ def _init_module(stems: dict[str, str], header: str) -> str:
         "from pydantic import Field",
         "",
     ]
-    lines += [f"from tz_ps_composer.pypsa.models.{_snake(stem)} import {stem}" for stem in stems]
+    lines += [f"from tz_ps_pypsa.models.{_snake(stem)} import {stem}" for stem in stems]
     members = list(stems)
     union_lines = [f"    {members[0]}"] + [f"    | {stem}" for stem in members[1:]]
     union_lines[-1] += ","

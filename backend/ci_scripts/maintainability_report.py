@@ -43,11 +43,13 @@ from radon.visitors import Function
 W_FUNCTION: float = 0.7
 W_FILE: float = 0.3
 
-# First-party Python held to the grade-A bar: the shipped package plus the codegen
-# and CI tooling in ci_scripts/. Test files are intentionally excluded — an MI gate
-# on parametrised test tables fights their natural shape rather than improving them.
+# First-party Python held to the grade-A bar: the shipped package, the workspace
+# libraries under libs/, plus the codegen and CI tooling in ci_scripts/. Test files
+# are intentionally excluded — an MI gate on parametrised test tables fights their
+# natural shape rather than improving them.
 _SOURCE_ROOTS: tuple[Path, ...] = (
     Path("src/tz_ps_composer"),
+    Path("libs/tz_ps_pypsa/src/tz_ps_pypsa"),
     Path("ci_scripts"),
 )
 
