@@ -26,7 +26,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | Command | Purpose |
 | --- | --- |
 | `make install` | `uv sync` + install the pre-commit hook. |
-| `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict). |
+| `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict), import-linter. |
+| `make lint-imports` | Package-boundary contracts only (import-linter). |
 | `make test` | `uv run pytest`. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
@@ -46,3 +47,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   committed — keep it in sync.
 - **Maintainability:** keep functions small and simple; every source file must stay
   at grade A (`make maintainability`).
+- **Package boundaries:** enforced by import-linter (`[tool.importlinter]` in
+  `pyproject.toml`). `tz_ps_pypsa` and `tz_ps_dw` may not import each other (either
+  direction); `tz_ps_dw_models` is the base layer and may not import either sibling
+  (they may import it). Run `make lint-imports`.

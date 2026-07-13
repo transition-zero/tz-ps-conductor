@@ -68,3 +68,10 @@ repos:
         language: system
         files: ^backend/.*\.py$
         pass_filenames: false
+
+      - id: backend-import-linter
+        name: backend import-linter (package boundaries)
+        entry: bash -c 'cd backend && exec uv run lint-imports'
+        language: system
+        files: ^backend/.*\.py$
+        pass_filenames: false

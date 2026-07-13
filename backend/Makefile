@@ -1,4 +1,4 @@
-.PHONY: install lint test coverage maintainability registry registry-check openapi openapi-check models models-check
+.PHONY: install lint lint-imports test coverage maintainability registry registry-check openapi openapi-check models models-check
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -10,6 +10,11 @@ install:
 
 lint:
 	uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
+
+# Check the package-boundary contracts on their own (also run inside `make lint`
+# via the backend-import-linter pre-commit hook). Config: [tool.importlinter].
+lint-imports:
+	uv run lint-imports
 
 test:
 	uv run pytest
