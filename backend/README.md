@@ -17,7 +17,6 @@ make install
 This runs `uv sync` (creating `.venv/` and installing the project plus dev
 tools) and `uv run pre-commit install`.
 
-
 ## Development
 
 Common tasks are exposed via the `Makefile`:
