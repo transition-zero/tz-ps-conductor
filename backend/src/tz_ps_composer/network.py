@@ -55,8 +55,8 @@ class Network(NamedModel):
 
     # Input-only: maps the "components" key from kwargs/JSON to this field.
     # excluded from serialisation — computed_field owns that side.
-    components_input: list[Component] = Field(
-        default=[], validation_alias="components", exclude=True, repr=False
+components_input: list[Component] = Field(
+        default_factory=list, validation_alias="components", exclude=True, repr=False
     )
 
     @model_validator(mode="after")
