@@ -142,6 +142,18 @@ class TestValidation:
         with pytest.raises(ValidationError, match="duplicate component"):
             n.components_input = [Bus(name="b"), Bus(name="b"), Bus(name="b")]
 
+    def test_reassigning_name_preserves_added_components(self) -> None:
+        """Reassigning an unrelated field must not drop components."""
+        n = Network(name="n")
+        n.add_component(Bus(name="b1"))
+        n.add("generators", "gen_1", bus="b1")
+
+        n.name = "renamed"
+
+        assert {c.name for c in n.components} == {"b1", "gen_1"}
+        assert n.get("buses", "b1") is not None
+        assert n.get("generators", "gen_1") is not None
+
     def test_duplicates_rejected_on_load_not_just_via_add(self) -> None:
         payload = {
             "name": "n",
