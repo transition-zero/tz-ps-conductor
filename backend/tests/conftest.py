@@ -25,5 +25,5 @@ def _make_registry_row(**overrides: str) -> dict[str, str]:
 
 @pytest.fixture
 def registry_row() -> Callable[..., dict[str, str]]:
-    """Factory for raw registry attribute rows (shared: tz_ps_pypsa.registry.testing)."""
+    """Factory for raw registry attribute rows, defined locally in this conftest."""
     return _make_registry_row

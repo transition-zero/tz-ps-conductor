@@ -84,9 +84,9 @@ class Network(NamedModel):
 
     @computed_field  # type: ignore
     @property
-    def components(self) -> list[Component]:
+    def components(self) -> tuple[Component, ...]:
         """All components in insertion order."""
-        return [*self._components.values()]
+        return tuple(self._components.values())
 
     def add_or_replace(self, component: Component) -> Component | None:
         """Add or replace an existing component.
