@@ -19,7 +19,17 @@ integrity is registry/server-side work.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from collections import Counter
+from typing import Any
+
+from pydantic import (
+    PrivateAttr,
+    TypeAdapter,
+    computed_field,
+    model_validator,
+)
+from pydantic_core.core_schema import ValidatorFunctionWrapHandler
+from tz_ps_dw_models import NamedModel
 from tz_ps_pypsa.models import Component
 
 _COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)
@@ -35,30 +45,76 @@ def _component_key(component: Component) -> tuple[str, str]:
     return (component.component_type, component.name)
 
 
-class Network(BaseModel):
+class Network(NamedModel):
     """A named collection of components, unique per (component_type, name)."""
 
-    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, Network):
+            if self.name != other.name:
+                return False
+            if len(self._components) != len(other._components):
+                return False
+            for k, v in self._components.items():
+                if k not in other._components or v != other._components[k]:
+                    return False
+            return True
+        return False
 
-    name: str = Field(min_length=1)
-    # A tuple, not a list, so the (component_type, name) invariant cannot be
-    # bypassed by in-place mutation: ``n.components.append(dup)`` has no append
-    # to call. Every mutation flows through the helpers below (which check
-    # uniqueness) or through validated assignment (which re-runs the validator).
-    components: tuple[Component, ...] = Field(default_factory=tuple)
+    _components: dict[tuple[str, str], Component] = PrivateAttr(default_factory=dict)
 
-    @model_validator(mode="after")
-    def _components_unique(self) -> Network:
-        """Guards bulk construction/load, where a whole tuple arrives at once
-        (e.g. re-hydrated from storage). The incremental path is guarded
-        separately, and atomically, by :meth:`add_component`."""
-        seen: set[tuple[str, str]] = set()
-        for component in self.components:
-            key = _component_key(component)
-            if key in seen:
-                raise ValueError(_duplicate_error(component))
-            seen.add(key)
-        return self
+    @model_validator(mode="wrap")
+    @classmethod
+    def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        if "components" not in data:
+            return handler(data)
+
+        data = dict(data)
+        raw_components = data.pop("components")
+        components = [
+            c if not isinstance(c, dict) else _COMPONENT_ADAPTER.validate_python(c)
+            for c in raw_components
+        ]
+
+        result = handler(data)
+        result.set_components(components)
+
+        return result
+
+    @computed_field  # type: ignore
+    @property
+    def components(self) -> tuple[Component, ...]:
+        """All components in insertion order."""
+        return tuple(self._components.values())
+
+    def set_components(self, components_input: list[Component]) -> None:
+        new_components: dict[tuple[str, str], Component] = {
+            _component_key(c): c for c in components_input
+        }
+
+        if len(new_components) != len(components_input):
+            ordered_keys = sorted([_component_key(c) for c in components_input])
+            duplicates = [
+                new_components[item] for item, count in Counter(ordered_keys).items() if count > 1
+            ]
+            if len(duplicates) == 1:
+                raise ValueError(_duplicate_error(duplicates[0]))
+            else:
+                duplicates_str = ", ".join(
+                    [f"{c.name!r} of type {c.component_type!r}" for c in duplicates]
+                )
+                raise ValueError("duplicate components: " + duplicates_str)
+
+        self._components = new_components
+
+    def add_or_replace(self, component: Component) -> Component | None:
+        """Add or replace an existing component.
+
+        If there was an existing component, it will be replaced with the
+        new one. The old component (or None) will be returned."""
+        key = _component_key(component)
+        result = self._components.get(key)
+        self._components[key] = component
+        return result
 
     def add(self, component_type: str, name: str, **attributes: object) -> Component:
         """Create, validate and attach a component (PyPSA's ``n.add`` ergonomics).
@@ -69,11 +125,6 @@ class Network(BaseModel):
         typed alternative is :meth:`add_component` with an
         already-constructed model.
         """
-        if name == "" or name.strip() != name:
-            if name.strip() == "":
-                raise ValueError("name must be non-empty")
-            raise ValueError(f"name {name!r} has leading/trailing whitespace")
-
         component = _COMPONENT_ADAPTER.validate_python(
             {"component_type": component_type, "name": name, **attributes}
         )
@@ -85,17 +136,24 @@ class Network(BaseModel):
         ``n.add_component(Generator(name="gen_1", bus="zone_1"))`` — every
         attribute statically checked, unlike the string-keyed :meth:`add`.
 
-        The guard rejects a duplicate *before* the tuple is reassigned, so a
-        rejected add leaves the Network unchanged. That atomicity is why the
-        check lives here and not only in :meth:`_components_unique`: under
-        ``validate_assignment`` the validator runs *after* the field is set,
-        so on its own it would raise yet leave the duplicate in place.
+        The guard rejects a duplicate *before* adding, so a rejected add
+        leaves the Network unchanged.
         """
-        if self.get(component.component_type, component.name) is not None:
+        key = _component_key(component)
+        if key in self._components:
             raise ValueError(_duplicate_error(component))
 
-        self.components = (*self.components, component)
+        self._components[key] = component
         return component
+
+    def remove_if_present(self, component_type: str, name: str) -> Component | None:
+        """Remove an attached component from the network if present.
+
+        Returns None if the component is not present otherwise returns
+        the removed component.
+        """
+        key = (component_type, name)
+        return self._components.pop(key, None)
 
     def remove(self, component_type: str, name: str) -> Component:
         """Detach and return the component of that type and name.
@@ -105,27 +163,19 @@ class Network(BaseModel):
         be named by lines or generators here; referential integrity is
         registry/server-side work, as on add.
         """
-        component = self.get(component_type, name)
-        if component is None:
+        result = self.remove_if_present(component_type, name)
+        if result is None:
             raise ValueError(f"no component {name!r} of type {component_type!r}")
-        self.components = tuple(c for c in self.components if c is not component)
-        return component
+        return result
 
     def remove_component(self, component: Component) -> Component:
         """Detach an attached component (the typed route)."""
         return self.remove(component.component_type, component.name)
 
     def get(self, component_type: str, name: str) -> Component | None:
-        """The component of that type and name, or None.
-
-        Linear scan — fine at current scale; an index is the known upgrade
-        path if networks grow to thousands of components.
-        """
-        for component in self.components:
-            if _component_key(component) == (component_type, name):
-                return component
-        return None
+        """The component of that type and name, or None."""
+        return self._components.get((component_type, name), None)
 
     def of_type(self, component_type: str) -> list[Component]:
         """All components of one type, in insertion order."""
-        return [c for c in self.components if c.component_type == component_type]
+        return [c for c in self._components.values() if c.component_type == component_type]

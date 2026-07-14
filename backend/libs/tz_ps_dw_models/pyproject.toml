@@ -1,5 +1,5 @@
 [project]
-name = "tz_ps_dw_models"
+name = "tz-ps-dw-models"
 version = "0.1.0"
 requires-python = ">=3.11,<3.14"
 dependencies = ["pydantic>=2.7"]

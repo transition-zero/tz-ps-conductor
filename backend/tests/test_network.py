@@ -130,8 +130,31 @@ class TestValidation:
         n = _example_1()
         with pytest.raises(ValidationError):
             n.name = ""
-        with pytest.raises(ValidationError, match="duplicate component"):
-            n.components = (Bus(name="b"), Bus(name="b"))
+        with pytest.raises(ValueError, match="duplicate component"):
+            n.set_components([Bus(name="b"), Bus(name="b")])
+        with pytest.raises(ValueError, match="duplicate components"):
+            n.set_components(
+                [
+                    Bus(name="b"),
+                    Bus(name="b"),
+                    Line(name="l", bus0="a", bus1="b"),
+                    Line(name="l", bus0="a", bus1="b"),
+                ]
+            )
+        with pytest.raises(ValueError, match="duplicate component"):
+            n.set_components([Bus(name="b"), Bus(name="b"), Bus(name="b")])
+
+    def test_reassigning_name_preserves_added_components(self) -> None:
+        """Reassigning an unrelated field must not drop components."""
+        n = Network(name="n")
+        n.add_component(Bus(name="b1"))
+        n.add("generators", "gen_1", bus="b1")
+
+        n.name = "renamed"
+
+        assert {c.name for c in n.components} == {"b1", "gen_1"}
+        assert n.get("buses", "b1") is not None
+        assert n.get("generators", "gen_1") is not None
 
     def test_duplicates_rejected_on_load_not_just_via_add(self) -> None:
         payload = {
@@ -158,7 +181,9 @@ class TestRoundTrip:
 
     def test_serialisation_round_trip_rehydrates_concrete_types(self) -> None:
         n = _example_1()
-        restored = Network.model_validate(n.model_dump())
+        dumped = n.model_dump()
+        restored = Network.model_validate(dumped)
         assert restored == n
+
         assert isinstance(restored.get("buses", "zone_1"), Bus)
         assert isinstance(restored.get("generators", "gen_2"), Generator)

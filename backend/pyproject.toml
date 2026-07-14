@@ -3,7 +3,7 @@ name = "tz-ps-composer-backend"
 version = "0.1.0"
 description = "Backend for the TZ Power System Composer."
 requires-python = ">=3.11,<3.14"
-dependencies = ["pydantic>=2.7", "tz-ps-dw", "tz-ps-dw-models", "tz-ps-pypsa"]
+dependencies = ["pydantic>=2.7", "tz-ps-dw", "tz-ps-pypsa"]
 
 [dependency-groups]
 # Source of truth for the PyPSA version the component registry is generated
@@ -87,7 +87,7 @@ source_modules = ["tz_ps_dw_models"]
 forbidden_modules = ["tz_ps_pypsa", "tz_ps_dw"]
 
 [tool.coverage.run]
-source = ["tz_ps_composer", "tz_ps_pypsa"]
+source = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw_models", "tz_ps_dw"]
 branch = true
 
 [tool.coverage.report]
@@ -99,5 +99,4 @@ members = ["libs/*"]
 
 [tool.uv.sources]
 tz-ps-dw = { workspace = true }
-tz-ps-dw-models = { workspace = true }
 tz-ps-pypsa = { workspace = true }
