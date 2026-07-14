@@ -20,6 +20,7 @@ dev = [
     "pre-commit>=4",
     "radon>=6",
     "types-pyyaml>=6",
+    "import-linter>=2",
 ]
 
 [build-system]
@@ -63,6 +64,27 @@ mypy_path = [
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.11/3.12/3.13) type-checks against its own version. Pinning to
 # 3.11 broke on 3.12+ because numpy 2.5.1's stubs use the 3.12 `type` statement.
+
+# Architectural boundaries between the workspace packages, enforced by
+# import-linter (`uv run lint-imports`, run as a pre-commit hook via `make lint`).
+# All four packages install into one shared venv, so nothing at the Python level
+# stops them importing each other — these contracts are the only enforcement.
+[tool.importlinter]
+root_packages = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw", "tz_ps_dw_models"]
+
+# tz_ps_pypsa and tz_ps_dw must not import each other, in either direction.
+[[tool.importlinter.contracts]]
+name = "tz_ps_pypsa and tz_ps_dw are independent"
+type = "independence"
+modules = ["tz_ps_pypsa", "tz_ps_dw"]
+
+# tz_ps_dw_models is the base layer: the siblings above may depend on it, but it
+# must not reach back up to either of them.
+[[tool.importlinter.contracts]]
+name = "tz_ps_dw_models must not import sibling packages"
+type = "forbidden"
+source_modules = ["tz_ps_dw_models"]
+forbidden_modules = ["tz_ps_pypsa", "tz_ps_dw"]
 
 [tool.coverage.run]
 source = ["tz_ps_composer", "tz_ps_pypsa"]
