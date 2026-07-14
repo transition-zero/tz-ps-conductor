@@ -131,16 +131,18 @@ class TestValidation:
         with pytest.raises(ValidationError):
             n.name = ""
         with pytest.raises(ValidationError, match="duplicate component"):
-            n.components_input = [Bus(name="b"), Bus(name="b")]
+            n.set_components([Bus(name="b"), Bus(name="b")])
         with pytest.raises(ValidationError, match="duplicate components"):
-            n.components_input = [
-                Bus(name="b"),
-                Bus(name="b"),
-                Line(name="l", bus0="a", bus1="b"),
-                Line(name="l", bus0="a", bus1="b"),
-            ]
+            n.set_components(
+                [
+                    Bus(name="b"),
+                    Bus(name="b"),
+                    Line(name="l", bus0="a", bus1="b"),
+                    Line(name="l", bus0="a", bus1="b"),
+                ]
+            )
         with pytest.raises(ValidationError, match="duplicate component"):
-            n.components_input = [Bus(name="b"), Bus(name="b"), Bus(name="b")]
+            n.set_components([Bus(name="b"), Bus(name="b"), Bus(name="b")])
 
     def test_reassigning_name_preserves_added_components(self) -> None:
         """Reassigning an unrelated field must not drop components."""
@@ -179,7 +181,8 @@ class TestRoundTrip:
 
     def test_serialisation_round_trip_rehydrates_concrete_types(self) -> None:
         n = _example_1()
-        restored = Network.model_validate(n.model_dump())
+        dumped = n.model_dump()
+        restored = Network.model_validate(dumped)
         assert restored == n
 
         assert isinstance(restored.get("buses", "zone_1"), Bus)

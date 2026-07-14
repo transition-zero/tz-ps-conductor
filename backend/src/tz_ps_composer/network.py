@@ -20,8 +20,15 @@ integrity is registry/server-side work.
 from __future__ import annotations
 
 from collections import Counter
+from typing import Any
 
-from pydantic import Field, PrivateAttr, TypeAdapter, computed_field, model_validator
+from pydantic import (
+    PrivateAttr,
+    TypeAdapter,
+    computed_field,
+    model_validator,
+)
+from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 from tz_ps_dw_models import NamedModel
 from tz_ps_pypsa.models import Component
 
@@ -57,19 +64,32 @@ class Network(NamedModel):
 
     _components: dict[tuple[str, str], Component] = PrivateAttr(default_factory=dict)
 
-    # Input-only: maps the "components" key from kwargs/JSON to this field.
-    # excluded from serialisation — computed_field owns that side.
-    components_input: list[Component] = Field(
-        default_factory=list, validation_alias="components", exclude=True, repr=False
-    )
+    @model_validator(mode="wrap")
+    @classmethod
+    def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        if "components" not in data:
+            return handler(data)
 
-    @model_validator(mode="after")
-    def _init_components(self) -> Network:
+        components = data.get("components", None)
+        del data["components"]
+        result = handler(data)
+        result.set_components(components)
+
+        return result
+
+    @computed_field  # type: ignore
+    @property
+    def components(self) -> tuple[Component, ...]:
+        """All components in insertion order."""
+        return tuple(self._components.values())
+
+    def set_components(self, components_input: tuple[Component, ...] | list[Component]) -> None:
         new_components: dict[tuple[str, str], Component] = {
-            _component_key(c): c for c in self.components_input
+            _component_key(c): c for c in components_input
         }
-        if len(new_components) != len(self.components_input):
-            ordered_keys = sorted([_component_key(c) for c in self.components_input])
+
+        if len(new_components) != len(components_input):
+            ordered_keys = sorted([_component_key(c) for c in components_input])
             duplicates = [
                 new_components[item] for item, count in Counter(ordered_keys).items() if count > 1
             ]
@@ -80,13 +100,6 @@ class Network(NamedModel):
                 raise ValueError("Multiple duplicate components found: " + duplicates_str)
 
         self._components = new_components
-        return self
-
-    @computed_field  # type: ignore
-    @property
-    def components(self) -> tuple[Component, ...]:
-        """All components in insertion order."""
-        return tuple(self._components.values())
 
     def add_or_replace(self, component: Component) -> Component | None:
         """Add or replace an existing component.
