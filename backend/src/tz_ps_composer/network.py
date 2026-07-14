@@ -35,10 +35,8 @@ from tz_ps_pypsa.models import Component
 _COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)
 
 
-def _duplicate_error(component: Component) -> ValueError:
-    return ValueError(
-        f"duplicate component {component.name!r} of type {component.component_type!r}"
-    )
+def _duplicate_error(component: Component) -> str:
+    return f"duplicate component {component.name!r} of type {component.component_type!r}"
 
 
 def _component_key(component: Component) -> tuple[str, str]:
@@ -70,8 +68,13 @@ class Network(NamedModel):
         if "components" not in data:
             return handler(data)
 
-        components = data.get("components", None)
+        raw_components = data.get("components", None)
+        components = [
+            c if not isinstance(c, dict) else _COMPONENT_ADAPTER.validate_python(c)
+            for c in raw_components
+        ]
         del data["components"]
+
         result = handler(data)
         result.set_components(components)
 
@@ -83,7 +86,7 @@ class Network(NamedModel):
         """All components in insertion order."""
         return tuple(self._components.values())
 
-    def set_components(self, components_input: tuple[Component, ...] | list[Component]) -> None:
+    def set_components(self, components_input: list[Component]) -> None:
         new_components: dict[tuple[str, str], Component] = {
             _component_key(c): c for c in components_input
         }
@@ -94,7 +97,7 @@ class Network(NamedModel):
                 new_components[item] for item, count in Counter(ordered_keys).items() if count > 1
             ]
             if len(duplicates) == 1:
-                raise _duplicate_error(duplicates[0])
+                raise ValueError(_duplicate_error(duplicates[0]))
             else:
                 duplicates_str = ", ".join([f"{c.name} ({c.component_type})" for c in duplicates])
                 raise ValueError("Multiple duplicate components found: " + duplicates_str)
@@ -136,7 +139,7 @@ class Network(NamedModel):
         """
         key = _component_key(component)
         if key in self._components:
-            raise _duplicate_error(component)
+            raise ValueError(_duplicate_error(component))
 
         self._components[key] = component
         return component

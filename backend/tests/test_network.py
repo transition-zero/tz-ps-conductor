@@ -130,9 +130,9 @@ class TestValidation:
         n = _example_1()
         with pytest.raises(ValidationError):
             n.name = ""
-        with pytest.raises(ValidationError, match="duplicate component"):
+        with pytest.raises(ValueError, match="duplicate component"):
             n.set_components([Bus(name="b"), Bus(name="b")])
-        with pytest.raises(ValidationError, match="duplicate components"):
+        with pytest.raises(ValueError, match="duplicate components"):
             n.set_components(
                 [
                     Bus(name="b"),
@@ -141,7 +141,7 @@ class TestValidation:
                     Line(name="l", bus0="a", bus1="b"),
                 ]
             )
-        with pytest.raises(ValidationError, match="duplicate component"):
+        with pytest.raises(ValueError, match="duplicate component"):
             n.set_components([Bus(name="b"), Bus(name="b"), Bus(name="b")])
 
     def test_reassigning_name_preserves_added_components(self) -> None:
