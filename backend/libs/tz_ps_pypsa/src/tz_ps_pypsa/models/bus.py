@@ -9,7 +9,7 @@
 from typing import Literal
 
 from pydantic import Field
-from tz_ps_dw_models.types import ComponentModel, ExtendedFloat
+from tz_ps_dw_models import ComponentModel, ExtendedFloat
 
 
 class Bus(ComponentModel):

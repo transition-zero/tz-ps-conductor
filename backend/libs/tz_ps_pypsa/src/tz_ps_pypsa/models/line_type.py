@@ -9,7 +9,7 @@
 from typing import Literal
 
 from pydantic import Field
-from tz_ps_dw_models.types import ComponentModel
+from tz_ps_dw_models import ComponentModel
 
 
 class LineType(ComponentModel):

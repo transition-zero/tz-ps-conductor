@@ -20,7 +20,7 @@ integrity is registry/server-side work.
 from __future__ import annotations
 
 from pydantic import Field, PrivateAttr, TypeAdapter, computed_field, model_validator
-from tz_ps_dw_models.types import NamedModel
+from tz_ps_dw_models import NamedModel
 from tz_ps_pypsa.models import Component
 
 _COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)
