@@ -1,6 +1,12 @@
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeAlias
+
+from pydantic import Field
 
 from tz_ps_dw_models.types import NamedModel
+
+# bool must come before float: in Python bool is a subclass of int, and Pydantic
+# would otherwise coerce True/False to 1.0/0.0 if float were matched first.
+MetadataValue: TypeAlias = bool | float | str
 
 
 class ComponentKey(NamedTuple):
@@ -28,6 +34,7 @@ class ComponentModel(NamedModel):
     # redeclares name with its registry metadata and narrows component_type
     # to its Literal token.
     component_type: str
+    metadata: dict[str, MetadataValue] = Field(default_factory=dict)
 
     @property
     def component_key(self) -> ComponentKey:

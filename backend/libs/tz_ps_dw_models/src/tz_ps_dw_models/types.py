@@ -2,7 +2,7 @@
 
 from typing import Literal, TypeAlias
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 ExtendedFloat: TypeAlias = float | Literal["Infinity", "-Infinity", "NaN"]
 """A numeric field that can also carry an unbounded or unset sentinel.
@@ -19,6 +19,8 @@ class NamedModel(BaseModel):
     Validates the name and rejects empty names, whitespace only or names
     with leading or trailing whitespace.
     """
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     name: str
 
