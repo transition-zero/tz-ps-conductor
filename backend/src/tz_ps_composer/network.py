@@ -19,6 +19,8 @@ integrity is registry/server-side work.
 
 from __future__ import annotations
 
+from collections import Counter
+
 from pydantic import Field, PrivateAttr, TypeAdapter, computed_field, model_validator
 from tz_ps_dw_models import NamedModel
 from tz_ps_pypsa.models import Component
@@ -26,8 +28,10 @@ from tz_ps_pypsa.models import Component
 _COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)
 
 
-def _duplicate_error(component: Component) -> str:
-    return f"duplicate component {component.name!r} of type {component.component_type!r}"
+def _duplicate_error(component: Component) -> ValueError:
+    return ValueError(
+        f"duplicate component {component.name!r} of type {component.component_type!r}"
+    )
 
 
 def _component_key(component: Component) -> tuple[str, str]:
@@ -55,7 +59,7 @@ class Network(NamedModel):
 
     # Input-only: maps the "components" key from kwargs/JSON to this field.
     # excluded from serialisation — computed_field owns that side.
-components_input: list[Component] = Field(
+    components_input: list[Component] = Field(
         default_factory=list, validation_alias="components", exclude=True, repr=False
     )
 
@@ -65,8 +69,15 @@ components_input: list[Component] = Field(
             _component_key(c): c for c in self.components_input
         }
         if len(new_components) != len(self.components_input):
-            ## Should construct a set of duplicates here.
-            raise ValueError("duplicate component.")
+            ordered_keys = sorted([_component_key(c) for c in self.components_input])
+            duplicates = [
+                new_components[item] for item, count in Counter(ordered_keys).items() if count > 1
+            ]
+            if len(duplicates) == 1:
+                raise _duplicate_error(duplicates[0])
+            else:
+                duplicates_str = ", ".join([f"{c.name} ({c.component_type})" for c in duplicates])
+                raise ValueError("Multiple duplicate components found: " + duplicates_str)
 
         self._components = new_components
         return self
@@ -75,7 +86,7 @@ components_input: list[Component] = Field(
     @property
     def components(self) -> list[Component]:
         """
-        Returns a clone of the internal list of components for this network.
+        Returns a list of this network's components.
         """
         return [*self._components.values()]
 
@@ -117,7 +128,7 @@ components_input: list[Component] = Field(
         """
         key = _component_key(component)
         if key in self._components:
-            raise ValueError(_duplicate_error(component))
+            raise _duplicate_error(component)
 
         self._components[key] = component
         return component

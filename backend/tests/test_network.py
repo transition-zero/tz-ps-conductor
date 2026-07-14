@@ -132,6 +132,15 @@ class TestValidation:
             n.name = ""
         with pytest.raises(ValidationError, match="duplicate component"):
             n.components_input = [Bus(name="b"), Bus(name="b")]
+        with pytest.raises(ValidationError, match="duplicate components"):
+            n.components_input = [
+                Bus(name="b"),
+                Bus(name="b"),
+                Line(name="l", bus0="a", bus1="b"),
+                Line(name="l", bus0="a", bus1="b"),
+            ]
+        with pytest.raises(ValidationError, match="duplicate component"):
+            n.components_input = [Bus(name="b"), Bus(name="b"), Bus(name="b")]
 
     def test_duplicates_rejected_on_load_not_just_via_add(self) -> None:
         payload = {
