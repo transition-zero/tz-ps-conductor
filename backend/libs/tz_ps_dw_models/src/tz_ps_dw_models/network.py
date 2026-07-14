@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+from pydantic import Field, PrivateAttr, computed_field, model_validator
+from pydantic_core.core_schema import ValidatorFunctionWrapHandler
+
+from tz_ps_dw_models.component import ComponentKey, ComponentModel
+from tz_ps_dw_models.framework import Framework
+from tz_ps_dw_models.types import NamedModel
+
+
+def _duplicate_error(component: ComponentModel) -> str:
+    return f"duplicate component {component.name!r} of type {component.component_type!r}"
+
+
+class NetworkModel(NamedModel):
+    """A named collection of components, unique per (component_type, name)."""
+
+    framework: str = Field(description="Name of the framework the network is built upon.")
+
+    _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, NetworkModel):
+            if self.name != other.name:
+                return False
+            if len(self._components) != len(other._components):
+                return False
+            for k, v in self._components.items():
+                if k not in other._components or v != other._components[k]:
+                    return False
+            return True
+        return False
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> NetworkModel:
+        if "components" not in data:
+            result = handler(data)
+            if not isinstance(result, NetworkModel):
+                raise TypeError(f"result must be a NetworkModel, not {type(result)}")
+            return result
+
+        data = dict(data)
+        raw_components = data.pop("components")
+
+        result = handler(data)
+        if not isinstance(result, NetworkModel):
+            raise TypeError(f"result must be a NetworkModel, not {type(result)}")
+
+        ## Build the components using the framework's factory allowing for validation
+        components: list[ComponentModel] = [
+            c if not isinstance(c, dict) else Framework.get(result.framework).make_component(c)
+            for c in raw_components
+        ]
+        result.set_components(components)
+
+        return result
+
+    @computed_field  # type: ignore
+    @property
+    def components(self) -> tuple[ComponentModel, ...]:
+        """All components in insertion order."""
+        return tuple(self._components.values())
+
+    def set_components(self, components: list[ComponentModel]) -> None:
+        new_components: dict[ComponentKey, ComponentModel] = {
+            c.component_key: c for c in components
+        }
+
+        if len(new_components) != len(components):
+            ordered_keys = sorted([c.component_key for c in components])
+            duplicates = [
+                new_components[item] for item, count in Counter(ordered_keys).items() if count > 1
+            ]
+            if len(duplicates) == 1:
+                raise ValueError(_duplicate_error(duplicates[0]))
+            else:
+                duplicates_str = ", ".join(
+                    [f"{c.name!r} of type {c.component_type!r}" for c in duplicates]
+                )
+                raise ValueError("duplicate components: " + duplicates_str)
+
+        self._components = new_components
+
+    def get(self, key: ComponentKey) -> ComponentModel | None:
+        """Gets a component by its component key."""
+        return self._components.get(key)
+
+    def add_or_replace(self, component: ComponentModel) -> ComponentModel | None:
+        """Add or replace an existing component.
+
+        If there was an existing component, it will be replaced with the
+        new one. The old component (or None) will be returned."""
+        key = component.component_key
+        result = self._components.get(key)
+        self._components[key] = component
+        return result
+
+    def remove_if_present(self, key: ComponentKey) -> ComponentModel | None:
+        """Remove an attached component from the network if present.
+
+        Returns None if the component is not present otherwise returns
+        the removed component.
+        """
+        return self._components.pop(key, None)
+
+    def of_type(self, component_type: str) -> list[ComponentModel]:
+        """All components of one type, in insertion order."""
+        return [c for c in self._components.values() if c.component_type == component_type]

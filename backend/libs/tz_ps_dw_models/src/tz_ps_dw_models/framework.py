@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from pydantic import PrivateAttr
 
-from tz_ps_dw_models.component import ComponentModel
+from tz_ps_dw_models.component import ComponentFactory, ComponentModel
 from tz_ps_dw_models.types import NamedModel
 
 _frameworks: dict[str, Framework] = {}
@@ -28,12 +27,10 @@ class Framework(NamedModel):
     Framework Model representing a modelling framework
     """
 
-    _component_factory: Callable[[dict[str, Any]], ComponentModel] = PrivateAttr()
+    _component_factory: ComponentFactory = PrivateAttr()
 
     @classmethod
-    def register(
-        cls, framework_name: str, component_factory: Callable[[dict[str, Any]], ComponentModel]
-    ) -> Framework:
+    def register(cls, framework_name: str, component_factory: ComponentFactory) -> Framework:
         """
         Register a framework model into the framework registry.
         :param framework_name: Name of the framework (case insensitive, must be non-empty)

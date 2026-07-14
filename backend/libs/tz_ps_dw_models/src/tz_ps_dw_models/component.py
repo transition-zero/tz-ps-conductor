@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any, NamedTuple, TypeAlias
 
 from pydantic import Field
@@ -56,3 +57,6 @@ class ComponentModel(NamedModel):
         data["name"] = self.name
         data["component_type"] = self.component_type
         return data
+
+
+ComponentFactory: TypeAlias = Callable[[dict[str, Any]], ComponentModel]
