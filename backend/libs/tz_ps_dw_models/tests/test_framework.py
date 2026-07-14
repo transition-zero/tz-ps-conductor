@@ -1,0 +1,129 @@
+"""Tests for the Framework registry."""
+
+from __future__ import annotations
+
+import pytest
+from tz_ps_dw_models import ComponentModel
+from tz_ps_dw_models.framework import Framework, _tidy_framework_name
+
+
+def _factory(data: dict[str, str]) -> ComponentModel:
+    return ComponentModel(name=data["name"], component_type="test")
+
+
+@pytest.fixture(autouse=True)
+def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Isolate each test from module-level registry state."""
+    monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
+
+
+# ---------------------------------------------------------------------------
+# _tidy_framework_name
+# ---------------------------------------------------------------------------
+
+
+def test_tidy_strips_and_lowercases() -> None:
+    assert _tidy_framework_name("  PyPSA  ") == "pypsa"
+
+
+def test_tidy_empty_raises() -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        _tidy_framework_name("")
+
+
+def test_tidy_whitespace_only_raises() -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        _tidy_framework_name("   ")
+
+
+# ---------------------------------------------------------------------------
+# Framework.register
+# ---------------------------------------------------------------------------
+
+
+def test_register_returns_framework() -> None:
+    fw = Framework.register("pypsa", _factory)
+    assert isinstance(fw, Framework)
+
+
+def test_register_sets_name() -> None:
+    fw = Framework.register("pypsa", _factory)
+    assert fw.name == "pypsa"
+
+
+def test_register_existing_returns_same_instance() -> None:
+    fw1 = Framework.register("pypsa", _factory)
+    fw2 = Framework.register("pypsa", _factory)
+    assert fw1 is fw2
+
+
+def test_register_is_case_insensitive() -> None:
+    fw1 = Framework.register("PyPSA", _factory)
+    fw2 = Framework.register("pypsa", _factory)
+    assert fw1 is fw2
+
+
+def test_register_empty_name_raises() -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        Framework.register("", _factory)
+
+
+def test_register_whitespace_name_raises() -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        Framework.register("   ", _factory)
+
+
+def test_register_distinct_names_return_different_instances() -> None:
+    fw1 = Framework.register("pypsa", _factory)
+    fw2 = Framework.register("pandapower", _factory)
+    assert fw1 is not fw2
+
+
+# ---------------------------------------------------------------------------
+# Framework.get
+# ---------------------------------------------------------------------------
+
+
+def test_get_returns_registered_framework() -> None:
+    fw = Framework.register("pypsa", _factory)
+    assert Framework.get("pypsa") is fw
+
+
+def test_get_is_case_insensitive() -> None:
+    fw = Framework.register("PyPSA", _factory)
+    assert Framework.get("pypsa") is fw
+
+
+def test_get_unregistered_raises() -> None:
+    with pytest.raises(KeyError):
+        Framework.get("missing")
+
+
+def test_get_empty_name_raises() -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        Framework.get("")
+
+
+# ---------------------------------------------------------------------------
+# Framework.make_component
+# ---------------------------------------------------------------------------
+
+
+def test_make_component_calls_factory() -> None:
+    calls: list[dict[str, str]] = []
+
+    def recording_factory(data: dict[str, str]) -> ComponentModel:
+        calls.append(data)
+        return ComponentModel(name=data["name"], component_type="test")
+
+    fw = Framework.register("pypsa", recording_factory)
+    fw.make_component({"name": "bus_1"})
+
+    assert calls == [{"name": "bus_1"}]
+
+
+def test_make_component_returns_component_model() -> None:
+    fw = Framework.register("pypsa", _factory)
+    result = fw.make_component({"name": "gen_1"})
+    assert isinstance(result, ComponentModel)
+    assert result.name == "gen_1"
