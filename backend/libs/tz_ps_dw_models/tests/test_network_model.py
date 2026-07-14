@@ -1,0 +1,341 @@
+"""Tests for the NetworkModel container in tz_ps_dw_models."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+from tz_ps_dw_models.component import ComponentKey, ComponentModel
+from tz_ps_dw_models.framework import Framework
+from tz_ps_dw_models.network import NetworkModel
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _component(
+    name: str, component_type: str = "bus", **metadata: str | float | bool
+) -> ComponentModel:
+    return ComponentModel(name=name, component_type=component_type, metadata=dict(metadata))
+
+
+def _key(name: str, component_type: str = "bus") -> ComponentKey:
+    return ComponentKey(name=name, component_type=component_type)
+
+
+def _factory(data: dict[str, Any]) -> ComponentModel:
+    # `model_dump()` nests metadata under "metadata"; extra top-level keys are
+    # also folded in so the factory handles both construction paths uniformly.
+    nested = data.get("metadata", {})
+    extra = {k: v for k, v in data.items() if k not in ("name", "component_type", "metadata")}
+    return ComponentModel(
+        name=data["name"],
+        component_type=data.get("component_type", "bus"),
+        metadata={**nested, **extra},
+    )
+
+
+@pytest.fixture(autouse=True)
+def clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
+
+
+@pytest.fixture()
+def framework() -> Framework:
+    return Framework.register("test_fw", _factory)
+
+
+def _network(**kwargs: object) -> NetworkModel:
+    return NetworkModel(name="n", framework="test_fw", **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Construction
+# ---------------------------------------------------------------------------
+
+
+class TestConstruction:
+    def test_valid_empty_network(self, framework: Framework) -> None:
+        n = _network()
+        assert n.name == "n"
+        assert n.framework == "test_fw"
+        assert n.components == ()
+
+    def test_empty_name_rejected(self, framework: Framework) -> None:
+        with pytest.raises(ValidationError, match="non-empty"):
+            NetworkModel(name="", framework="test_fw")
+
+    def test_whitespace_name_rejected(self, framework: Framework) -> None:
+        with pytest.raises(ValidationError, match="non-empty"):
+            NetworkModel(name="   ", framework="test_fw")
+
+    def test_extra_field_rejected(self, framework: Framework) -> None:
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            NetworkModel(name="n", framework="test_fw", snapshots=[1, 2])  # type: ignore[call-arg]
+
+    def test_framework_field_required(self) -> None:
+        with pytest.raises(ValidationError):
+            NetworkModel(name="n")  # type: ignore[call-arg]
+
+
+# ---------------------------------------------------------------------------
+# set_components
+# ---------------------------------------------------------------------------
+
+
+class TestSetComponents:
+    def test_sets_components(self, framework: Framework) -> None:
+        n = _network()
+        n.set_components([_component("bus_1"), _component("gen_1", "generator")])
+        assert len(n.components) == 2
+
+    def test_empty_list_clears_components(self, framework: Framework) -> None:
+        n = _network()
+        n.set_components([_component("bus_1")])
+        n.set_components([])
+        assert n.components == ()
+
+    def test_duplicate_single_pair_rejected(self, framework: Framework) -> None:
+        n = _network()
+        with pytest.raises(ValueError, match="duplicate component"):
+            n.set_components([_component("bus_1"), _component("bus_1")])
+
+    def test_duplicate_error_names_the_component(self, framework: Framework) -> None:
+        n = _network()
+        with pytest.raises(ValueError, match="bus_1"):
+            n.set_components([_component("bus_1"), _component("bus_1")])
+
+    def test_multiple_duplicate_pairs_reported(self, framework: Framework) -> None:
+        n = _network()
+        with pytest.raises(ValueError, match="duplicate components"):
+            n.set_components(
+                [
+                    _component("bus_1"),
+                    _component("bus_1"),
+                    _component("gen_1", "generator"),
+                    _component("gen_1", "generator"),
+                ]
+            )
+
+    def test_same_name_different_type_is_not_duplicate(self, framework: Framework) -> None:
+        n = _network()
+        n.set_components([_component("alpha", "bus"), _component("alpha", "generator")])
+        assert len(n.components) == 2
+
+
+# ---------------------------------------------------------------------------
+# add_or_replace
+# ---------------------------------------------------------------------------
+
+
+class TestAddOrReplace:
+    def test_add_returns_none_when_new(self, framework: Framework) -> None:
+        n = _network()
+        old = n.add_or_replace(_component("bus_1"))
+        assert old is None
+
+    def test_replace_returns_old_component(self, framework: Framework) -> None:
+        n = _network()
+        original = _component("bus_1", v_nom=110.0)
+        n.add_or_replace(original)
+        replacement = _component("bus_1", v_nom=220.0)
+        old = n.add_or_replace(replacement)
+        assert old is original
+
+    def test_replaced_component_is_retrievable(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1", v_nom=110.0))
+        replacement = _component("bus_1", v_nom=220.0)
+        n.add_or_replace(replacement)
+        assert n.get(_key("bus_1")) is replacement
+
+    def test_add_multiple_distinct_components(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1"))
+        n.add_or_replace(_component("bus_2"))
+        n.add_or_replace(_component("gen_1", "generator"))
+        assert len(n.components) == 3
+
+
+# ---------------------------------------------------------------------------
+# remove_if_present
+# ---------------------------------------------------------------------------
+
+
+class TestRemoveIfPresent:
+    def test_returns_removed_component(self, framework: Framework) -> None:
+        n = _network()
+        c = _component("bus_1")
+        n.add_or_replace(c)
+        removed = n.remove_if_present(_key("bus_1"))
+        assert removed is c
+
+    def test_component_absent_after_removal(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1"))
+        n.remove_if_present(_key("bus_1"))
+        assert n.get(_key("bus_1")) is None
+
+    def test_returns_none_when_not_present(self, framework: Framework) -> None:
+        n = _network()
+        assert n.remove_if_present(_key("ghost")) is None
+
+    def test_does_not_remove_different_type(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("alpha", "bus"))
+        n.add_or_replace(_component("alpha", "generator"))
+        n.remove_if_present(_key("alpha", "bus"))
+        assert n.get(_key("alpha", "generator")) is not None
+
+
+# ---------------------------------------------------------------------------
+# get / of_type
+# ---------------------------------------------------------------------------
+
+
+class TestLookup:
+    def test_get_hit(self, framework: Framework) -> None:
+        n = _network()
+        c = _component("bus_1")
+        n.add_or_replace(c)
+        assert n.get(_key("bus_1")) is c
+
+    def test_get_miss(self, framework: Framework) -> None:
+        n = _network()
+        assert n.get(_key("bus_1")) is None
+
+    def test_get_wrong_type_is_miss(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1", "bus"))
+        assert n.get(_key("bus_1", "generator")) is None
+
+    def test_of_type_returns_only_matching(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1", "bus"))
+        n.add_or_replace(_component("bus_2", "bus"))
+        n.add_or_replace(_component("gen_1", "generator"))
+        buses = n.of_type("bus")
+        assert len(buses) == 2
+        assert all(c.component_type == "bus" for c in buses)
+
+    def test_of_type_preserves_insertion_order(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_2", "bus"))
+        n.add_or_replace(_component("bus_1", "bus"))
+        assert [c.name for c in n.of_type("bus")] == ["bus_2", "bus_1"]
+
+    def test_of_type_empty_when_no_match(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1", "bus"))
+        assert n.of_type("generator") == []
+
+
+# ---------------------------------------------------------------------------
+# Equality
+# ---------------------------------------------------------------------------
+
+
+class TestEquality:
+    def test_equal_networks(self, framework: Framework) -> None:
+        a = _network()
+        b = _network()
+        a.set_components([_component("bus_1")])
+        b.set_components([_component("bus_1")])
+        assert a == b
+
+    def test_not_equal_different_name(self, framework: Framework) -> None:
+        a = NetworkModel(name="a", framework="test_fw")
+        b = NetworkModel(name="b", framework="test_fw")
+        assert a != b
+
+    def test_not_equal_different_components(self, framework: Framework) -> None:
+        a = _network()
+        b = _network()
+        a.set_components([_component("bus_1")])
+        b.set_components([_component("bus_2")])
+        assert a != b
+
+    def test_not_equal_to_non_network(self, framework: Framework) -> None:
+        n = _network()
+        other: object = "n"
+        assert n != other
+
+
+# ---------------------------------------------------------------------------
+# model_validator (dict-based construction via framework factory)
+# ---------------------------------------------------------------------------
+
+
+class TestModelValidator:
+    def test_construction_without_components(self, framework: Framework) -> None:
+        n = NetworkModel.model_validate({"name": "n", "framework": "test_fw"})
+        assert n.components == ()
+
+    def test_construction_with_components_dict(self, framework: Framework) -> None:
+        payload = {
+            "name": "n",
+            "framework": "test_fw",
+            "components": [
+                {"name": "bus_1", "component_type": "bus"},
+                {"name": "gen_1", "component_type": "generator"},
+            ],
+        }
+        n = NetworkModel.model_validate(payload)
+        assert len(n.components) == 2
+
+    def test_component_dicts_built_via_factory(self, framework: Framework) -> None:
+        payload = {
+            "name": "n",
+            "framework": "test_fw",
+            "components": [{"name": "bus_1", "component_type": "bus", "v_nom": 110.0}],
+        }
+        n = NetworkModel.model_validate(payload)
+        c = n.get(_key("bus_1", "bus"))
+        assert c is not None
+        assert c.metadata.get("v_nom") == 110.0
+
+    def test_duplicate_components_in_dict_rejected(self, framework: Framework) -> None:
+        payload = {
+            "name": "n",
+            "framework": "test_fw",
+            "components": [
+                {"name": "bus_1", "component_type": "bus"},
+                {"name": "bus_1", "component_type": "bus"},
+            ],
+        }
+        with pytest.raises((ValueError, ValidationError), match="duplicate"):
+            NetworkModel.model_validate(payload)
+
+    def test_prebuilt_component_objects_accepted(self, framework: Framework) -> None:
+        c = _component("bus_1", "bus")
+        payload = {"name": "n", "framework": "test_fw", "components": [c]}
+        n = NetworkModel.model_validate(payload)
+        assert n.get(_key("bus_1", "bus")) == c
+
+
+# ---------------------------------------------------------------------------
+# Round-trip
+# ---------------------------------------------------------------------------
+
+
+class TestRoundTrip:
+    def test_dump_and_reload(self, framework: Framework) -> None:
+        n = _network()
+        n.set_components(
+            [
+                _component("bus_1", "bus", v_nom=110.0),
+                _component("gen_1", "generator", p_nom=200.0),
+            ]
+        )
+        dumped = n.model_dump()
+        restored = NetworkModel.model_validate(dumped)
+        assert restored == n
+
+    def test_dump_includes_components(self, framework: Framework) -> None:
+        n = _network()
+        n.set_components([_component("bus_1")])
+        dumped = n.model_dump()
+        assert "components" in dumped
+        assert len(dumped["components"]) == 1
