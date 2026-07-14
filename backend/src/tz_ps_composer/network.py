@@ -85,9 +85,7 @@ class Network(NamedModel):
     @computed_field  # type: ignore
     @property
     def components(self) -> list[Component]:
-        """
-        Returns a list of this network's components.
-        """
+        """All components in insertion order."""
         return [*self._components.values()]
 
     def add_or_replace(self, component: Component) -> Component | None:
@@ -120,11 +118,8 @@ class Network(NamedModel):
         ``n.add_component(Generator(name="gen_1", bus="zone_1"))`` — every
         attribute statically checked, unlike the string-keyed :meth:`add`.
 
-        The guard rejects a duplicate *before* the tuple is reassigned, so a
-        rejected add leaves the Network unchanged. That atomicity is why the
-        check lives here and not only in :meth:`_components_unique`: under
-        ``validate_assignment`` the validator runs *after* the field is set,
-        so on its own it would raise yet leave the duplicate in place.
+        The guard rejects a duplicate *before* adding, so a rejected add
+        leaves the Network unchanged.
         """
         key = _component_key(component)
         if key in self._components:
@@ -160,11 +155,7 @@ class Network(NamedModel):
         return self.remove(component.component_type, component.name)
 
     def get(self, component_type: str, name: str) -> Component | None:
-        """The component of that type and name, or None.
-
-        Linear scan — fine at current scale; an index is the known upgrade
-        path if networks grow to thousands of components.
-        """
+        """The component of that type and name, or None."""
         return self._components.get((component_type, name), None)
 
     def of_type(self, component_type: str) -> list[Component]:
