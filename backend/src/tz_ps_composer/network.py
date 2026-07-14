@@ -68,12 +68,12 @@ class Network(NamedModel):
         if "components" not in data:
             return handler(data)
 
-        raw_components = data.get("components", None)
+        data = dict(data)
+        raw_components = data.pop("components")
         components = [
             c if not isinstance(c, dict) else _COMPONENT_ADAPTER.validate_python(c)
             for c in raw_components
         ]
-        del data["components"]
 
         result = handler(data)
         result.set_components(components)
@@ -99,8 +99,10 @@ class Network(NamedModel):
             if len(duplicates) == 1:
                 raise ValueError(_duplicate_error(duplicates[0]))
             else:
-                duplicates_str = ", ".join([f"{c.name} ({c.component_type})" for c in duplicates])
-                raise ValueError("Multiple duplicate components found: " + duplicates_str)
+                duplicates_str = ", ".join(
+                    [f"{c.name!r} of type {c.component_type!r}" for c in duplicates]
+                )
+                raise ValueError("duplicate components: " + duplicates_str)
 
         self._components = new_components
 
