@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from typing import Any, NamedTuple, TypeAlias
 
-from pydantic import Field
+from pydantic import ConfigDict, model_validator
 
 from tz_ps_dw_models.types import NamedModel
 
@@ -26,19 +26,25 @@ class ComponentModel(NamedModel):
     """Base class for component models.
 
     Holds metadata about a component within a Network.
-
-    Derived classes can implement validation rules as needed.
+    Derived classes can implement validation rules as needed and restrict extra fields as needed.
     """
 
-    component_type: str
+    model_config = ConfigDict(extra="allow", validate_assignment=True)
 
-    metadata: dict[str, MetadataValue] = Field(default_factory=dict)
+    component_type: str
 
     @property
     def component_key(self) -> ComponentKey:
         """The identity a Network enforces uniqueness on. One definition so the
         incremental-add guard and the bulk-load validator can never disagree."""
         return ComponentKey(name=self.name, component_type=self.component_type)
+
+    @property
+    def metadata(self) -> dict[str, MetadataValue]:
+        dict_or_none = self.model_extra
+        if dict_or_none is None:
+            return {}
+        return dict_or_none
 
     def to_wire(self) -> dict[str, Any]:
         """Sparse wire body: explicitly set fields plus the identity fields.
@@ -54,6 +60,19 @@ class ComponentModel(NamedModel):
         data["name"] = self.name
         data["component_type"] = self.component_type
         return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def _validate_metadata(cls, value: Any) -> Any:
+        if isinstance(value, dict):
+            for k, v in value.items():
+                if k in ["name", "component_type"]:
+                    continue
+                if not isinstance(v, MetadataValue):
+                    raise ValueError(
+                        f"Value for {k} is not of a currently supported metadata type ({type(v)})."
+                    )
+        return value
 
 
 ComponentFactory: TypeAlias = Callable[[dict[str, Any]], ComponentModel]

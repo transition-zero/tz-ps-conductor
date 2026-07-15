@@ -95,7 +95,7 @@ class Network:
                 list_keys = ", ".join(k for k in non_none_attributes if k not in meta)
                 raise ValueError("Invalid component attributes: " + list_keys)
 
-            component = ComponentModel(component_type=component_type, name=name, metadata=meta)
+            component = ComponentModel(component_type=component_type, name=name, **meta)
         return component
 
     @property

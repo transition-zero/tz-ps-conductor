@@ -18,7 +18,7 @@ from tz_ps_dw_models.network import NetworkModel
 def _component(
     name: str, component_type: str = "bus", **metadata: str | float | bool
 ) -> ComponentModel:
-    return ComponentModel(name=name, component_type=component_type, metadata=dict(metadata))
+    return ComponentModel(name=name, component_type=component_type, **metadata)
 
 
 def _key(name: str, component_type: str = "bus") -> ComponentKey:
@@ -26,14 +26,9 @@ def _key(name: str, component_type: str = "bus") -> ComponentKey:
 
 
 def _factory(data: dict[str, Any]) -> ComponentModel:
-    # `model_dump()` nests metadata under "metadata"; extra top-level keys are
-    # also folded in so the factory handles both construction paths uniformly.
-    nested = data.get("metadata", {})
     extra = {k: v for k, v in data.items() if k not in ("name", "component_type", "metadata")}
     return ComponentModel(
-        name=data["name"],
-        component_type=data.get("component_type", "bus"),
-        metadata={**nested, **extra},
+        name=data["name"], component_type=data.get("component_type", "bus"), **extra
     )
 
 
@@ -307,7 +302,10 @@ class TestModelValidator:
         n = NetworkModel.model_validate(payload)
         c = n.get(_key("bus_1", "bus"))
         assert c is not None
-        assert c.metadata.get("v_nom") == 110.0
+
+        metadata = c.model_extra
+        assert metadata is not None
+        assert metadata.get("v_nom") == 110.0
 
     def test_duplicate_components_in_dict_rejected(self, framework: Framework) -> None:
         payload = {
