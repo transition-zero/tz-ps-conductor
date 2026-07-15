@@ -63,6 +63,10 @@ class TestConstruction:
         assert n.framework == "test_fw"
         assert n.components == ()
 
+    def test_network_extra_forbidden(self) -> None:
+        with pytest.raises(ValidationError):
+            NetworkModel(name="n", snapshots=[1, 2, 3])  # type: ignore[call-arg]
+
     def test_empty_name_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="non-empty"):
             NetworkModel(name="", framework="test_fw")

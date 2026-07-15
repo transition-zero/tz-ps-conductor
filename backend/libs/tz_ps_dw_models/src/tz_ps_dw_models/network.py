@@ -3,7 +3,14 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from pydantic import Field, PrivateAttr, computed_field, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
 from tz_ps_dw_models.component import ComponentKey, ComponentModel
@@ -13,6 +20,8 @@ from tz_ps_dw_models.types import NamedModel
 
 class NetworkModel(NamedModel):
     """A named collection of components, unique per (component_type, name)."""
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     framework: str = Field(description="Name of the framework the network is built upon.")
 

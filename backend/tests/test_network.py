@@ -116,12 +116,6 @@ class TestLookup:
         assert [c.name for c in loads] == ["load_1", "load_2"]
         assert all(isinstance(c, Load) for c in loads)
 
-
-class TestValidation:
-    def test_network_extra_forbidden(self) -> None:
-        with pytest.raises(ValidationError):
-            Network(name="n", snapshots=[1, 2, 3])  # type: ignore[call-arg]
-
     def test_empty_name_rejected(self) -> None:
         with pytest.raises(ValidationError):
             Network(name="", framework=tz_ps_pypsa.FRAMEWORK_NAME)
