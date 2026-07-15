@@ -57,12 +57,12 @@ class Framework(NamedModel):
         return _frameworks[tidied_name]
 
     def _get_component_factory(self) -> ComponentFactory:
-        factory = getattr(self, "_component_factory", None)
+        factory: ComponentFactory | None = getattr(self, "_component_factory", None)
         if factory is None:
             raise RuntimeError(
                 "Framework has no component factory; register it via Framework.register(...) first"
             )
-        return self._component_factory
+        return factory
 
     def make_component(self, data: dict[str, Any]) -> ComponentModel:
         """
