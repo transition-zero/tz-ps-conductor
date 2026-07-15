@@ -3,7 +3,7 @@ name = "tz-ps-composer-backend"
 version = "0.1.0"
 description = "Backend for the TZ Power System Composer."
 requires-python = ">=3.11,<3.14"
-dependencies = ["pydantic>=2.7", "tz-ps-dw", "tz-ps-pypsa"]
+dependencies = ["pydantic>=2.7", "tz-ps-dw", "tz-ps-pypsa", "tz-ps-runner"]
 
 [dependency-groups]
 # Source of truth for the PyPSA version the component registry is generated
@@ -60,6 +60,7 @@ mypy_path = [
     "libs/tz_ps_pypsa/src",
     "libs/tz_ps_dw/src",
     "libs/tz_ps_dw_models/src",
+    "libs/tz_ps_runner/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.11/3.12/3.13) type-checks against its own version. Pinning to
@@ -70,7 +71,13 @@ mypy_path = [
 # All four packages install into one shared venv, so nothing at the Python level
 # stops them importing each other — these contracts are the only enforcement.
 [tool.importlinter]
-root_packages = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw", "tz_ps_dw_models"]
+root_packages = [
+    "tz_ps_composer",
+    "tz_ps_pypsa",
+    "tz_ps_dw",
+    "tz_ps_dw_models",
+    "tz_ps_runner",
+]
 
 # tz_ps_pypsa and tz_ps_dw must not import each other, in either direction.
 [[tool.importlinter.contracts]]
@@ -78,16 +85,26 @@ name = "tz_ps_pypsa and tz_ps_dw are independent"
 type = "independence"
 modules = ["tz_ps_pypsa", "tz_ps_dw"]
 
-# tz_ps_dw_models is the base layer: the siblings above may depend on it, but it
-# must not reach back up to either of them.
+# tz_ps_dw_models is the base layer: everything above may depend on it, but it
+# must not reach back up to any sibling. Models are just models.
 [[tool.importlinter.contracts]]
 name = "tz_ps_dw_models must not import sibling packages"
 type = "forbidden"
 source_modules = ["tz_ps_dw_models"]
-forbidden_modules = ["tz_ps_pypsa", "tz_ps_dw"]
+forbidden_modules = ["tz_ps_pypsa", "tz_ps_dw", "tz_ps_runner"]
+
+# tz_ps_runner is the execution layer. It sits above tz_ps_dw_models (it needs
+# NetworkModel) and below the framework adapters/composer, so it must not import
+# the PyPSA adapter, the warehouse, or the composer. Backends register into the
+# runner from above (tz_ps_pypsa), never the reverse.
+[[tool.importlinter.contracts]]
+name = "tz_ps_runner must not import adapters or composer"
+type = "forbidden"
+source_modules = ["tz_ps_runner"]
+forbidden_modules = ["tz_ps_pypsa", "tz_ps_dw", "tz_ps_composer"]
 
 [tool.coverage.run]
-source = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw_models", "tz_ps_dw"]
+source = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw_models", "tz_ps_dw", "tz_ps_runner"]
 branch = true
 
 [tool.coverage.report]
@@ -100,3 +117,4 @@ members = ["libs/*"]
 [tool.uv.sources]
 tz-ps-dw = { workspace = true }
 tz-ps-pypsa = { workspace = true }
+tz-ps-runner = { workspace = true }

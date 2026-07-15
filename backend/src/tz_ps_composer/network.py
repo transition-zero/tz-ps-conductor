@@ -13,10 +13,23 @@ Solving the network is only possible if the framework is registered.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from tz_ps_dw_models import ComponentKey, ComponentModel, Framework, NetworkModel
 from tz_ps_dw_models.component import MetadataValue
+from tz_ps_runner import (
+    InMemoryJobStore,
+    InMemoryResultStore,
+    JobHandle,
+    JobId,
+    JobStore,
+    Outcome,
+    ResultStore,
+    SolverBackend,
+    complete_job,
+    get_backend,
+)
 
 
 class Network:
@@ -190,9 +203,46 @@ class Network:
         """Detach an attached component if present, or return None (the typed route)."""
         return self.remove_if_present(component.component_type, component.name)
 
-    def solve(self) -> None:
-        """Solve the network.
-        Initial placeholder."""
+    def solve(
+        self,
+        *,
+        params: Mapping[str, object] | None = None,
+        backend: SolverBackend | None = None,
+        jobs: JobStore | None = None,
+        results: ResultStore | None = None,
+    ) -> JobHandle:
+        """Submit this network to its framework's solver. Fire-and-forget.
+
+        Returns a ``JobHandle`` immediately; the result is read back through the
+        handle by id, never returned here. In v1 the local backend runs inline
+        so the handle is already terminal on return, but the contract is the
+        same one an hours-long remote solve will use.
+
+        The backend defaults to the one registered for this network's framework;
+        ``backend``/``jobs``/``results`` may be injected (tests, or a service
+        wiring in a durable store). Raises ``ValueError`` if the framework is not
+        registered. If the backend cannot accept the work (``submit`` raises),
+        the job is recorded as failed and the error is re-raised — distinct from
+        a job that runs and fails, which surfaces as a failed handle.
+        """
         if not self.framework_is_registered():
             raise ValueError(f"the framework '{self.framework}' is not registered")
-        raise NotImplementedError
+
+        backend = backend if backend is not None else get_backend(self.framework)
+        jobs = jobs if jobs is not None else InMemoryJobStore()
+        results = results if results is not None else InMemoryResultStore()
+
+        job_id = jobs.create()
+
+        def on_complete(jid: JobId, outcome: Outcome) -> None:
+            complete_job(jobs, jid, outcome)
+
+        try:
+            backend.submit(job_id, self._model, params or {}, on_complete)
+        except Exception:
+            # Dispatch failure: the job never ran. Record it (idempotent, so a
+            # backend that completed before raising is untouched) and re-raise.
+            complete_job(jobs, job_id, Outcome.failure("dispatch_error"))
+            raise
+
+        return JobHandle(job_id=job_id, jobs=jobs, results=results)
