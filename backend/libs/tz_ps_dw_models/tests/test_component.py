@@ -195,14 +195,9 @@ def test_metadata_accepts_mixed_value_types() -> None:
     assert c.metadata == meta
 
 
-def test_to_wire_includes_metadata_when_set() -> None:
+def test_to_wire_includes_custom_when_set() -> None:
     c = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
-    assert c.to_wire()["metadata"] == {"v_nom": 110.0}
-
-
-def test_to_wire_excludes_metadata_when_not_set() -> None:
-    c = ComponentModel(name="bus_1", component_type="Bus")
-    assert "metadata" not in c.to_wire()
+    assert c.to_wire()["v_nom"] == 110.0
 
 
 # ---------------------------------------------------------------------------
