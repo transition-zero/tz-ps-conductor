@@ -86,7 +86,9 @@ class Network:
         else:
             non_none_attributes = {k: v for k, v in attributes.items() if v is not None}
             meta: dict[str, MetadataValue] = {
-                k: v for k, v in attributes.items() if isinstance(v, MetadataValue)
+                k: v
+                for k, v in attributes.items()
+                if isinstance(v, (bool, int, float, str))
             }
 
             if len(non_none_attributes) != len(meta):
