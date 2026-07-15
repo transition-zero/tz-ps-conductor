@@ -73,11 +73,16 @@ class ComponentModel(NamedModel):
             for k, v in value.items():
                 if k in ["name", "component_type"]:
                     continue
-                if v is not None and not isinstance(v, (bool, int, float, str)):
+                if v is not None and not ComponentModel.is_metadata_value(v):
                     raise ValueError(
                         f"Value for {k} is not of a currently supported metadata type ({type(v)})."
                     )
         return value
+
+    @classmethod
+    def is_metadata_value(cls, value: Any) -> bool:
+        """Check if a value is valid for this model."""
+        return isinstance(value, (bool, int, float, str))
 
 
 ComponentFactory: TypeAlias = Callable[[dict[str, Any]], ComponentModel]

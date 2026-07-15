@@ -16,7 +16,6 @@ from __future__ import annotations
 from typing import Any
 
 from tz_ps_dw_models import ComponentKey, ComponentModel, Framework, NetworkModel
-from tz_ps_dw_models.component import MetadataValue
 
 
 class Network:
@@ -85,11 +84,7 @@ class Network:
             )
         else:
             non_none_attributes = {k: v for k, v in attributes.items() if v is not None}
-            meta: dict[str, MetadataValue] = {
-                k: v
-                for k, v in attributes.items()
-                if isinstance(v, (bool, int, float, str))
-            }
+            meta = {k: v for k, v in attributes.items() if ComponentModel.is_metadata_value(v)}
 
             if len(non_none_attributes) != len(meta):
                 list_keys = ", ".join(k for k in non_none_attributes if k not in meta)
