@@ -56,10 +56,18 @@ class Framework(NamedModel):
         tidied_name = _tidy_framework_name(framework_name)
         return _frameworks[tidied_name]
 
+    def _get_component_factory(self) -> ComponentFactory:
+        factory = getattr(self, "_component_factory", None)
+        if factory is None:
+            raise RuntimeError(
+                "Framework has no component factory; register it via Framework.register(...) first"
+            )
+        return self._component_factory
+
     def make_component(self, data: dict[str, Any]) -> ComponentModel:
         """
         Make a component model using the framework's factory function
         :param data: raw component data as a dict
         :return: component model
         """
-        return self._component_factory(data)
+        return self._get_component_factory()(data)
