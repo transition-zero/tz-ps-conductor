@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from pydantic import Field, PrivateAttr, computed_field, model_validator
+from pydantic import Field, PrivateAttr, computed_field, field_validator, model_validator
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
 from tz_ps_dw_models.component import ComponentKey, ComponentModel
@@ -16,6 +16,13 @@ class NetworkModel(NamedModel):
 
     framework: str = Field(description="Name of the framework the network is built upon.")
 
+    @field_validator("framework")
+    @classmethod
+    def _validate_framework(cls, framework: str) -> str:
+        framework = framework.strip()
+        if framework == "":
+            raise ValueError("framework must be non-empty")
+        return framework.lower()
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
     def __eq__(self, other: object) -> bool:
