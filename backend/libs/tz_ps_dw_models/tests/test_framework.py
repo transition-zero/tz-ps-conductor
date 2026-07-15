@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_dw_models import ComponentModel
 from tz_ps_dw_models.framework import Framework, _tidy_framework_name
 
@@ -77,6 +78,13 @@ def test_register_distinct_names_return_different_instances() -> None:
     fw1 = Framework.register("pypsa", _factory)
     fw2 = Framework.register("pandapower", _factory)
     assert fw1 is not fw2
+
+
+def test_framework_rejects_extra_fields() -> None:
+    """Framework inherits NamedModel, whose ``extra="forbid"`` should reject
+    unknown fields so a typo fails loudly rather than being silently dropped."""
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        Framework(name="pypsa", unknown_field="oops")  # type: ignore[call-arg]
 
 
 # ---------------------------------------------------------------------------
