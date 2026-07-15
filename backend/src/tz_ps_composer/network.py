@@ -28,6 +28,12 @@ class Network:
         new_self._model = NetworkModel(name=name, framework=framework)
         return new_self
 
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, Network):
+            return self._model == other._model
+        else:
+            return False
+
     @classmethod
     def load_model(cls, obj: Any) -> Network:
         """Load a Network model from the given object."""

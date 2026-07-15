@@ -157,6 +157,7 @@ class TestValidation:
 
     def test_duplicates_rejected_on_load_not_just_via_add(self) -> None:
         payload = {
+            "framework": tz_ps_pypsa.FRAMEWORK_NAME,
             "name": "n",
             "components": [
                 {"component_type": "buses", "name": "zone_1"},

@@ -23,6 +23,7 @@ class NetworkModel(NamedModel):
         if framework == "":
             raise ValueError("framework must be non-empty")
         return framework.lower()
+
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
     def __eq__(self, other: object) -> bool:
