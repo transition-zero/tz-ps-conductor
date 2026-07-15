@@ -8,12 +8,14 @@
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 from tz_ps_dw_models import ComponentModel
 
 
 class Shape(ComponentModel):
     """Shape write model; exact validation happens server-side against the registry."""
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     name: str = Field(
         description="Unique name",
