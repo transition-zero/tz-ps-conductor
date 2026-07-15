@@ -44,9 +44,7 @@ class Network:
 
     def model_dump(self) -> dict[str, Any]:
         """Dump this Network model into a dictionary."""
-        raw_dict = self._model.model_dump()
-        raw_dict["components"] = [c.model_dump(exclude_none=True) for c in self._model.components]
-        return raw_dict
+        return self._model.model_dump()
 
     @property
     def name(self) -> str:

@@ -182,6 +182,7 @@ class TestRoundTrip:
 
         assert isinstance(restored.get("buses", "zone_1"), Bus)
         assert isinstance(restored.get("generators", "gen_2"), Generator)
+        assert restored.get("generators", "gen_2") == n.get("generators", "gen_2")
 
 
 class TestEquality:
