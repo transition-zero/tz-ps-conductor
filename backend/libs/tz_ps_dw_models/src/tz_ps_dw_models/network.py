@@ -55,10 +55,24 @@ class NetworkModel(NamedModel):
             raise TypeError(f"result must be a NetworkModel, not {type(result)}")
 
         ## Build the components using the framework's factory allowing for validation
-        components: list[ComponentModel] = [
-            c if not isinstance(c, dict) else Framework.get(result.framework).make_component(c)
-            for c in raw_components
-        ]
+        if not isinstance(raw_components, (list, tuple)):
+            raise TypeError("components must be a list or tuple")
+
+        fw = Framework.get(result.framework)
+        components: list[ComponentModel] = []
+        for c in raw_components:
+            if isinstance(c, ComponentModel):
+                components.append(c)
+            elif isinstance(c, dict):
+                built = fw.make_component(c)
+                if not isinstance(built, ComponentModel):
+                    raise TypeError(
+                        f"component factory must return ComponentModel, got {type(built)}"
+                    )
+                components.append(built)
+            else:
+                raise TypeError(f"components entries must be dict or ComponentModel, got {type(c)}")
+
         result.set_components(components)
 
         return result
