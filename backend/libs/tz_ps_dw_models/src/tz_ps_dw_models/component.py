@@ -7,7 +7,8 @@ from tz_ps_dw_models.types import NamedModel
 
 # bool must come before float: in Python bool is a subclass of int, and Pydantic
 # would otherwise coerce True/False to 1.0/0.0 if float were matched first.
-MetadataValue: TypeAlias = bool | float | str
+# likewise int must come before float, for the same reason.
+MetadataValue: TypeAlias = bool | int | float | str
 
 
 class ComponentKey(NamedTuple):
@@ -22,19 +23,15 @@ class ComponentKey(NamedTuple):
 
 
 class ComponentModel(NamedModel):
-    """Base class for the generated component models.
+    """Base class for component models.
 
-    ``extra="forbid"`` makes attribute typos fail client-side, exactly
-    where the server's 422 would. Registry defaults are documentation
-    (``json_schema_extra``), never Pydantic defaults — an unset field is
-    absent, and the registry default is applied downstream when a run is
-    prepared. :meth:`to_wire` produces the matching sparse body.
+    Holds metadata about a component within a Network.
+
+    Derived classes can implement validation rules as needed.
     """
 
-    # Declared here so to_wire can rely on them; every generated subclass
-    # redeclares name with its registry metadata and narrows component_type
-    # to its Literal token.
     component_type: str
+
     metadata: dict[str, MetadataValue] = Field(default_factory=dict)
 
     @property

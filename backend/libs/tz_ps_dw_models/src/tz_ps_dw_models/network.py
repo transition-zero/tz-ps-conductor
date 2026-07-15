@@ -11,10 +11,6 @@ from tz_ps_dw_models.framework import Framework
 from tz_ps_dw_models.types import NamedModel
 
 
-def _duplicate_error(component: ComponentModel) -> str:
-    return f"duplicate component {component.name!r} of type {component.component_type!r}"
-
-
 class NetworkModel(NamedModel):
     """A named collection of components, unique per (component_type, name)."""
 
@@ -75,13 +71,12 @@ class NetworkModel(NamedModel):
             duplicates = [
                 new_components[item] for item, count in Counter(ordered_keys).items() if count > 1
             ]
-            if len(duplicates) == 1:
-                raise ValueError(_duplicate_error(duplicates[0]))
-            else:
-                duplicates_str = ", ".join(
-                    [f"{c.name!r} of type {c.component_type!r}" for c in duplicates]
-                )
-                raise ValueError("duplicate components: " + duplicates_str)
+
+            error_prefix = "duplicate component" + (" " if len(duplicates) == 1 else "s: ")
+            duplicates_str = ", ".join(
+                [f"{c.name!r} of type {c.component_type!r}" for c in duplicates]
+            )
+            raise ValueError(error_prefix + duplicates_str)
 
         self._components = new_components
 

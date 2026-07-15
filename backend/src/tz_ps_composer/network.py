@@ -1,161 +1,155 @@
 """The Network container model.
 
-Hand-written, deliberately not generated (#27): PyPSA's ``networks.csv``
-describes the container object itself — snapshot indexes, DataFrames,
-derived accessors — not a row-based component, so a projection would be
-meaningless. PyPSA mirrors this: its own ``Network`` class is hand-written
-Python, and nothing in its codebase loads ``networks.csv``.
+Provides the API for working with a generalised power system network.
 
-Scope (milestone 1): a name and a uniqueness-enforced collection of the
-generated component models, with PyPSA-flavoured string-keyed
-``add`` / ``remove`` / ``get`` ergonomics plus typed ``add_component`` /
-``remove_component`` twins, for the PyPSA <-> Network conversion (#8). Deliberately
-deferred: snapshots and the timeline (milestone 2), network-level
-metadata and parameters (``srid``, ``crs``, ...), platform identity
-(UUID — arrives with persistence, #7), and cross-reference validation —
-a component may name a bus that does not exist here; referential
-integrity is registry/server-side work.
+A Network has a name and is associated with a framework.
+
+If a framework, has been registered then it's ComponentFactory will be
+used to build ComponentModel instances. If however the framework is
+unregistered, then ComponentModels will be built without validation.
+
+Solving the network is only possible if the framework is registered.
 """
 
 from __future__ import annotations
 
-from collections import Counter
 from typing import Any
 
-from pydantic import (
-    PrivateAttr,
-    TypeAdapter,
-    computed_field,
-    model_validator,
-)
-from pydantic_core.core_schema import ValidatorFunctionWrapHandler
-from tz_ps_dw_models import NamedModel
-from tz_ps_pypsa.models import Component
-
-_COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)
+from tz_ps_dw_models import ComponentKey, ComponentModel, Framework, NetworkModel
+from tz_ps_dw_models.component import MetadataValue
 
 
-def _duplicate_error(component: Component) -> str:
-    return f"duplicate component {component.name!r} of type {component.component_type!r}"
+class Network:
+    _model: NetworkModel
 
+    def __new__(cls, name: str, framework: Framework | str) -> Network:
+        framework = framework.name if isinstance(framework, Framework) else framework
+        new_self = super().__new__(cls)
+        new_self._model = NetworkModel(name=name, framework=framework)
+        return new_self
 
-def _component_key(component: Component) -> tuple[str, str]:
-    """The identity a Network enforces uniqueness on. One definition so the
-    incremental-add guard and the bulk-load validator can never disagree."""
-    return (component.component_type, component.name)
-
-
-class Network(NamedModel):
-    """A named collection of components, unique per (component_type, name)."""
-
-    def __eq__(self, other: object) -> bool:
-        if isinstance(other, Network):
-            if self.name != other.name:
-                return False
-            if len(self._components) != len(other._components):
-                return False
-            for k, v in self._components.items():
-                if k not in other._components or v != other._components[k]:
-                    return False
-            return True
-        return False
-
-    _components: dict[tuple[str, str], Component] = PrivateAttr(default_factory=dict)
-
-    @model_validator(mode="wrap")
     @classmethod
-    def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> Any:
-        if "components" not in data:
-            return handler(data)
-
-        data = dict(data)
-        raw_components = data.pop("components")
-        components = [
-            c if not isinstance(c, dict) else _COMPONENT_ADAPTER.validate_python(c)
-            for c in raw_components
-        ]
-
-        result = handler(data)
-        result.set_components(components)
-
+    def load_model(cls, obj: Any) -> Network:
+        """Load a Network model from the given object."""
+        inner_model = NetworkModel.model_validate(obj)
+        result = Network(name=inner_model.name, framework=inner_model.framework)
+        result._model = inner_model
         return result
 
-    @computed_field  # type: ignore
+    def model_dump(self) -> dict[str, Any]:
+        """Dump this Network model into a dictionary."""
+        return self._model.model_dump()
+
     @property
-    def components(self) -> tuple[Component, ...]:
-        """All components in insertion order."""
-        return tuple(self._components.values())
+    def name(self) -> str:
+        """The name of the network."""
+        return self._model.name
 
-    def set_components(self, components_input: list[Component]) -> None:
-        new_components: dict[tuple[str, str], Component] = {
-            _component_key(c): c for c in components_input
-        }
+    @name.setter
+    def name(self, name: str) -> None:
+        self._model.name = name
 
-        if len(new_components) != len(components_input):
-            ordered_keys = sorted([_component_key(c) for c in components_input])
-            duplicates = [
-                new_components[item] for item, count in Counter(ordered_keys).items() if count > 1
-            ]
-            if len(duplicates) == 1:
-                raise ValueError(_duplicate_error(duplicates[0]))
-            else:
-                duplicates_str = ", ".join(
-                    [f"{c.name!r} of type {c.component_type!r}" for c in duplicates]
-                )
-                raise ValueError("duplicate components: " + duplicates_str)
-
-        self._components = new_components
-
-    def add_or_replace(self, component: Component) -> Component | None:
-        """Add or replace an existing component.
-
-        If there was an existing component, it will be replaced with the
-        new one. The old component (or None) will be returned."""
-        key = _component_key(component)
-        result = self._components.get(key)
-        self._components[key] = component
-        return result
-
-    def add(self, component_type: str, name: str, **attributes: object) -> Component:
-        """Create, validate and attach a component (PyPSA's ``n.add`` ergonomics).
-
-        The payload is validated through the discriminated union, so an
-        unknown type fails on ``component_type`` and a mistyped attribute
-        fails with ``extra_forbidden`` — before anything is attached. The
-        typed alternative is :meth:`add_component` with an
-        already-constructed model.
+    @property
+    def framework(self) -> str:
+        """The framework this network belongs to.
+        Note: does not confirm that the framework has been initialized.
         """
-        component = _COMPONENT_ADAPTER.validate_python(
-            {"component_type": component_type, "name": name, **attributes}
-        )
-        return self.add_component(component)
+        return self._model.framework
 
-    def add_component(self, component: Component) -> Component:
-        """Attach an already-constructed component (the typed route).
+    def framework_is_registered(self) -> bool:
+        """Whether the framework this network belongs to is registered."""
+        try:
+            Framework.get(self.framework)
+            return True
+        except KeyError:
+            return False
 
-        ``n.add_component(Generator(name="gen_1", bus="zone_1"))`` — every
-        attribute statically checked, unlike the string-keyed :meth:`add`.
+    def _get_framework(self) -> Framework:
+        try:
+            return Framework.get(self.framework)
+        except KeyError as key_error:
+            raise KeyError(f"framework {self.framework!r} not registered") from key_error
 
-        The guard rejects a duplicate *before* adding, so a rejected add
-        leaves the Network unchanged.
-        """
-        key = _component_key(component)
-        if key in self._components:
-            raise ValueError(_duplicate_error(component))
+    def _create_component(
+        self, component_type: str, name: str, attributes: dict[str, object]
+    ) -> ComponentModel:
+        if self.framework_is_registered():
+            component = self._get_framework().make_component(
+                {"component_type": component_type, "name": name, **attributes}
+            )
+        else:
+            non_none_attributes = {k: v for k, v in attributes.items() if v is not None}
+            meta: dict[str, MetadataValue] = {
+                k: v for k, v in attributes.items() if isinstance(v, MetadataValue)
+            }
 
-        self._components[key] = component
+            if len(non_none_attributes) != len(meta):
+                list_keys = ", ".join(k for k in non_none_attributes if k not in meta)
+                raise ValueError("Invalid component attributes: " + list_keys)
+
+            component = ComponentModel(component_type=component_type, name=name, metadata=meta)
         return component
 
-    def remove_if_present(self, component_type: str, name: str) -> Component | None:
-        """Remove an attached component from the network if present.
+    @property
+    def components(self) -> tuple[ComponentModel, ...]:
+        """The components of this network in insertion order."""
+        return self._model.components
 
-        Returns None if the component is not present otherwise returns
-        the removed component.
+    @components.setter
+    def components(self, components: list[ComponentModel]) -> None:
+        """Set the components of this network.
+
+        Will raise ``ValueError`` if there are duplicate components.
         """
-        key = (component_type, name)
-        return self._components.pop(key, None)
+        self._model.set_components(components)
 
-    def remove(self, component_type: str, name: str) -> Component:
+    def get(self, component_type: str, name: str) -> ComponentModel | None:
+        """The component of that type and name, or None."""
+        return self._model.get(ComponentKey(component_type, name))
+
+    def of_type(self, component_type: str) -> list[ComponentModel]:
+        """All components of one type, in insertion order."""
+        return self._model.of_type(component_type)
+
+    def add(self, component_type: str, name: str, **attributes: object) -> ComponentModel:
+        """Create, validate and attach a component.
+
+        The payload is validated by the underlying frameworks.
+        If the component is already in the network, raises ``ValueError``.
+        """
+        component = self._create_component(component_type, name, attributes)
+        return self.add_component(component)
+
+    def add_component(self, component: ComponentModel) -> ComponentModel:
+        """Attach an already-constructed component.
+
+        If the component is already in the network, raises ``ValueError``.
+        """
+        existing = self._model.get(ComponentKey(component.component_type, component.name))
+        if existing is not None:
+            raise ValueError(
+                f"duplicate component {component.name!r} of type {component.component_type!r}"
+            )
+        return component
+
+    def add_or_replace(
+        self, component_type: str, name: str, **attributes: object
+    ) -> ComponentModel | None:
+        """Create, validate and attach a component, replacing any existing one.
+        If the component is already in the network, returns the replaced component.
+        Otherwise, returns None.
+        """
+        component = self._create_component(component_type, name, attributes)
+        return self.add_or_replace_component(component)
+
+    def add_or_replace_component(self, component: ComponentModel) -> ComponentModel | None:
+        """Attach an already-constructed component, replacing any existing one.
+        If the component is already in the network, returns the replaced component.
+        Otherwise, returns None.
+        """
+        return self._model.add_or_replace(component)
+
+    def remove(self, component_type: str, name: str) -> ComponentModel:
         """Detach and return the component of that type and name.
 
         Raises ``ValueError`` when absent — symmetric with the duplicate
@@ -168,14 +162,26 @@ class Network(NamedModel):
             raise ValueError(f"no component {name!r} of type {component_type!r}")
         return result
 
-    def remove_component(self, component: Component) -> Component:
+    def remove_if_present(self, component_type: str, name: str) -> ComponentModel | None:
+        """Detach and return the component of that type and name.
+
+        Note: No cross-reference cleanup: a removed bus may still
+        be named by lines or generators here; referential integrity is
+        registry/server-side work, as on add.
+        """
+        return self._model.remove_if_present(ComponentKey(component_type, name))
+
+    def remove_component(self, component: ComponentModel) -> ComponentModel:
         """Detach an attached component (the typed route)."""
         return self.remove(component.component_type, component.name)
 
-    def get(self, component_type: str, name: str) -> Component | None:
-        """The component of that type and name, or None."""
-        return self._components.get((component_type, name), None)
+    def remove_component_if_present(self, component: ComponentModel) -> ComponentModel | None:
+        """Detach an attached component if present, or return None (the typed route)."""
+        return self.remove_if_present(component.component_type, component.name)
 
-    def of_type(self, component_type: str) -> list[Component]:
-        """All components of one type, in insertion order."""
-        return [c for c in self._components.values() if c.component_type == component_type]
+    def solve(self) -> None:
+        """Solve the network.
+        Initial placeholder."""
+        if not self.framework_is_registered():
+            raise ValueError(f"the framework '{self.framework}' is not registered")
+        raise NotImplementedError

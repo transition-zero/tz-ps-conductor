@@ -20,7 +20,7 @@ class NamedModel(BaseModel):
     with leading or trailing whitespace.
     """
 
-    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+    model_config = ConfigDict(validate_assignment=True)
 
     name: str
 

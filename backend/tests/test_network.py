@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
@@ -11,7 +12,7 @@ from tz_ps_composer.network import Network
 
 def _example_1() -> Network:
     """PyPSA's example-1 (two-zone market): seven components."""
-    n = Network(name="example-1")
+    n = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="example-1")
     n.add("buses", "zone_1")
     n.add("buses", "zone_2")
     n.add("loads", "load_1", bus="zone_1", p_set=500)
@@ -24,50 +25,50 @@ def _example_1() -> Network:
 
 class TestAdd:
     def test_returns_the_typed_instance(self) -> None:
-        n = Network(name="n")
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         generator = n.add("generators", "gen_1", bus="zone_1", p_nom=2000)
         assert isinstance(generator, Generator)
         assert generator.p_nom == 2000.0
 
     def test_add_rejects_invalid_name(self) -> None:
         with pytest.raises(ValueError, match="non-empty"):
-            Network(name="n").add("buses", "")
+            Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME).add("buses", "")
         with pytest.raises(ValueError, match="non-empty"):
-            Network(name="n").add("buses", " ")
+            Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME).add("buses", " ")
         with pytest.raises(ValueError, match="leading/trailing whitespace"):
-            Network(name="n").add("buses", " zone_1 ")
+            Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME).add("buses", " zone_1 ")
 
     def test_unknown_type_rejected(self) -> None:
         with pytest.raises(ValidationError, match="component_type"):
-            Network(name="n").add("widgets", "w1")
+            Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME).add("widgets", "w1")
 
     def test_typo_attribute_rejected_before_attaching(self) -> None:
-        n = Network(name="n")
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         with pytest.raises(ValidationError):
             n.add("generators", "gen_1", bus="zone_1", p_nomm=2000)
         assert n.components == ()
 
     def test_duplicate_type_and_name_rejected(self) -> None:
-        n = Network(name="n")
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.add("buses", "zone_1")
         with pytest.raises(ValueError, match=r"'zone_1'.*'buses'"):
             n.add("buses", "zone_1")
 
     def test_same_name_different_type_is_fine(self) -> None:
-        n = Network(name="n")
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.add("buses", "alpha")
         n.add("generators", "alpha", bus="alpha")
         assert len(n.components) == 2
 
     def test_add_component_attaches_a_constructed_instance(self) -> None:
         """The typed route: construct the concrete class, then attach."""
-        n = Network(name="n")
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         generator = Generator(name="gen_1", bus="zone_1", p_nom=2000)
         assert n.add_component(generator) is generator
         assert n.get("generators", "gen_1") is generator
 
     def test_add_component_rejects_duplicates(self) -> None:
-        n = Network(name="n")
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.add("buses", "zone_1")
         with pytest.raises(ValueError, match=r"'zone_1'.*'buses'"):
             n.add_component(Bus(name="zone_1"))
@@ -123,7 +124,7 @@ class TestValidation:
 
     def test_empty_name_rejected(self) -> None:
         with pytest.raises(ValidationError):
-            Network(name="")
+            Network(name="", framework=tz_ps_pypsa.FRAMEWORK_NAME)
 
     def test_assignment_is_validated(self) -> None:
         """validate_assignment: rebinding fields re-runs the validators."""
@@ -131,22 +132,20 @@ class TestValidation:
         with pytest.raises(ValidationError):
             n.name = ""
         with pytest.raises(ValueError, match="duplicate component"):
-            n.set_components([Bus(name="b"), Bus(name="b")])
+            n.components = [Bus(name="b"), Bus(name="b")]
         with pytest.raises(ValueError, match="duplicate components"):
-            n.set_components(
-                [
-                    Bus(name="b"),
-                    Bus(name="b"),
-                    Line(name="l", bus0="a", bus1="b"),
-                    Line(name="l", bus0="a", bus1="b"),
-                ]
-            )
+            n.components = [
+                Bus(name="b"),
+                Bus(name="b"),
+                Line(name="l", bus0="a", bus1="b"),
+                Line(name="l", bus0="a", bus1="b"),
+            ]
         with pytest.raises(ValueError, match="duplicate component"):
-            n.set_components([Bus(name="b"), Bus(name="b"), Bus(name="b")])
+            n.components = [Bus(name="b"), Bus(name="b"), Bus(name="b")]
 
     def test_reassigning_name_preserves_added_components(self) -> None:
         """Reassigning an unrelated field must not drop components."""
-        n = Network(name="n")
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.add_component(Bus(name="b1"))
         n.add("generators", "gen_1", bus="b1")
 
@@ -165,7 +164,7 @@ class TestValidation:
             ],
         }
         with pytest.raises(ValidationError, match="duplicate component"):
-            Network.model_validate(payload)
+            Network.load_model(payload)
 
 
 class TestRoundTrip:
@@ -182,7 +181,7 @@ class TestRoundTrip:
     def test_serialisation_round_trip_rehydrates_concrete_types(self) -> None:
         n = _example_1()
         dumped = n.model_dump()
-        restored = Network.model_validate(dumped)
+        restored = Network.load_model(dumped)
         assert restored == n
 
         assert isinstance(restored.get("buses", "zone_1"), Bus)
