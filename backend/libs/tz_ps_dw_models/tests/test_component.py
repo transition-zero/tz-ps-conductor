@@ -223,6 +223,15 @@ def test_not_equal_when_name_differs() -> None:
     assert a != b
 
 
+def test_metadata_validator_handles_non_dict_input() -> None:
+    """Validate a model instance — Pydantic passes the instance (not a dict) to
+    the before-validator; it must pass through untouched."""
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    copy = ComponentModel.model_validate(c)
+    assert copy.name == "bus_1"
+    assert copy.component_type == "Bus"
+
+
 def test_not_equal_when_component_type_differs() -> None:
     a = ComponentModel(name="gen_1", component_type="Generator")
     b = ComponentModel(name="gen_1", component_type="Bus")

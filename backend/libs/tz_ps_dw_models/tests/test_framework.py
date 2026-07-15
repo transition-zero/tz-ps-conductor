@@ -135,3 +135,10 @@ def test_make_component_returns_component_model() -> None:
     result = fw.make_component({"name": "gen_1"})
     assert isinstance(result, ComponentModel)
     assert result.name == "gen_1"
+
+
+def test_make_component_raises_when_no_factory() -> None:
+    """A Framework built directly (not via register) has no factory."""
+    fw = Framework(name="bare")
+    with pytest.raises(RuntimeError, match="no component factory"):
+        fw.make_component({"name": "bus_1"})

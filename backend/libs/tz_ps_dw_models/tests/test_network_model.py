@@ -78,6 +78,14 @@ class TestConstruction:
         with pytest.raises(ValidationError):
             NetworkModel(name="n")  # type: ignore[call-arg]
 
+    def test_empty_framework_rejected(self, framework: Framework) -> None:
+        with pytest.raises(ValidationError, match="non-empty"):
+            NetworkModel(name="n", framework="")
+
+    def test_whitespace_framework_rejected(self, framework: Framework) -> None:
+        with pytest.raises(ValidationError, match="non-empty"):
+            NetworkModel(name="n", framework="   ")
+
 
 # ---------------------------------------------------------------------------
 # set_components
@@ -261,6 +269,12 @@ class TestEquality:
         other: object = "n"
         assert n != other
 
+    def test_not_equal_different_component_count(self, framework: Framework) -> None:
+        a = _network()
+        b = _network()
+        a.set_components([_component("bus_1")])
+        assert a != b
+
     def test_not_equal_different_framework(self) -> None:
         """framework is part of a network's identity: two networks that agree on
         name and components but disagree on framework must not compare equal."""
@@ -331,6 +345,29 @@ class TestModelValidator:
         wrap validator."""
         with pytest.raises(ValidationError):
             NetworkModel.model_validate(123)
+
+    def test_components_not_list_or_tuple_raises(self, framework: Framework) -> None:
+        payload = {"name": "n", "framework": "test_fw", "components": "not-a-list"}
+        with pytest.raises((TypeError, ValidationError)):
+            NetworkModel.model_validate(payload)
+
+    def test_invalid_component_entry_type_raises(self, framework: Framework) -> None:
+        payload = {"name": "n", "framework": "test_fw", "components": [42]}
+        with pytest.raises((TypeError, ValidationError)):
+            NetworkModel.model_validate(payload)
+
+    def test_factory_returning_non_component_model_raises(self) -> None:
+        def bad_factory(data: dict[str, Any]) -> Any:
+            return "not-a-component-model"
+
+        Framework.register("bad_fw", bad_factory)
+        payload = {
+            "name": "n",
+            "framework": "bad_fw",
+            "components": [{"name": "bus_1", "component_type": "bus"}],
+        }
+        with pytest.raises((TypeError, ValidationError)):
+            NetworkModel.model_validate(payload)
 
 
 # ---------------------------------------------------------------------------
