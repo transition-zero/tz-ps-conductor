@@ -105,7 +105,7 @@ class Network:
 
     def get(self, component_type: str, name: str) -> ComponentModel | None:
         """The component of that type and name, or None."""
-        return self._model.get(ComponentKey(component_type, name))
+        return self._model.get(ComponentKey(component_type=component_type, name=name))
 
     def of_type(self, component_type: str) -> list[ComponentModel]:
         """All components of one type, in insertion order."""
@@ -125,11 +125,14 @@ class Network:
 
         If the component is already in the network, raises ``ValueError``.
         """
-        existing = self._model.get(ComponentKey(component.component_type, component.name))
+        existing = self._model.get(
+            ComponentKey(component_type=component.component_type, name=component.name)
+        )
         if existing is not None:
             raise ValueError(
                 f"duplicate component {component.name!r} of type {component.component_type!r}"
             )
+        self._model.add_or_replace(component)
         return component
 
     def add_or_replace(
@@ -169,7 +172,7 @@ class Network:
         be named by lines or generators here; referential integrity is
         registry/server-side work, as on add.
         """
-        return self._model.remove_if_present(ComponentKey(component_type, name))
+        return self._model.remove_if_present(ComponentKey(component_type=component_type, name=name))
 
     def remove_component(self, component: ComponentModel) -> ComponentModel:
         """Detach an attached component (the typed route)."""
