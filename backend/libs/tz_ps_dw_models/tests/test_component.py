@@ -1,0 +1,233 @@
+"""Tests for ComponentKey and ComponentModel."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+from tz_ps_dw_models.component import ComponentKey, ComponentModel, MetadataValue
+
+# ---------------------------------------------------------------------------
+# A minimal subclass with optional fields to exercise to_wire's exclude logic.
+# ---------------------------------------------------------------------------
+
+
+class _BusLike(ComponentModel):
+    v_nom: float | None = None
+    carrier: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# ComponentKey
+# ---------------------------------------------------------------------------
+
+
+def test_component_key_fields() -> None:
+    key = ComponentKey(name="bus_1", component_type="Bus")
+    assert key.name == "bus_1"
+    assert key.component_type == "Bus"
+
+
+def test_component_key_is_hashable() -> None:
+    key = ComponentKey(name="bus_1", component_type="Bus")
+    assert {key} == {ComponentKey(name="bus_1", component_type="Bus")}
+
+
+def test_component_key_equality() -> None:
+    assert ComponentKey("bus_1", "Bus") == ComponentKey("bus_1", "Bus")
+    assert ComponentKey("bus_1", "Bus") != ComponentKey("bus_2", "Bus")
+    assert ComponentKey("bus_1", "Bus") != ComponentKey("bus_1", "Generator")
+
+
+def test_component_key_is_unpackable() -> None:
+    name, component_type = ComponentKey(name="gen_1", component_type="Generator")
+    assert name == "gen_1"
+    assert component_type == "Generator"
+
+
+def test_component_key_usable_as_dict_key() -> None:
+    d: dict[ComponentKey, int] = {ComponentKey("bus_1", "Bus"): 1}
+    assert d[ComponentKey("bus_1", "Bus")] == 1
+
+
+# ---------------------------------------------------------------------------
+# ComponentModel — construction
+# ---------------------------------------------------------------------------
+
+
+def test_valid_construction() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    assert c.name == "bus_1"
+    assert c.component_type == "Bus"
+
+
+def test_empty_name_rejected() -> None:
+    with pytest.raises(ValidationError, match="name must be non-empty"):
+        ComponentModel(name="", component_type="Bus")
+
+
+def test_whitespace_only_name_rejected() -> None:
+    with pytest.raises(ValidationError, match="name must be non-empty"):
+        ComponentModel(name="   ", component_type="Bus")
+
+
+def test_leading_whitespace_name_rejected() -> None:
+    with pytest.raises(ValidationError, match="leading/trailing whitespace"):
+        ComponentModel(name=" bus_1", component_type="Bus")
+
+
+def test_trailing_whitespace_name_rejected() -> None:
+    with pytest.raises(ValidationError, match="leading/trailing whitespace"):
+        ComponentModel(name="bus_1 ", component_type="Bus")
+
+
+def test_invalid_name_assignment_rejected() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    with pytest.raises(ValidationError, match="name must be non-empty"):
+        c.name = ""
+
+
+# ---------------------------------------------------------------------------
+# ComponentModel — component_key
+# ---------------------------------------------------------------------------
+
+
+def test_component_key_matches_fields() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    assert c.component_key == ComponentKey(name="bus_1", component_type="Bus")
+
+
+def test_component_key_is_component_key_instance() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    assert isinstance(c.component_key, ComponentKey)
+
+
+# ---------------------------------------------------------------------------
+# ComponentModel — to_wire
+# ---------------------------------------------------------------------------
+
+
+def test_to_wire_always_includes_identity_fields() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    wire = c.to_wire()
+    assert wire["name"] == "bus_1"
+    assert wire["component_type"] == "Bus"
+
+
+def test_to_wire_excludes_unset_optional_fields() -> None:
+    c = _BusLike(name="bus_1", component_type="Bus")
+    wire = c.to_wire()
+    assert "v_nom" not in wire
+    assert "carrier" not in wire
+
+
+def test_to_wire_includes_explicitly_set_fields() -> None:
+    c = _BusLike(name="bus_1", component_type="Bus", v_nom=110.0)
+    wire = c.to_wire()
+    assert wire["v_nom"] == 110.0
+
+
+def test_to_wire_excludes_fields_set_to_none() -> None:
+    c = _BusLike(name="bus_1", component_type="Bus", v_nom=None)
+    wire = c.to_wire()
+    assert "v_nom" not in wire
+
+
+def test_to_wire_returns_dict() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    assert isinstance(c.to_wire(), dict)
+
+
+# ---------------------------------------------------------------------------
+# ComponentModel — metadata
+# ---------------------------------------------------------------------------
+
+
+def test_metadata_defaults_to_empty_dict() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    assert c.metadata == {}
+
+
+def test_metadata_accepts_str_values() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", metadata={"carrier": "AC"})
+    assert c.metadata["carrier"] == "AC"
+
+
+def test_metadata_accepts_float_values() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 110.0})
+    assert c.metadata["v_nom"] == 110.0
+
+
+def test_metadata_accepts_bool_values() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", metadata={"active": True})
+    assert c.metadata["active"] is True
+
+
+def test_metadata_preserves_bool_not_coerced_to_float() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", metadata={"active": True})
+    assert isinstance(c.metadata["active"], bool)
+
+
+def test_metadata_rejects_invalid_value_type() -> None:
+    with pytest.raises(ValidationError):
+        ComponentModel(name="bus_1", component_type="Bus", metadata={"tags": ["a", "b"]})  # type: ignore[dict-item]
+
+
+def test_metadata_accepts_mixed_value_types() -> None:
+    meta: dict[str, MetadataValue] = {"label": "zone_1", "v_nom": 110.0, "active": True}
+    c = ComponentModel(name="bus_1", component_type="Bus", metadata=meta)
+    assert c.metadata == meta
+
+
+def test_to_wire_includes_metadata_when_set() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 110.0})
+    assert c.to_wire()["metadata"] == {"v_nom": 110.0}
+
+
+def test_to_wire_excludes_metadata_when_not_set() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    assert "metadata" not in c.to_wire()
+
+
+# ---------------------------------------------------------------------------
+# ComponentModel — equality
+# ---------------------------------------------------------------------------
+
+
+def test_equal_when_name_type_and_metadata_match() -> None:
+    a = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 110.0})
+    b = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 110.0})
+    assert a == b
+
+
+def test_not_equal_when_metadata_differs() -> None:
+    a = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 110.0})
+    b = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 220.0})
+    assert a != b
+
+
+def test_not_equal_when_name_differs() -> None:
+    a = ComponentModel(name="bus_1", component_type="Bus")
+    b = ComponentModel(name="bus_2", component_type="Bus")
+    assert a != b
+
+
+def test_not_equal_when_component_type_differs() -> None:
+    a = ComponentModel(name="gen_1", component_type="Generator")
+    b = ComponentModel(name="gen_1", component_type="Bus")
+    assert a != b
+
+
+def test_not_equal_to_non_component() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    a: object = "bus_1"
+    b: object = 42
+    assert c != a
+    assert c != b
+
+
+def test_not_equal_across_subclasses() -> None:
+    # Pydantic's __eq__ requires the same model class; a base ComponentModel
+    # and a subclass instance are never equal even if their fields match.
+    base = ComponentModel(name="bus_1", component_type="Bus")
+    sub = _BusLike(name="bus_1", component_type="Bus")
+    assert base != sub

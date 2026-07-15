@@ -160,13 +160,15 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
         "",
         "from typing import Literal",
         "",
-        "from pydantic import Field",
+        "from pydantic import ConfigDict, Field",
         "",
         types_import,
         "",
         "",
         f"class {stem}(ComponentModel):",
         f'    """{stem} write model; exact validation happens server-side against the registry."""',
+        "",
+        '    model_config = ConfigDict(extra="forbid", validate_assignment=True)',
         "",
     ]
     discriminator = f'    component_type: Literal["{list_name}"] = "{list_name}"'
