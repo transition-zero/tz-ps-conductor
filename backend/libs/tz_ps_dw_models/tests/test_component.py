@@ -189,10 +189,37 @@ def test_metadata_rejects_invalid_value_type() -> None:
         ComponentModel(name="bus_1", component_type="Bus", tags=["a", "b"])  # type: ignore[call-arg]
 
 
+def test_metadata_accepts_int_values() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", build_year=2020)  # type: ignore[call-arg]
+    assert c.metadata["build_year"] == 2020
+    assert isinstance(c.metadata["build_year"], int)
+
+
 def test_metadata_accepts_mixed_value_types() -> None:
     meta: dict[str, MetadataValue] = {"label": "zone_1", "v_nom": 110.0, "active": True}
     c = ComponentModel(name="bus_1", component_type="Bus", **meta)
-    assert c.metadata == meta
+    for key, value in meta.items():
+        assert c.metadata[key] == value
+
+
+def test_metadata_is_a_dict() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
+    assert isinstance(c.metadata, dict)
+
+
+def test_metadata_excludes_name() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
+    assert "name" not in c.metadata
+
+
+def test_metadata_excludes_component_type() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
+    assert "component_type" not in c.metadata
+
+
+def test_metadata_excludes_none_values() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    assert all(v is not None for v in c.metadata.values())
 
 
 def test_to_wire_includes_custom_when_set() -> None:

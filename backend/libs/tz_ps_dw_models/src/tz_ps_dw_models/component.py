@@ -41,10 +41,15 @@ class ComponentModel(NamedModel):
 
     @property
     def metadata(self) -> dict[str, MetadataValue]:
+        model_fields = {
+            f: getattr(self, f)
+            for f in self.model_fields_set
+            if f not in ("name", "component_type")
+        }
         dict_or_none = self.model_extra
-        if dict_or_none is None:
-            return {}
-        return dict_or_none
+        meta = {} if dict_or_none is None else dict_or_none
+        unfiltered = {**model_fields, **meta}
+        return {k: v for k, v in unfiltered.items() if v is not None}
 
     def to_wire(self) -> dict[str, Any]:
         """Sparse wire body: explicitly set fields plus the identity fields.
