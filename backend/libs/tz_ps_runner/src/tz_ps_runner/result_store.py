@@ -7,6 +7,7 @@ in object storage (GCS/S3/parquet) behind the same two methods.
 
 from __future__ import annotations
 
+import threading
 import uuid
 from typing import Protocol, runtime_checkable
 
@@ -37,13 +38,16 @@ class InMemoryResultStore(ResultStore):
 
     def __init__(self) -> None:
         self._results: dict[str, object] = {}
+        self._lock = threading.Lock()
 
     def put(self, results: object) -> ResultRef:
         key = uuid.uuid4().hex
-        self._results[key] = results
+        with self._lock:
+            self._results[key] = results
         return ResultRef(key=key)
 
     def get(self, ref: ResultRef) -> object:
-        if ref.key not in self._results:
-            raise UnknownResultError(ref)
-        return self._results[ref.key]
+        with self._lock:
+            if ref.key not in self._results:
+                raise UnknownResultError(ref)
+            return self._results[ref.key]

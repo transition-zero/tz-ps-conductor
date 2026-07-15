@@ -7,6 +7,17 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 from collections.abc import Callable
 
 import pytest
+from tz_ps_runner import InMemoryJobStore, InMemoryResultStore, configure
+
+
+@pytest.fixture(autouse=True)
+def reset_ambient_stores() -> None:
+    """Fresh ambient job/result store per test.
+
+    The runner's stores are module globals; resetting keeps solve() jobs from
+    one test from leaking into the next.
+    """
+    configure(job_store=InMemoryJobStore(), result_store=InMemoryResultStore())
 
 
 def _make_registry_row(**overrides: str) -> dict[str, str]:

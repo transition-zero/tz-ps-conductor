@@ -1,10 +1,10 @@
-"""Phase 2: the SolverBackend port.
+"""Phase 2 (revised): the SolverBackend port.
 
-submit() is fire-and-forget: it takes a job id, the network, params, and a
-completion sink, and its only obligation is to eventually call the sink with
-(job_id, outcome). In v1 the local backend does that inline; a queue/cloud
-backend would do it from a worker. is_provisioned() is a side-effect-free
-readiness probe.
+submit() is fire-and-forget and carries nothing about completion: it takes a job
+id, the network, and params, and returns. The backend reports its result by
+calling the ambient ``update_job_status`` handler itself (in-process) — the same
+handler an inbound event adapter would call from another process. is_provisioned()
+is a side-effect-free readiness probe.
 """
 
 from __future__ import annotations
@@ -13,22 +13,20 @@ from collections.abc import Mapping
 
 from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import (
-    CompletionSink,
-    InMemoryJobStore,
-    InMemoryResultStore,
     JobId,
     JobStatus,
     Outcome,
     SolverBackend,
-    complete_job,
+    job_store,
+    result_store,
+    update_job_status,
 )
 
 
 class FakeInlineBackend(SolverBackend):
     """A backend that 'solves' inline and reports success immediately."""
 
-    def __init__(self, results: InMemoryResultStore) -> None:
-        self._results = results
+    def __init__(self) -> None:
         self.provisioned = True
 
     def is_provisioned(self) -> bool:
@@ -39,39 +37,33 @@ class FakeInlineBackend(SolverBackend):
         job_id: JobId,
         model: NetworkModel,
         params: Mapping[str, object],
-        on_complete: CompletionSink,
     ) -> None:
-        ref = self._results.put({"solved": model.name})
-        on_complete(job_id, Outcome.success(ref))
+        # Produce + stash the artifact, then report completion through the one
+        # handler — never by writing the job store directly.
+        ref = result_store().put({"solved": model.name})
+        update_job_status(job_id, Outcome.success(ref))
 
 
 def test_fake_backend_satisfies_the_protocol() -> None:
-    assert isinstance(FakeInlineBackend(InMemoryResultStore()), SolverBackend)
+    assert isinstance(FakeInlineBackend(), SolverBackend)
 
 
-def test_submit_drives_completion_through_the_sink() -> None:
-    jobs = InMemoryJobStore()
-    results = InMemoryResultStore()
-    backend = FakeInlineBackend(results)
-    job_id = jobs.create()
+def test_submit_reports_completion_through_the_handler() -> None:
+    backend = FakeInlineBackend()
+    job_id = job_store().create()
     model = NetworkModel(name="net", framework="pypsa")
 
-    # The sink is the seam: the backend calls it with (job_id, outcome); wiring
-    # it to complete_job lands the outcome in the store.
-    def sink(jid: JobId, outcome: Outcome) -> None:
-        complete_job(jobs, jid, outcome)
+    backend.submit(job_id, model, {})
 
-    backend.submit(job_id, model, {}, sink)
-
-    job = jobs.get(job_id)
+    job = job_store().get(job_id)
     assert job is not None
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
-    assert results.get(job.outcome.result_ref) == {"solved": "net"}  # type: ignore[arg-type]
+    assert result_store().get(job.outcome.result_ref) == {"solved": "net"}  # type: ignore[arg-type]
 
 
 def test_is_provisioned_is_side_effect_free() -> None:
-    backend = FakeInlineBackend(InMemoryResultStore())
+    backend = FakeInlineBackend()
 
     assert backend.is_provisioned() is True
     assert backend.is_provisioned() is True

@@ -19,16 +19,13 @@ from typing import Any
 from tz_ps_dw_models import ComponentKey, ComponentModel, Framework, NetworkModel
 from tz_ps_dw_models.component import MetadataValue
 from tz_ps_runner import (
-    InMemoryJobStore,
-    InMemoryResultStore,
     JobHandle,
-    JobId,
-    JobStore,
     Outcome,
-    ResultStore,
     SolverBackend,
-    complete_job,
     get_backend,
+    job_store,
+    result_store,
+    update_job_status,
 )
 
 
@@ -208,8 +205,6 @@ class Network:
         *,
         params: Mapping[str, object] | None = None,
         backend: SolverBackend | None = None,
-        jobs: JobStore | None = None,
-        results: ResultStore | None = None,
     ) -> JobHandle:
         """Submit this network to its framework's solver. Fire-and-forget.
 
@@ -218,31 +213,31 @@ class Network:
         so the handle is already terminal on return, but the contract is the
         same one an hours-long remote solve will use.
 
-        The backend defaults to the one registered for this network's framework;
-        ``backend``/``jobs``/``results`` may be injected (tests, or a service
-        wiring in a durable store). Raises ``ValueError`` if the framework is not
-        registered. If the backend cannot accept the work (``submit`` raises),
-        the job is recorded as failed and the error is re-raised — distinct from
-        a job that runs and fails, which surfaces as a failed handle.
+        Job state lives in the ambient stores (see ``tz_ps_runner.configure``);
+        the backend reports completion out-of-band through the ambient
+        ``update_job_status`` handler, so nothing about completion is threaded
+        through here. The backend defaults to the one registered for this
+        network's framework; ``backend`` may be injected for tests.
+
+        Raises ``ValueError`` if the framework is not registered. If the backend
+        cannot accept the work (``submit`` raises), the job is recorded as failed
+        and the error is re-raised — distinct from a job that runs and fails,
+        which surfaces as a failed handle.
         """
         if not self.framework_is_registered():
             raise ValueError(f"the framework '{self.framework}' is not registered")
 
         backend = backend if backend is not None else get_backend(self.framework)
-        jobs = jobs if jobs is not None else InMemoryJobStore()
-        results = results if results is not None else InMemoryResultStore()
+        jobs = job_store()
 
         job_id = jobs.create()
 
-        def on_complete(jid: JobId, outcome: Outcome) -> None:
-            complete_job(jobs, jid, outcome)
-
         try:
-            backend.submit(job_id, self._model, params or {}, on_complete)
+            backend.submit(job_id, self._model, params or {})
         except Exception:
             # Dispatch failure: the job never ran. Record it (idempotent, so a
             # backend that completed before raising is untouched) and re-raise.
-            complete_job(jobs, job_id, Outcome.failure("dispatch_error"))
+            update_job_status(job_id, Outcome.failure("dispatch_error"))
             raise
 
-        return JobHandle(job_id=job_id, jobs=jobs, results=results)
+        return JobHandle(job_id=job_id, jobs=jobs, results=result_store())

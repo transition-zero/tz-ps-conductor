@@ -1,10 +1,11 @@
-"""Phase 4: Network.solve() wired to the runner seam.
+"""Phase 4 (revised): Network.solve() wired to the runner seam.
 
 solve() is fire-and-forget: it resolves the backend for the network's framework
-(or takes an injected one), creates a job, submits, and returns a JobHandle. The
-result is read back through the handle by id — never returned. These tests drive
-the wiring with injected fakes; the real PyPSA path is exercised end-to-end in
-test_solve_e2e.py.
+(or takes an injected one), creates a job in the ambient store, submits, and
+returns a JobHandle. The backend reports completion out-of-band through the
+ambient update_job_status handler — nothing about completion is threaded through
+solve(). The result is read back through the handle by id. These tests drive the
+wiring with injected fakes; the real PyPSA path is exercised in test_solve_e2e.py.
 """
 
 from __future__ import annotations
@@ -15,13 +16,12 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import (
-    CompletionSink,
-    InMemoryJobStore,
-    InMemoryResultStore,
     JobId,
     JobStatus,
     Outcome,
     SolverBackend,
+    result_store,
+    update_job_status,
 )
 
 from tz_ps_composer.network import Network
@@ -30,8 +30,7 @@ from tz_ps_composer.network import Network
 class FakeBackend(SolverBackend):
     """A backend whose behaviour the test dictates via ``mode``."""
 
-    def __init__(self, results: InMemoryResultStore) -> None:
-        self._results = results
+    def __init__(self) -> None:
         self.submitted: list[JobId] = []
         self.mode = "succeed"  # "succeed" | "fail" | "raise"
 
@@ -43,7 +42,6 @@ class FakeBackend(SolverBackend):
         job_id: JobId,
         model: NetworkModel,
         params: Mapping[str, object],
-        on_complete: CompletionSink,
     ) -> None:
         # Record the id before anything can raise, so a dispatch-failure test can
         # still find the job in the store.
@@ -51,10 +49,10 @@ class FakeBackend(SolverBackend):
         if self.mode == "raise":
             raise RuntimeError("broker unavailable")
         if self.mode == "fail":
-            on_complete(job_id, Outcome.failure("infeasible"))
+            update_job_status(job_id, Outcome.failure("infeasible"))
             return
-        ref = self._results.put({"objective": 1.23, "network": model.name})
-        on_complete(job_id, Outcome.success(ref))
+        ref = result_store().put({"objective": 1.23, "network": model.name})
+        update_job_status(job_id, Outcome.success(ref))
 
 
 def _network() -> Network:
@@ -69,34 +67,26 @@ def test_solve_on_unregistered_framework_raises() -> None:
 
 
 def test_solve_returns_a_handle_and_submits_the_job() -> None:
-    results = InMemoryResultStore()
-    jobs = InMemoryJobStore()
-    backend = FakeBackend(results)
+    backend = FakeBackend()
 
-    handle = _network().solve(backend=backend, jobs=jobs, results=results)
+    handle = _network().solve(backend=backend)
 
     assert backend.submitted == [handle.job_id]
-    assert jobs.get(handle.job_id) is not None
+    assert handle.status() is JobStatus.SUCCEEDED
 
 
 def test_successful_solve_reads_back_results_by_id() -> None:
-    results = InMemoryResultStore()
-    jobs = InMemoryJobStore()
-    backend = FakeBackend(results)
-
-    handle = _network().solve(backend=backend, jobs=jobs, results=results)
+    handle = _network().solve(backend=FakeBackend())
 
     assert handle.status() is JobStatus.SUCCEEDED
     assert handle.result() == {"objective": 1.23, "network": "n"}
 
 
 def test_job_failure_is_a_failed_handle_not_an_exception() -> None:
-    results = InMemoryResultStore()
-    jobs = InMemoryJobStore()
-    backend = FakeBackend(results)
+    backend = FakeBackend()
     backend.mode = "fail"
 
-    handle = _network().solve(backend=backend, jobs=jobs, results=results)
+    handle = _network().solve(backend=backend)
 
     assert handle.status() is JobStatus.FAILED
     with pytest.raises(ValueError):
@@ -107,26 +97,23 @@ def test_dispatch_failure_raises_and_leaves_the_job_failed() -> None:
     # A backend that cannot even accept the work (e.g. broker down) is distinct
     # from a job that ran and failed: the submit call raises, and the job must
     # not be left dangling as SUBMITTED (let alone phantom-SUCCEEDED).
-    results = InMemoryResultStore()
-    jobs = InMemoryJobStore()
-    backend = FakeBackend(results)
+    from tz_ps_runner import job_store
+
+    backend = FakeBackend()
     backend.mode = "raise"
 
     with pytest.raises(RuntimeError, match="broker unavailable"):
-        _network().solve(backend=backend, jobs=jobs, results=results)
+        _network().solve(backend=backend)
 
-    job_id = backend.submitted[0]
-    job = jobs.get(job_id)
+    job = job_store().get(backend.submitted[0])
     assert job is not None
     assert job.status is JobStatus.FAILED
 
 
 def test_solve_does_not_mutate_the_network() -> None:
-    results = InMemoryResultStore()
-    jobs = InMemoryJobStore()
     n = _network()
     before = n.model_dump()
 
-    n.solve(backend=FakeBackend(results), jobs=jobs, results=results)
+    n.solve(backend=FakeBackend())
 
     assert n.model_dump() == before

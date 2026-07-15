@@ -1,14 +1,17 @@
-"""The SolverBackend port and the complete_job inbound handler.
+"""The SolverBackend port and the complete_job store-writer.
 
-``SolverBackend.submit`` is fire-and-forget: its obligation is to *eventually*
-call the completion sink with ``(job_id, outcome)``. How it runs — inline in v1,
-or on a worker behind a queue/cloud/external solver later — is the adapter's
-business, hidden behind this port.
+``SolverBackend.submit`` is fire-and-forget: it accepts work and returns. It
+carries *nothing* about completion — how a job's result comes back is a
+deployment concern this call knows nothing about. In-process the local backend
+reports completion by calling the ambient ``update_job_status`` handler itself; a
+remote worker or an inbound event adapter calls the same handler from wherever it
+runs. Either way the boundary is crossed as ``(job_id, outcome)`` primitives,
+never a live callback handed in here.
 
-``complete_job`` is the single inbound target every transport converges on. It
-takes serializable primitives (a job id and an outcome), never a live object, so
-the same call shape works whether it is invoked in-process or from a webhook /
-queue consumer. It is idempotent via the JobStore's first-write-wins rule.
+``complete_job`` is the pure store-writer behind that handler: given a store, a
+job id, and an outcome, it records the outcome. It is idempotent via the
+JobStore's first-write-wins rule. Callers normally use the ambient
+``update_job_status`` (see ``service``) rather than this directly.
 """
 
 from __future__ import annotations
@@ -21,9 +24,9 @@ from tz_ps_dw_models import NetworkModel
 from tz_ps_runner.job_store import JobStore
 from tz_ps_runner.types import JobId, Outcome
 
-# The completion seam. A backend calls this with (job_id, outcome) when it
-# finishes. In-process it is wired to complete_job bound to a store; a remote
-# adapter reconstructs (job_id, outcome) and calls the same shape.
+# The type of the completion handler: given (job_id, outcome), record it. The
+# ambient ``update_job_status`` has this shape; a remote adapter reconstructs
+# (job_id, outcome) from its event and calls something of this same shape.
 CompletionSink = Callable[[JobId, Outcome], None]
 
 
@@ -38,20 +41,22 @@ class SolverBackend(Protocol):
         job_id: JobId,
         model: NetworkModel,
         params: Mapping[str, object],
-        on_complete: CompletionSink,
     ) -> None:
-        """Accept work and return immediately.
+        """Accept work and return immediately. Fire-and-forget.
 
-        Obligation: eventually call ``on_complete(job_id, outcome)`` exactly with
-        the terminal disposition of this job.
+        The result is delivered out-of-band by calling the ambient
+        ``update_job_status`` handler with ``(job_id, outcome)`` — done by this
+        backend itself if it runs in-process, or by a worker / inbound event
+        adapter if it runs elsewhere. This call carries no completion path.
         """
         ...
 
 
 def complete_job(store: JobStore, job_id: JobId, outcome: Outcome) -> None:
-    """Record a job's terminal outcome in the store.
+    """Record a job's terminal outcome in a specific store.
 
-    The inbound seam for completions. Idempotent on redelivery (the store keeps
-    the first terminal outcome); raises ``UnknownJobError`` for an unknown id.
+    The pure store-writer behind ``update_job_status``. Idempotent on redelivery
+    (the store keeps the first terminal outcome); raises ``UnknownJobError`` for
+    an unknown id.
     """
     store.record_outcome(job_id, outcome)

@@ -13,7 +13,6 @@ from collections.abc import Mapping
 import pytest
 from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import (
-    CompletionSink,
     JobId,
     SolverBackend,
     UnknownBackendError,
@@ -31,7 +30,6 @@ class _StubBackend(SolverBackend):
         job_id: JobId,
         model: NetworkModel,
         params: Mapping[str, object],
-        on_complete: CompletionSink,
     ) -> None:
         return None
 
