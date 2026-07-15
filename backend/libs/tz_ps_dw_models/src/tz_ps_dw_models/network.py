@@ -4,7 +4,6 @@ from collections import Counter
 from typing import Any
 
 from pydantic import (
-    ConfigDict,
     Field,
     PrivateAttr,
     computed_field,
@@ -20,8 +19,6 @@ from tz_ps_dw_models.types import NamedModel
 
 class NetworkModel(NamedModel):
     """A named collection of components, unique per (component_type, name)."""
-
-    model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     framework: str = Field(description="Name of the framework the network is built upon.")
 
@@ -39,6 +36,8 @@ class NetworkModel(NamedModel):
         if isinstance(other, NetworkModel):
             if self.name != other.name:
                 return False
+            if self.framework != other.framework:
+                return False
             if len(self._components) != len(other._components):
                 return False
             for k, v in self._components.items():
@@ -50,7 +49,7 @@ class NetworkModel(NamedModel):
     @model_validator(mode="wrap")
     @classmethod
     def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> NetworkModel:
-        if "components" not in data:
+        if not isinstance(data, dict) or "components" not in data:
             result = handler(data)
             if not isinstance(result, NetworkModel):
                 raise TypeError(f"result must be a NetworkModel, not {type(result)}")

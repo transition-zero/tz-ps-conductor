@@ -266,6 +266,15 @@ class TestEquality:
         other: object = "n"
         assert n != other
 
+    def test_not_equal_different_framework(self) -> None:
+        """framework is part of a network's identity: two networks that agree on
+        name and components but disagree on framework must not compare equal."""
+        Framework.register("fw_a", _factory)
+        Framework.register("fw_b", _factory)
+        a = NetworkModel(name="n", framework="fw_a")
+        b = NetworkModel(name="n", framework="fw_b")
+        assert a != b
+
 
 # ---------------------------------------------------------------------------
 # model_validator (dict-based construction via framework factory)
@@ -317,6 +326,13 @@ class TestModelValidator:
         payload = {"name": "n", "framework": "test_fw", "components": [c]}
         n = NetworkModel.model_validate(payload)
         assert n.get(_key("bus_1", "bus")) == c
+
+    def test_scalar_input_raises_validation_error(self, framework: Framework) -> None:
+        """A non-mapping input should surface as a pydantic ValidationError, not a
+        raw TypeError from the ``"components" not in data`` membership test in the
+        wrap validator."""
+        with pytest.raises(ValidationError):
+            NetworkModel.model_validate(123)
 
 
 # ---------------------------------------------------------------------------
