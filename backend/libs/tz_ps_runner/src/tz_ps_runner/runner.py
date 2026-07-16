@@ -1,18 +1,9 @@
 """The Runner — the composition root of the solve seam.
 
-It owns the job store, result store, solver registry, and executor, and exposes
-the whole seam as methods rather than as free functions over module globals:
-
-* ``solve`` — create a job, hand it to the executor, return a ``JobHandle``.
-* ``run_solve`` — resolve the framework's solver, compute, and record the outcome
-  (what an in-process/Celery executor runs).
-* ``update_job_status`` / ``mark_running`` — the completion handlers an in-process
-  solver or an inbound event adapter calls.
-
-A module-level default instance, ``runner``, gives zero-DI ergonomics
-(``Network().solve()`` just works); tests construct their own ``Runner`` or call
-``reset``. Swap wiring by assigning attributes, e.g.
-``runner.executor = RemoteExecutor(dispatch=...)``.
+Owns the job store, result store, solver registry, and executor, and exposes the
+seam as methods. The module-level default ``runner`` gives zero-DI ergonomics
+(``Network().solve()`` just works); tests construct a ``Runner`` or call ``reset``.
+Swap wiring by assigning attributes, e.g. ``runner.executor = RemoteExecutor(...)``.
 """
 
 from __future__ import annotations
@@ -64,11 +55,7 @@ class Runner:
         return JobHandle(job_id=job_id, jobs=self.jobs, results=self.results)
 
     def run_solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-        """Resolve the framework's solver, compute, and record the outcome.
-
-        Runs wherever the executor puts it (a thread now, a worker later); every
-        failure becomes a recorded Outcome rather than a raised exception.
-        """
+        """Resolve the framework's solver, compute, and record the outcome (never raises)."""
         try:
             solver = self._get_solver(model.framework)
             self.mark_running(job_id)
@@ -84,8 +71,7 @@ class Runner:
         self.update_job_status(job_id, outcome)
 
     def _get_solver(self, framework: str) -> Solver:
-        # Every resolution failure speaks one channel (SolveFailure), so run_solve
-        # needs only one except-clause for the domain vocabulary.
+        # Translate every resolution failure into the one SolveFailure channel.
         try:
             solver = self.solvers.get(framework)
         except UnknownSolverError as exc:
@@ -113,6 +99,5 @@ class Runner:
         self.executor = InProcessExecutor(self.run_solve)
 
 
-# The ambient default the app uses; the inbound seam (webhooks) and the default
-# in-process executor both target this instance.
+# The ambient default; the inbound seam (webhooks) and default executor target it.
 runner = Runner()

@@ -23,9 +23,5 @@ class Solver(Protocol):
         ...
 
     def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
-        """Compute and return the results.
-
-        Raise ``SolveFailure(reason)`` for a domain failure (infeasible /
-        timed-out); any other exception is recorded as ``SOLVER_ERROR``.
-        """
+        """Compute and return results; raise ``SolveFailure(reason)`` for a domain failure."""
         ...

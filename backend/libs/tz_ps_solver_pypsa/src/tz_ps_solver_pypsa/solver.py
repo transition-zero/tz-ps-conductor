@@ -1,15 +1,9 @@
-"""The PyPSA solver — pure compute, unaware of the runner.
+"""The PyPSA solver — pure compute, implementing the ``tz_ps_ports`` Solver contract.
 
-Given a network, converts it to a ``pypsa.Network``, optimises, and returns the
-results. It implements the ``Solver`` contract from ``tz_ps_ports`` (not the
-runner) and declares the ``framework`` it handles so the registry can register it
-on discovery.
-
-v1 lands the seam (provisioning + the declared framework) but not the
-convert+optimise itself, which needs pypsa as a runtime dependency and a
-dedicated converter (tracked separately). A real implementation would raise
-``SolveFailure(FailureReason.INFEASIBLE)`` for an infeasible model — both come
-from ``tz_ps_ports``, so it can do that without depending on the runner.
+Would convert a network to a ``pypsa.Network``, optimise, and return the results.
+v1 lands the seam (provisioning + declared framework) but not the convert+optimise
+itself, which needs pypsa as a runtime dependency and a converter (tracked
+separately).
 """
 
 from __future__ import annotations

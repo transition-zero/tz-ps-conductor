@@ -12,20 +12,15 @@ from tz_ps_runner.domain.types import Job, JobId, Outcome
 
 class JobStore(Protocol):
     def create(self) -> JobId:
-        """Create a new job in the SUBMITTED state and return its id."""
+        """Create a job in the SUBMITTED state and return its id."""
         ...
 
-    def get(self, job_id: str) -> Job | None:
-        """The job with this id, or None if unknown."""
-        ...
+    def get(self, job_id: str) -> Job | None: ...
 
     def mark_running(self, job_id: str) -> None:
         """Advance a job to RUNNING. Raises UnknownJobError if absent."""
         ...
 
     def record_outcome(self, job_id: str, outcome: Outcome) -> None:
-        """Attach a terminal outcome. Idempotent: first terminal write wins.
-
-        Raises UnknownJobError if the job is absent.
-        """
+        """Attach a terminal outcome (idempotent: first terminal write wins)."""
         ...

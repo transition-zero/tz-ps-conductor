@@ -1,11 +1,9 @@
 """The solver registry — discovers and holds one Solver per framework.
 
-Solvers are plain classes that need not know about ``tz_ps_runner``; each declares
-a ``framework`` value. ``discover`` loads the classes advertised in the
-``tz_ps_runner.solvers`` entry-point group, instantiates them, and registers each
-under its framework — so installing a solver package is all it takes to enable
-it. Binding is by-installation only (no config layer); a per-framework config
-layer would be an additive growth path that leaves this class unchanged.
+``discover`` loads the classes advertised in the ``tz_ps_runner.solvers``
+entry-point group and registers each under its declared ``framework`` — so
+installing a solver package is all it takes. Binding is by-installation only; a
+per-framework config layer would be an additive growth path leaving this unchanged.
 """
 
 from __future__ import annotations

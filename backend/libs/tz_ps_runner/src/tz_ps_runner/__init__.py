@@ -1,18 +1,10 @@
 """The execution layer: fire-and-forget model solving.
 
-``Network.solve()`` returns a ``JobHandle`` immediately; the result is delivered
-later via the ``Runner``'s ``update_job_status`` handler and read back by job id.
-
 Two seams: a ``Solver`` is pure per-framework compute; an ``Executor`` is how/where
-that compute runs (in-process in v1, later Celery / pub-sub / remote). The
-``Runner`` is the composition root — it owns the stores, the solver registry, and
-the executor, and exposes the seam as methods. A module-level default ``runner``
-gives zero-DI ergonomics.
-
-Laid out by hexagonal role: ``domain`` (types, handle, errors), ``ports/outbound``
-(``Solver`` / ``Executor`` / ``JobStore`` / ``ResultStore``), ``adapters/outbound``
-(in-memory stores + in-process executor), ``registry`` (``SolverRegistry``), and
-``runner`` (the ``Runner`` composition root). All public names are re-exported here.
+it runs (in-process in v1, later Celery / pub-sub / remote). The ``Runner`` owns
+the stores, registry, and executor and exposes the seam as methods; the default
+``runner`` gives zero-DI ergonomics. Laid out by hexagonal role: ``domain`` /
+``ports/outbound`` / ``adapters/outbound`` / ``registry`` / ``runner``.
 """
 
 from __future__ import annotations
@@ -43,7 +35,6 @@ from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.runner import Runner, runner
 
 __all__ = [
-    # domain
     "Job",
     "JobHandle",
     "JobId",
@@ -55,16 +46,13 @@ __all__ = [
     "UnknownJobError",
     "UnknownResultError",
     "UnknownSolverError",
-    # ports
     "Solver",
     "Executor",
     "JobStore",
     "ResultStore",
-    # adapters
     "InMemoryJobStore",
     "InMemoryResultStore",
     "InProcessExecutor",
-    # composition root + registry
     "Runner",
     "runner",
     "SolverRegistry",

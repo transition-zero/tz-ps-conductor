@@ -5,8 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-# Re-exported so the runner-internal ``from ...domain.types import JobId`` keeps
-# resolving; the canonical home is tz_ps_ports.
+# Re-exported for internal convenience; canonical home is tz_ps_ports.
 from tz_ps_ports import FailureReason, JobId
 
 __all__ = ["JobId", "FailureReason", "JobStatus", "ResultRef", "Outcome", "Job"]
@@ -23,7 +22,7 @@ class JobStatus(Enum):
 
 @dataclass(frozen=True)
 class ResultRef:
-    """For v1 the job is in-memory; later it could reference a blob/parquer object."""
+    """An opaque results locator; v1 keys the in-memory store, later a blob/parquet object."""
 
     key: str
 
@@ -50,7 +49,6 @@ class Outcome:
 
     @property
     def status(self) -> JobStatus:
-        """The terminal status this outcome maps to."""
         return JobStatus.SUCCEEDED if self.is_success else JobStatus.FAILED
 
 

@@ -12,10 +12,8 @@ from tz_ps_runner.domain.types import ResultRef
 
 
 class ResultStore(Protocol):
-    def put(self, results: object) -> ResultRef:
-        """Store results and return an opaque reference to them."""
-        ...
+    def put(self, results: object) -> ResultRef: ...
 
     def get(self, ref: ResultRef) -> object:
-        """Resolve a reference to its stored results, or raise UnknownResultError."""
+        """Resolve a ref to its results, or raise UnknownResultError."""
         ...

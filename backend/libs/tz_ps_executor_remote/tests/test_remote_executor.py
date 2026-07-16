@@ -12,7 +12,6 @@ from tz_ps_runner import (
     JobId,
     JobStatus,
     Outcome,
-    ResultRef,
     runner,
 )
 
@@ -67,14 +66,3 @@ def test_inbound_events_drive_the_job_to_completion() -> None:
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
     assert job.outcome.result_ref == ref
-
-
-def test_result_ref_round_trips_through_the_result_store() -> None:
-    job_id = runner.jobs.create()
-    RemoteExecutor(dispatch=lambda *a: None).solve(job_id, _model(), {})
-    handle_completion(job_id, Outcome.success(ResultRef(key="results/remote")))
-
-    job = runner.jobs.get(job_id)
-    assert job is not None
-    assert job.outcome is not None
-    assert job.outcome.result_ref == ResultRef(key="results/remote")

@@ -20,8 +20,7 @@ from tz_ps_runner.ports.outbound.executor import Executor
 # The work an executor runs: resolve the solver, compute, record (Runner.run_solve).
 RunSolve = Callable[[JobId, NetworkModel, Mapping[str, object]], None]
 
-# How the solve runs off the caller's thread; injectable for tests, defaults to a
-# daemon thread.
+# How the solve runs off the caller's thread; injectable for tests (default: a thread).
 Spawn = Callable[[Callable[[], None]], None]
 
 

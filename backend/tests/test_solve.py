@@ -55,14 +55,6 @@ def test_solve_on_unregistered_framework_raises() -> None:
         Network(name="n", framework="osemosys").solve()
 
 
-def test_solve_returns_a_handle_and_creates_the_job() -> None:
-    _wire_inline_solver()
-
-    handle = _network().solve()
-
-    assert runner.jobs.get(handle.job_id) is not None
-
-
 def test_successful_solve_reads_back_results_by_id() -> None:
     _wire_inline_solver()
 
