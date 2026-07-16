@@ -8,6 +8,7 @@ Swap wiring by assigning attributes, e.g. ``runner.executor = RemoteExecutor(...
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 
 from tz_ps_dw_models import NetworkModel
@@ -23,6 +24,8 @@ from tz_ps_runner.ports.outbound.job_store import JobStore
 from tz_ps_runner.ports.outbound.result_store import ResultStore
 from tz_ps_runner.ports.outbound.solver import Solver
 from tz_ps_runner.registry import SolverRegistry
+
+logger = logging.getLogger(__name__)
 
 
 class Runner:
@@ -55,20 +58,42 @@ class Runner:
         return JobHandle(job_id=job_id, jobs=self.jobs, results=self.results)
 
     def run_solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-        """Resolve the framework's solver, compute, and record the outcome (never raises)."""
+        """Resolve the framework's solver, compute, and record the outcome (never raises).
+
+        Every job's path to a terminal state runs through here, on a worker thread
+        where an escaping exception is invisible and would strand the job in RUNNING
+        forever — so both halves are belt-and-braces guarded.
+        """
         try:
-            solver = self._get_solver(model.framework)
-            self.mark_running(job_id)
-            results = solver.solve(model, params)
-            outcome = Outcome.success(self.results.put(results))
-        except SolveFailure as failure:
-            outcome = Outcome.failure(failure.reason, failure.detail)
+            outcome = self._compute(job_id, model, params)
         except Exception as exc:
+            # Reached only if building the Outcome itself failed, which a raise inside
+            # _compute's own except clause would do. Its sibling handler cannot catch
+            # that; this enclosing frame can.
             outcome = Outcome.failure(
                 FailureReason.SOLVER_ERROR, detail=f"{type(exc).__name__}: {exc}"
             )
 
-        self.update_job_status(job_id, outcome)
+        try:
+            self.update_job_status(job_id, outcome)
+        except Exception:
+            # Nothing left to record the failure *into* — log loudly rather than let
+            # a store error kill the worker thread silently.
+            logger.exception("could not record the outcome for job %r", job_id)
+
+    def _compute(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> Outcome:
+        """Run the solve and translate its result — success or failure — into an Outcome."""
+        try:
+            solver = self._get_solver(model.framework)
+            self.mark_running(job_id)
+            results = solver.solve(model, params)
+            return Outcome.success(self.results.put(results))
+        except SolveFailure as failure:
+            return Outcome.failure(failure.reason, failure.detail)
+        except Exception as exc:
+            return Outcome.failure(
+                FailureReason.SOLVER_ERROR, detail=f"{type(exc).__name__}: {exc}"
+            )
 
     def _get_solver(self, framework: str) -> Solver:
         # Translate every resolution failure into the one SolveFailure channel.

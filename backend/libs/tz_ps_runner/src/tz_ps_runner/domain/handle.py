@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_runner.domain.errors import UnknownJobError
+from tz_ps_runner.domain.errors import JobNotFinishedError, UnknownJobError
 from tz_ps_runner.domain.types import Job, JobId, JobStatus, Outcome
 from tz_ps_runner.ports.outbound.job_store import JobStore
 from tz_ps_runner.ports.outbound.result_store import ResultStore
@@ -27,10 +27,10 @@ class JobHandle:
         return self._job().outcome
 
     def result(self) -> object:
-        """The solved results; raises ValueError unless the job has succeeded."""
+        """The solved results; raises JobNotFinishedError unless the job has succeeded."""
         outcome = self.outcome()
         if outcome is None or not outcome.is_success or outcome.result_ref is None:
-            raise ValueError(f"job {self.job_id!r} has no results (status {self.status().value})")
+            raise JobNotFinishedError(self.job_id, self.status().value)
         return self.results.get(outcome.result_ref)
 
     def _job(self) -> Job:

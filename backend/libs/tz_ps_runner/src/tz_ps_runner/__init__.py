@@ -13,6 +13,7 @@ from tz_ps_runner.adapters.outbound.in_memory_job_store import InMemoryJobStore
 from tz_ps_runner.adapters.outbound.in_memory_result_store import InMemoryResultStore
 from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
 from tz_ps_runner.domain.errors import (
+    JobNotFinishedError,
     SolveFailure,
     UnknownJobError,
     UnknownResultError,
@@ -43,6 +44,7 @@ __all__ = [
     "Outcome",
     "ResultRef",
     "SolveFailure",
+    "JobNotFinishedError",
     "UnknownJobError",
     "UnknownResultError",
     "UnknownSolverError",

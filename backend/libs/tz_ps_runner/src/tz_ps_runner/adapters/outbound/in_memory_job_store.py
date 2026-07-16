@@ -18,7 +18,7 @@ _TERMINAL = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED})
 
 class InMemoryJobStore(JobStore):
     def __init__(self) -> None:
-        self._jobs: dict[str, Job] = {}
+        self._jobs: dict[JobId, Job] = {}
         self._lock = threading.Lock()
 
     def create(self) -> JobId:
@@ -27,18 +27,23 @@ class InMemoryJobStore(JobStore):
             self._jobs[job_id] = Job(job_id=job_id, status=JobStatus.SUBMITTED)
         return job_id
 
-    def get(self, job_id: str) -> Job | None:
+    def get(self, job_id: JobId) -> Job | None:
         with self._lock:
             return self._jobs.get(job_id)
 
-    def mark_running(self, job_id: str) -> None:
+    def mark_running(self, job_id: JobId) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
                 raise UnknownJobError(job_id)
+            if job.status in _TERMINAL:
+                # A late or redelivered 'started' must not resurrect a finished job:
+                # rebuilding it would drop the outcome (orphaning its ResultRef) and
+                # reopen record_outcome's terminal guard to a second, later write.
+                return
             self._jobs[job_id] = Job(job_id=job.job_id, status=JobStatus.RUNNING)
 
-    def record_outcome(self, job_id: str, outcome: Outcome) -> None:
+    def record_outcome(self, job_id: JobId, outcome: Outcome) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:

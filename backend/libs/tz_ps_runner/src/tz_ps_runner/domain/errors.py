@@ -7,7 +7,28 @@ from tz_ps_ports import SolveFailure
 
 from tz_ps_runner.domain.types import ResultRef
 
-__all__ = ["SolveFailure", "UnknownJobError", "UnknownResultError", "UnknownSolverError"]
+__all__ = [
+    "SolveFailure",
+    "JobNotFinishedError",
+    "UnknownJobError",
+    "UnknownResultError",
+    "UnknownSolverError",
+]
+
+
+class JobNotFinishedError(ValueError):
+    """Raised when results are read from a job that has no successful outcome.
+
+    A ValueError, not a KeyError like the Unknown* errors: nothing is missing from
+    a store — the job is simply still running, or finished by failing. That is an
+    ordinary state in a fire-and-forget API, so callers get a type they can catch
+    without swallowing every other ValueError.
+    """
+
+    def __init__(self, job_id: str, status: str) -> None:
+        super().__init__(f"job {job_id!r} has no results (status {status})")
+        self.job_id = job_id
+        self.status = status
 
 
 class UnknownJobError(KeyError):

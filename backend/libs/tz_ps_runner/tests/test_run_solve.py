@@ -5,7 +5,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from tz_ps_dw_models import NetworkModel
-from tz_ps_runner import FailureReason, Outcome, Runner, SolveFailure
+from tz_ps_runner import (
+    FailureReason,
+    InMemoryJobStore,
+    JobId,
+    JobStatus,
+    Outcome,
+    Runner,
+    SolveFailure,
+)
 
 
 class _Solver:
@@ -68,3 +76,47 @@ def test_no_solver_for_framework_is_no_solver_found() -> None:
     assert job is not None
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
+
+
+def test_a_malformed_solve_failure_still_reaches_a_terminal_state() -> None:
+    # run_solve promises never to raise, and it runs on a worker thread where an
+    # escape would go to stderr and nowhere else, stranding the job in RUNNING for
+    # good. A SolveFailure carrying UNKNOWN with no detail is rejected at
+    # construction now, so fake the shape a non-conforming solver could still
+    # produce and check the guarantee holds on its own.
+    malformed = SolveFailure(FailureReason.INFEASIBLE, detail="placeholder")
+    malformed.reason = FailureReason.UNKNOWN
+    malformed.detail = None
+
+    class _Malformed:
+        framework = "faux"
+
+        def is_provisioned(self) -> bool:
+            return True
+
+        def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
+            raise malformed
+
+    r = Runner()
+    r.solvers.register(_Malformed())
+    job_id = r.jobs.create()
+
+    r.run_solve(job_id, NetworkModel(name="n", framework="faux"), {})
+
+    job = r.jobs.get(job_id)
+    assert job is not None
+    assert job.status is JobStatus.FAILED
+    assert job.outcome is not None
+    assert job.outcome.failure_reason is FailureReason.SOLVER_ERROR
+
+
+def test_a_store_that_cannot_record_does_not_kill_the_caller() -> None:
+    class _BrokenStore(InMemoryJobStore):
+        def record_outcome(self, job_id: JobId, outcome: Outcome) -> None:
+            raise RuntimeError("store unreachable")
+
+    r = Runner(job_store=_BrokenStore())
+    r.solvers.register(_Solver("ok"))
+    job_id = r.jobs.create()
+
+    r.run_solve(job_id, NetworkModel(name="n", framework="faux"), {})  # must not raise
