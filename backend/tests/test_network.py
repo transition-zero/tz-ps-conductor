@@ -281,8 +281,3 @@ class TestSolve:
         n = Network(name="n", framework="unknown")
         with pytest.raises(ValueError, match="not registered"):
             n.solve()
-
-    def test_solve_raises_not_implemented_for_registered_framework(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        with pytest.raises(NotImplementedError):
-            n.solve()

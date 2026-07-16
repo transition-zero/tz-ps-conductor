@@ -7,6 +7,13 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 from collections.abc import Callable
 
 import pytest
+from tz_ps_runner import runner
+
+
+@pytest.fixture(autouse=True)
+def reset_runner() -> None:
+    """Fresh stores, executor, and solver registry per test."""
+    runner.reset()
 
 
 def _make_registry_row(**overrides: str) -> dict[str, str]:

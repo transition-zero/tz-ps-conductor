@@ -65,6 +65,11 @@ class Framework(NamedModel):
         tidied_name = cls.normalise_name(framework_name)
         return _frameworks[tidied_name]
 
+    @classmethod
+    def is_registered(cls, framework_name: str) -> bool:
+        tidied_name = cls.normalise_name(framework_name)
+        return tidied_name in _frameworks
+
     def _get_component_factory(self) -> ComponentFactory:
         factory: ComponentFactory | None = getattr(self, "_component_factory", None)
         if factory is None:
