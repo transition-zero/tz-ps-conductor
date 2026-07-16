@@ -17,10 +17,10 @@ lint-imports:
 	uv run lint-imports
 
 test:
-	uv run --group test pytest
+	uv run pytest
 
 coverage:
-	uv run --group test pytest --cov
+	uv run pytest --cov
 
 maintainability:
 	uv run python ci_scripts/maintainability_report.py
