@@ -44,6 +44,26 @@ def test_tidy_whitespace_only_raises() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Framework.normalise_name
+# ---------------------------------------------------------------------------
+
+
+def test_normalise_name_is_the_public_face_of_the_same_rule() -> None:
+    assert Framework.normalise_name("  PyPSA  ") == _tidy_framework_name("  PyPSA  ") == "pypsa"
+
+
+def test_normalise_name_rejects_an_empty_name() -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        Framework.normalise_name("   ")
+
+
+def test_normalise_name_agrees_with_the_key_register_stores_under() -> None:
+    Framework.register("  PyPSA  ", _factory, _import_network)
+
+    assert Framework.get(Framework.normalise_name("PYPSA")).name == "pypsa"
+
+
+# ---------------------------------------------------------------------------
 # Framework.register
 # ---------------------------------------------------------------------------
 

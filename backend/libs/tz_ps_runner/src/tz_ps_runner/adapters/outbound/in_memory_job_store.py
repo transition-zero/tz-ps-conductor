@@ -1,8 +1,4 @@
-"""In-memory JobStore adapter (v1); state lives only for the process lifetime.
-
-Lock-guarded because the solve thread completes while the caller's thread reads.
-A DB-backed adapter replaces this behind the same ``JobStore`` port.
-"""
+"""In-memory JobStore adapter (v1); state lives only for the process lifetime."""
 
 from __future__ import annotations
 

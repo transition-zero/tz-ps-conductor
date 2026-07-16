@@ -33,6 +33,14 @@ class Framework(NamedModel):
     _network_importer: NetworkImporter = PrivateAttr()
 
     @classmethod
+    def normalise_name(cls, framework_name: str) -> str:
+        """
+        :param framework_name: raw framework name
+        :return: tidy framework name
+        """
+        return _tidy_framework_name(framework_name)
+
+    @classmethod
     def register(
         cls,
         framework_name: str,

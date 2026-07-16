@@ -1,10 +1,4 @@
-"""The Runner — the composition root of the solve seam.
-
-Owns the job store, result store, solver registry, and executor, and exposes the
-seam as methods. The module-level default ``runner`` gives zero-DI ergonomics
-(``Network().solve()`` just works); tests construct a ``Runner`` or call ``reset``.
-Swap wiring by assigning attributes, e.g. ``runner.executor = RemoteExecutor(...)``.
-"""
+"""The Runner — the composition root of the solve seam."""
 
 from __future__ import annotations
 
@@ -58,18 +52,9 @@ class Runner:
         return JobHandle(job_id=job_id, jobs=self.jobs, results=self.results)
 
     def run_solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-        """Resolve the framework's solver, compute, and record the outcome (never raises).
-
-        Every job's path to a terminal state runs through here, on a worker thread
-        where an escaping exception is invisible and would strand the job in RUNNING
-        forever — so both halves are belt-and-braces guarded.
-        """
         try:
             outcome = self._compute(job_id, model, params)
         except Exception as exc:
-            # Reached only if building the Outcome itself failed, which a raise inside
-            # _compute's own except clause would do. Its sibling handler cannot catch
-            # that; this enclosing frame can.
             outcome = Outcome.failure(
                 FailureReason.SOLVER_ERROR, detail=f"{type(exc).__name__}: {exc}"
             )
@@ -77,8 +62,6 @@ class Runner:
         try:
             self.update_job_status(job_id, outcome)
         except Exception:
-            # Nothing left to record the failure *into* — log loudly rather than let
-            # a store error kill the worker thread silently.
             logger.exception("could not record the outcome for job %r", job_id)
 
     def _compute(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> Outcome:

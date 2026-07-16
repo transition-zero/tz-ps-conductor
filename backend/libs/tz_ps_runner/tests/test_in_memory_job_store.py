@@ -1,9 +1,4 @@
-"""InMemoryJobStore: the lifecycle transitions, and what a late event must not undo.
-
-Out-of-order and duplicate delivery is not hypothetical once a remote executor
-reports completion over a webhook, where neither ordering nor delivery count is
-ours to control.
-"""
+"""InMemoryJobStore: the lifecycle transitions, and what a late event must not undo."""
 
 from __future__ import annotations
 

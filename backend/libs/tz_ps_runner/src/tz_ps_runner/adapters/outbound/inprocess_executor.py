@@ -1,11 +1,4 @@
-"""In-process Executor adapter (v1): run the solve on a background thread.
-
-``solve`` fires the given ``run`` callback (the Runner's ``run_solve``) off the
-caller's thread and returns, so a slow solve does not block. Being a daemon
-thread, an in-flight solve is abandoned if the process exits — the accepted
-trade-off for a broker-free, in-process default; a Celery/pub-sub executor gains
-durability behind the same port.
-"""
+"""In-process Executor adapter (v1): run the solve on a background thread."""
 
 from __future__ import annotations
 
@@ -17,10 +10,7 @@ from tz_ps_dw_models import NetworkModel
 from tz_ps_runner.domain.types import JobId
 from tz_ps_runner.ports.outbound.executor import Executor
 
-# The work an executor runs: resolve the solver, compute, record (Runner.run_solve).
 RunSolve = Callable[[JobId, NetworkModel, Mapping[str, object]], None]
-
-# How the solve runs off the caller's thread; injectable for tests (default: a thread).
 Spawn = Callable[[Callable[[], None]], None]
 
 

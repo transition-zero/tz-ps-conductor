@@ -1,7 +1,4 @@
-"""In-memory ResultStore adapter (v1); results live only for the process lifetime.
-
-An object-store adapter replaces this behind the same ``ResultStore`` port.
-"""
+"""In-memory ResultStore adapter (v1); results live only for the process lifetime."""
 
 from __future__ import annotations
 

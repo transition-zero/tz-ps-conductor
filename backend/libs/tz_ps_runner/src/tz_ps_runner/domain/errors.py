@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-# Re-exported so runner-internal imports keep resolving; canonical home is tz_ps_ports.
 from tz_ps_ports import SolveFailure
 
 from tz_ps_runner.domain.types import ResultRef
@@ -17,13 +16,7 @@ __all__ = [
 
 
 class JobNotFinishedError(ValueError):
-    """Raised when results are read from a job that has no successful outcome.
-
-    A ValueError, not a KeyError like the Unknown* errors: nothing is missing from
-    a store — the job is simply still running, or finished by failing. That is an
-    ordinary state in a fire-and-forget API, so callers get a type they can catch
-    without swallowing every other ValueError.
-    """
+    """Raised when results are read from a job that has no successful outcome."""
 
     def __init__(self, job_id: str, status: str) -> None:
         super().__init__(f"job {job_id!r} has no results (status {status})")

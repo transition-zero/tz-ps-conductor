@@ -1,11 +1,4 @@
-"""The execution layer: fire-and-forget model solving.
-
-Two seams: a ``Solver`` is pure per-framework compute; an ``Executor`` is how/where
-it runs (in-process in v1, later Celery / pub-sub / remote). The ``Runner`` owns
-the stores, registry, and executor and exposes the seam as methods; the default
-``runner`` gives zero-DI ergonomics. Laid out by hexagonal role: ``domain`` /
-``ports/outbound`` / ``adapters/outbound`` / ``registry`` / ``runner``.
-"""
+"""The execution layer: fire-and-forget model solving."""
 
 from __future__ import annotations
 
