@@ -17,7 +17,9 @@ members = [
     "tz-ps-composer-backend",
     "tz-ps-dw",
     "tz-ps-dw-models",
+    "tz-ps-ports",
     "tz-ps-pypsa",
+    "tz-ps-runner",
 ]
 
 [[package]]
@@ -544,7 +546,7 @@ name = "importlib-metadata"
 version = "9.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "zipp" },
+    { name = "zipp", marker = "python_full_version < '3.12'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a9/01/15bb152d77b21318514a96f43af312635eb2500c96b55398d020c93d86ea/importlib_metadata-9.0.0.tar.gz", hash = "sha256:a4f57ab599e6a2e3016d7595cfd72eb4661a5106e787a95bcc90c7105b831efc", size = 56405, upload-time = "2026-03-20T06:42:56.999Z" }
 wheels = [
@@ -1786,7 +1788,7 @@ resolution-markers = [
     "python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" } },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/7a/97/5a3609c4f8d58b039179648e62dd220f89864f56f7357f5d4f45c29eb2cc/scipy-1.17.1.tar.gz", hash = "sha256:95d8e012d8cb8816c226aef832200b1d45109ed4464303e997c5b13122b297c0", size = 30573822, upload-time = "2026-02-23T00:26:24.851Z" }
 wheels = [
@@ -1843,7 +1845,7 @@ resolution-markers = [
     "python_full_version >= '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" } },
+    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a7/25/c2700dfaf6442b4effaa91af24ebce5dc9d31bb4a69706313aae70d72cd0/scipy-1.18.0.tar.gz", hash = "sha256:67b2ad2ad54c72ca6d04975a9b2df8c3638c34ddd5b28738e94fc2b57929d378", size = 30774447, upload-time = "2026-06-19T15:01:43.456Z" }
 wheels = [
@@ -2031,7 +2033,9 @@ source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-dw" },
+    { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
+    { name = "tz-ps-runner" },
 ]
 
 [package.dev-dependencies]
@@ -2056,7 +2060,9 @@ registry = [
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-dw", editable = "libs/tz_ps_dw" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
+    { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
 ]
 
 [package.metadata.requires-dev]
@@ -2100,6 +2106,17 @@ dependencies = [
 requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
 
 [[package]]
+name = "tz-ps-ports"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_ports" }
+dependencies = [
+    { name = "tz-ps-dw-models" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" }]
+
+[[package]]
 name = "tz-ps-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_pypsa" }
@@ -2112,6 +2129,23 @@ dependencies = [
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
+]
+
+[[package]]
+name = "tz-ps-runner"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_runner" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "tz-ps-dw-models" },
+    { name = "tz-ps-ports" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]
 
 [[package]]

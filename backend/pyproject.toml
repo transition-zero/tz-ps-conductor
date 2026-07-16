@@ -3,7 +3,13 @@ name = "tz-ps-composer-backend"
 version = "0.1.0"
 description = "Backend for the TZ Power System Composer."
 requires-python = ">=3.11,<3.14"
-dependencies = ["pydantic>=2.7", "tz-ps-dw", "tz-ps-pypsa"]
+dependencies = [
+    "pydantic>=2.7",
+    "tz-ps-dw",
+    "tz-ps-pypsa",
+    "tz-ps-ports",
+    "tz-ps-runner",
+]
 
 [dependency-groups]
 # Source of truth for the PyPSA version the component registry is generated
@@ -60,6 +66,8 @@ mypy_path = [
     "libs/tz_ps_pypsa/src",
     "libs/tz_ps_dw/src",
     "libs/tz_ps_dw_models/src",
+    "libs/tz_ps_ports/src",
+    "libs/tz_ps_runner/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.11/3.12/3.13) type-checks against its own version. Pinning to
@@ -67,27 +75,82 @@ mypy_path = [
 
 # Architectural boundaries between the workspace packages, enforced by
 # import-linter (`uv run lint-imports`, run as a pre-commit hook via `make lint`).
-# All four packages install into one shared venv, so nothing at the Python level
+# All packages install into one shared venv, so nothing at the Python level
 # stops them importing each other — these contracts are the only enforcement.
 [tool.importlinter]
-root_packages = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw", "tz_ps_dw_models"]
+root_packages = [
+    "tz_ps_composer",
+    "tz_ps_pypsa",
+    "tz_ps_dw",
+    "tz_ps_dw_models",
+    "tz_ps_ports",
+    "tz_ps_runner",
+]
 
-# tz_ps_pypsa and tz_ps_dw must not import each other, in either direction.
+# Framework model packages (tz_ps_pypsa), the warehouse (tz_ps_dw), and the
+# execution seam (tz_ps_runner) are peers that must not import one another.
+# Crucially, framework packages stay pure: a solver is NOT part of a framework's
+# model package — it is a separate solver/executor adapter below.
 [[tool.importlinter.contracts]]
-name = "tz_ps_pypsa and tz_ps_dw are independent"
+name = "tz_ps_pypsa, tz_ps_dw and tz_ps_runner are independent"
 type = "independence"
-modules = ["tz_ps_pypsa", "tz_ps_dw"]
+modules = ["tz_ps_pypsa", "tz_ps_dw", "tz_ps_runner"]
 
-# tz_ps_dw_models is the base layer: the siblings above may depend on it, but it
-# must not reach back up to either of them.
+# tz_ps_dw_models is the base layer: everything above may depend on it, but it
+# must not reach back up to any sibling. Models are just models.
 [[tool.importlinter.contracts]]
 name = "tz_ps_dw_models must not import sibling packages"
 type = "forbidden"
 source_modules = ["tz_ps_dw_models"]
-forbidden_modules = ["tz_ps_pypsa", "tz_ps_dw"]
+forbidden_modules = [
+    "tz_ps_pypsa",
+    "tz_ps_dw",
+    "tz_ps_ports",
+    "tz_ps_runner",
+]
+
+# tz_ps_ports holds only the plug-in contracts; it sits just above dw_models and
+# must not depend on anything else, so a solver can implement its Solver without
+# pulling in the runner.
+[[tool.importlinter.contracts]]
+name = "tz_ps_ports may only depend on dw_models"
+type = "forbidden"
+source_modules = ["tz_ps_ports"]
+forbidden_modules = [
+    "tz_ps_pypsa",
+    "tz_ps_dw",
+    "tz_ps_runner",
+    "tz_ps_composer",
+]
+
+# The runner owns the ports; it must not import the composer. Solvers and
+# composer depend on the runner, never the reverse.
+[[tool.importlinter.contracts]]
+name = "tz_ps_runner must not import the composer"
+type = "forbidden"
+source_modules = ["tz_ps_runner"]
+forbidden_modules = [
+    "tz_ps_composer",
+]
+
+# Framework/warehouse packages sit below the runner and the composer.
+[[tool.importlinter.contracts]]
+name = "framework and warehouse packages must not import the composer"
+type = "forbidden"
+source_modules = ["tz_ps_pypsa", "tz_ps_dw"]
+forbidden_modules = [
+    "tz_ps_composer",
+]
 
 [tool.coverage.run]
-source = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw_models", "tz_ps_dw"]
+source = [
+    "tz_ps_composer",
+    "tz_ps_pypsa",
+    "tz_ps_dw_models",
+    "tz_ps_ports",
+    "tz_ps_dw",
+    "tz_ps_runner",
+]
 branch = true
 
 [tool.coverage.report]
@@ -99,4 +162,6 @@ members = ["libs/*"]
 
 [tool.uv.sources]
 tz-ps-dw = { workspace = true }
+tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }
+tz-ps-runner = { workspace = true }
