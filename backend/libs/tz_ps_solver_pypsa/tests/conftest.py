@@ -1,18 +1,12 @@
-"""Shared fixtures for the tz_ps_solver_pypsa suite."""
+"""Shared fixtures."""
 
 from __future__ import annotations
 
 import pytest
-from tz_ps_runner import (
-    InMemoryJobStore,
-    InMemoryResultStore,
-    configure,
-    solver_registry,
-)
+from tz_ps_runner import runner
 
 
 @pytest.fixture(autouse=True)
 def reset_runner() -> None:
-    """Fresh ambient stores and an empty solver registry per test."""
-    configure(job_store=InMemoryJobStore(), result_store=InMemoryResultStore())
-    solver_registry.reset()
+    """Fresh stores, executor, and solver registry per test."""
+    runner.reset()

@@ -13,9 +13,7 @@ from tz_ps_runner import (
     JobId,
     JobStatus,
     SolveFailure,
-    configure,
-    job_store,
-    solver_registry,
+    runner,
 )
 
 from tz_ps_composer.network import Network
@@ -48,8 +46,8 @@ def _network() -> Network:
 def _wire_inline_solver(behaviour: str = "ok") -> None:
     # Register a fake solver and run it synchronously so the handle is terminal
     # by the time solve() returns.
-    solver_registry.register(_Solver(behaviour))
-    configure(executor=InProcessExecutor(spawn=lambda work: work()))
+    runner.solvers.register(_Solver(behaviour))
+    runner.executor = InProcessExecutor(runner.run_solve, spawn=lambda work: work())
 
 
 def test_solve_on_unregistered_framework_raises() -> None:
@@ -62,7 +60,7 @@ def test_solve_returns_a_handle_and_creates_the_job() -> None:
 
     handle = _network().solve()
 
-    assert job_store().get(handle.job_id) is not None
+    assert runner.jobs.get(handle.job_id) is not None
 
 
 def test_successful_solve_reads_back_results_by_id() -> None:
@@ -88,7 +86,7 @@ def test_job_failure_is_a_failed_handle_not_an_exception() -> None:
 def test_dispatch_failure_records_a_failed_job() -> None:
     # The executor cannot even accept the work; solve() records DISPATCH_ERROR
     # and returns rather than propagating.
-    configure(executor=_RaisingExecutor())
+    runner.executor = _RaisingExecutor()
 
     handle = _network().solve()
 

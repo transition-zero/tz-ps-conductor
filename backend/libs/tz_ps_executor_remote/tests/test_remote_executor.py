@@ -14,8 +14,7 @@ from tz_ps_runner import (
     JobStatus,
     Outcome,
     ResultRef,
-    job_store,
-    result_store,
+    runner,
 )
 
 
@@ -28,11 +27,11 @@ def test_satisfies_the_executor_protocol() -> None:
 
 
 def test_solve_without_a_transport_fails_cleanly() -> None:
-    job_id = job_store().create()
+    job_id = runner.jobs.create()
 
     RemoteExecutor().solve(job_id, _model(), {})
 
-    job = job_store().get(job_id)
+    job = runner.jobs.get(job_id)
     assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
@@ -47,28 +46,28 @@ def test_solve_dispatches_and_returns_without_a_result() -> None:
     ) -> None:
         dispatched.append((job_id, framework))
 
-    job_id = job_store().create()
+    job_id = runner.jobs.create()
     RemoteExecutor(dispatch=dispatch).solve(job_id, _model(), {})
 
     # The job was handed to the transport, and is still pending — no result yet.
     assert dispatched == [(job_id, "osemosys")]
-    job = job_store().get(job_id)
+    job = runner.jobs.get(job_id)
     assert job is not None
     assert job.status is JobStatus.SUBMITTED
 
 
 def test_inbound_events_drive_the_job_to_completion() -> None:
     # Simulate the remote service reporting back: started, then succeeded.
-    job_id = job_store().create()
+    job_id = runner.jobs.create()
     RemoteExecutor(dispatch=lambda *a: None).solve(job_id, _model(), {})
 
     handle_started(job_id)
-    assert job_store().get(job_id).status is JobStatus.RUNNING  # type: ignore[union-attr]
+    assert runner.jobs.get(job_id).status is JobStatus.RUNNING  # type: ignore[union-attr]
 
-    ref = result_store().put({"objective": 12.0})
+    ref = runner.results.put({"objective": 12.0})
     handle_completion(job_id, Outcome.success(ref))
 
-    job = job_store().get(job_id)
+    job = runner.jobs.get(job_id)
     assert job is not None
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
@@ -76,11 +75,11 @@ def test_inbound_events_drive_the_job_to_completion() -> None:
 
 
 def test_result_ref_round_trips_through_the_result_store() -> None:
-    job_id = job_store().create()
+    job_id = runner.jobs.create()
     RemoteExecutor(dispatch=lambda *a: None).solve(job_id, _model(), {})
     handle_completion(job_id, Outcome.success(ResultRef(key="results/remote")))
 
-    job = job_store().get(job_id)
+    job = runner.jobs.get(job_id)
     assert job is not None
     assert job.outcome is not None
     assert job.outcome.result_ref == ResultRef(key="results/remote")

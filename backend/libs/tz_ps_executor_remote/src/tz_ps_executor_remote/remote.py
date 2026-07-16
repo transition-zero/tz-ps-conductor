@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from tz_ps_dw_models import NetworkModel
-from tz_ps_runner import Executor, FailureReason, JobId, Outcome, update_job_status
+from tz_ps_runner import Executor, FailureReason, JobId, Outcome, runner
 
 # Puts a job on the wire: (job_id, network, framework, params); returns without a result.
 Dispatch = Callable[[JobId, NetworkModel, str, Mapping[str, object]], None]
@@ -24,7 +24,7 @@ class RemoteExecutor(Executor):
 
     def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
         if self._dispatch is None:
-            update_job_status(
+            runner.update_job_status(
                 job_id,
                 Outcome.failure(
                     FailureReason.TRANSPORT_NOT_CONFIGURED,

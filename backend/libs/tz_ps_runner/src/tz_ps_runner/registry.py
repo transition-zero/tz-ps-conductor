@@ -53,7 +53,3 @@ class SolverRegistry:
         """Drop all registered solvers and let discovery run again. For tests."""
         self._by_framework.clear()
         self._discovered = False
-
-
-# The ambient registry the runner uses.
-solver_registry = SolverRegistry()

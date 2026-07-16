@@ -18,15 +18,7 @@ from typing import Any
 
 from tz_ps_dw_models import ComponentKey, ComponentModel, Framework, NetworkModel
 from tz_ps_dw_models.component import MetadataValue
-from tz_ps_runner import (
-    FailureReason,
-    JobHandle,
-    Outcome,
-    executor,
-    job_store,
-    result_store,
-    update_job_status,
-)
+from tz_ps_runner import JobHandle, runner
 
 
 class Network:
@@ -213,13 +205,4 @@ class Network:
         if not self.framework_is_registered():
             raise ValueError(f"the framework '{self.framework}' is not registered")
 
-        jobs = job_store()
-        job_id = jobs.create()
-
-        try:
-            executor().solve(job_id, self._model, params or {})
-        except Exception:
-            # The executor couldn't even accept the work; record it and move on.
-            update_job_status(job_id, Outcome.failure(FailureReason.DISPATCH_ERROR))
-
-        return JobHandle(job_id=job_id, jobs=jobs, results=result_store())
+        return runner.solve(self._model, params or {})

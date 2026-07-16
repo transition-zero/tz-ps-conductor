@@ -1,17 +1,18 @@
 """The execution layer: fire-and-forget model solving.
 
 ``Network.solve()`` returns a ``JobHandle`` immediately; the result is delivered
-later via the ambient ``update_job_status`` handler and read back by job id.
+later via the ``Runner``'s ``update_job_status`` handler and read back by job id.
 
 Two seams: a ``Solver`` is pure per-framework compute; an ``Executor`` is how/where
-that compute runs (in-process in v1, later Celery / pub-sub / remote). The runner
-owns both ports plus the job state and the composition root.
+that compute runs (in-process in v1, later Celery / pub-sub / remote). The
+``Runner`` is the composition root — it owns the stores, the solver registry, and
+the executor, and exposes the seam as methods. A module-level default ``runner``
+gives zero-DI ergonomics.
 
 Laid out by hexagonal role: ``domain`` (types, handle, errors), ``ports/outbound``
 (``Solver`` / ``Executor`` / ``JobStore`` / ``ResultStore``), ``adapters/outbound``
-(in-memory stores + in-process executor), ``execution`` (``run_solve``),
-``service`` (composition root + status handlers), and ``registry`` (the
-``SolverRegistry`` that discovers solvers). All public names are re-exported here.
+(in-memory stores + in-process executor), ``registry`` (``SolverRegistry``), and
+``runner`` (the ``Runner`` composition root). All public names are re-exported here.
 """
 
 from __future__ import annotations
@@ -34,21 +35,12 @@ from tz_ps_runner.domain.types import (
     Outcome,
     ResultRef,
 )
-from tz_ps_runner.execution import run_solve
 from tz_ps_runner.ports.outbound.executor import Executor
 from tz_ps_runner.ports.outbound.job_store import JobStore
 from tz_ps_runner.ports.outbound.result_store import ResultStore
 from tz_ps_runner.ports.outbound.solver import Solver
-from tz_ps_runner.registry import SolverRegistry, solver_registry
-from tz_ps_runner.service import (
-    complete_job,
-    configure,
-    executor,
-    job_store,
-    mark_running,
-    result_store,
-    update_job_status,
-)
+from tz_ps_runner.registry import SolverRegistry
+from tz_ps_runner.runner import Runner, runner
 
 __all__ = [
     # domain
@@ -72,15 +64,8 @@ __all__ = [
     "InMemoryJobStore",
     "InMemoryResultStore",
     "InProcessExecutor",
-    # composition + registry
-    "configure",
-    "job_store",
-    "result_store",
-    "executor",
-    "run_solve",
-    "mark_running",
-    "update_job_status",
-    "complete_job",
+    # composition root + registry
+    "Runner",
+    "runner",
     "SolverRegistry",
-    "solver_registry",
 ]
