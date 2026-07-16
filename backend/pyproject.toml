@@ -5,8 +5,7 @@ description = "Backend for the TZ Power System Composer."
 requires-python = ">=3.11,<3.14"
 # The solver packages (tz-ps-solver-*) are listed here so the dev/test monorepo
 # installs them and the runner can discover their entry points. A real deployment
-# picks only the solvers it wants (e.g. cloud-only installs tz-ps-executor-remote
-# and never pulls the pypsa runtime).
+# picks only the solvers it wants.
 dependencies = [
     "pydantic>=2.7",
     "tz-ps-dw",
@@ -14,7 +13,6 @@ dependencies = [
     "tz-ps-ports",
     "tz-ps-runner",
     "tz-ps-solver-pypsa",
-    "tz-ps-executor-remote",
 ]
 
 [dependency-groups]
@@ -78,7 +76,6 @@ mypy_path = [
     "libs/tz_ps_ports/src",
     "libs/tz_ps_runner/src",
     "libs/tz_ps_solver_pypsa/src",
-    "libs/tz_ps_executor_remote/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.11/3.12/3.13) type-checks against its own version. Pinning to
@@ -97,7 +94,6 @@ root_packages = [
     "tz_ps_ports",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
-    "tz_ps_executor_remote",
 ]
 
 # Framework model packages (tz_ps_pypsa), the warehouse (tz_ps_dw), and the
@@ -121,7 +117,6 @@ forbidden_modules = [
     "tz_ps_ports",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
-    "tz_ps_executor_remote",
 ]
 
 # tz_ps_ports holds only the plug-in contracts; it sits just above dw_models and
@@ -136,50 +131,46 @@ forbidden_modules = [
     "tz_ps_dw",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
-    "tz_ps_executor_remote",
     "tz_ps_composer",
 ]
 
 # The runner owns the ports; it must not import the adapters that implement them
-# (the solver and executor packages) nor the composer. Executors and composer depend
-# on the runner, never the reverse; solvers depend on tz_ps_ports only.
+# (the solver packages) nor the composer. The composer depends on the runner,
+# never the reverse; solvers depend on tz_ps_ports only.
 [[tool.importlinter.contracts]]
 name = "tz_ps_runner must not import solvers or composer"
 type = "forbidden"
 source_modules = ["tz_ps_runner"]
 forbidden_modules = [
     "tz_ps_solver_pypsa",
-    "tz_ps_executor_remote",
     "tz_ps_composer",
 ]
 
-# Framework/warehouse packages sit below the solver/executor adapters and the composer.
+# Framework/warehouse packages sit below the solver adapters and the composer.
 [[tool.importlinter.contracts]]
 name = "framework and warehouse packages must not import solvers or composer"
 type = "forbidden"
 source_modules = ["tz_ps_pypsa", "tz_ps_dw"]
 forbidden_modules = [
     "tz_ps_solver_pypsa",
-    "tz_ps_executor_remote",
     "tz_ps_composer",
 ]
 
 # Solver packages are sibling adapters: independent of each other, and below the
 # composer (the composition root imports them, never the reverse).
 [[tool.importlinter.contracts]]
-name = "solver and executor packages are independent"
+name = "solver packages are independent"
 type = "independence"
-modules = ["tz_ps_solver_pypsa", "tz_ps_executor_remote"]
+modules = ["tz_ps_solver_pypsa"]
 
 [[tool.importlinter.contracts]]
-name = "solver and executor packages must not import the composer"
+name = "solver packages must not import the composer"
 type = "forbidden"
-source_modules = ["tz_ps_solver_pypsa", "tz_ps_executor_remote"]
+source_modules = ["tz_ps_solver_pypsa"]
 forbidden_modules = ["tz_ps_composer"]
 
 # Solvers are pure compute: they implement the Solver contract from tz_ps_ports,
-# so a solver package must not import the runner. (Executors legitimately do —
-# they call the runner's update_job_status.)
+# so a solver package must not import the runner.
 [[tool.importlinter.contracts]]
 name = "solver packages must not import the runner"
 type = "forbidden"
@@ -195,7 +186,6 @@ source = [
     "tz_ps_dw",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
-    "tz_ps_executor_remote",
 ]
 branch = true
 
@@ -212,4 +202,3 @@ tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }
 tz-ps-runner = { workspace = true }
 tz-ps-solver-pypsa = { workspace = true }
-tz-ps-executor-remote = { workspace = true }

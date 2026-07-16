@@ -1,10 +1,4 @@
-"""The PyPSA solver — pure compute, implementing the ``tz_ps_ports`` Solver contract.
-
-Would convert a network to a ``pypsa.Network``, optimise, and return the results.
-v1 lands the seam (provisioning + declared framework) but not the convert+optimise
-itself, which needs pypsa as a runtime dependency and a converter (tracked
-separately).
-"""
+"""The PyPSA solver — pure compute, implementing the ``tz_ps_ports`` Solver contract."""
 
 from __future__ import annotations
 
