@@ -9,12 +9,11 @@ completion (that is the ``Executor``'s / runner's job). It declares the
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 from tz_ps_dw_models import NetworkModel
 
 
-@runtime_checkable
 class Solver(Protocol):
     # The framework this solver handles; the registry keys on it at discovery.
     framework: str

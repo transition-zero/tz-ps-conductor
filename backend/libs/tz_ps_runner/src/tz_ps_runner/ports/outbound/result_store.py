@@ -6,12 +6,11 @@ Adapters: ``adapters.outbound.in_memory_result_store`` (v1), an object-store
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 from tz_ps_runner.domain.types import ResultRef
 
 
-@runtime_checkable
 class ResultStore(Protocol):
     def put(self, results: object) -> ResultRef:
         """Store results and return an opaque reference to them."""

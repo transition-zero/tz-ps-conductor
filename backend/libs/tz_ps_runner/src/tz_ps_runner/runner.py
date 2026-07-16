@@ -53,9 +53,14 @@ class Runner:
         job_id = self.jobs.create()
         try:
             self.executor.solve(job_id, model, params)
-        except Exception:
+        except Exception as exc:
             # The executor couldn't even accept the work; record it and move on.
-            self.update_job_status(job_id, Outcome.failure(FailureReason.DISPATCH_ERROR))
+            self.update_job_status(
+                job_id,
+                Outcome.failure(
+                    FailureReason.DISPATCH_ERROR, detail=f"{type(exc).__name__}: {exc}"
+                ),
+            )
         return JobHandle(job_id=job_id, jobs=self.jobs, results=self.results)
 
     def run_solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
@@ -71,8 +76,6 @@ class Runner:
             outcome = Outcome.success(self.results.put(results))
         except SolveFailure as failure:
             outcome = Outcome.failure(failure.reason, failure.detail)
-        except UnknownSolverError as exc:
-            outcome = Outcome.failure(FailureReason.NO_SOLVER_FOUND, detail=str(exc))
         except Exception as exc:
             outcome = Outcome.failure(
                 FailureReason.SOLVER_ERROR, detail=f"{type(exc).__name__}: {exc}"
@@ -81,7 +84,12 @@ class Runner:
         self.update_job_status(job_id, outcome)
 
     def _get_solver(self, framework: str) -> Solver:
-        solver = self.solvers.get(framework)
+        # Every resolution failure speaks one channel (SolveFailure), so run_solve
+        # needs only one except-clause for the domain vocabulary.
+        try:
+            solver = self.solvers.get(framework)
+        except UnknownSolverError as exc:
+            raise SolveFailure(FailureReason.NO_SOLVER_FOUND, detail=str(exc)) from exc
         if not solver.is_provisioned():
             raise SolveFailure(
                 FailureReason.SOLVER_NOT_PROVISIONED,

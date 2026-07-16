@@ -5,12 +5,11 @@ Adapters: ``adapters.outbound.in_memory_job_store`` (v1), a DB-backed store late
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 from tz_ps_runner.domain.types import Job, JobId, Outcome
 
 
-@runtime_checkable
 class JobStore(Protocol):
     def create(self) -> JobId:
         """Create a new job in the SUBMITTED state and return its id."""
