@@ -1,6 +1,6 @@
 """Phase 6: the zero-DI solve path, end to end.
 
-No injection: importing tz_ps_pypsa registers the real LocalPyPSABackend, and
+No injection: importing tz_ps_pypsa registers the real LocalPyPSASolver, and
 solve() resolves it by framework, runs it, and lets the result be read back
 through the handle by id. This proves the whole seam wires up with no work from
 the caller.
@@ -8,7 +8,7 @@ the caller.
 The PyPSA runtime is not a dependency in this project (convert+optimize is a
 tracked follow-up), so the honest end state here is a terminal *failed* job with
 a clear "not provisioned" reason — which is exactly what the seam should surface.
-When the runtime and converter land, only the backend's outcome changes; this
+When the runtime and converter land, only the solver's outcome changes; this
 wiring does not.
 """
 
@@ -39,7 +39,7 @@ def _example_network() -> Network:
 def test_zero_di_solve_flows_through_to_a_terminal_outcome() -> None:
     handle = _example_network().solve()
 
-    # The registry resolved the real backend and the job ran through to a
+    # The registry resolved the real solver and the job ran through to a
     # terminal state, read back purely by id through the handle.
     outcome = handle.outcome()
     assert outcome is not None

@@ -21,8 +21,9 @@ from tz_ps_dw_models.component import MetadataValue
 from tz_ps_runner import (
     JobHandle,
     Outcome,
-    SolverBackend,
-    get_backend,
+    Solver,
+    discover_solvers,
+    get_solver,
     job_store,
     result_store,
     update_job_status,
@@ -204,22 +205,23 @@ class Network:
         self,
         *,
         params: Mapping[str, object] | None = None,
-        backend: SolverBackend | None = None,
+        solver: Solver | None = None,
     ) -> JobHandle:
         """Submit this network to its framework's solver. Fire-and-forget.
 
         Returns a ``JobHandle`` immediately; the result is read back through the
-        handle by id, never returned here. In v1 the local backend runs inline
+        handle by id, never returned here. In v1 the local solver runs inline
         so the handle is already terminal on return, but the contract is the
         same one an hours-long remote solve will use.
 
         Job state lives in the ambient stores (see ``tz_ps_runner.configure``);
-        the backend reports completion out-of-band through the ambient
+        the solver reports completion out-of-band through the ambient
         ``update_job_status`` handler, so nothing about completion is threaded
-        through here. The backend defaults to the one registered for this
-        network's framework; ``backend`` may be injected for tests.
+        through here. The solver defaults to whatever plugin is installed for
+        this network's framework (an installed solver package self-registers via
+        entry-point discovery); ``solver`` may be injected for tests.
 
-        Raises ``ValueError`` if the framework is not registered. If the backend
+        Raises ``ValueError`` if the framework is not registered. If the solver
         cannot accept the work (``submit`` raises), the job is recorded as failed
         and the error is re-raised — distinct from a job that runs and fails,
         which surfaces as a failed handle.
@@ -227,16 +229,19 @@ class Network:
         if not self.framework_is_registered():
             raise ValueError(f"the framework '{self.framework}' is not registered")
 
-        backend = backend if backend is not None else get_backend(self.framework)
+        if solver is None:
+            # Let installed solver packages self-register, then resolve.
+            discover_solvers()
+            solver = get_solver(self.framework)
         jobs = job_store()
 
         job_id = jobs.create()
 
         try:
-            backend.submit(job_id, self._model, params or {})
+            solver.submit(job_id, self._model, params or {})
         except Exception:
             # Dispatch failure: the job never ran. Record it (idempotent, so a
-            # backend that completed before raising is untouched) and re-raise.
+            # solver that completed before raising is untouched) and re-raise.
             update_job_status(job_id, Outcome.failure("dispatch_error"))
             raise
 

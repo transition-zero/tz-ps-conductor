@@ -1,13 +1,10 @@
-"""Phase 5 (revised): the local PyPSA backend, its registration, and its
-non-blocking submit.
+"""The in-process PyPSA solver and its plugin registration.
 
-Importing tz_ps_pypsa registers a real backend under the "pypsa" framework, and
-its is_provisioned() truthfully reflects whether the pypsa runtime is installed.
-submit() is non-blocking: it fires the solve onto a background thread and returns
-before it finishes, reporting the outcome through the ambient update_job_status
-handler when done. The actual NetworkModel -> pypsa.Network conversion + optimize
-is out of scope here; this proves the backend plugs into the seam, runs off the
-caller's thread, and fails cleanly.
+Discovery finds this package's entry point and registers the solver for the
+"pypsa" framework. is_provisioned() truthfully reflects whether the pypsa runtime
+is installed. submit() is non-blocking: it fires the solve onto a background
+thread and returns before it finishes, reporting the outcome through the ambient
+update_job_status handler. The convert+optimize itself is the tracked gap.
 """
 
 from __future__ import annotations
@@ -18,10 +15,16 @@ import time
 from collections.abc import Callable
 
 import pytest
-import tz_ps_pypsa
 from tz_ps_dw_models import NetworkModel
-from tz_ps_pypsa.local_solve import LocalPyPSABackend
-from tz_ps_runner import JobStatus, Outcome, get_backend, job_store, result_store
+from tz_ps_runner import (
+    JobStatus,
+    Outcome,
+    discover_solvers,
+    get_solver,
+    job_store,
+    result_store,
+)
+from tz_ps_solver_pypsa.local_solve import LocalPyPSASolver
 
 
 def _pypsa_installed() -> bool:
@@ -41,28 +44,23 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = 2.0) -> None:
     raise AssertionError("condition not met within timeout")
 
 
-def test_importing_the_package_registers_a_pypsa_backend() -> None:
-    backend = get_backend(tz_ps_pypsa.FRAMEWORK_NAME)
+def test_discovery_registers_the_solver_for_pypsa() -> None:
+    discover_solvers()
 
-    assert isinstance(backend, LocalPyPSABackend)
+    assert isinstance(get_solver("pypsa"), LocalPyPSASolver)
 
 
 def test_is_provisioned_reflects_pypsa_availability() -> None:
-    backend = LocalPyPSABackend()
-
-    assert backend.is_provisioned() == _pypsa_installed()
+    assert LocalPyPSASolver().is_provisioned() == _pypsa_installed()
 
 
 def test_submit_without_the_runtime_fails_the_job_cleanly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Force the unprovisioned branch regardless of the test environment. This is
-    # a pre-check failure, not a solve, so it completes synchronously.
-    monkeypatch.setattr("tz_ps_pypsa.local_solve._pypsa_is_importable", lambda: False)
-    backend = LocalPyPSABackend()
+    monkeypatch.setattr("tz_ps_solver_pypsa.local_solve._pypsa_is_importable", lambda: False)
     job_id = job_store().create()
 
-    backend.submit(job_id, _model(), {})
+    LocalPyPSASolver().submit(job_id, _model(), {})
 
     job = job_store().get(job_id)
     assert job is not None
@@ -72,19 +70,16 @@ def test_submit_without_the_runtime_fails_the_job_cleanly(
 
 
 def test_submit_is_non_blocking(monkeypatch: pytest.MonkeyPatch) -> None:
-    # With a spawn that defers the work rather than running it, submit must
-    # return with the job still SUBMITTED — proof it did not run the solve inline.
-    monkeypatch.setattr("tz_ps_pypsa.local_solve._pypsa_is_importable", lambda: True)
+    monkeypatch.setattr("tz_ps_solver_pypsa.local_solve._pypsa_is_importable", lambda: True)
     payload = {"objective": 7.0}
     monkeypatch.setattr(
-        "tz_ps_pypsa.local_solve._run_pypsa",
+        "tz_ps_solver_pypsa.local_solve._run_pypsa",
         lambda model, params: Outcome.success(result_store().put(payload)),
     )
     deferred: list[Callable[[], None]] = []
-    backend = LocalPyPSABackend(spawn=deferred.append)
     job_id = job_store().create()
 
-    backend.submit(job_id, _model(), {})
+    LocalPyPSASolver(spawn=deferred.append).submit(job_id, _model(), {})
 
     submitted = job_store().get(job_id)
     assert submitted is not None
@@ -104,9 +99,7 @@ def test_submit_is_non_blocking(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_submit_returns_while_the_solve_runs_on_another_thread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A real background thread, paused mid-solve, lets us observe that submit has
-    # returned (we run assertions) while the job is RUNNING, then completes.
-    monkeypatch.setattr("tz_ps_pypsa.local_solve._pypsa_is_importable", lambda: True)
+    monkeypatch.setattr("tz_ps_solver_pypsa.local_solve._pypsa_is_importable", lambda: True)
     started = threading.Event()
     release = threading.Event()
 
@@ -115,13 +108,12 @@ def test_submit_returns_while_the_solve_runs_on_another_thread(
         assert release.wait(timeout=2.0)
         return Outcome.success(result_store().put({"ok": True}))
 
-    monkeypatch.setattr("tz_ps_pypsa.local_solve._run_pypsa", paused_run)
-    backend = LocalPyPSABackend()  # default: real daemon thread
+    monkeypatch.setattr("tz_ps_solver_pypsa.local_solve._run_pypsa", paused_run)
     job_id = job_store().create()
 
-    backend.submit(job_id, _model(), {})
+    LocalPyPSASolver().submit(job_id, _model(), {})
 
-    assert started.wait(timeout=2.0)  # the solve thread started; submit already returned
+    assert started.wait(timeout=2.0)  # solve thread started; submit already returned
     running = job_store().get(job_id)
     assert running is not None
     assert running.status is JobStatus.RUNNING
@@ -135,14 +127,10 @@ def test_submit_returns_while_the_solve_runs_on_another_thread(
 def test_submit_with_runtime_but_no_converter_records_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # When pypsa is present the convert+optimize path is the marked gap. On a
-    # background thread a raise would vanish, so it is caught and recorded as a
-    # failed job with an honest detail rather than silently pretending to solve.
-    monkeypatch.setattr("tz_ps_pypsa.local_solve._pypsa_is_importable", lambda: True)
-    backend = LocalPyPSABackend(spawn=lambda work: work())  # inline for determinism
+    monkeypatch.setattr("tz_ps_solver_pypsa.local_solve._pypsa_is_importable", lambda: True)
     job_id = job_store().create()
 
-    backend.submit(job_id, _model(), {})
+    LocalPyPSASolver(spawn=lambda work: work()).submit(job_id, _model(), {})
 
     job = job_store().get(job_id)
     assert job is not None

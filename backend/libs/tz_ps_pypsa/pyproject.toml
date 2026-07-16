@@ -2,7 +2,7 @@
 name = "tz-ps-pypsa"
 version = "0.1.0"
 requires-python = ">=3.11,<3.14"
-dependencies = ["pydantic>=2.7", "tz-ps-dw-models", "tz-ps-runner"]
+dependencies = ["pydantic>=2.7", "tz-ps-dw-models"]
 
 [build-system]
 requires = ["hatchling"]
@@ -13,7 +13,6 @@ packages = ["src/tz_ps_pypsa"]
 
 [tool.uv.sources]
 tz-ps-dw-models = { workspace = true }
-tz-ps-runner = { workspace = true }
 
 [tool.pytest.ini_options]
 # Lets this member run in isolation — `uv run --directory libs/tz_ps_pypsa

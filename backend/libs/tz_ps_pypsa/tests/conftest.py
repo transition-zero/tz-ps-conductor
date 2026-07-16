@@ -9,13 +9,6 @@ the single definition, imported by both this suite and the backend suite.
 from collections.abc import Callable
 
 import pytest
-from tz_ps_runner import InMemoryJobStore, InMemoryResultStore, configure
-
-
-@pytest.fixture(autouse=True)
-def reset_ambient_stores() -> None:
-    """Fresh ambient job/result store per test (they are module globals)."""
-    configure(job_store=InMemoryJobStore(), result_store=InMemoryResultStore())
 
 
 def _make_registry_row(**overrides: str) -> dict[str, str]:

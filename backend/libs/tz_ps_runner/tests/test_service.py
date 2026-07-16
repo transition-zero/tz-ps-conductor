@@ -1,6 +1,6 @@
 """The ambient composition: one store, one completion handler.
 
-update_job_status is the single handler both the in-process backend and inbound
+update_job_status is the single handler both the in-process solver and inbound
 event adapters use, so status-update logic lives in one place. configure() swaps
 the ambient stores (a DB later, or a fresh pair per test).
 """

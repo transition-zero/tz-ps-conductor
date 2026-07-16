@@ -1,17 +1,18 @@
-"""The local PyPSA solver backend.
+"""The in-process PyPSA solver.
 
-This is the framework adapter side of the solve seam: a ``SolverBackend`` that,
-when the pypsa runtime is present, would convert the domain ``NetworkModel`` into
-a ``pypsa.Network``, optimise it, and report the outcome. v1 lands the seam —
-registration, provisioning, and a clean unprovisioned failure — but not the
-conversion itself, which needs pypsa as a runtime dependency and a dedicated
-converter (tracked separately).
+An outbound ``Solver`` adapter that solves a PyPSA network locally, off
+the caller's thread. When the pypsa runtime is present it would convert the
+domain ``NetworkModel`` into a ``pypsa.Network``, optimise it, and report the
+outcome; v1 lands the seam (non-blocking submit, provisioning, clean failure) but
+not the conversion itself, which needs pypsa as a runtime dependency and a
+dedicated converter (tracked separately).
 
-Execution is inline: ``submit`` runs the work and reports the outcome through the
-ambient ``update_job_status`` handler before returning, so in v1 the job is
-already terminal when ``Network.solve()`` returns. The seam is identical to the
-one an hours-long remote backend would use — only the executor behind it, and who
-calls ``update_job_status``, changes.
+``submit`` fires the solve via ``spawn`` and returns immediately, so a slow PyPSA
+run does not block the caller. The background work marks the job RUNNING, solves,
+and reports the outcome through the ambient ``update_job_status`` handler — the
+same handler an inbound event adapter would call for a remote solve. Being a
+daemon thread, an in-flight solve is abandoned if the process exits; that is the
+accepted trade-off for a dependency-free, in-process solver.
 """
 
 from __future__ import annotations
@@ -24,12 +25,12 @@ from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import (
     JobId,
     Outcome,
-    SolverBackend,
+    Solver,
     mark_running,
     update_job_status,
 )
 
-# How the backend runs the solve off the caller's thread. Injectable so tests can
+# How the solver runs the solve off the caller's thread. Injectable so tests can
 # run it inline or defer it; the default fires a background daemon thread.
 Spawn = Callable[[Callable[[], None]], None]
 
@@ -43,21 +44,7 @@ def _pypsa_is_importable() -> bool:
     return importlib.util.find_spec("pypsa") is not None
 
 
-class LocalPyPSABackend(SolverBackend):
-    """Solve a PyPSA network in-process, off the caller's thread.
-
-    ``submit`` fires the solve via ``spawn`` and returns immediately — so a slow
-    PyPSA run does not block the caller. The background work marks the job
-    RUNNING, solves, and reports the outcome through the ambient
-    ``update_job_status`` handler — the same handler an inbound event adapter
-    would call for a remote solve. Nothing about completion is handed to
-    ``submit``.
-
-    Being a daemon thread, an in-flight solve is abandoned if the process exits;
-    that is the accepted trade-off for a dependency-free, in-process v1. Durable
-    execution arrives with the queue/cloud backend behind this same seam.
-    """
-
+class LocalPyPSASolver(Solver):
     def __init__(self, spawn: Spawn = _thread_spawn) -> None:
         self._spawn = spawn
 

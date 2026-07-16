@@ -1,7 +1,7 @@
-"""Phase 2 (revised): the SolverBackend port.
+"""Phase 2 (revised): the Solver port.
 
 submit() is fire-and-forget and carries nothing about completion: it takes a job
-id, the network, and params, and returns. The backend reports its result by
+id, the network, and params, and returns. The solver reports its result by
 calling the ambient ``update_job_status`` handler itself (in-process) — the same
 handler an inbound event adapter would call from another process. is_provisioned()
 is a side-effect-free readiness probe.
@@ -16,15 +16,15 @@ from tz_ps_runner import (
     JobId,
     JobStatus,
     Outcome,
-    SolverBackend,
+    Solver,
     job_store,
     result_store,
     update_job_status,
 )
 
 
-class FakeInlineBackend(SolverBackend):
-    """A backend that 'solves' inline and reports success immediately."""
+class FakeInlineSolver(Solver):
+    """A solver that 'solves' inline and reports success immediately."""
 
     def __init__(self) -> None:
         self.provisioned = True
@@ -44,16 +44,16 @@ class FakeInlineBackend(SolverBackend):
         update_job_status(job_id, Outcome.success(ref))
 
 
-def test_fake_backend_satisfies_the_protocol() -> None:
-    assert isinstance(FakeInlineBackend(), SolverBackend)
+def test_fake_solver_satisfies_the_protocol() -> None:
+    assert isinstance(FakeInlineSolver(), Solver)
 
 
 def test_submit_reports_completion_through_the_handler() -> None:
-    backend = FakeInlineBackend()
+    solver = FakeInlineSolver()
     job_id = job_store().create()
     model = NetworkModel(name="net", framework="pypsa")
 
-    backend.submit(job_id, model, {})
+    solver.submit(job_id, model, {})
 
     job = job_store().get(job_id)
     assert job is not None
@@ -63,7 +63,7 @@ def test_submit_reports_completion_through_the_handler() -> None:
 
 
 def test_is_provisioned_is_side_effect_free() -> None:
-    backend = FakeInlineBackend()
+    solver = FakeInlineSolver()
 
-    assert backend.is_provisioned() is True
-    assert backend.is_provisioned() is True
+    assert solver.is_provisioned() is True
+    assert solver.is_provisioned() is True
