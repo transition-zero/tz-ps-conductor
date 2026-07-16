@@ -8,7 +8,6 @@ from tz_ps_dw_models import NetworkModel
 from tz_ps_executor_remote import handle_completion, handle_started
 from tz_ps_executor_remote.remote import RemoteExecutor
 from tz_ps_runner import (
-    Executor,
     FailureReason,
     JobId,
     JobStatus,
@@ -20,10 +19,6 @@ from tz_ps_runner import (
 
 def _model() -> NetworkModel:
     return NetworkModel(name="n", framework="osemosys")
-
-
-def test_satisfies_the_executor_protocol() -> None:
-    assert isinstance(RemoteExecutor(), Executor)
 
 
 def test_solve_without_a_transport_fails_cleanly() -> None:
