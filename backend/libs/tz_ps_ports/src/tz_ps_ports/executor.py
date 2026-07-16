@@ -3,7 +3,7 @@
 The async seam: an in-process executor runs the solve on a thread; later a
 Celery / pub-sub / remote executor runs it on a worker or delegates it. ``solve``
 is fire-and-forget — it schedules the work and returns; the outcome is recorded
-out-of-band.
+later by an event or callback triggered by another process (typically).
 """
 
 from __future__ import annotations

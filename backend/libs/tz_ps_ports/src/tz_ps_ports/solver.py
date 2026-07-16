@@ -1,10 +1,4 @@
-"""The Solver contract — pure, synchronous per-framework compute.
-
-A solver turns a network into results; it knows nothing about jobs, threads, or
-completion (that is the ``Executor``'s / runner's job). It declares the
-``framework`` it handles so the registry can register it on discovery, and raises
-``SolveFailure(reason)`` for a domain failure.
-"""
+"""The Solver contract — pure, synchronous per-framework compute."""
 
 from __future__ import annotations
 
@@ -23,5 +17,9 @@ class Solver(Protocol):
         ...
 
     def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
-        """Compute and return results; raise ``SolveFailure(reason)`` for a domain failure."""
+        """Compute and return results.
+
+        Raise ``SolveFailure(reason, detail)`` for a domain failure. ``detail`` is
+        optional except for ``FailureReason.UNKNOWN``, which requires one.
+        """
         ...
