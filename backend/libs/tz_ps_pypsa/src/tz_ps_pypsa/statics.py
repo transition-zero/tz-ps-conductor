@@ -11,7 +11,7 @@ from tz_ps_pypsa.models import create_component
 def _get_name(pypsa_object: Any, label: str, attribute: str = "name") -> str:
     """Helper method to safely get a name from an object."""
     name = getattr(pypsa_object, attribute, None)
-    if name is None or type(name) is not str:
+    if name is None or not isinstance(name, str):
         raise TypeError(f"The {label} must have a '{attribute}' property returning a string.")
     return name
 
@@ -19,7 +19,7 @@ def _get_name(pypsa_object: Any, label: str, attribute: str = "name") -> str:
 def _get_dataframe(pypsa_object: Any, attribute: str, label: str) -> pd.DataFrame:
     """Helper method to safely get a dataframe from an object."""
     df_result = getattr(pypsa_object, attribute, None)
-    if df_result is None or type(df_result) is not pd.DataFrame:
+    if df_result is None or not isinstance(df_result, pd.DataFrame):
         raise TypeError(f"The {label} must have a '{attribute}' property returning a DataFrame.")
     return df_result
 

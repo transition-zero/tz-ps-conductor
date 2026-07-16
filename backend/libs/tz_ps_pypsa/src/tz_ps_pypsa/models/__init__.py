@@ -53,7 +53,7 @@ _COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)
 
 
 def create_component(metadata: dict[str, Any]) -> ComponentModel:
-    """Factory method to make a typed PyPSA Component,"""
+    """Factory method to make a typed PyPSA Component."""
     return _COMPONENT_ADAPTER.validate_python(metadata)
 
 
