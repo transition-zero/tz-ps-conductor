@@ -18,7 +18,7 @@ from tz_ps_dw_models.network import NetworkModel
 def _component(
     name: str, component_type: str = "bus", **metadata: str | float | bool
 ) -> ComponentModel:
-    return ComponentModel(name=name, component_type=component_type, metadata=dict(metadata))
+    return ComponentModel(name=name, component_type=component_type, **metadata)
 
 
 def _key(name: str, component_type: str = "bus") -> ComponentKey:
@@ -26,14 +26,9 @@ def _key(name: str, component_type: str = "bus") -> ComponentKey:
 
 
 def _factory(data: dict[str, Any]) -> ComponentModel:
-    # `model_dump()` nests metadata under "metadata"; extra top-level keys are
-    # also folded in so the factory handles both construction paths uniformly.
-    nested = data.get("metadata", {})
     extra = {k: v for k, v in data.items() if k not in ("name", "component_type", "metadata")}
     return ComponentModel(
-        name=data["name"],
-        component_type=data.get("component_type", "bus"),
-        metadata={**nested, **extra},
+        name=data["name"], component_type=data.get("component_type", "bus"), **extra
     )
 
 
@@ -82,6 +77,14 @@ class TestConstruction:
     def test_framework_field_required(self) -> None:
         with pytest.raises(ValidationError):
             NetworkModel(name="n")  # type: ignore[call-arg]
+
+    def test_empty_framework_rejected(self, framework: Framework) -> None:
+        with pytest.raises(ValidationError, match="non-empty"):
+            NetworkModel(name="n", framework="")
+
+    def test_whitespace_framework_rejected(self, framework: Framework) -> None:
+        with pytest.raises(ValidationError, match="non-empty"):
+            NetworkModel(name="n", framework="   ")
 
 
 # ---------------------------------------------------------------------------
@@ -266,6 +269,12 @@ class TestEquality:
         other: object = "n"
         assert n != other
 
+    def test_not_equal_different_component_count(self, framework: Framework) -> None:
+        a = _network()
+        b = _network()
+        a.set_components([_component("bus_1")])
+        assert a != b
+
     def test_not_equal_different_framework(self) -> None:
         """framework is part of a network's identity: two networks that agree on
         name and components but disagree on framework must not compare equal."""
@@ -307,7 +316,10 @@ class TestModelValidator:
         n = NetworkModel.model_validate(payload)
         c = n.get(_key("bus_1", "bus"))
         assert c is not None
-        assert c.metadata.get("v_nom") == 110.0
+
+        metadata = c.model_extra
+        assert metadata is not None
+        assert metadata.get("v_nom") == 110.0
 
     def test_duplicate_components_in_dict_rejected(self, framework: Framework) -> None:
         payload = {
@@ -333,6 +345,29 @@ class TestModelValidator:
         wrap validator."""
         with pytest.raises(ValidationError):
             NetworkModel.model_validate(123)
+
+    def test_components_not_list_or_tuple_raises(self, framework: Framework) -> None:
+        payload = {"name": "n", "framework": "test_fw", "components": "not-a-list"}
+        with pytest.raises((TypeError, ValidationError)):
+            NetworkModel.model_validate(payload)
+
+    def test_invalid_component_entry_type_raises(self, framework: Framework) -> None:
+        payload = {"name": "n", "framework": "test_fw", "components": [42]}
+        with pytest.raises((TypeError, ValidationError)):
+            NetworkModel.model_validate(payload)
+
+    def test_factory_returning_non_component_model_raises(self) -> None:
+        def bad_factory(data: dict[str, Any]) -> Any:
+            return "not-a-component-model"
+
+        Framework.register("bad_fw", bad_factory)
+        payload = {
+            "name": "n",
+            "framework": "bad_fw",
+            "components": [{"name": "bus_1", "component_type": "bus"}],
+        }
+        with pytest.raises((TypeError, ValidationError)):
+            NetworkModel.model_validate(payload)
 
 
 # ---------------------------------------------------------------------------

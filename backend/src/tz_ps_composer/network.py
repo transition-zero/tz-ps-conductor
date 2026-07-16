@@ -16,7 +16,6 @@ from __future__ import annotations
 from typing import Any
 
 from tz_ps_dw_models import ComponentKey, ComponentModel, Framework, NetworkModel
-from tz_ps_dw_models.component import MetadataValue
 
 
 class Network:
@@ -44,9 +43,7 @@ class Network:
 
     def model_dump(self) -> dict[str, Any]:
         """Dump this Network model into a dictionary."""
-        raw_dict = self._model.model_dump()
-        raw_dict["components"] = [c.model_dump(exclude_none=True) for c in self._model.components]
-        return raw_dict
+        return self._model.model_dump()
 
     @property
     def name(self) -> str:
@@ -87,15 +84,13 @@ class Network:
             )
         else:
             non_none_attributes = {k: v for k, v in attributes.items() if v is not None}
-            meta: dict[str, MetadataValue] = {
-                k: v for k, v in attributes.items() if isinstance(v, MetadataValue)
-            }
+            meta = {k: v for k, v in attributes.items() if ComponentModel.is_metadata_value(v)}
 
             if len(non_none_attributes) != len(meta):
                 list_keys = ", ".join(k for k in non_none_attributes if k not in meta)
                 raise ValueError("Invalid component attributes: " + list_keys)
 
-            component = ComponentModel(component_type=component_type, name=name, metadata=meta)
+            component = ComponentModel(component_type=component_type, name=name, **meta)
         return component
 
     @property

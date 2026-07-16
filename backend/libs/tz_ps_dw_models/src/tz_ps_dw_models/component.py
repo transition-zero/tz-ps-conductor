@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from typing import Any, NamedTuple, TypeAlias
 
-from pydantic import Field
+from pydantic import ConfigDict, model_validator
 
 from tz_ps_dw_models.types import NamedModel
 
@@ -26,19 +26,30 @@ class ComponentModel(NamedModel):
     """Base class for component models.
 
     Holds metadata about a component within a Network.
-
-    Derived classes can implement validation rules as needed.
+    Derived classes can implement validation rules as needed and restrict extra fields as needed.
     """
 
-    component_type: str
+    model_config = ConfigDict(extra="allow", validate_assignment=True)
 
-    metadata: dict[str, MetadataValue] = Field(default_factory=dict)
+    component_type: str
 
     @property
     def component_key(self) -> ComponentKey:
         """The identity a Network enforces uniqueness on. One definition so the
         incremental-add guard and the bulk-load validator can never disagree."""
         return ComponentKey(name=self.name, component_type=self.component_type)
+
+    @property
+    def metadata(self) -> dict[str, MetadataValue]:
+        model_fields = {
+            f: getattr(self, f)
+            for f in self.model_fields_set
+            if f not in ("name", "component_type")
+        }
+        dict_or_none = self.model_extra
+        meta = {} if dict_or_none is None else dict_or_none
+        unfiltered = {**model_fields, **meta}
+        return {k: v for k, v in unfiltered.items() if v is not None}
 
     def to_wire(self) -> dict[str, Any]:
         """Sparse wire body: explicitly set fields plus the identity fields.
@@ -54,6 +65,24 @@ class ComponentModel(NamedModel):
         data["name"] = self.name
         data["component_type"] = self.component_type
         return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def _validate_metadata(cls, value: Any) -> Any:
+        if isinstance(value, dict):
+            for k, v in value.items():
+                if k in ["name", "component_type"]:
+                    continue
+                if v is not None and not cls.is_metadata_value(v):
+                    raise ValueError(
+                        f"Value for {k} is not of a currently supported metadata type ({type(v)})."
+                    )
+        return value
+
+    @classmethod
+    def is_metadata_value(cls, value: Any) -> bool:
+        """Check if a value is valid for this model."""
+        return isinstance(value, (bool, int, float, str))
 
 
 ComponentFactory: TypeAlias = Callable[[dict[str, Any]], ComponentModel]

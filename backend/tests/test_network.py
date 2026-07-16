@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
+from tz_ps_dw_models import ComponentModel
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
@@ -181,3 +182,107 @@ class TestRoundTrip:
 
         assert isinstance(restored.get("buses", "zone_1"), Bus)
         assert isinstance(restored.get("generators", "gen_2"), Generator)
+        assert restored.get("generators", "gen_2") == n.get("generators", "gen_2")
+
+
+class TestEquality:
+    def test_equal_networks_match(self) -> None:
+        assert _example_1() == _example_1()
+
+    def test_not_equal_to_non_network(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        assert n != "not a network"
+        assert n != 42
+
+    def test_name_getter(self) -> None:
+        n = Network(name="my-network", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        assert n.name == "my-network"
+
+
+class TestFramework:
+    def test_framework_is_registered_true(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        assert n.framework_is_registered() is True
+
+    def test_framework_is_registered_false(self) -> None:
+        n = Network(name="n", framework="unknown")
+        assert n.framework_is_registered() is False
+
+    def test_get_framework_raises_for_unregistered(self) -> None:
+        n = Network(name="n", framework="unknown")
+        with pytest.raises(KeyError, match="not registered"):
+            n._get_framework()
+
+
+class TestUnregisteredFramework:
+    def test_add_creates_component_model(self) -> None:
+        n = Network(name="n", framework="unknown")
+        c = n.add("buses", "zone_1")
+        assert isinstance(c, ComponentModel)
+        assert c.name == "zone_1"
+        assert c.component_type == "buses"
+
+    def test_add_with_valid_metadata_attributes(self) -> None:
+        n = Network(name="n", framework="unknown")
+        c = n.add("buses", "zone_1", v_nom=110.0)
+        assert c.metadata["v_nom"] == 110.0
+
+    def test_add_rejects_invalid_attribute_type(self) -> None:
+        n = Network(name="n", framework="unknown")
+        with pytest.raises(ValueError, match="Invalid component attributes"):
+            n.add("buses", "zone_1", tags=["a", "b"])
+
+
+class TestAddOrReplace:
+    def test_add_or_replace_new_component_returns_none(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        result = n.add_or_replace("buses", "zone_1")
+        assert result is None
+        assert n.get("buses", "zone_1") is not None
+
+    def test_add_or_replace_existing_returns_old_component(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        first = n.add("buses", "zone_1")
+        old = n.add_or_replace("buses", "zone_1")
+        assert old is first
+
+    def test_add_or_replace_component_new_returns_none(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        bus = Bus(name="zone_1")
+        assert n.add_or_replace_component(bus) is None
+        assert n.get("buses", "zone_1") is bus
+
+    def test_add_or_replace_component_existing_returns_old(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        first = n.add("buses", "zone_1")
+        old = n.add_or_replace_component(Bus(name="zone_1"))
+        assert old is first
+
+
+class TestRemoveIfPresent:
+    def test_remove_if_present_returns_none_when_absent(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        assert n.remove_if_present("buses", "ghost") is None
+
+    def test_remove_component_if_present_detaches_and_returns(self) -> None:
+        n = _example_1()
+        bus = n.get("buses", "zone_1")
+        assert bus is not None
+        assert n.remove_component_if_present(bus) is bus
+        assert n.get("buses", "zone_1") is None
+
+    def test_remove_component_if_present_returns_none_when_absent(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        assert n.remove_component_if_present(Bus(name="ghost")) is None
+
+
+class TestSolve:
+    def test_solve_raises_for_unregistered_framework(self) -> None:
+        n = Network(name="n", framework="unknown")
+        with pytest.raises(ValueError, match="not registered"):
+            n.solve()
+
+    def test_solve_raises_not_implemented_for_registered_framework(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(NotImplementedError):
+            n.solve()

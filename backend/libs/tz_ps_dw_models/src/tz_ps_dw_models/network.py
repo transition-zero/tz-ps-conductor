@@ -7,6 +7,7 @@ from pydantic import (
     Field,
     PrivateAttr,
     computed_field,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -109,6 +110,10 @@ class NetworkModel(NamedModel):
             raise ValueError(error_prefix + duplicates_str)
 
         self._components = new_components
+
+    @field_serializer("components")
+    def _serialize_components(self, data: tuple[ComponentModel, ...]) -> list[dict[str, Any]]:
+        return [c.model_dump(exclude_none=True) for c in data]
 
     def get(self, key: ComponentKey) -> ComponentModel | None:
         """Gets a component by its component key."""

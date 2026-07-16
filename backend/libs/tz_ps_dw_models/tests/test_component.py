@@ -75,6 +75,23 @@ def test_leading_whitespace_name_rejected() -> None:
         ComponentModel(name=" bus_1", component_type="Bus")
 
 
+def test_create_a_custom_model() -> None:
+    c = ComponentModel(name="custom_model", component_type="SuperComponent")
+    assert c.name == "custom_model"
+    assert c.component_type == "SuperComponent"
+
+
+def test_create_a_custom_model_and_meta() -> None:
+    c = ComponentModel(  # type: ignore[call-arg]
+        name="custom_model", component_type="SuperComponent", p_test=12.34, t_align="left"
+    )
+    as_dict = c.model_dump()
+    assert as_dict["name"] == "custom_model"
+    assert as_dict["component_type"] == "SuperComponent"
+    assert as_dict["p_test"] == 12.34
+    assert as_dict["t_align"] == "left"
+
+
 def test_trailing_whitespace_name_rejected() -> None:
     with pytest.raises(ValidationError, match="leading/trailing whitespace"):
         ComponentModel(name="bus_1 ", component_type="Bus")
@@ -144,48 +161,70 @@ def test_to_wire_returns_dict() -> None:
 
 def test_metadata_defaults_to_empty_dict() -> None:
     c = ComponentModel(name="bus_1", component_type="Bus")
-    assert c.metadata == {}
+    assert c.model_extra == {}
 
 
 def test_metadata_accepts_str_values() -> None:
-    c = ComponentModel(name="bus_1", component_type="Bus", metadata={"carrier": "AC"})
+    c = ComponentModel(name="bus_1", component_type="Bus", carrier="AC")  # type: ignore[call-arg]
     assert c.metadata["carrier"] == "AC"
 
 
 def test_metadata_accepts_float_values() -> None:
-    c = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 110.0})
+    c = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
     assert c.metadata["v_nom"] == 110.0
 
 
 def test_metadata_accepts_bool_values() -> None:
-    c = ComponentModel(name="bus_1", component_type="Bus", metadata={"active": True})
+    c = ComponentModel(name="bus_1", component_type="Bus", active=True)  # type: ignore[call-arg]
     assert c.metadata["active"] is True
 
 
 def test_metadata_preserves_bool_not_coerced_to_float() -> None:
-    c = ComponentModel(name="bus_1", component_type="Bus", metadata={"active": True})
+    c = ComponentModel(name="bus_1", component_type="Bus", active=True)  # type: ignore[call-arg]
     assert isinstance(c.metadata["active"], bool)
 
 
 def test_metadata_rejects_invalid_value_type() -> None:
     with pytest.raises(ValidationError):
-        ComponentModel(name="bus_1", component_type="Bus", metadata={"tags": ["a", "b"]})  # type: ignore[dict-item]
+        ComponentModel(name="bus_1", component_type="Bus", tags=["a", "b"])  # type: ignore[call-arg]
+
+
+def test_metadata_accepts_int_values() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", build_year=2020)  # type: ignore[call-arg]
+    assert c.metadata["build_year"] == 2020
+    assert isinstance(c.metadata["build_year"], int)
 
 
 def test_metadata_accepts_mixed_value_types() -> None:
     meta: dict[str, MetadataValue] = {"label": "zone_1", "v_nom": 110.0, "active": True}
-    c = ComponentModel(name="bus_1", component_type="Bus", metadata=meta)
-    assert c.metadata == meta
+    c = ComponentModel(name="bus_1", component_type="Bus", **meta)
+    for key, value in meta.items():
+        assert c.metadata[key] == value
 
 
-def test_to_wire_includes_metadata_when_set() -> None:
-    c = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 110.0})
-    assert c.to_wire()["metadata"] == {"v_nom": 110.0}
+def test_metadata_is_a_dict() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
+    assert isinstance(c.metadata, dict)
 
 
-def test_to_wire_excludes_metadata_when_not_set() -> None:
+def test_metadata_excludes_name() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
+    assert "name" not in c.metadata
+
+
+def test_metadata_excludes_component_type() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
+    assert "component_type" not in c.metadata
+
+
+def test_metadata_excludes_none_values() -> None:
     c = ComponentModel(name="bus_1", component_type="Bus")
-    assert "metadata" not in c.to_wire()
+    assert all(v is not None for v in c.metadata.values())
+
+
+def test_to_wire_includes_custom_when_set() -> None:
+    c = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
+    assert c.to_wire()["v_nom"] == 110.0
 
 
 # ---------------------------------------------------------------------------
@@ -194,14 +233,14 @@ def test_to_wire_excludes_metadata_when_not_set() -> None:
 
 
 def test_equal_when_name_type_and_metadata_match() -> None:
-    a = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 110.0})
-    b = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 110.0})
+    a = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
+    b = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
     assert a == b
 
 
 def test_not_equal_when_metadata_differs() -> None:
-    a = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 110.0})
-    b = ComponentModel(name="bus_1", component_type="Bus", metadata={"v_nom": 220.0})
+    a = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
+    b = ComponentModel(name="bus_1", component_type="Bus", v_nom=220.0)  # type: ignore[call-arg]
     assert a != b
 
 
@@ -209,6 +248,15 @@ def test_not_equal_when_name_differs() -> None:
     a = ComponentModel(name="bus_1", component_type="Bus")
     b = ComponentModel(name="bus_2", component_type="Bus")
     assert a != b
+
+
+def test_metadata_validator_handles_non_dict_input() -> None:
+    """Validate a model instance — Pydantic passes the instance (not a dict) to
+    the before-validator; it must pass through untouched."""
+    c = ComponentModel(name="bus_1", component_type="Bus")
+    copy = ComponentModel.model_validate(c)
+    assert copy.name == "bus_1"
+    assert copy.component_type == "Bus"
 
 
 def test_not_equal_when_component_type_differs() -> None:

@@ -11,13 +11,15 @@ from __future__ import annotations
 import importlib.util
 import sys
 from collections.abc import Callable
+from math import inf
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
-from tz_ps_pypsa.models import Bus, Component, Generator, Transformer
+from tz_ps_dw_models.component import ComponentKey
+from tz_ps_pypsa.models import Bus, Component, Generator, Line, Transformer
 
 Row = Callable[..., dict[str, str]]
 
@@ -149,3 +151,80 @@ class TestGeneratedModels:
     def test_required_without_default_is_enforced(self) -> None:
         with pytest.raises(ValidationError, match="bus1"):
             Transformer(name="t1", bus0="a")  # type: ignore[call-arg]
+
+    def test_metadata_is_populated(self) -> None:
+        b = Bus(name="b", v_mag_pu_max="Infinity", v_mag_pu_min=-inf, v_nom=123)
+        b_metadata = b.metadata
+        assert b_metadata["v_mag_pu_max"] == "Infinity"
+        assert b_metadata["v_mag_pu_min"] == -inf
+        assert b_metadata["v_nom"] == 123
+        assert "name" not in b_metadata
+        assert "component_type" not in b_metadata
+
+
+class TestDerivedTypeMetadata:
+    def test_bus_metadata_contains_set_fields(self) -> None:
+        b = Bus(name="b", v_nom=110.0, carrier="AC")
+        assert b.metadata["v_nom"] == 110.0
+        assert b.metadata["carrier"] == "AC"
+
+    def test_bus_metadata_excludes_unset_fields(self) -> None:
+        b = Bus(name="b", v_nom=110.0)
+        assert "carrier" not in b.metadata
+
+    def test_bus_metadata_excludes_name(self) -> None:
+        b = Bus(name="b", v_nom=110.0)
+        assert "name" not in b.metadata
+
+    def test_bus_metadata_excludes_component_type_when_using_default(self) -> None:
+        b = Bus(name="b", v_nom=110.0)
+        assert "component_type" not in b.metadata
+
+    def test_bus_component_key(self) -> None:
+        b = Bus(name="zone_1")
+        assert b.component_key == ComponentKey(name="zone_1", component_type="buses")
+
+    def test_generator_metadata_contains_float_and_str_fields(self) -> None:
+        g = Generator(name="gen_1", bus="zone_1", p_nom=2000.0, marginal_cost=10.0)
+        assert g.metadata["p_nom"] == 2000.0
+        assert g.metadata["marginal_cost"] == 10.0
+        assert g.metadata["bus"] == "zone_1"
+
+    def test_generator_metadata_contains_bool_fields(self) -> None:
+        g = Generator(name="gen_1", bus="zone_1", active=False, committable=True)
+        assert g.metadata["active"] is False
+        assert g.metadata["committable"] is True
+        assert isinstance(g.metadata["active"], bool)
+
+    def test_generator_metadata_excludes_unset_fields(self) -> None:
+        g = Generator(name="gen_1", bus="zone_1", p_nom=500.0)
+        assert "marginal_cost" not in g.metadata
+        assert "carrier" not in g.metadata
+
+    def test_generator_metadata_excludes_name(self) -> None:
+        g = Generator(name="gen_1", bus="zone_1")
+        assert "name" not in g.metadata
+
+    def test_generator_metadata_excludes_component_type_when_using_default(self) -> None:
+        g = Generator(name="gen_1", bus="zone_1")
+        assert "component_type" not in g.metadata
+
+    def test_generator_component_key(self) -> None:
+        g = Generator(name="gen_1", bus="zone_1")
+        assert g.component_key == ComponentKey(name="gen_1", component_type="generators")
+
+    def test_line_component_key(self) -> None:
+        line = Line(name="line_1", bus0="zone_1", bus1="zone_2")
+        assert line.component_key == ComponentKey(name="line_1", component_type="lines")
+
+    def test_metadata_consistent_with_to_wire(self) -> None:
+        b = Bus(name="b", v_nom=110.0, carrier="AC")
+        wire = b.to_wire()
+        for key, value in b.metadata.items():
+            assert wire[key] == value
+
+    def test_generator_metadata_consistent_with_to_wire(self) -> None:
+        g = Generator(name="gen_1", bus="zone_1", p_nom=2000.0, marginal_cost=10.0)
+        wire = g.to_wire()
+        for key, value in g.metadata.items():
+            assert wire[key] == value
