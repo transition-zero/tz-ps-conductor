@@ -14,17 +14,25 @@ from collections.abc import Callable, Mapping
 from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import Executor, FailureReason, JobId, Outcome, runner
 
-# Puts a job on the wire: (job_id, network, framework, params); returns without a result.
-Dispatch = Callable[[JobId, NetworkModel, str, Mapping[str, object]], None]
+# Puts a job on the wire: (job_id, network, params); returns without a result. The
+# transport reads the framework off the model.
+Dispatch = Callable[[JobId, NetworkModel, Mapping[str, object]], None]
+
+# Where a locally-decided outcome is reported; defaults to the ambient runner, but an
+# executor owned by another Runner must report to that Runner, which holds the job.
+OnOutcome = Callable[[JobId, Outcome], None]
 
 
 class RemoteExecutor(Executor):
-    def __init__(self, dispatch: Dispatch | None = None) -> None:
+    def __init__(
+        self, dispatch: Dispatch | None = None, *, on_outcome: OnOutcome | None = None
+    ) -> None:
         self._dispatch = dispatch
+        self._on_outcome = on_outcome or runner.update_job_status
 
     def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
         if self._dispatch is None:
-            runner.update_job_status(
+            self._on_outcome(
                 job_id,
                 Outcome.failure(
                     FailureReason.TRANSPORT_NOT_CONFIGURED,
@@ -33,4 +41,4 @@ class RemoteExecutor(Executor):
             )
             return
         # Fire and forget; the job stays SUBMITTED until an inbound event reports back.
-        self._dispatch(job_id, model, model.framework, params)
+        self._dispatch(job_id, model, params)

@@ -86,7 +86,7 @@ mypy_path = [
 
 # Architectural boundaries between the workspace packages, enforced by
 # import-linter (`uv run lint-imports`, run as a pre-commit hook via `make lint`).
-# All four packages install into one shared venv, so nothing at the Python level
+# All packages install into one shared venv, so nothing at the Python level
 # stops them importing each other — these contracts are the only enforcement.
 [tool.importlinter]
 root_packages = [
@@ -141,8 +141,8 @@ forbidden_modules = [
 ]
 
 # The runner owns the ports; it must not import the adapters that implement them
-# (the solver and executor packages) nor the composer. Solvers and composer depend on the
-# runner, never the reverse.
+# (the solver and executor packages) nor the composer. Executors and composer depend
+# on the runner, never the reverse; solvers depend on tz_ps_ports only.
 [[tool.importlinter.contracts]]
 name = "tz_ps_runner must not import solvers or composer"
 type = "forbidden"
