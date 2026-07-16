@@ -45,14 +45,14 @@ def _check_non_default(meta: Any, field: str, default: Any) -> bool:
     if not hasattr(meta, field):
         return False
 
-    meta_value = getattr(meta, field)
+    meta_value = _to_python_scalar(getattr(meta, field))
+    default_value = _to_python_scalar(default)
 
-    if isinstance(default, float) and math.isnan(default):
-        meta_is_nan = isinstance(meta_value, float) and math.isnan(meta_value)
-        return not meta_is_nan
+    # Treat NaN/NA defaults as "equal" when the actual value is also NaN/NA.
+    if pd.isna(default_value):
+        return not pd.isna(meta_value)
 
-    return bool(meta_value != default)
-
+    return bool(meta_value != default_value)
 
 class PyPSAMethods:
     FRAMEWORK_NAME = FRAMEWORK_NAME
