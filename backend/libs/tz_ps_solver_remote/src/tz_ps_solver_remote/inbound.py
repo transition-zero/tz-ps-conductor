@@ -1,11 +1,8 @@
 """The inbound side of the remote seam.
 
-When the remote service reports progress, its webhook / queue consumer
-deserializes the event into ``(job_id, …)`` and calls one of these handlers. They
-are thin adapters over the runner's ambient status handlers — the *same* handlers
-the in-process solver uses — so the status-update logic is never duplicated per
-transport. This module is where a real deployment would mount its HTTP route or
-subscription; the functions take primitives so they compose with any transport.
+Thin adapters a webhook / queue consumer calls when the remote service reports
+back; they delegate to the runner's ambient status handlers, so the logic is not
+duplicated per transport.
 """
 
 from __future__ import annotations

@@ -1,18 +1,13 @@
-"""The in-process PyPSA solver.
+"""The in-process PyPSA solver — an outbound ``Solver`` adapter that solves locally.
 
-An outbound ``Solver`` adapter that solves a PyPSA network locally, off
-the caller's thread. When the pypsa runtime is present it would convert the
-domain ``NetworkModel`` into a ``pypsa.Network``, optimise it, and report the
-outcome; v1 lands the seam (non-blocking submit, provisioning, clean failure) but
-not the conversion itself, which needs pypsa as a runtime dependency and a
-dedicated converter (tracked separately).
-
-``submit`` fires the solve via ``spawn`` and returns immediately, so a slow PyPSA
-run does not block the caller. The background work marks the job RUNNING, solves,
-and reports the outcome through the ambient ``update_job_status`` handler — the
-same handler an inbound event adapter would call for a remote solve. Being a
-daemon thread, an in-flight solve is abandoned if the process exits; that is the
+``submit`` fires the solve off the caller's thread and returns; the background
+work marks the job RUNNING and reports the outcome via ``update_job_status``.
+Being a daemon thread, an in-flight solve is abandoned if the process exits — the
 accepted trade-off for a dependency-free, in-process solver.
+
+v1 lands the seam (non-blocking submit, provisioning, clean failure) but not the
+convert-to-``pypsa.Network`` + optimise itself, which needs pypsa as a runtime
+dependency and a dedicated converter (tracked separately).
 """
 
 from __future__ import annotations
@@ -31,8 +26,8 @@ from tz_ps_runner import (
     update_job_status,
 )
 
-# How the solver runs the solve off the caller's thread. Injectable so tests can
-# run it inline or defer it; the default fires a background daemon thread.
+# How the solve runs off the caller's thread; injectable for tests, defaults to a
+# daemon thread.
 Spawn = Callable[[Callable[[], None]], None]
 
 
@@ -71,8 +66,7 @@ class LocalPyPSASolver(Solver):
         self._spawn(lambda: self._run(job_id, model, params))
 
     def _run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-        # Runs on the spawned thread. A raise here would vanish, so every failure
-        # is turned into a recorded outcome.
+        # Runs on the spawned thread; a raise here would vanish, so record every failure.
         try:
             mark_running(job_id)
             outcome = _run_pypsa(model, params)
@@ -84,11 +78,10 @@ class LocalPyPSASolver(Solver):
 
 
 def _run_pypsa(model: NetworkModel, params: Mapping[str, object]) -> Outcome:
-    """Convert the network to pypsa, optimise, and return the outcome.
+    """Convert the network to pypsa, optimise, return the outcome — not implemented yet.
 
-    Not implemented yet: needs pypsa as a runtime dependency and a
-    ``NetworkModel`` -> ``pypsa.Network`` converter + result extraction. Raising
-    keeps the gap honest rather than silently returning a fake solution.
+    Needs pypsa as a runtime dependency and a ``NetworkModel`` -> ``pypsa.Network``
+    converter; raising keeps the gap honest rather than faking a solution.
     """
     raise NotImplementedError(
         "NetworkModel -> pypsa.Network conversion and optimize is not implemented yet"

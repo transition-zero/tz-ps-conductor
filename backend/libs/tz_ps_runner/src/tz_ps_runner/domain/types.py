@@ -1,11 +1,4 @@
-"""Value types for the solve seam.
-
-A solve is fire-and-forget. ``solve()`` returns a job id immediately; the result
-arrives later and is addressed by that id. ``Outcome`` is the completion payload
-delivered to the ``JobStore`` — it records the disposition and, on success, a
-``ResultRef`` locator (never the payload; the bytes live behind the
-``ResultStore``).
-"""
+"""Value types for the solve seam."""
 
 from __future__ import annotations
 
@@ -13,8 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import NewType
 
-# Opaque correlation id linking a submission to its later completion. It is just
-# a string at the boundary so it can cross a queue / HTTP hop unchanged.
+# Opaque correlation id linking a submission to its later completion.
 JobId = NewType("JobId", str)
 
 
@@ -28,13 +20,7 @@ class JobStatus(Enum):
 
 
 class FailureReason(Enum):
-    """Why a job failed — a closed vocabulary rather than free text.
-
-    Callers pick the category that fits; anything that does not is ``UNKNOWN``,
-    which must be accompanied by a custom ``detail`` message on the ``Outcome``.
-    Keep these framework-agnostic (a real solve failure like INFEASIBLE is not a
-    crash).
-    """
+    """Why a job failed — a closed vocabulary; ``UNKNOWN`` requires a custom detail."""
 
     INFEASIBLE = "infeasible"
     TIMED_OUT = "timed_out"
@@ -48,10 +34,10 @@ class FailureReason(Enum):
 
 @dataclass(frozen=True)
 class ResultRef:
-    """An opaque locator for a solve's results.
+    """An opaque locator for a solve's results; callers never parse it.
 
-    Callers pass it around by identity and never parse it. v1 keys an in-memory
-    ResultStore; later the same ref could address a blob/parquet object.
+    v1 keys an in-memory ResultStore; later the same ref could address a
+    blob/parquet object.
     """
 
     key: str
@@ -59,11 +45,7 @@ class ResultRef:
 
 @dataclass(frozen=True)
 class Outcome:
-    """The terminal disposition of a job.
-
-    Constructed via :meth:`success` or :meth:`failure` rather than directly, so
-    the success/reference and failure/reason invariants always hold.
-    """
+    """The terminal disposition of a job; build via :meth:`success` / :meth:`failure`."""
 
     is_success: bool
     result_ref: ResultRef | None = None
@@ -76,12 +58,7 @@ class Outcome:
 
     @classmethod
     def failure(cls, reason: FailureReason, detail: str | None = None) -> Outcome:
-        """A failed outcome with a categorised reason.
-
-        ``detail`` is an optional human-readable message for any reason, and is
-        *required* when the reason is ``UNKNOWN`` (there is no category to lean
-        on, so a custom message must say what happened).
-        """
+        """A failed outcome; ``detail`` is optional except for ``UNKNOWN``, which requires it."""
         if reason is FailureReason.UNKNOWN and not detail:
             raise ValueError("FailureReason.UNKNOWN requires a custom detail message")
         return cls(is_success=False, failure_reason=reason, detail=detail)

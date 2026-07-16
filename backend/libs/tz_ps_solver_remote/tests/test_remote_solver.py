@@ -1,9 +1,4 @@
-"""The remote solver: fire-and-forget dispatch + inbound completion.
-
-Discovery registers it as the default solver (any framework without a specific
-one). submit fires the job at the transport and returns without a result; the
-outcome arrives later when the remote service calls the inbound handler.
-"""
+"""The remote solver: fire-and-forget dispatch + inbound completion."""
 
 from __future__ import annotations
 

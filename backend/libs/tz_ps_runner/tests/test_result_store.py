@@ -1,8 +1,4 @@
-"""Phase 1: the ResultStore seam — the bytes behind a ResultRef.
-
-put(results) -> ref; get(ref) -> results. v1 is in-memory; later this becomes a
-blob/object-store adapter with the same two methods.
-"""
+"""The ResultStore seam — the bytes behind a ResultRef."""
 
 from __future__ import annotations
 

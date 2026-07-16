@@ -1,11 +1,4 @@
-"""Phase 2 (revised): the Solver port.
-
-submit() is fire-and-forget and carries nothing about completion: it takes a job
-id, the network, and params, and returns. The solver reports its result by
-calling the ambient ``update_job_status`` handler itself (in-process) — the same
-handler an inbound event adapter would call from another process. is_provisioned()
-is a side-effect-free readiness probe.
-"""
+"""The Solver port: fire-and-forget submit; is_provisioned readiness probe."""
 
 from __future__ import annotations
 

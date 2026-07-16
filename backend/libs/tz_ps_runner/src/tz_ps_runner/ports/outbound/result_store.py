@@ -1,12 +1,7 @@
-"""The ResultStore outbound (driven) port.
+"""The ResultStore outbound (driven) port: the bytes behind a ``ResultRef``.
 
-The bytes behind a ``ResultRef``: ``put`` the results and get a ref, ``get`` the
-results back from a ref. The producer of results (the local solver, or a remote
-worker) stashes them here and mints a ref; the ref then rides inside the
-``Outcome`` while the payload stays put.
-
-Adapters implementing this port: ``adapters.outbound.in_memory_result_store``
-(v1), an object-store (GCS/S3/parquet) adapter later.
+Adapters: ``adapters.outbound.in_memory_result_store`` (v1), an object-store
+(GCS/S3/parquet) adapter later.
 """
 
 from __future__ import annotations

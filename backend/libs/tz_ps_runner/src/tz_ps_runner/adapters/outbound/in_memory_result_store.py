@@ -1,8 +1,6 @@
-"""In-memory ResultStore adapter (v1).
+"""In-memory ResultStore adapter (v1); results live only for the process lifetime.
 
-Process-local; results live only for the process lifetime. Lock-guarded because
-the solve thread puts while the caller's thread may get. An object-store adapter
-replaces this behind the same ``ResultStore`` port.
+An object-store adapter replaces this behind the same ``ResultStore`` port.
 """
 
 from __future__ import annotations

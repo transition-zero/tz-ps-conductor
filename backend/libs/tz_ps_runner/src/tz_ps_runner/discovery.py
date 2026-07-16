@@ -1,14 +1,8 @@
 """Entry-point discovery of solvers.
 
-A solver lives in its own installable package and advertises itself with an
-entry point in the ``tz_ps_runner.solvers`` group whose value is a zero-arg
-registration hook — a function that calls ``register_solver`` /
-``register_default_solver``. Installing the package is therefore all it takes to
-enable its solver; a deployment that fires everything at the cloud simply does
-not install the local solver packages.
-
-``discover_solvers`` loads and runs every such hook, once. The composition root
-calls it before resolving a solver (``Network.solve`` does).
+A solver package advertises a zero-arg registration hook in the
+``tz_ps_runner.solvers`` entry-point group, so installing it is all it takes to
+enable it. ``discover_solvers`` runs every hook once, before resolving.
 """
 
 from __future__ import annotations

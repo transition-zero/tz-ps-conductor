@@ -1,10 +1,4 @@
-"""Entry-point discovery: installed solver packages self-register.
-
-Each solver package advertises an entry point in the ``tz_ps_runner.solvers``
-group whose value is a zero-arg registration hook. discover_solvers() loads and
-calls each once (idempotent). This is how a deployment enables a solver by
-merely installing its package — no wiring in the app.
-"""
+"""Entry-point discovery: installed solver packages self-register."""
 
 from __future__ import annotations
 

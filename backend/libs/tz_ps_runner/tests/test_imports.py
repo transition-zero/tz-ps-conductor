@@ -1,10 +1,4 @@
-"""Phase 0: the runner package exists and sits correctly in the layering.
-
-These are the executable spec for the package scaffold. The real solve seams
-(job/result stores, Solver port, complete_job, solver registry) land in
-later phases; here we only prove the package imports and that dw_models does not
-depend on it (models are just models).
-"""
+"""The runner package imports, and dw_models does not depend on it."""
 
 from __future__ import annotations
 

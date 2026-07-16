@@ -1,9 +1,4 @@
-"""Phase 1: JobHandle — what solve() hands back.
-
-The caller only ever holds a job id (inside the handle). status/outcome are read
-through the JobStore; result() resolves the ResultRef through the ResultStore.
-The same handle works whether the job finished inline (v1) or hours later.
-"""
+"""JobHandle — read status/outcome/result back by job id."""
 
 from __future__ import annotations
 

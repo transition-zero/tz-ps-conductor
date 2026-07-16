@@ -1,8 +1,4 @@
-"""Errors raised across the solve seam.
-
-Kept together so the failure vocabulary is discoverable in one place, separate
-from the ports that document them and the adapters that raise them.
-"""
+"""Errors raised across the solve seam."""
 
 from __future__ import annotations
 

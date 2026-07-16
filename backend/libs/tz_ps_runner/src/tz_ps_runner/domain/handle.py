@@ -1,8 +1,7 @@
-"""JobHandle — the caller's view of a submitted solve.
+"""JobHandle — the caller's view of a submitted solve, read back by job id.
 
-Holds a job id plus the stores needed to read back. status/outcome come from the
-JobStore; result() resolves the ResultRef through the ResultStore. The same
-handle behaves identically whether the job finished inline (v1) or hours later.
+The same handle behaves identically whether the job finished inline (v1) or
+hours later.
 """
 
 from __future__ import annotations
@@ -28,10 +27,7 @@ class JobHandle:
         return self._job().outcome
 
     def result(self) -> object:
-        """The solved results, resolved through the ResultStore.
-
-        Raises ValueError unless the job has succeeded.
-        """
+        """The solved results; raises ValueError unless the job has succeeded."""
         outcome = self.outcome()
         if outcome is None or not outcome.is_success or outcome.result_ref is None:
             raise ValueError(f"job {self.job_id!r} has no results (status {self.status().value})")

@@ -1,21 +1,13 @@
-"""The ambient composition for the solve seam (the composition root).
+"""The ambient composition root: one job store, one result store, shared by all.
 
-One job store and one result store, owned here and shared by everyone: solve()
-creates jobs in them, the in-process solver completes against them, and (later)
-inbound event adapters update them. Making them ambient — rather than passing a
-store through ``submit`` — is what lets a fire-and-forget submit stay decoupled
-from an out-of-band completion that may arrive from another process hours later.
+They are ambient (not passed through ``submit``) so a fire-and-forget submit
+stays decoupled from an out-of-band completion arriving later. ``update_job_status``
+is the single completion handler — the in-process solver and any inbound event
+adapter both call it, so the logic lives in one place.
 
-``update_job_status`` is the single completion handler. The in-process local
-solver calls it directly; an inbound event adapter (webhook / queue / bridge)
-deserializes its event into ``(job_id, outcome)`` and calls the *same* handler.
-The status-update logic therefore lives in exactly one place, never duplicated
-per transport.
-
-Defaults are in-memory. ``configure`` swaps them — a DB-backed store in a hosted
-service, or a fresh pair per test. The accessors are late-bound (they read the
-current module globals), so a ``configure`` after import is picked up by solvers
-that were registered at import time.
+Defaults are in-memory; ``configure`` swaps them (a DB-backed store, or a fresh
+pair per test). Accessors are late-bound so a ``configure`` after import is
+picked up by already-registered solvers.
 """
 
 from __future__ import annotations
@@ -54,29 +46,15 @@ def result_store() -> ResultStore:
 
 
 def mark_running(job_id: JobId) -> None:
-    """Advance a job to RUNNING against the ambient job store.
-
-    The in-progress counterpart to ``update_job_status``: a solver calls it
-    when it actually starts work (which, once submit is non-blocking, is after
-    submit has already returned). Raises ``UnknownJobError`` for an unknown id.
-    """
+    """Advance a job to RUNNING; a solver calls it when work actually starts."""
     _job_store.mark_running(job_id)
 
 
 def update_job_status(job_id: JobId, outcome: Outcome) -> None:
-    """Record a job's outcome against the ambient job store.
-
-    The single completion handler. Called directly by the in-process solver and
-    by inbound event adapters alike. Idempotent (first terminal outcome wins);
-    raises ``UnknownJobError`` for an unknown id.
-    """
+    """The single completion handler; idempotent, raises ``UnknownJobError`` if absent."""
     complete_job(_job_store, job_id, outcome)
 
 
 def complete_job(store: JobStore, job_id: JobId, outcome: Outcome) -> None:
-    """Record a job's outcome against a *specific* store.
-
-    The store-explicit form behind ``update_job_status`` (which binds the ambient
-    store). Idempotent on redelivery; raises ``UnknownJobError`` for an unknown id.
-    """
+    """The store-explicit form behind ``update_job_status``; idempotent on redelivery."""
     store.record_outcome(job_id, outcome)

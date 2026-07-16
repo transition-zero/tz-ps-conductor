@@ -1,15 +1,8 @@
-"""The PyPSA framework package: models + registry, and nothing heavier.
+"""The PyPSA framework package: typed component models + framework registration.
 
-This is a *pure* framework package. It defines the typed PyPSA component models
-and registers the PyPSA framework with dw_models, so any service can build and
-validate PyPSA-shaped networks by installing it alone — no runner dependency, no
-solver, and no ``pypsa`` runtime.
-
-Solving is a separate, optional concern: a solver (e.g. the in-process
-``tz_ps_pypsa_local``, or a framework-agnostic remote solver) is its own
-installable package that implements the runner's ``Solver`` port. A
-deployment that fires solves at a cloud service need not install any local PyPSA
-code at all.
+Pure — no runner dependency, no solver, no ``pypsa`` runtime — so any service can
+build and validate PyPSA networks by installing it alone. Solving is a separate,
+optional concern handled by a solver plugin (e.g. ``tz_ps_solver_pypsa``).
 """
 
 from pydantic import TypeAdapter

@@ -1,10 +1,7 @@
-"""In-memory JobStore adapter (v1).
+"""In-memory JobStore adapter (v1); state lives only for the process lifetime.
 
-Process-local; state lives only for the process lifetime. Guarded by a lock: the
-local solver solves on a background thread and completes from there while the
-caller's thread reads status through a handle, so ``record_outcome``'s
-read-check-write must be atomic. A DB-backed adapter replaces this behind the
-same ``JobStore`` port.
+Lock-guarded because the solve thread completes while the caller's thread reads.
+A DB-backed adapter replaces this behind the same ``JobStore`` port.
 """
 
 from __future__ import annotations

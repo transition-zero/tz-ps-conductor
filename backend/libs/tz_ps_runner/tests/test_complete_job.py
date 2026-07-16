@@ -1,9 +1,4 @@
-"""Phase 2: complete_job — the single inbound push target.
-
-Every transport (inline v1, later a queue/webhook/worker) converges here to
-report a job done. It crosses the boundary as (job_id, outcome) primitives and
-is idempotent, because completions get delivered more than once.
-"""
+"""complete_job: the single inbound completion target; idempotent on redelivery."""
 
 from __future__ import annotations
 

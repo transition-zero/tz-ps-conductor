@@ -1,16 +1,4 @@
-"""Phase 6: the zero-DI solve path, end to end.
-
-No injection: importing tz_ps_pypsa registers the real LocalPyPSASolver, and
-solve() resolves it by framework, runs it, and lets the result be read back
-through the handle by id. This proves the whole seam wires up with no work from
-the caller.
-
-The PyPSA runtime is not a dependency in this project (convert+optimize is a
-tracked follow-up), so the honest end state here is a terminal *failed* job with
-a clear "not provisioned" reason — which is exactly what the seam should surface.
-When the runtime and converter land, only the solver's outcome changes; this
-wiring does not.
-"""
+"""The zero-DI solve path end to end: discovery resolves the real solver, read back by id."""
 
 from __future__ import annotations
 

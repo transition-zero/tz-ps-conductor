@@ -1,12 +1,4 @@
-"""Phase 4 (revised): Network.solve() wired to the runner seam.
-
-solve() is fire-and-forget: it resolves the solver for the network's framework
-(or takes an injected one), creates a job in the ambient store, submits, and
-returns a JobHandle. The solver reports completion out-of-band through the
-ambient update_job_status handler — nothing about completion is threaded through
-solve(). The result is read back through the handle by id. These tests drive the
-wiring with injected fakes; the real PyPSA path is exercised in test_solve_e2e.py.
-"""
+"""Network.solve() wired to the runner seam, driven with injected fakes."""
 
 from __future__ import annotations
 

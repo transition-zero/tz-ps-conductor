@@ -1,26 +1,14 @@
-"""The execution layer: coordinate and schedule model solves.
+"""The execution layer: fire-and-forget model solving.
 
-A solve is fire-and-forget: ``Network.solve()`` submits work and returns a
-``JobHandle`` carrying a job id. The result arrives later through a separate
-inbound path — the ambient ``update_job_status`` handler — and is read back by id,
-never as a return value. This keeps the seam identical whether the executor is
-the in-process local solver (v1) or, later, a queue / cloud / external solver.
+``Network.solve()`` returns a ``JobHandle`` immediately; the result is delivered
+later via the ambient ``update_job_status`` handler and read back by job id. In
+v1 the solver runs in-process; later it may be a queue / cloud / external solver
+behind the same seam.
 
-Layout mirrors hexagonal roles so the tree tells the story:
-
-* ``domain/``          — value types (``types``), the ``JobHandle`` (``handle``),
-                         and the failure vocabulary (``errors``).
-* ``ports/outbound/``  — the driven ports (contracts) the runner needs from the
-                         world: ``Solver``, ``JobStore``, ``ResultStore``.
-* ``adapters/outbound/`` — v1 implementations of those ports (the in-memory
-                         stores). The PyPSA ``Solver`` adapter lives in
-                         its own package, ``tz_ps_pypsa``.
-* ``service``          — the composition root: the ambient stores and the single
-                         status handlers (``update_job_status`` / ``mark_running``).
-* ``registry``         — resolve a solver by framework name.
-
-Everything worth using is re-exported here, so callers import from
-``tz_ps_runner`` and never need the internal paths.
+Laid out by hexagonal role: ``domain`` (types, handle, errors),
+``ports/outbound`` (``Solver`` / ``JobStore`` / ``ResultStore``),
+``adapters/outbound`` (in-memory stores), ``service`` (composition root + status
+handlers), ``registry`` + ``discovery``. All public names are re-exported here.
 """
 
 from __future__ import annotations

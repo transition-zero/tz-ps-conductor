@@ -1,10 +1,4 @@
-"""Phase 3: the solver registry, keyed by framework name.
-
-This is the lookup seam. dw_models stays pure (models are just models), so the
-solver is not bolted onto Framework; the runner holds a registry keyed by the
-same tidied framework name, so get_solver(network.framework) resolves the
-solver an adapter registered for that framework.
-"""
+"""The solver registry, keyed by framework name."""
 
 from __future__ import annotations
 

@@ -1,10 +1,4 @@
-"""Phase 1: the value vocabulary of the solve seam.
-
-Outcome is by-reference: on success it carries a ResultRef locator, never the
-result payload itself (the bytes live behind the ResultStore). This is what lets
-the store impl swap from in-memory to blob/parquet later without the seam
-changing.
-"""
+"""The value vocabulary of the solve seam."""
 
 from __future__ import annotations
 

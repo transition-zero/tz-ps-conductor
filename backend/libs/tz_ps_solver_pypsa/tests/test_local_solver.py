@@ -1,11 +1,4 @@
-"""The in-process PyPSA solver and its plugin registration.
-
-Discovery finds this package's entry point and registers the solver for the
-"pypsa" framework. is_provisioned() truthfully reflects whether the pypsa runtime
-is installed. submit() is non-blocking: it fires the solve onto a background
-thread and returns before it finishes, reporting the outcome through the ambient
-update_job_status handler. The convert+optimize itself is the tracked gap.
-"""
+"""The in-process PyPSA solver: registration, provisioning, non-blocking submit."""
 
 from __future__ import annotations
 

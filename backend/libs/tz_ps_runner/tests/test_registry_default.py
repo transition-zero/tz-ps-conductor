@@ -1,10 +1,4 @@
-"""The registry resolves a solver by framework, falling back to a default.
-
-A framework-agnostic solver (e.g. the remote/event solver) registers as the
-default; per-framework local solvers register for their framework specifically.
-A framework with a specific solver uses it; anything else falls to the default;
-with neither, resolution raises.
-"""
+"""The registry resolves a solver by framework, falling back to a default."""
 
 from __future__ import annotations
 

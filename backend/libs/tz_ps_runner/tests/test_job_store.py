@@ -1,8 +1,4 @@
-"""Phase 1: the JobStore seam — status + which outcome, keyed by job id.
-
-This is the domain's record of a run, deliberately separate from any transport's
-own bookkeeping. v1 is in-memory; later it becomes a DB-backed adapter.
-"""
+"""The JobStore seam — status + outcome, keyed by job id."""
 
 from __future__ import annotations
 
