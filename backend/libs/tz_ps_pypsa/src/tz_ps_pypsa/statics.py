@@ -29,8 +29,6 @@ def _read_component_defaults(components: Any) -> dict[str, Any]:
 
 
 class PyPSAMethods:
-    """Global name used for PyPSA in TZ PS Composer"""
-
     FRAMEWORK_NAME = "PyPSA"
 
     @classmethod
@@ -47,6 +45,8 @@ class PyPSAMethods:
 
         for components in network_components:
             component_type = _get_name(components, "PyPSA.Components")
+
+            ## Black list reading these types.
             if component_type in ("LineType", "TransformerType"):
                 continue
 

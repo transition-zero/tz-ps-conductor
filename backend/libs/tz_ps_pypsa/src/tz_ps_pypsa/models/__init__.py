@@ -6,9 +6,12 @@
 
 """Generated component models and their discriminated union."""
 
-from typing import Annotated, TypeAlias
+from __future__ import annotations
 
-from pydantic import Field
+from typing import Annotated, Any, TypeAlias
+
+from pydantic import Field, TypeAdapter
+from tz_ps_dw_models import ComponentModel
 
 from tz_ps_pypsa.models.bus import Bus
 from tz_ps_pypsa.models.carrier import Carrier
@@ -45,6 +48,14 @@ Component: TypeAlias = Annotated[
     Field(discriminator="component_type"),
 ]
 """Any component write model, discriminated on `component_type`."""
+
+_COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)
+
+
+def create_component(metadata: dict[str, Any]) -> ComponentModel:
+    """Factory method to make a typed PyPSA Component,"""
+    return _COMPONENT_ADAPTER.validate_python(dict)
+
 
 __all__ = [
     "Bus",
