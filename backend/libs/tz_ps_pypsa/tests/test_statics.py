@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any
+
+import pandas as pd
 import pypsa
-from tz_ps_dw_models import NetworkModel
+import pytest
+from tz_ps_dw_models import ComponentModel, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME, import_pypsa_network
 
 
@@ -124,3 +129,107 @@ class TestImportPypsaNetwork:
         assert len(lines) == 1
         assert lines[0].name == "line_1"
         assert lines[0].metadata == {"bus0": "zone_1", "bus1": "zone_2", "x": 0.01, "s_nom": 400}
+
+
+class TestImportPypsaNetworkUnsupportedComponentType:
+    """component_type values with no dedicated pydantic model (i.e. not in the
+    generated Component union, and not one of the blacklisted *_types tables)
+    should still be read in, falling back to the generic ComponentModel."""
+
+    def test_reads_unsupported_component_type_via_generic_fallback(self) -> None:
+        defaults = pd.DataFrame({"default": {"name": "", "foo": 0.0, "bar": "default-bar"}})
+        static = pd.DataFrame(
+            {
+                "foo": {"widget_1": 42.0, "widget_2": 0.0},
+                "bar": {"widget_1": "custom", "widget_2": "default-bar"},
+            }
+        )
+        component = SimpleNamespace(
+            empty=False, list_name="widgets", defaults=defaults, static=static
+        )
+        network = SimpleNamespace(name="n", components=[component])
+
+        result = import_pypsa_network(network)
+
+        widgets = result.of_type("widgets")
+        assert len(widgets) == 2
+
+        assert widgets[0].name == "widget_1"
+        assert type(widgets[0]) is ComponentModel
+        assert widgets[0].metadata == {"foo": 42.0, "bar": "custom"}
+
+        assert widgets[1].name == "widget_2"
+        assert type(widgets[1]) is ComponentModel
+        assert widgets[1].metadata == {}
+
+
+class TestImportPypsaNetworkRejectsNonPypsaObjects:
+    """import_pypsa_network duck-types its input; feeding it objects that don't
+    structurally look like a PyPSA Network should fail with a clear TypeError
+    rather than an obscure AttributeError."""
+
+    @pytest.mark.parametrize(
+        "candidate",
+        [
+            object(),
+            None,
+            {"name": "not-a-network"},
+            SimpleNamespace(name=123),
+            SimpleNamespace(name=None),
+        ],
+        ids=["bare-object", "none", "dict", "non-string-name", "none-name"],
+    )
+    def test_rejects_object_without_a_valid_name(self, candidate: Any) -> None:
+        with pytest.raises(TypeError, match="must have a 'name' property"):
+            import_pypsa_network(candidate)
+
+    def test_rejects_object_missing_components(self) -> None:
+        network = SimpleNamespace(name="n")
+        with pytest.raises(TypeError, match="must have a 'components' property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_missing_empty(self) -> None:
+        component = SimpleNamespace(list_name="buses")
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have an 'empty' boolean property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_with_non_bool_empty(self) -> None:
+        component = SimpleNamespace(empty=0, list_name="buses")
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have an 'empty' boolean property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_missing_list_name(self) -> None:
+        component = SimpleNamespace(empty=False)
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have a 'list_name' property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_missing_defaults(self) -> None:
+        component = SimpleNamespace(empty=False, list_name="buses")
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have a 'defaults' property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_with_non_dataframe_defaults(self) -> None:
+        component = SimpleNamespace(empty=False, list_name="buses", defaults={"default": {}})
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have a 'defaults' property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_missing_static(self) -> None:
+        defaults_df = pd.DataFrame({"default": []}, index=pd.Index([], name="name"))
+        component = SimpleNamespace(empty=False, list_name="buses", defaults=defaults_df)
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have a 'static' property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_with_non_dataframe_static(self) -> None:
+        defaults_df = pd.DataFrame({"default": []}, index=pd.Index([], name="name"))
+        component = SimpleNamespace(
+            empty=False, list_name="buses", defaults=defaults_df, static={"not": "a dataframe"}
+        )
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have a 'static' property"):
+            import_pypsa_network(network)
