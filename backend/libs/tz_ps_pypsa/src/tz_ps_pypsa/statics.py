@@ -1,29 +1,32 @@
 from typing import Any
 
 import pandas as pd
-from tz_ps_dw_models import ComponentModel, NetworkModel
+from tz_ps_dw_models import NetworkModel
+
+from tz_ps_pypsa.models import create_component
 
 
-def _get_name(object: Any, label: str) -> str:
-    """Helper method to safely get a name from an object"""
-    name = getattr(object, "name", None)
+def _get_name(pypsa_object: Any, label: str) -> str:
+    """Helper method to safely get a name from an object."""
+    name = getattr(pypsa_object, "name", None)
     if name is None or type(name) is not str:
         raise TypeError(f"The {label} must have a 'name' property returning a string.")
     return name
 
 
-def _read_component_defaults(components: Any) -> dict[str, Any]:
-    """Helper method to safely read the default values from a components table"""
-    defaults_df = getattr(components, "defaults", None)
-    if defaults_df is None or type(defaults_df) is not pd.DataFrame:
-        raise TypeError(
-            "The PyPSA.Components must have a 'defaults' property returning a DataFrame."
-        )
+def _get_dataframe(pypsa_object: Any, attribute: str, label: str) -> pd.DataFrame:
+    """Helper method to safely get a dataframe from an object."""
+    df_result = getattr(pypsa_object, attribute, None)
+    if df_result is None or type(df_result) is not pd.DataFrame:
+        raise TypeError(f"The {label} must have a '{attribute}' property returning a DataFrame.")
+    return df_result
 
+
+def _read_component_defaults(components: Any, component_type: str) -> dict[str, Any]:
+    """Helper method to safely read the default values from a components table"""
+    defaults_df = _get_dataframe(components, "defaults", component_type)
     defaults = {
-        t[0]: t[1]
-        for t in components.defaults[["default"]].itertuples(index=True)
-        if t[0] != "name"
+        t[0]: t[1] for t in defaults_df[["default"]].itertuples(index=True) if t[0] != "name"
     }
     return defaults
 
@@ -39,11 +42,18 @@ class PyPSAMethods:
             framework=PyPSAMethods.FRAMEWORK_NAME,
         )
 
-        network_components = getattr(pypsa_network, "network_components", None)
+        network_components = getattr(pypsa_network, "components", None)
         if network_components is None:
             raise TypeError("The PyPSANetwork must have a 'components' property.")
 
         for components in network_components:
+            ## Check if empty
+            is_empty = getattr(components, "empty", None)
+            if is_empty is None or not isinstance(is_empty, bool):
+                raise TypeError("The PyPSA.Components must have an 'empty' boolean property.")
+            if is_empty:
+                continue
+
             component_type = _get_name(components, "PyPSA.Components")
 
             ## Black list reading these types.
@@ -51,10 +61,11 @@ class PyPSAMethods:
                 continue
 
             ## Build Defaults
-            defaults = _read_component_defaults(components)
+            defaults = _read_component_defaults(components, component_type)
 
             ## Iterate over the components and add to NetworkModel
-            for component in components.static.itertuples(index=True):
+            statics = _get_dataframe(components, "static", component_type)
+            for component in statics.itertuples(index=True):
                 component_name = component[0]
                 metadata = {
                     k: getattr(component, k)
@@ -62,9 +73,10 @@ class PyPSAMethods:
                     if getattr(component, k, d) != d
                 }
 
-                new_component = ComponentModel(
-                    name=component_name, component_type=component_type, **metadata
-                )
+                ## Build and validate a component
+                metadata["name"] = component_name
+                metadata["component_type"] = component_type
+                new_component = create_component(metadata)
 
                 base_model.add_or_replace(new_component)
 

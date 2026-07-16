@@ -212,7 +212,7 @@ def _init_module(stems: dict[str, str], header: str) -> str:
         "",
         "def create_component(metadata: dict[str, Any]) -> ComponentModel:",
         '    """Factory method to make a typed PyPSA Component,"""',
-        "    return _COMPONENT_ADAPTER.validate_python(dict)",
+        "    return _COMPONENT_ADAPTER.validate_python(metadata)",
         "",
         "__all__ = [",
         *[f'    "{stem}",' for stem in sorted(stems)],
