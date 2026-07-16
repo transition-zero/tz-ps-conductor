@@ -12,6 +12,7 @@ from tz_ps_runner import (
     JobId,
     JobStatus,
     Outcome,
+    Runner,
     runner,
 )
 
@@ -32,13 +33,29 @@ def test_solve_without_a_transport_fails_cleanly() -> None:
     assert job.outcome.failure_reason is FailureReason.TRANSPORT_NOT_CONFIGURED
 
 
+def test_an_owned_runner_is_reported_to_rather_than_the_ambient_one() -> None:
+    # The job lives in the owning Runner's store, so that is where the outcome must
+    # land; reporting to the ambient runner raises UnknownJobError, which Runner.solve
+    # would relabel DISPATCH_ERROR and lose the real reason.
+    owned = Runner()
+    owned.executor = RemoteExecutor(on_outcome=owned.update_job_status)
+
+    handle = owned.solve(_model(), {})
+
+    job = owned.jobs.get(handle.job_id)
+    assert job is not None
+    assert job.status is JobStatus.FAILED
+    assert job.outcome is not None
+    assert job.outcome.failure_reason is FailureReason.TRANSPORT_NOT_CONFIGURED
+    # The ambient runner never heard of this job.
+    assert runner.jobs.get(handle.job_id) is None
+
+
 def test_solve_dispatches_and_returns_without_a_result() -> None:
     dispatched: list[tuple[JobId, str]] = []
 
-    def dispatch(
-        job_id: JobId, model: NetworkModel, framework: str, params: Mapping[str, object]
-    ) -> None:
-        dispatched.append((job_id, framework))
+    def dispatch(job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+        dispatched.append((job_id, model.framework))
 
     job_id = runner.jobs.create()
     RemoteExecutor(dispatch=dispatch).solve(job_id, _model(), {})

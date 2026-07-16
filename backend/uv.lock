@@ -2133,14 +2133,12 @@ name = "tz-ps-executor-remote"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_executor_remote" }
 dependencies = [
-    { name = "pydantic" },
     { name = "tz-ps-dw-models" },
     { name = "tz-ps-runner" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
 ]
@@ -2195,7 +2193,6 @@ name = "tz-ps-solver-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_solver_pypsa" }
 dependencies = [
-    { name = "pydantic" },
     { name = "tz-ps-dw-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
@@ -2203,7 +2200,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },

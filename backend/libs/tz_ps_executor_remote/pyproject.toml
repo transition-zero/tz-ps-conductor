@@ -2,11 +2,13 @@
 name = "tz-ps-executor-remote"
 version = "0.1.0"
 requires-python = ">=3.11,<3.14"
-# Framework-agnostic: depends on the runner port only, no framework runtime. This
-# is the package a cloud/event deployment installs to run solves elsewhere. It is
-# selected via configure(executor=RemoteExecutor(...)), not entry-point discovery
-# (there is one executor per deployment).
-dependencies = ["pydantic>=2.7", "tz-ps-dw-models", "tz-ps-runner"]
+# Framework-agnostic: no framework runtime. This is the package a cloud/event
+# deployment installs to run solves elsewhere. Unlike a solver it cannot be a
+# ports-only plugin: it reports outcomes, so it needs Outcome/ResultRef, which live
+# in tz-ps-runner. It is selected by assigning the executor
+# (runner.executor = RemoteExecutor(...)), not entry-point discovery — there is one
+# executor per deployment.
+dependencies = ["tz-ps-dw-models", "tz-ps-runner"]
 
 [build-system]
 requires = ["hatchling"]
