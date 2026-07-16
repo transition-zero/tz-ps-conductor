@@ -1,3 +1,4 @@
+import math
 from typing import Any
 
 import pandas as pd
@@ -30,6 +31,19 @@ def _read_component_defaults(components: Any, component_type: str) -> dict[str, 
         t[0]: t[1] for t in defaults_df[["default"]].itertuples(index=True) if t[0] != "name"
     }
     return defaults
+
+
+def _check_non_default(meta: Any, field: str, default: Any) -> bool:
+    if not hasattr(meta, field):
+        return False
+
+    meta_value = getattr(meta, field)
+
+    if isinstance(default, float) and math.isnan(default):
+        meta_is_nan = isinstance(meta_value, float) and math.isnan(meta_value)
+        return not meta_is_nan
+
+    return bool(meta_value != default)
 
 
 class PyPSAMethods:
@@ -71,7 +85,7 @@ class PyPSAMethods:
                 metadata = {
                     k: getattr(component, k)
                     for k, d in defaults.items()
-                    if getattr(component, k, d) != d
+                    if _check_non_default(component, k, d)
                 }
 
                 ## Build and validate a component
