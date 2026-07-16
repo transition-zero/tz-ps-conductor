@@ -1,10 +1,4 @@
-"""The plug-in contracts for the solve seam.
-
-The ports adapters implement (``Solver``, ``Executor``) plus the vocabulary they
-use (``SolveFailure``, ``FailureReason``, ``JobId``). Depends only on the domain
-models, so a solver package can code against these and stay unaware of the runner.
-The runner re-exports everything here, so most callers import from ``tz_ps_runner``.
-"""
+"""The plug-in contracts for the solve seam."""
 
 from __future__ import annotations
 
