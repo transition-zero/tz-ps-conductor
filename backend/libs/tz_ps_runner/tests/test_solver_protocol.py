@@ -1,62 +1,35 @@
-"""The Solver port: fire-and-forget submit; is_provisioned readiness probe."""
+"""The Solver port: pure compute (solve returns results) + is_provisioned probe."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 
 from tz_ps_dw_models import NetworkModel
-from tz_ps_runner import (
-    JobId,
-    JobStatus,
-    Outcome,
-    Solver,
-    job_store,
-    result_store,
-    update_job_status,
-)
+from tz_ps_runner import Solver
 
 
-class FakeInlineSolver(Solver):
-    """A solver that 'solves' inline and reports success immediately."""
-
-    def __init__(self) -> None:
-        self.provisioned = True
+class FakeSolver(Solver):
+    framework = "pypsa"
 
     def is_provisioned(self) -> bool:
-        return self.provisioned
+        return True
 
-    def submit(
-        self,
-        job_id: JobId,
-        model: NetworkModel,
-        params: Mapping[str, object],
-    ) -> None:
-        # Produce + stash the artifact, then report completion through the one
-        # handler — never by writing the job store directly.
-        ref = result_store().put({"solved": model.name})
-        update_job_status(job_id, Outcome.success(ref))
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
+        return {"solved": model.name}
 
 
 def test_fake_solver_satisfies_the_protocol() -> None:
-    assert isinstance(FakeInlineSolver(), Solver)
+    assert isinstance(FakeSolver(), Solver)
 
 
-def test_submit_reports_completion_through_the_handler() -> None:
-    solver = FakeInlineSolver()
-    job_id = job_store().create()
+def test_solve_returns_results() -> None:
     model = NetworkModel(name="net", framework="pypsa")
 
-    solver.submit(job_id, model, {})
-
-    job = job_store().get(job_id)
-    assert job is not None
-    assert job.status is JobStatus.SUCCEEDED
-    assert job.outcome is not None
-    assert result_store().get(job.outcome.result_ref) == {"solved": "net"}  # type: ignore[arg-type]
+    assert FakeSolver().solve(model, {}) == {"solved": "net"}
 
 
 def test_is_provisioned_is_side_effect_free() -> None:
-    solver = FakeInlineSolver()
+    solver = FakeSolver()
 
     assert solver.is_provisioned() is True
     assert solver.is_provisioned() is True

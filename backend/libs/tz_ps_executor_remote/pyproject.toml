@@ -1,22 +1,19 @@
 [project]
-name = "tz-ps-solver-remote"
+name = "tz-ps-executor-remote"
 version = "0.1.0"
 requires-python = ">=3.11,<3.14"
 # Framework-agnostic: depends on the runner port only, no framework runtime. This
-# is the package a cloud/event deployment installs instead of any local solver.
+# is the package a cloud/event deployment installs to run solves elsewhere. It is
+# selected via configure(executor=RemoteExecutor(...)), not entry-point discovery
+# (there is one executor per deployment).
 dependencies = ["pydantic>=2.7", "tz-ps-dw-models", "tz-ps-runner"]
-
-# Registers itself as the *default* solver on discovery, so any framework
-# without a specific local solver is fired at the remote service.
-[project.entry-points."tz_ps_runner.solvers"]
-remote = "tz_ps_solver_remote:register"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/tz_ps_solver_remote"]
+packages = ["src/tz_ps_executor_remote"]
 
 [tool.uv.sources]
 tz-ps-dw-models = { workspace = true }

@@ -33,21 +33,17 @@ class InMemoryJobStore(JobStore):
 
     def mark_running(self, job_id: str) -> None:
         with self._lock:
-            job = self._require(job_id)
+            job = self._jobs.get(job_id)
+            if job is None:
+                raise UnknownJobError(job_id)
             self._jobs[job_id] = Job(job_id=job.job_id, status=JobStatus.RUNNING)
 
     def record_outcome(self, job_id: str, outcome: Outcome) -> None:
         with self._lock:
-            job = self._require(job_id)
-            if job.status in _TERMINAL:
-                # Redelivered completion; the first terminal outcome stands.
+            job = self._jobs.get(job_id)
+            if job is None:
+                raise UnknownJobError(job_id)
+            has_already_recorded_final = job.status in _TERMINAL
+            if has_already_recorded_final:
                 return
             self._jobs[job_id] = Job(job_id=job.job_id, status=outcome.status, outcome=outcome)
-
-    def _require(self, job_id: str) -> Job:
-        # Callers hold self._lock; the lock is non-reentrant so this must not
-        # re-acquire it.
-        job = self._jobs.get(job_id)
-        if job is None:
-            raise UnknownJobError(job_id)
-        return job

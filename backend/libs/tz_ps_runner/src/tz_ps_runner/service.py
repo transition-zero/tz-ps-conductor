@@ -15,24 +15,32 @@ from __future__ import annotations
 from tz_ps_runner.adapters.outbound.in_memory_job_store import InMemoryJobStore
 from tz_ps_runner.adapters.outbound.in_memory_result_store import InMemoryResultStore
 from tz_ps_runner.domain.types import JobId, Outcome
+from tz_ps_runner.ports.outbound.executor import Executor
 from tz_ps_runner.ports.outbound.job_store import JobStore
 from tz_ps_runner.ports.outbound.result_store import ResultStore
 
 _job_store: JobStore = InMemoryJobStore()
 _result_store: ResultStore = InMemoryResultStore()
+# One executor per deployment, selected via ``configure`` (unlike solvers, which
+# are many and discovered). Lazily defaulted to InProcessExecutor to avoid an
+# import cycle (the executor imports run_solve, which imports this module).
+_executor: Executor | None = None
 
 
 def configure(
     *,
     job_store: JobStore | None = None,
     result_store: ResultStore | None = None,
+    executor: Executor | None = None,
 ) -> None:
-    """Replace the ambient stores. Pass only the ones you want to change."""
-    global _job_store, _result_store
+    """Replace the ambient stores / executor. Pass only what you want to change."""
+    global _job_store, _result_store, _executor
     if job_store is not None:
         _job_store = job_store
     if result_store is not None:
         _result_store = result_store
+    if executor is not None:
+        _executor = executor
 
 
 def job_store() -> JobStore:
@@ -43,6 +51,16 @@ def job_store() -> JobStore:
 def result_store() -> ResultStore:
     """The ambient result store — where solvers stash artifacts and mint refs."""
     return _result_store
+
+
+def executor() -> Executor:
+    """The ambient executor (defaults to the in-process one)."""
+    global _executor
+    if _executor is None:
+        from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
+
+        _executor = InProcessExecutor()
+    return _executor
 
 
 def mark_running(job_id: JobId) -> None:

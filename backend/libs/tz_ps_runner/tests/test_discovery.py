@@ -1,4 +1,4 @@
-"""Entry-point discovery: installed solver packages self-register."""
+"""Discovery: entry-point solver classes are instantiated and registered."""
 
 from __future__ import annotations
 
@@ -7,63 +7,46 @@ from collections.abc import Mapping
 
 import pytest
 from tz_ps_dw_models import NetworkModel
-from tz_ps_runner import (
-    JobId,
-    Solver,
-    discover_solvers,
-    get_solver,
-    register_solver,
-    reset_registry,
-)
+from tz_ps_runner import SolverRegistry
 
 
-class _StubSolver(Solver):
+class _FauxSolver:
+    framework = "faux"
+
     def is_provisioned(self) -> bool:
         return True
 
-    def submit(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
         return None
 
 
-@pytest.fixture(autouse=True)
-def clean() -> None:
-    reset_registry()
-
-
-def _fake_entry_point() -> importlib.metadata.EntryPoint:
-    # A hook that registers a stub solver for framework "faux".
-    def register() -> None:
-        register_solver("faux", _StubSolver())
-
-    ep = importlib.metadata.EntryPoint(
-        name="faux", value="unused:register", group="tz_ps_runner.solvers"
-    )
-    # EntryPoint.load reads value; patch it to return our hook directly instead.
-    object.__setattr__(ep, "load", lambda: register)
+def _entry_point(load: object) -> importlib.metadata.EntryPoint:
+    ep = importlib.metadata.EntryPoint(name="faux", value="x:y", group="tz_ps_runner.solvers")
+    object.__setattr__(ep, "load", load)
     return ep
 
 
-def test_discover_calls_each_registration_hook(monkeypatch: pytest.MonkeyPatch) -> None:
-    ep = _fake_entry_point()
+def test_discover_registers_each_entry_point_class(monkeypatch: pytest.MonkeyPatch) -> None:
+    ep = _entry_point(lambda: _FauxSolver)
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda group: [ep])
+    registry = SolverRegistry()
 
-    discover_solvers()
+    registry.discover()
 
-    assert isinstance(get_solver("faux"), _StubSolver)
+    assert isinstance(registry.get("faux"), _FauxSolver)
 
 
 def test_discover_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = {"n": 0}
+    loads = {"n": 0}
 
-    def register() -> None:
-        calls["n"] += 1
-        register_solver("faux", _StubSolver())
+    def load() -> type:
+        loads["n"] += 1
+        return _FauxSolver
 
-    ep = importlib.metadata.EntryPoint(name="faux", value="x:y", group="tz_ps_runner.solvers")
-    object.__setattr__(ep, "load", lambda: register)
-    monkeypatch.setattr(importlib.metadata, "entry_points", lambda group: [ep])
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda group: [_entry_point(load)])
+    registry = SolverRegistry()
 
-    discover_solvers()
-    discover_solvers()
+    registry.discover()
+    registry.discover()
 
-    assert calls["n"] == 1
+    assert loads["n"] == 1

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
+import time
+from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_runner import FailureReason
+from tz_ps_runner import FailureReason, JobStatus
 
 from tz_ps_composer.network import Network
 
@@ -21,18 +23,26 @@ def _example_network() -> Network:
     return n
 
 
+def _wait_until(predicate: Callable[[], bool], timeout: float = 2.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.01)
+    raise AssertionError("condition not met within timeout")
+
+
 @pytest.mark.skipif(
     importlib.util.find_spec("pypsa") is not None,
     reason="pypsa runtime present: convert+optimize path is the tracked gap, not this seam",
 )
 def test_zero_di_solve_flows_through_to_a_terminal_outcome() -> None:
+    # No injection: the default in-process executor + discovered PyPSA solver.
     handle = _example_network().solve()
 
-    # The registry resolved the real solver and the job ran through to a
-    # terminal state, read back purely by id through the handle.
+    _wait_until(lambda: handle.status() is JobStatus.FAILED)  # runs on a real thread
     outcome = handle.outcome()
     assert outcome is not None
-    assert outcome.is_success is False
     assert outcome.failure_reason is FailureReason.SOLVER_NOT_PROVISIONED
 
     # Results are addressed by id: there are none for a failed job.

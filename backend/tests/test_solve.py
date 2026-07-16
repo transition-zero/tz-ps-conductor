@@ -1,4 +1,4 @@
-"""Network.solve() wired to the runner seam, driven with injected fakes."""
+"""Network.solve() wired to the runner seam."""
 
 from __future__ import annotations
 
@@ -9,91 +9,88 @@ import tz_ps_pypsa
 from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import (
     FailureReason,
+    InProcessExecutor,
     JobId,
     JobStatus,
-    Outcome,
-    Solver,
-    result_store,
-    update_job_status,
+    SolveFailure,
+    configure,
+    job_store,
+    solver_registry,
 )
 
 from tz_ps_composer.network import Network
 
 
-class FakeSolver(Solver):
-    """A solver whose behaviour the test dictates via ``mode``."""
+class _Solver:
+    framework = tz_ps_pypsa.FRAMEWORK_NAME
 
-    def __init__(self) -> None:
-        self.submitted: list[JobId] = []
-        self.mode = "succeed"  # "succeed" | "fail" | "raise"
+    def __init__(self, behaviour: str = "ok") -> None:
+        self._behaviour = behaviour
 
     def is_provisioned(self) -> bool:
         return True
 
-    def submit(
-        self,
-        job_id: JobId,
-        model: NetworkModel,
-        params: Mapping[str, object],
-    ) -> None:
-        # Record the id before anything can raise, so a dispatch-failure test can
-        # still find the job in the store.
-        self.submitted.append(job_id)
-        if self.mode == "raise":
-            raise RuntimeError("broker unavailable")
-        if self.mode == "fail":
-            update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
-            return
-        ref = result_store().put({"objective": 1.23, "network": model.name})
-        update_job_status(job_id, Outcome.success(ref))
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
+        if self._behaviour == "infeasible":
+            raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
+        return {"objective": 1.23, "network": model.name}
+
+
+class _RaisingExecutor:
+    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+        raise RuntimeError("broker unavailable")
 
 
 def _network() -> Network:
     return Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
 
 
+def _wire_inline_solver(behaviour: str = "ok") -> None:
+    # Register a fake solver and run it synchronously so the handle is terminal
+    # by the time solve() returns.
+    solver_registry.register(_Solver(behaviour))
+    configure(executor=InProcessExecutor(spawn=lambda work: work()))
+
+
 def test_solve_on_unregistered_framework_raises() -> None:
-    n = Network(name="n", framework="osemosys")
-
     with pytest.raises(ValueError, match="not registered"):
-        n.solve()
+        Network(name="n", framework="osemosys").solve()
 
 
-def test_solve_returns_a_handle_and_submits_the_job() -> None:
-    solver = FakeSolver()
+def test_solve_returns_a_handle_and_creates_the_job() -> None:
+    _wire_inline_solver()
 
-    handle = _network().solve(solver=solver)
+    handle = _network().solve()
 
-    assert solver.submitted == [handle.job_id]
-    assert handle.status() is JobStatus.SUCCEEDED
+    assert job_store().get(handle.job_id) is not None
 
 
 def test_successful_solve_reads_back_results_by_id() -> None:
-    handle = _network().solve(solver=FakeSolver())
+    _wire_inline_solver()
+
+    handle = _network().solve()
 
     assert handle.status() is JobStatus.SUCCEEDED
     assert handle.result() == {"objective": 1.23, "network": "n"}
 
 
 def test_job_failure_is_a_failed_handle_not_an_exception() -> None:
-    solver = FakeSolver()
-    solver.mode = "fail"
+    _wire_inline_solver("infeasible")
 
-    handle = _network().solve(solver=solver)
+    handle = _network().solve()
 
     assert handle.status() is JobStatus.FAILED
-    with pytest.raises(ValueError):
-        handle.result()
+    outcome = handle.outcome()
+    assert outcome is not None
+    assert outcome.failure_reason is FailureReason.INFEASIBLE
 
 
 def test_dispatch_failure_records_a_failed_job() -> None:
-    # A solver that cannot even accept the work (e.g. broker down) does not leave
-    # the job dangling as SUBMITTED: solve() records a DISPATCH_ERROR outcome and
-    # returns the handle rather than propagating the error.
-    solver = FakeSolver()
-    solver.mode = "raise"
+    # The executor cannot even accept the work; solve() records DISPATCH_ERROR
+    # and returns rather than propagating.
+    configure(executor=_RaisingExecutor())
 
-    handle = _network().solve(solver=solver)
+    handle = _network().solve()
 
     assert handle.status() is JobStatus.FAILED
     outcome = handle.outcome()
@@ -102,9 +99,10 @@ def test_dispatch_failure_records_a_failed_job() -> None:
 
 
 def test_solve_does_not_mutate_the_network() -> None:
+    _wire_inline_solver()
     n = _network()
     before = n.model_dump()
 
-    n.solve(solver=FakeSolver())
+    n.solve()
 
     assert n.model_dump() == before

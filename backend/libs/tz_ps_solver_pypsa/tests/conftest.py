@@ -7,7 +7,7 @@ from tz_ps_runner import (
     InMemoryJobStore,
     InMemoryResultStore,
     configure,
-    reset_registry,
+    solver_registry,
 )
 
 
@@ -15,4 +15,4 @@ from tz_ps_runner import (
 def reset_runner() -> None:
     """Fresh ambient stores and an empty solver registry per test."""
     configure(job_store=InMemoryJobStore(), result_store=InMemoryResultStore())
-    reset_registry()
+    solver_registry.reset()

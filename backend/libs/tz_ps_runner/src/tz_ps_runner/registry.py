@@ -1,57 +1,59 @@
-"""The solver registry — resolve a Solver by framework name.
+"""The solver registry — discovers and holds one Solver per framework.
 
-Solvers are contributed by installed plugin packages (see ``discovery``), keyed
-by the same tidied framework name Framework uses.
-
-Binding is by-installation only (no config layer): ``get_solver`` returns the
-framework-specific solver, else the default, else raises. So a local package
-binds its framework, and you cannot route a locally-installed framework to the
-remote solver without uninstalling. A per-framework config layer (framework ->
-solver name) is the additive growth path — the ports and these functions do not
-change.
+Solvers are plain classes that need not know about ``tz_ps_runner``; each declares
+a ``framework`` value. ``discover`` loads the classes advertised in the
+``tz_ps_runner.solvers`` entry-point group, instantiates them, and registers each
+under its framework — so installing a solver package is all it takes to enable
+it. Binding is by-installation only (no config layer); a per-framework config
+layer would be an additive growth path that leaves this class unchanged.
 """
 
 from __future__ import annotations
+
+import importlib.metadata
 
 from tz_ps_dw_models.framework import _tidy_framework_name
 
 from tz_ps_runner.domain.errors import UnknownSolverError
 from tz_ps_runner.ports.outbound.solver import Solver
 
-_solvers: dict[str, Solver] = {}
-_default_solver: Solver | None = None
+ENTRY_POINT_GROUP = "tz_ps_runner.solvers"
 
 
-def register_solver(framework_name: str, solver: Solver) -> Solver:
-    """Register a solver for a framework (first wins), keyed by tidied name."""
-    key = _tidy_framework_name(framework_name)
-    if key in _solvers:
-        return _solvers[key]
-    _solvers[key] = solver
-    return solver
+class SolverRegistry:
+    def __init__(self) -> None:
+        self._by_framework: dict[str, Solver] = {}
+        self._discovered = False
+
+    def register(self, solver: Solver) -> None:
+        """Register a solver under its declared framework (first registration wins)."""
+        framework = getattr(solver, "framework", None)
+        if not isinstance(framework, str) or not framework:
+            raise TypeError(f"{type(solver).__name__} must declare a non-empty 'framework'")
+        self._by_framework.setdefault(_tidy_framework_name(framework), solver)
+
+    def get(self, framework: str) -> Solver:
+        """The solver for a framework, discovering installed ones first."""
+        self.discover()
+        key = _tidy_framework_name(framework)
+        try:
+            return self._by_framework[key]
+        except KeyError:
+            raise UnknownSolverError(framework, list(self._by_framework)) from None
+
+    def discover(self) -> None:
+        """Load and register every solver advertised via entry points. Idempotent."""
+        if self._discovered:
+            return
+        self._discovered = True
+        for entry_point in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
+            self.register(entry_point.load()())
+
+    def reset(self) -> None:
+        """Drop all registered solvers and let discovery run again. For tests."""
+        self._by_framework.clear()
+        self._discovered = False
 
 
-def register_default_solver(solver: Solver) -> Solver:
-    """Register the catch-all solver for frameworks with no specific one (first wins)."""
-    global _default_solver
-    if _default_solver is None:
-        _default_solver = solver
-    return _default_solver
-
-
-def get_solver(framework_name: str) -> Solver:
-    """Resolve a framework's solver (specific, else default, else raise); no discovery."""
-    key = _tidy_framework_name(framework_name)
-    solver = _solvers.get(key)
-    if solver is not None:
-        return solver
-    if _default_solver is not None:
-        return _default_solver
-    raise UnknownSolverError(framework_name, list(_solvers))
-
-
-def _clear() -> None:
-    """Drop all registered solvers. For discovery reset and tests."""
-    global _default_solver
-    _solvers.clear()
-    _default_solver = None
+# The ambient registry the runner uses.
+solver_registry = SolverRegistry()

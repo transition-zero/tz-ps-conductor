@@ -2,14 +2,15 @@
 name = "tz-ps-solver-pypsa"
 version = "0.1.0"
 requires-python = ">=3.11,<3.14"
-dependencies = ["pydantic>=2.7", "tz-ps-dw-models", "tz-ps-runner", "tz-ps-pypsa"]
+# No tz-ps-runner dependency: a solver is pure compute and conforms to the
+# runner's Solver protocol structurally.
+dependencies = ["pydantic>=2.7", "tz-ps-dw-models", "tz-ps-pypsa"]
 
-# Enables this solver by mere installation: the runner discovers this entry
-# point and calls the hook, which registers the local PyPSA solver for the
-# "pypsa" framework. A deployment that solves in the cloud simply does not
-# install this package (and so never pulls the pypsa runtime).
+# Enables this solver by mere installation: the runner's registry discovers this
+# entry point, instantiates the class, and registers it under its `framework`. A
+# cloud deployment simply does not install this package (nor the pypsa runtime).
 [project.entry-points."tz_ps_runner.solvers"]
-pypsa = "tz_ps_solver_pypsa:register"
+pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 
 [build-system]
 requires = ["hatchling"]
@@ -20,7 +21,6 @@ packages = ["src/tz_ps_solver_pypsa"]
 
 [tool.uv.sources]
 tz-ps-dw-models = { workspace = true }
-tz-ps-runner = { workspace = true }
 tz-ps-pypsa = { workspace = true }
 
 [tool.pytest.ini_options]

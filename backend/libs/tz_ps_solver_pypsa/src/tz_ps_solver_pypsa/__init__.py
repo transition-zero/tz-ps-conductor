@@ -1,17 +1,11 @@
-"""In-process PyPSA solver (a ``tz_ps_runner`` plugin); installing it enables local solving.
+"""In-process PyPSA solver (a ``tz_ps_runner`` solver plugin).
 
-A deployment that fires solves at a cloud service simply does not install it.
+Pure compute, unaware of the runner: it advertises ``PyPSASolver`` in the
+``tz_ps_runner.solvers`` entry-point group, and the runner's registry discovers
+it, instantiates it, and registers it under its ``framework``. Installing this
+package is all it takes to enable local PyPSA solving.
 """
 
-from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_runner import register_solver
+from tz_ps_solver_pypsa.solver import PyPSASolver
 
-from tz_ps_solver_pypsa.local_solve import LocalPyPSASolver
-
-
-def register() -> None:
-    """The entry-point discovery hook; registers the local PyPSA solver for ``pypsa``."""
-    register_solver(FRAMEWORK_NAME, LocalPyPSASolver())
-
-
-__all__ = ["LocalPyPSASolver", "register"]
+__all__ = ["PyPSASolver"]

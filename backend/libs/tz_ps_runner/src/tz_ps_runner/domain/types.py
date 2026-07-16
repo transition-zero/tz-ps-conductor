@@ -34,11 +34,7 @@ class FailureReason(Enum):
 
 @dataclass(frozen=True)
 class ResultRef:
-    """An opaque locator for a solve's results; callers never parse it.
-
-    v1 keys an in-memory ResultStore; later the same ref could address a
-    blob/parquet object.
-    """
+    """For v1 the job is in-memory; later it could reference a blob/parquer object."""
 
     key: str
 

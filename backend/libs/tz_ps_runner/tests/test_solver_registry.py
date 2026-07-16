@@ -1,4 +1,4 @@
-"""The solver registry, keyed by framework name."""
+"""SolverRegistry: register solvers by their framework, resolve, first-wins."""
 
 from __future__ import annotations
 
@@ -6,62 +6,54 @@ from collections.abc import Mapping
 
 import pytest
 from tz_ps_dw_models import NetworkModel
-from tz_ps_runner import (
-    JobId,
-    Solver,
-    UnknownSolverError,
-    get_solver,
-    register_solver,
-)
+from tz_ps_runner import SolverRegistry, UnknownSolverError
 
 
-class _StubSolver(Solver):
+class _Stub:
+    def __init__(self, framework: str) -> None:
+        self.framework = framework
+
     def is_provisioned(self) -> bool:
         return True
 
-    def submit(
-        self,
-        job_id: JobId,
-        model: NetworkModel,
-        params: Mapping[str, object],
-    ) -> None:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
         return None
 
 
-@pytest.fixture(autouse=True)
-def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate each test from module-level registry state."""
-    monkeypatch.setattr("tz_ps_runner.registry._solvers", {})
-
-
 def test_register_then_get_round_trips() -> None:
-    solver = _StubSolver()
+    registry = SolverRegistry()
+    solver = _Stub("pypsa")
 
-    register_solver("pypsa", solver)
+    registry.register(solver)
 
-    assert get_solver("pypsa") is solver
+    assert registry.get("pypsa") is solver
 
 
 def test_lookup_is_insensitive_to_case_and_whitespace() -> None:
-    # Matches Framework's key tidying so network.framework resolves regardless
-    # of how the adapter spelled the name at registration.
-    solver = _StubSolver()
-    register_solver("PyPSA", solver)
+    registry = SolverRegistry()
+    solver = _Stub("PyPSA")
 
-    assert get_solver("  pypsa ") is solver
+    registry.register(solver)
+
+    assert registry.get("  pypsa ") is solver
 
 
-def test_get_unregistered_solver_raises() -> None:
+def test_get_unregistered_framework_raises() -> None:
     with pytest.raises(UnknownSolverError):
-        get_solver("osemosys")
+        SolverRegistry().get("osemosys")
 
 
-def test_re_register_returns_existing_and_does_not_replace() -> None:
-    first = _StubSolver()
-    second = _StubSolver()
+def test_first_registration_wins() -> None:
+    registry = SolverRegistry()
+    first = _Stub("pypsa")
+    second = _Stub("pypsa")
 
-    register_solver("pypsa", first)
-    returned = register_solver("pypsa", second)
+    registry.register(first)
+    registry.register(second)
 
-    assert returned is first
-    assert get_solver("pypsa") is first
+    assert registry.get("pypsa") is first
+
+
+def test_a_solver_without_a_framework_is_rejected() -> None:
+    with pytest.raises(TypeError, match="framework"):
+        SolverRegistry().register(_Stub(""))

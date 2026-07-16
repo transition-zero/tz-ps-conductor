@@ -22,9 +22,7 @@ from tz_ps_runner import (
     FailureReason,
     JobHandle,
     Outcome,
-    Solver,
-    discover_solvers,
-    get_solver,
+    executor,
     job_store,
     result_store,
     update_job_status,
@@ -197,22 +195,16 @@ class Network:
         """Detach an attached component if present, or return None (the typed route)."""
         return self.remove_if_present(component.component_type, component.name)
 
-    def solve(
-        self,
-        *,
-        params: Mapping[str, object] | None = None,
-        solver: Solver | None = None,
-    ) -> JobHandle:
+    def solve(self, *, params: Mapping[str, object] | None = None) -> JobHandle:
         """Fire-and-forget.
 
         An abstraction around async solving. Triggers a solve and returns
         a job handle. Does not wait for the solve to complete. Is not blocking.
 
-        V1: this will asynchronously call a local solver and return with a
+        V1: this hands the job to the in-process executor and returns with a
         JobHandle straight away.
 
-        After the local solver finishes it will call an ``update_job_status``
-        handler.
+        After the solve finishes it will call an ``update_job_status`` handler.
 
         For later non-local versions the same handler will be called
         but the trigger will be an external completion (e.g., tz-mod
@@ -224,19 +216,10 @@ class Network:
         jobs = job_store()
         job_id = jobs.create()
 
-        if solver is None:
-            discover_solvers()
-            solver = get_solver(self.framework)
-
-        match solver:
-            case None:
-                update_job_status(job_id, Outcome.failure(FailureReason.NO_SOLVER_FOUND))
-            case _:
-                pass
-
         try:
-            solver.submit(job_id, self._model, params or {})
+            executor().solve(job_id, self._model, params or {})
         except Exception:
+            # The executor couldn't even accept the work; record it and move on.
             update_job_status(job_id, Outcome.failure(FailureReason.DISPATCH_ERROR))
 
         return JobHandle(job_id=job_id, jobs=jobs, results=result_store())

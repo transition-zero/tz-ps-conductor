@@ -10,20 +10,21 @@ import pytest
 from tz_ps_runner import (
     InMemoryJobStore,
     InMemoryResultStore,
+    InProcessExecutor,
     configure,
-    reset_registry,
+    solver_registry,
 )
 
 
 @pytest.fixture(autouse=True)
 def reset_runner() -> None:
-    """Fresh ambient stores and an empty solver registry per test.
-
-    The runner's stores and registry are module globals; resetting keeps solve()
-    jobs and discovered solvers from one test leaking into the next.
-    """
-    configure(job_store=InMemoryJobStore(), result_store=InMemoryResultStore())
-    reset_registry()
+    """Fresh ambient stores/executor and an empty solver registry per test."""
+    configure(
+        job_store=InMemoryJobStore(),
+        result_store=InMemoryResultStore(),
+        executor=InProcessExecutor(),
+    )
+    solver_registry.reset()
 
 
 def _make_registry_row(**overrides: str) -> dict[str, str]:
