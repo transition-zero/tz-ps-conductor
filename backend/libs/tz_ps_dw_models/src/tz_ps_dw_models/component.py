@@ -73,7 +73,7 @@ class ComponentModel(NamedModel):
             for k, v in value.items():
                 if k in ["name", "component_type"]:
                     continue
-                if v is not None and not ComponentModel.is_metadata_value(v):
+                if v is not None and not cls.is_metadata_value(v):
                     raise ValueError(
                         f"Value for {k} is not of a currently supported metadata type ({type(v)})."
                     )
