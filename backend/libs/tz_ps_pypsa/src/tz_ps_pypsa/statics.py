@@ -1,16 +1,17 @@
 from typing import Any
 
 import pandas as pd
-from tz_ps_dw_models import NetworkModel
+from pydantic import ValidationError
+from tz_ps_dw_models import ComponentModel, NetworkModel
 
 from tz_ps_pypsa.models import create_component
 
 
-def _get_name(pypsa_object: Any, label: str) -> str:
+def _get_name(pypsa_object: Any, label: str, attribute: str = "name") -> str:
     """Helper method to safely get a name from an object."""
-    name = getattr(pypsa_object, "name", None)
+    name = getattr(pypsa_object, attribute, None)
     if name is None or type(name) is not str:
-        raise TypeError(f"The {label} must have a 'name' property returning a string.")
+        raise TypeError(f"The {label} must have a '{attribute}' property returning a string.")
     return name
 
 
@@ -54,10 +55,10 @@ class PyPSAMethods:
             if is_empty:
                 continue
 
-            component_type = _get_name(components, "PyPSA.Components")
+            component_type = _get_name(components, "PyPSA.Components", "list_name")
 
             ## Black list reading these types.
-            if component_type in ("LineType", "TransformerType"):
+            if component_type in ("line_types", "transformer_types"):
                 continue
 
             ## Build Defaults
@@ -74,9 +75,14 @@ class PyPSAMethods:
                 }
 
                 ## Build and validate a component
-                metadata["name"] = component_name
-                metadata["component_type"] = component_type
-                new_component = create_component(metadata)
+                try:
+                    metadata["name"] = component_name
+                    metadata["component_type"] = component_type
+                    new_component = create_component(metadata)
+                except ValidationError:
+                    ## Fallback to generic if validation failed.
+                    ## Assumes that is a valid PyPSA object, so just store it.
+                    new_component = ComponentModel(**metadata)
 
                 base_model.add_or_replace(new_component)
 
