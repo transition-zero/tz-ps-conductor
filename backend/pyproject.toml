@@ -7,6 +7,7 @@ dependencies = [
     "pydantic>=2.7",
     "tz-ps-dw",
     "tz-ps-pypsa",
+    "tz-ps-ports",
 ]
 
 [dependency-groups]
@@ -67,6 +68,7 @@ mypy_path = [
     "libs/tz_ps_pypsa/src",
     "libs/tz_ps_dw/src",
     "libs/tz_ps_dw_models/src",
+    "libs/tz_ps_ports/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.11/3.12/3.13) type-checks against its own version. Pinning to
@@ -74,10 +76,10 @@ mypy_path = [
 
 # Architectural boundaries between the workspace packages, enforced by
 # import-linter (`uv run lint-imports`, run as a pre-commit hook via `make lint`).
-# All four packages install into one shared venv, so nothing at the Python level
+# All packages install into one shared venv, so nothing at the Python level
 # stops them importing each other — these contracts are the only enforcement.
 [tool.importlinter]
-root_packages = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw", "tz_ps_dw_models"]
+root_packages = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw", "tz_ps_dw_models", "tz_ps_ports"]
 
 # tz_ps_pypsa and tz_ps_dw must not import each other, in either direction.
 [[tool.importlinter.contracts]]
@@ -86,15 +88,24 @@ type = "independence"
 modules = ["tz_ps_pypsa", "tz_ps_dw"]
 
 # tz_ps_dw_models is the base layer: the siblings above may depend on it, but it
-# must not reach back up to either of them.
+# must not reach back up to any of them. Models are just models.
 [[tool.importlinter.contracts]]
 name = "tz_ps_dw_models must not import sibling packages"
 type = "forbidden"
 source_modules = ["tz_ps_dw_models"]
-forbidden_modules = ["tz_ps_pypsa", "tz_ps_dw"]
+forbidden_modules = ["tz_ps_pypsa", "tz_ps_dw", "tz_ps_ports"]
+
+# tz_ps_ports holds only the plug-in contracts; it sits just above dw_models and
+# must not depend on anything else, so a solver can implement its Solver without
+# pulling in the framework or composer.
+[[tool.importlinter.contracts]]
+name = "tz_ps_ports may only depend on dw_models"
+type = "forbidden"
+source_modules = ["tz_ps_ports"]
+forbidden_modules = ["tz_ps_pypsa", "tz_ps_dw", "tz_ps_composer"]
 
 [tool.coverage.run]
-source = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw_models", "tz_ps_dw"]
+source = ["tz_ps_composer", "tz_ps_pypsa", "tz_ps_dw_models", "tz_ps_ports", "tz_ps_dw"]
 branch = true
 
 [tool.coverage.report]
@@ -106,4 +117,5 @@ members = ["libs/*"]
 
 [tool.uv.sources]
 tz-ps-dw = { workspace = true }
+tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }
