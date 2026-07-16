@@ -19,6 +19,7 @@ from typing import Any
 from tz_ps_dw_models import ComponentKey, ComponentModel, Framework, NetworkModel
 from tz_ps_dw_models.component import MetadataValue
 from tz_ps_runner import (
+    FailureReason,
     JobHandle,
     Outcome,
     Solver,
@@ -76,12 +77,7 @@ class Network:
         return self._model.framework
 
     def framework_is_registered(self) -> bool:
-        """Whether the framework this network belongs to is registered."""
-        try:
-            Framework.get(self.framework)
-            return True
-        except KeyError:
-            return False
+        return Framework.is_registered(self.framework)
 
     def _get_framework(self) -> Framework:
         try:
@@ -207,42 +203,40 @@ class Network:
         params: Mapping[str, object] | None = None,
         solver: Solver | None = None,
     ) -> JobHandle:
-        """Submit this network to its framework's solver. Fire-and-forget.
+        """Fire-and-forget.
 
-        Returns a ``JobHandle`` immediately; the result is read back through the
-        handle by id, never returned here. In v1 the local solver runs inline
-        so the handle is already terminal on return, but the contract is the
-        same one an hours-long remote solve will use.
+        An abstraction around async solving. Triggers a solve and returns
+        a job handle. Does not wait for the solve to complete. Is not blocking.
 
-        Job state lives in the ambient stores (see ``tz_ps_runner.configure``);
-        the solver reports completion out-of-band through the ambient
-        ``update_job_status`` handler, so nothing about completion is threaded
-        through here. The solver defaults to whatever plugin is installed for
-        this network's framework (an installed solver package self-registers via
-        entry-point discovery); ``solver`` may be injected for tests.
+        V1: this will asynchronously call a local solver and return with a
+        JobHandle straight away.
 
-        Raises ``ValueError`` if the framework is not registered. If the solver
-        cannot accept the work (``submit`` raises), the job is recorded as failed
-        and the error is re-raised — distinct from a job that runs and fails,
-        which surfaces as a failed handle.
+        After the local solver finishes it will call an ``update_job_status``
+        handler.
+
+        For later non-local versions the same handler will be called
+        but the trigger will be an external completion (e.g., tz-mod
+        publishing an event).
         """
         if not self.framework_is_registered():
             raise ValueError(f"the framework '{self.framework}' is not registered")
 
+        jobs = job_store()
+        job_id = jobs.create()
+
         if solver is None:
-            # Let installed solver packages self-register, then resolve.
             discover_solvers()
             solver = get_solver(self.framework)
-        jobs = job_store()
 
-        job_id = jobs.create()
+        match solver:
+            case None:
+                update_job_status(job_id, Outcome.failure(FailureReason.NO_SOLVER_FOUND))
+            case _:
+                pass
 
         try:
             solver.submit(job_id, self._model, params or {})
         except Exception:
-            # Dispatch failure: the job never ran. Record it (idempotent, so a
-            # solver that completed before raising is untouched) and re-raise.
-            update_job_status(job_id, Outcome.failure("dispatch_error"))
-            raise
+            update_job_status(job_id, Outcome.failure(FailureReason.DISPATCH_ERROR))
 
         return JobHandle(job_id=job_id, jobs=jobs, results=result_store())

@@ -11,6 +11,7 @@ from collections.abc import Mapping
 
 from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import (
+    FailureReason,
     JobId,
     JobStatus,
     Outcome,
@@ -44,7 +45,7 @@ def test_submit_without_a_transport_fails_cleanly() -> None:
     assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
-    assert job.outcome.failure_reason == "transport_not_configured"
+    assert job.outcome.failure_reason is FailureReason.TRANSPORT_NOT_CONFIGURED
 
 
 def test_submit_dispatches_and_returns_without_a_result() -> None:

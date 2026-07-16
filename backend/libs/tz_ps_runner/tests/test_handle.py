@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_runner import (
+    FailureReason,
     InMemoryJobStore,
     InMemoryResultStore,
     JobHandle,
@@ -42,7 +43,7 @@ def test_result_resolves_the_reference_through_the_result_store() -> None:
 
 def test_result_before_success_raises() -> None:
     handle, jobs, _results = _handle()
-    jobs.record_outcome(handle.job_id, Outcome.failure("infeasible"))
+    jobs.record_outcome(handle.job_id, Outcome.failure(FailureReason.INFEASIBLE))
 
     with pytest.raises(ValueError):
         handle.result()

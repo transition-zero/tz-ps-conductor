@@ -18,6 +18,7 @@ import importlib.util
 
 import pytest
 import tz_ps_pypsa
+from tz_ps_runner import FailureReason
 
 from tz_ps_composer.network import Network
 
@@ -44,7 +45,7 @@ def test_zero_di_solve_flows_through_to_a_terminal_outcome() -> None:
     outcome = handle.outcome()
     assert outcome is not None
     assert outcome.is_success is False
-    assert outcome.failure_reason == "solver_not_provisioned"
+    assert outcome.failure_reason is FailureReason.SOLVER_NOT_PROVISIONED
 
     # Results are addressed by id: there are none for a failed job.
     with pytest.raises(ValueError):

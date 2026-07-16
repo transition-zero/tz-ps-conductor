@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from tz_ps_dw_models import NetworkModel
-from tz_ps_runner import JobId, Outcome, Solver, update_job_status
+from tz_ps_runner import FailureReason, JobId, Outcome, Solver, update_job_status
 
 # Puts a job on the wire to the remote service: (job_id, network, framework,
 # params). Returns once dispatched; it does NOT wait for or return a result — the
@@ -45,7 +45,7 @@ class RemoteSolver(Solver):
             update_job_status(
                 job_id,
                 Outcome.failure(
-                    "transport_not_configured",
+                    FailureReason.TRANSPORT_NOT_CONFIGURED,
                     detail="remote solver has no dispatch; wire a transport to solve remotely",
                 ),
             )

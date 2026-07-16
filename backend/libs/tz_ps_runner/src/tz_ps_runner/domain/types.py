@@ -27,6 +27,25 @@ class JobStatus(Enum):
     FAILED = "failed"
 
 
+class FailureReason(Enum):
+    """Why a job failed — a closed vocabulary rather than free text.
+
+    Callers pick the category that fits; anything that does not is ``UNKNOWN``,
+    which must be accompanied by a custom ``detail`` message on the ``Outcome``.
+    Keep these framework-agnostic (a real solve failure like INFEASIBLE is not a
+    crash).
+    """
+
+    INFEASIBLE = "infeasible"
+    TIMED_OUT = "timed_out"
+    SOLVER_NOT_PROVISIONED = "solver_not_provisioned"
+    TRANSPORT_NOT_CONFIGURED = "transport_not_configured"
+    NO_SOLVER_FOUND = "no_solver_found"
+    DISPATCH_ERROR = "dispatch_error"
+    SOLVER_ERROR = "solver_error"
+    UNKNOWN = "unknown"
+
+
 @dataclass(frozen=True)
 class ResultRef:
     """An opaque locator for a solve's results.
@@ -48,7 +67,7 @@ class Outcome:
 
     is_success: bool
     result_ref: ResultRef | None = None
-    failure_reason: str | None = None
+    failure_reason: FailureReason | None = None
     detail: str | None = None
 
     @classmethod
@@ -56,7 +75,15 @@ class Outcome:
         return cls(is_success=True, result_ref=result_ref)
 
     @classmethod
-    def failure(cls, reason: str, detail: str | None = None) -> Outcome:
+    def failure(cls, reason: FailureReason, detail: str | None = None) -> Outcome:
+        """A failed outcome with a categorised reason.
+
+        ``detail`` is an optional human-readable message for any reason, and is
+        *required* when the reason is ``UNKNOWN`` (there is no category to lean
+        on, so a custom message must say what happened).
+        """
+        if reason is FailureReason.UNKNOWN and not detail:
+            raise ValueError("FailureReason.UNKNOWN requires a custom detail message")
         return cls(is_success=False, failure_reason=reason, detail=detail)
 
     @property

@@ -16,6 +16,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import (
+    FailureReason,
     JobId,
     JobStatus,
     Outcome,
@@ -49,7 +50,7 @@ class FakeSolver(Solver):
         if self.mode == "raise":
             raise RuntimeError("broker unavailable")
         if self.mode == "fail":
-            update_job_status(job_id, Outcome.failure("infeasible"))
+            update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
             return
         ref = result_store().put({"objective": 1.23, "network": model.name})
         update_job_status(job_id, Outcome.success(ref))
@@ -93,21 +94,19 @@ def test_job_failure_is_a_failed_handle_not_an_exception() -> None:
         handle.result()
 
 
-def test_dispatch_failure_raises_and_leaves_the_job_failed() -> None:
-    # A solver that cannot even accept the work (e.g. broker down) is distinct
-    # from a job that ran and failed: the submit call raises, and the job must
-    # not be left dangling as SUBMITTED (let alone phantom-SUCCEEDED).
-    from tz_ps_runner import job_store
-
+def test_dispatch_failure_records_a_failed_job() -> None:
+    # A solver that cannot even accept the work (e.g. broker down) does not leave
+    # the job dangling as SUBMITTED: solve() records a DISPATCH_ERROR outcome and
+    # returns the handle rather than propagating the error.
     solver = FakeSolver()
     solver.mode = "raise"
 
-    with pytest.raises(RuntimeError, match="broker unavailable"):
-        _network().solve(solver=solver)
+    handle = _network().solve(solver=solver)
 
-    job = job_store().get(solver.submitted[0])
-    assert job is not None
-    assert job.status is JobStatus.FAILED
+    assert handle.status() is JobStatus.FAILED
+    outcome = handle.outcome()
+    assert outcome is not None
+    assert outcome.failure_reason is FailureReason.DISPATCH_ERROR
 
 
 def test_solve_does_not_mutate_the_network() -> None:

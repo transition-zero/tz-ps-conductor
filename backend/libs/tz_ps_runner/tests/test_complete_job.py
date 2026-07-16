@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_runner import (
+    FailureReason,
     InMemoryJobStore,
     JobId,
     JobStatus,
@@ -36,7 +37,7 @@ def test_complete_job_is_idempotent_on_redelivery() -> None:
     first = Outcome.success(ResultRef(key="results/first"))
 
     complete_job(store, job_id, first)
-    complete_job(store, job_id, Outcome.failure("infeasible"))
+    complete_job(store, job_id, Outcome.failure(FailureReason.INFEASIBLE))
 
     job = store.get(job_id)
     assert job is not None
@@ -48,4 +49,6 @@ def test_complete_job_for_unknown_job_raises() -> None:
     store = InMemoryJobStore()
 
     with pytest.raises(UnknownJobError):
-        complete_job(store, JobId("no-such-job"), Outcome.failure("boom"))
+        complete_job(
+            store, JobId("no-such-job"), Outcome.failure(FailureReason.UNKNOWN, detail="boom")
+        )

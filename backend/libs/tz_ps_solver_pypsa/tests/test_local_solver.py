@@ -17,6 +17,7 @@ from collections.abc import Callable
 import pytest
 from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import (
+    FailureReason,
     JobStatus,
     Outcome,
     discover_solvers,
@@ -66,7 +67,7 @@ def test_submit_without_the_runtime_fails_the_job_cleanly(
     assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
-    assert job.outcome.failure_reason == "solver_not_provisioned"
+    assert job.outcome.failure_reason is FailureReason.SOLVER_NOT_PROVISIONED
 
 
 def test_submit_is_non_blocking(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -136,5 +137,5 @@ def test_submit_with_runtime_but_no_converter_records_failure(
     assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
-    assert job.outcome.failure_reason == "solver_error"
+    assert job.outcome.failure_reason is FailureReason.SOLVER_ERROR
     assert "not implemented" in (job.outcome.detail or "").lower()

@@ -34,7 +34,14 @@ from tz_ps_runner.domain.errors import (
     UnknownSolverError,
 )
 from tz_ps_runner.domain.handle import JobHandle
-from tz_ps_runner.domain.types import Job, JobId, JobStatus, Outcome, ResultRef
+from tz_ps_runner.domain.types import (
+    FailureReason,
+    Job,
+    JobId,
+    JobStatus,
+    Outcome,
+    ResultRef,
+)
 from tz_ps_runner.ports.outbound.job_store import JobStore
 from tz_ps_runner.ports.outbound.result_store import ResultStore
 from tz_ps_runner.ports.outbound.solver import CompletionSink, Solver
@@ -58,6 +65,7 @@ __all__ = [
     "JobHandle",
     "JobId",
     "JobStatus",
+    "FailureReason",
     "Outcome",
     "ResultRef",
     "UnknownJobError",

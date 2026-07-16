@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_runner import (
+    FailureReason,
     InMemoryJobStore,
     JobStatus,
     Outcome,
@@ -62,7 +63,7 @@ def test_record_failure_flips_status_to_failed() -> None:
     store = InMemoryJobStore()
     job_id = store.create()
 
-    store.record_outcome(job_id, Outcome.failure("timeout"))
+    store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
 
     job = store.get(job_id)
     assert job is not None
@@ -76,7 +77,7 @@ def test_record_outcome_is_idempotent_first_write_wins() -> None:
     store = InMemoryJobStore()
     job_id = store.create()
     first = Outcome.success(ResultRef(key="results/first"))
-    second = Outcome.failure("infeasible")
+    second = Outcome.failure(FailureReason.INFEASIBLE)
 
     store.record_outcome(job_id, first)
     store.record_outcome(job_id, second)
@@ -91,4 +92,4 @@ def test_record_outcome_for_unknown_job_raises() -> None:
     store = InMemoryJobStore()
 
     with pytest.raises(UnknownJobError):
-        store.record_outcome("no-such-job", Outcome.failure("boom"))
+        store.record_outcome("no-such-job", Outcome.failure(FailureReason.UNKNOWN, detail="boom"))

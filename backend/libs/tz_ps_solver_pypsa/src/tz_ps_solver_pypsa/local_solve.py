@@ -23,6 +23,7 @@ from collections.abc import Callable, Mapping
 
 from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import (
+    FailureReason,
     JobId,
     Outcome,
     Solver,
@@ -62,7 +63,7 @@ class LocalPyPSASolver(Solver):
             update_job_status(
                 job_id,
                 Outcome.failure(
-                    "solver_not_provisioned",
+                    FailureReason.SOLVER_NOT_PROVISIONED,
                     detail="pypsa is not installed; install the pypsa runtime to solve",
                 ),
             )
@@ -76,7 +77,9 @@ class LocalPyPSASolver(Solver):
             mark_running(job_id)
             outcome = _run_pypsa(model, params)
         except Exception as exc:
-            outcome = Outcome.failure("solver_error", detail=f"{type(exc).__name__}: {exc}")
+            outcome = Outcome.failure(
+                FailureReason.SOLVER_ERROR, detail=f"{type(exc).__name__}: {exc}"
+            )
         update_job_status(job_id, outcome)
 
 
