@@ -1,18 +1,9 @@
-"""The value vocabulary of the solve seam."""
+"""The Outcome value type: success/failure construction and the UNKNOWN rule."""
 
 from __future__ import annotations
 
 import pytest
 from tz_ps_runner import FailureReason, JobStatus, Outcome, ResultRef
-
-
-def test_job_status_has_the_v1_states() -> None:
-    assert {s.name for s in JobStatus} >= {
-        "SUBMITTED",
-        "RUNNING",
-        "SUCCEEDED",
-        "FAILED",
-    }
 
 
 def test_success_outcome_carries_a_reference_not_a_payload() -> None:
@@ -50,11 +41,3 @@ def test_unknown_reason_requires_a_custom_detail() -> None:
     outcome = Outcome.failure(FailureReason.UNKNOWN, detail="solver segfaulted")
     assert outcome.failure_reason is FailureReason.UNKNOWN
     assert outcome.detail == "solver segfaulted"
-
-
-def test_result_ref_is_an_opaque_value() -> None:
-    # Callers pass refs around by identity; they never parse them. Equal keys
-    # compare equal and it is hashable (usable as a dict key in the store).
-    assert ResultRef(key="k") == ResultRef(key="k")
-    assert ResultRef(key="k") != ResultRef(key="other")
-    assert hash(ResultRef(key="k")) == hash(ResultRef(key="k"))

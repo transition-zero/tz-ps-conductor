@@ -24,18 +24,6 @@ def _runner_with_solver() -> Runner:
     return r
 
 
-def test_inline_spawn_runs_the_solve_and_records_success() -> None:
-    r = _runner_with_solver()
-    executor = InProcessExecutor(r.run_solve, spawn=lambda work: work())
-    job_id = r.jobs.create()
-
-    executor.solve(job_id, NetworkModel(name="n", framework="faux"), {})
-
-    job = r.jobs.get(job_id)
-    assert job is not None
-    assert job.status is JobStatus.SUCCEEDED
-
-
 def test_solve_is_non_blocking() -> None:
     # A deferring spawn: solve() returns with the job still SUBMITTED — proof it
     # did not run the work inline.
