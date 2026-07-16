@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import math
 from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
-from tz_ps_dw_models import Framework, NetworkModel
-from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_pypsa.models import Bus
+import pypsa
+import pytest
+from tz_ps_dw_models import ComponentModel, Framework, NetworkModel
+from tz_ps_pypsa import FRAMEWORK_NAME, import_pypsa_network
+from tz_ps_pypsa.models import Bus, Generator
 
 
 def _mock_components(
@@ -137,3 +141,175 @@ class TestFrameworkImportNetwork:
         assert len(lines) == 1
         assert lines[0].name == "line_1"
         assert lines[0].metadata == {"bus0": "zone_1", "bus1": "zone_2", "x": 0.01, "s_nom": 400}
+
+
+class TestImportPypsaNetworkUnsupportedComponentType:
+    """component_type values with no dedicated pydantic model (i.e. not in the
+    generated Component union, and not one of the blacklisted *_types tables)
+    should still be read in, falling back to the generic ComponentModel."""
+
+    def test_reads_unsupported_component_type_via_generic_fallback(self) -> None:
+        defaults = pd.DataFrame({"default": {"name": "", "foo": 0.0, "bar": "default-bar"}})
+        static = pd.DataFrame(
+            {
+                "foo": {"widget_1": 42.0, "widget_2": 0.0},
+                "bar": {"widget_1": "custom", "widget_2": "default-bar"},
+            }
+        )
+        component = SimpleNamespace(
+            empty=False, list_name="widgets", defaults=defaults, static=static
+        )
+        network = SimpleNamespace(name="n", components=[component])
+
+        result = import_pypsa_network(network)
+
+        widgets = result.of_type("widgets")
+        assert len(widgets) == 2
+
+        assert widgets[0].name == "widget_1"
+        assert type(widgets[0]) is ComponentModel
+        assert widgets[0].metadata == {"foo": 42.0, "bar": "custom"}
+
+        assert widgets[1].name == "widget_2"
+        assert type(widgets[1]) is ComponentModel
+        assert widgets[1].metadata == {}
+
+
+class TestImportPypsaNetworkRejectsNonPypsaObjects:
+    """import_pypsa_network duck-types its input; feeding it objects that don't
+    structurally look like a PyPSA Network should fail with a clear TypeError
+    rather than an obscure AttributeError."""
+
+    @pytest.mark.parametrize(
+        "candidate",
+        [
+            object(),
+            None,
+            {"name": "not-a-network"},
+            SimpleNamespace(name=123),
+            SimpleNamespace(name=None),
+        ],
+        ids=["bare-object", "none", "dict", "non-string-name", "none-name"],
+    )
+    def test_rejects_object_without_a_valid_name(self, candidate: Any) -> None:
+        with pytest.raises(TypeError, match="must have a 'name' property"):
+            import_pypsa_network(candidate)
+
+    def test_rejects_object_missing_components(self) -> None:
+        network = SimpleNamespace(name="n")
+        with pytest.raises(TypeError, match="must have a 'components' property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_missing_empty(self) -> None:
+        component = SimpleNamespace(list_name="buses")
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have an 'empty' boolean property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_with_non_bool_empty(self) -> None:
+        component = SimpleNamespace(empty=0, list_name="buses")
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have an 'empty' boolean property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_missing_list_name(self) -> None:
+        component = SimpleNamespace(empty=False)
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have a 'list_name' property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_missing_defaults(self) -> None:
+        component = SimpleNamespace(empty=False, list_name="buses")
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have a 'defaults' property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_with_non_dataframe_defaults(self) -> None:
+        component = SimpleNamespace(empty=False, list_name="buses", defaults={"default": {}})
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have a 'defaults' property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_missing_static(self) -> None:
+        defaults_df = pd.DataFrame({"default": []}, index=pd.Index([], name="name"))
+        component = SimpleNamespace(empty=False, list_name="buses", defaults=defaults_df)
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have a 'static' property"):
+            import_pypsa_network(network)
+
+    def test_rejects_component_with_non_dataframe_static(self) -> None:
+        defaults_df = pd.DataFrame({"default": []}, index=pd.Index([], name="name"))
+        component = SimpleNamespace(
+            empty=False, list_name="buses", defaults=defaults_df, static={"not": "a dataframe"}
+        )
+        network = SimpleNamespace(name="n", components=[component])
+        with pytest.raises(TypeError, match="must have a 'static' property"):
+            import_pypsa_network(network)
+
+
+def _pypsa_solved_generator() -> pypsa.Network:
+    """A network whose generator has an output attribute populated.
+
+    `optimize()` writes the Output-status attributes (`p_nom_opt`, `p`, `mu_*`,
+    ...) back onto the static tables. `p_nom_opt` is set directly here so the
+    test does not need a solver.
+    """
+    n = pypsa.Network(name="PyPSA Solved")
+    n.add("Bus", "zone_1")
+    n.add("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
+    n.generators.loc["gen_1", "p_nom_opt"] = 1234.0
+    return n
+
+
+class TestImportPypsaNetworkOutputAttributes:
+    """The components `defaults` table carries a `status` column of
+    'Input (required)' / 'Input (optional)' / 'Output'. The generated models are
+    projected from the Input attributes only and are `extra="forbid"`, so Output
+    attributes must not be read in as metadata -- otherwise every component of a
+    solved network fails validation and lands on the generic ComponentModel
+    fallback intended for unmodelled component types.
+    """
+
+    def test_output_attributes_are_not_imported_as_metadata(self) -> None:
+        network = import_pypsa_network(_pypsa_solved_generator())
+
+        generators = network.of_type("generators")
+        assert len(generators) == 1
+        assert generators[0].metadata == {"bus": "zone_1", "p_nom": 2000, "marginal_cost": 10}
+
+    def test_solved_network_still_yields_typed_components(self) -> None:
+        network = import_pypsa_network(_pypsa_solved_generator())
+
+        generators = network.of_type("generators")
+        assert len(generators) == 1
+        assert type(generators[0]) is Generator
+
+
+class TestImportPypsaNetworkNaNValues:
+    """A NaN *value* on an attribute whose default is not NaN is currently
+    treated as non-default and copied straight into metadata as float('nan').
+    `ExtendedFloat` models the intended representation of an unset numeric as the
+    string "NaN"; a bare float NaN is neither that nor JSON-serialisable.
+    """
+
+    @staticmethod
+    def _nan_valued_generator() -> pypsa.Network:
+        n = pypsa.Network(name="PyPSA NaN")
+        n.add("Bus", "zone_1")
+        n.add("Generator", "gen_1", bus="zone_1", p_nom=5)
+        # p_nom_max defaults to inf, so NaN here reads as "non-default".
+        n.generators.loc["gen_1", "p_nom_max"] = float("nan")
+        return n
+
+    def test_nan_value_is_not_imported_as_float_nan(self) -> None:
+        network = import_pypsa_network(self._nan_valued_generator())
+
+        metadata = network.of_type("generators")[0].metadata
+        nan_keys = [k for k, v in metadata.items() if isinstance(v, float) and math.isnan(v)]
+        assert nan_keys == []
+
+    def test_imported_metadata_is_json_serialisable(self) -> None:
+        network = import_pypsa_network(self._nan_valued_generator())
+
+        metadata = network.of_type("generators")[0].metadata
+        json.dumps(metadata, allow_nan=False)
