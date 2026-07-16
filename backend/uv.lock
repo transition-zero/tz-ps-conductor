@@ -17,6 +17,7 @@ members = [
     "tz-ps-composer-backend",
     "tz-ps-dw",
     "tz-ps-dw-models",
+    "tz-ps-ports",
     "tz-ps-pypsa",
 ]
 
@@ -2044,6 +2045,7 @@ source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-dw" },
+    { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
 ]
 
@@ -2071,6 +2073,7 @@ registry = [
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-dw", editable = "libs/tz_ps_dw" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
 ]
 
@@ -2115,6 +2118,17 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
+
+[[package]]
+name = "tz-ps-ports"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_ports" }
+dependencies = [
+    { name = "tz-ps-dw-models" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" }]
 
 [[package]]
 name = "tz-ps-pypsa"
