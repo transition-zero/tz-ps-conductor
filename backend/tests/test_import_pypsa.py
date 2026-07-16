@@ -8,7 +8,8 @@ from typing import Any
 import pandas as pd
 import pypsa
 import pytest
-from tz_ps_dw_models import ComponentModel, NetworkModel
+from tz_ps_dw_models import ComponentModel
+from tz_ps_pypsa import FRAMEWORK_NAME
 
 from tz_ps_composer.network import Network
 
@@ -42,15 +43,15 @@ def _pypsa_example_1() -> pypsa.Network:
 class TestImportPypsaNetwork:
     def test_can_import_default_network(self) -> None:
         pypsa_n = pypsa.Network()
-        network = Network.import_network("PyPSA", pypsa_n)
-        assert isinstance(network, NetworkModel)
+        network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
+        assert isinstance(network, Network)
         assert network.name == pypsa_n.name
         assert len(network.components) == 0
 
     def test_can_import_named_empty_network(self) -> None:
         pypsa_n = pypsa.Network(name="PyPSA Empty Network")
-        network = Network.import_network("PyPSA", pypsa_n)
-        assert isinstance(network, NetworkModel)
+        network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
+        assert isinstance(network, Network)
         assert network.name == pypsa_n.name
         assert len(network.components) == 0
 
@@ -58,8 +59,8 @@ class TestImportPypsaNetwork:
         pypsa_n = pypsa.Network(name="PyPSA Buses")
         pypsa_n.add("Bus", "bus_1")
         pypsa_n.add("Bus", "bus_2")
-        network = Network.import_network("PyPSA", pypsa_n)
-        assert isinstance(network, NetworkModel)
+        network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
+        assert isinstance(network, Network)
         assert network.name == pypsa_n.name
         assert len(network.components) == 2
         assert network.components[0].name == "bus_1"
@@ -71,8 +72,8 @@ class TestImportPypsaNetwork:
         pypsa_n = pypsa.Network(name="PyPSA Buses")
         pypsa_n.add("Bus", "bus_1", x=100.0, y=150.0)
         pypsa_n.add("Bus", "bus_2")
-        network = Network.import_network("PyPSA", pypsa_n)
-        assert isinstance(network, NetworkModel)
+        network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
+        assert isinstance(network, Network)
         assert network.name == pypsa_n.name
         assert len(network.components) == 2
         assert network.components[0].name == "bus_1"
@@ -82,9 +83,9 @@ class TestImportPypsaNetwork:
 
     def test_can_import_example_1(self) -> None:
         pypsa_n = _pypsa_example_1()
-        network = Network.import_network("PyPSA", pypsa_n)
+        network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
 
-        assert isinstance(network, NetworkModel)
+        assert isinstance(network, Network)
 
         assert network.name == pypsa_n.name
 
@@ -145,7 +146,7 @@ class TestImportPypsaNetworkUnsupportedComponentType:
         )
         network = SimpleNamespace(name="n", components=[component])
 
-        result = Network.import_network("PyPSA", network)
+        result = Network.import_network(FRAMEWORK_NAME, network)
 
         widgets = result.of_type("widgets")
         assert len(widgets) == 2
@@ -177,49 +178,49 @@ class TestImportPypsaNetworkRejectsNonPypsaObjects:
     )
     def test_rejects_object_without_a_valid_name(self, candidate: Any) -> None:
         with pytest.raises(TypeError, match="must have a 'name' property"):
-            Network.import_network("PyPSA", candidate)
+            Network.import_network(FRAMEWORK_NAME, candidate)
 
     def test_rejects_object_missing_components(self) -> None:
         network = SimpleNamespace(name="n")
         with pytest.raises(TypeError, match="must have a 'components' property"):
-            Network.import_network("PyPSA", network)
+            Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_missing_empty(self) -> None:
         component = SimpleNamespace(list_name="buses")
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have an 'empty' boolean property"):
-            Network.import_network("PyPSA", network)
+            Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_with_non_bool_empty(self) -> None:
         component = SimpleNamespace(empty=0, list_name="buses")
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have an 'empty' boolean property"):
-            Network.import_network("PyPSA", network)
+            Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_missing_list_name(self) -> None:
         component = SimpleNamespace(empty=False)
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have a 'list_name' property"):
-            Network.import_network("PyPSA", network)
+            Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_missing_defaults(self) -> None:
         component = SimpleNamespace(empty=False, list_name="buses")
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have a 'defaults' property"):
-            Network.import_network("PyPSA", network)
+            Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_with_non_dataframe_defaults(self) -> None:
         component = SimpleNamespace(empty=False, list_name="buses", defaults={"default": {}})
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have a 'defaults' property"):
-            Network.import_network("PyPSA", network)
+            Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_missing_static(self) -> None:
         defaults_df = pd.DataFrame({"default": []}, index=pd.Index([], name="name"))
         component = SimpleNamespace(empty=False, list_name="buses", defaults=defaults_df)
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have a 'static' property"):
-            Network.import_network("PyPSA", network)
+            Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_with_non_dataframe_static(self) -> None:
         defaults_df = pd.DataFrame({"default": []}, index=pd.Index([], name="name"))
@@ -228,4 +229,4 @@ class TestImportPypsaNetworkRejectsNonPypsaObjects:
         )
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have a 'static' property"):
-            Network.import_network("PyPSA", network)
+            Network.import_network(FRAMEWORK_NAME, network)
