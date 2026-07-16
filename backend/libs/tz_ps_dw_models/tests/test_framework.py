@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
-from tz_ps_dw_models import ComponentModel
+from tz_ps_dw_models import ComponentModel, NetworkModel
 from tz_ps_dw_models.framework import Framework, _tidy_framework_name
 
 
 def _factory(data: dict[str, str]) -> ComponentModel:
     return ComponentModel(name=data["name"], component_type="test")
+
+
+def _import_network(network: Any) -> NetworkModel:
+    raise NotImplementedError
 
 
 @pytest.fixture(autouse=True)
@@ -43,40 +49,40 @@ def test_tidy_whitespace_only_raises() -> None:
 
 
 def test_register_returns_framework() -> None:
-    fw = Framework.register("pypsa", _factory)
+    fw = Framework.register("pypsa", _factory, _import_network)
     assert isinstance(fw, Framework)
 
 
 def test_register_sets_name() -> None:
-    fw = Framework.register("pypsa", _factory)
+    fw = Framework.register("pypsa", _factory, _import_network)
     assert fw.name == "pypsa"
 
 
 def test_register_existing_returns_same_instance() -> None:
-    fw1 = Framework.register("pypsa", _factory)
-    fw2 = Framework.register("pypsa", _factory)
+    fw1 = Framework.register("pypsa", _factory, _import_network)
+    fw2 = Framework.register("pypsa", _factory, _import_network)
     assert fw1 is fw2
 
 
 def test_register_is_case_insensitive() -> None:
-    fw1 = Framework.register("PyPSA", _factory)
-    fw2 = Framework.register("pypsa", _factory)
+    fw1 = Framework.register("PyPSA", _factory, _import_network)
+    fw2 = Framework.register("pypsa", _factory, _import_network)
     assert fw1 is fw2
 
 
 def test_register_empty_name_raises() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
-        Framework.register("", _factory)
+        Framework.register("", _factory, _import_network)
 
 
 def test_register_whitespace_name_raises() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
-        Framework.register("   ", _factory)
+        Framework.register("   ", _factory, _import_network)
 
 
 def test_register_distinct_names_return_different_instances() -> None:
-    fw1 = Framework.register("pypsa", _factory)
-    fw2 = Framework.register("pandapower", _factory)
+    fw1 = Framework.register("pypsa", _factory, _import_network)
+    fw2 = Framework.register("pandapower", _factory, _import_network)
     assert fw1 is not fw2
 
 
@@ -93,12 +99,12 @@ def test_framework_rejects_extra_fields() -> None:
 
 
 def test_get_returns_registered_framework() -> None:
-    fw = Framework.register("pypsa", _factory)
+    fw = Framework.register("pypsa", _factory, _import_network)
     assert Framework.get("pypsa") is fw
 
 
 def test_get_is_case_insensitive() -> None:
-    fw = Framework.register("PyPSA", _factory)
+    fw = Framework.register("PyPSA", _factory, _import_network)
     assert Framework.get("pypsa") is fw
 
 
@@ -124,14 +130,14 @@ def test_make_component_calls_factory() -> None:
         calls.append(data)
         return ComponentModel(name=data["name"], component_type="test")
 
-    fw = Framework.register("pypsa", recording_factory)
+    fw = Framework.register("pypsa", recording_factory, _import_network)
     fw.make_component({"name": "bus_1"})
 
     assert calls == [{"name": "bus_1"}]
 
 
 def test_make_component_returns_component_model() -> None:
-    fw = Framework.register("pypsa", _factory)
+    fw = Framework.register("pypsa", _factory, _import_network)
     result = fw.make_component({"name": "gen_1"})
     assert isinstance(result, ComponentModel)
     assert result.name == "gen_1"

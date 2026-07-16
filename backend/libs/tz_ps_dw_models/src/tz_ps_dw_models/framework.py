@@ -5,6 +5,7 @@ from typing import Any
 from pydantic import PrivateAttr
 
 from tz_ps_dw_models.component import ComponentFactory, ComponentModel
+from tz_ps_dw_models.network import NetworkImporter, NetworkModel
 from tz_ps_dw_models.types import NamedModel
 
 _frameworks: dict[str, Framework] = {}
@@ -29,8 +30,15 @@ class Framework(NamedModel):
 
     _component_factory: ComponentFactory = PrivateAttr()
 
+    _network_importer: NetworkImporter = PrivateAttr()
+
     @classmethod
-    def register(cls, framework_name: str, component_factory: ComponentFactory) -> Framework:
+    def register(
+        cls,
+        framework_name: str,
+        component_factory: ComponentFactory,
+        network_importer: NetworkImporter,
+    ) -> Framework:
         """
         Register a framework model into the framework registry.
         :param framework_name: Name of the framework (case insensitive, must be non-empty)
@@ -43,6 +51,7 @@ class Framework(NamedModel):
 
         new_framework = Framework(name=tidied_name)
         new_framework._component_factory = component_factory
+        new_framework._network_importer = network_importer
         _frameworks[tidied_name] = new_framework
         return new_framework
 
@@ -71,3 +80,19 @@ class Framework(NamedModel):
         :return: component model
         """
         return self._get_component_factory()(data)
+
+    def _get_network_importer(self) -> NetworkImporter:
+        importer: NetworkImporter | None = getattr(self, "_network_importer", None)
+        if importer is None:
+            raise RuntimeError(
+                "Framework has no network importer; register it via Framework.register(...) first"
+            )
+        return importer
+
+    def import_network(self, network: Any) -> NetworkModel:
+        """
+        Import a network model into the framework registry.
+        :param network: network to be imported via the framework's factory function
+        :return: NetworkModel of the network
+        """
+        return self._get_network_importer()(network)

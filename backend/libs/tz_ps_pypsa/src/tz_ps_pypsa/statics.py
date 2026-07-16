@@ -1,4 +1,3 @@
-import math
 from typing import Any
 
 import pandas as pd
@@ -53,6 +52,7 @@ def _check_non_default(meta: Any, field: str, default: Any) -> bool:
         return not pd.isna(meta_value)
 
     return bool(meta_value != default_value)
+
 
 class PyPSAMethods:
     FRAMEWORK_NAME = FRAMEWORK_NAME

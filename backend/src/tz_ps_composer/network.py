@@ -34,6 +34,15 @@ class Network:
             return False
 
     @classmethod
+    def import_network(cls, name: str, framework: Framework | str) -> Network:
+        """Import a Network model via a framework."""
+        framework = framework if isinstance(framework, Framework) else Framework.get(framework)
+        inner_model = framework.import_network(name)
+        result = Network(name=inner_model.name, framework=inner_model.framework)
+        result._model = inner_model
+        return result
+
+    @classmethod
     def load_model(cls, obj: Any) -> Network:
         """Load a Network model from the given object."""
         inner_model = NetworkModel.model_validate(obj)

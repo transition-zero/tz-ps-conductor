@@ -19,6 +19,5 @@ def import_pypsa_network(pypsa_network: Any) -> NetworkModel:
     return PyPSAMethods.import_pypsa_network(pypsa_network)
 
 
-Framework.register(FRAMEWORK_NAME, create_component)
-
-__all__ = ["FRAMEWORK_NAME", "import_pypsa_network"]
+Framework.register(FRAMEWORK_NAME, create_component, import_pypsa_network)
+__all__ = ["FRAMEWORK_NAME"]
