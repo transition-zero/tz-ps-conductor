@@ -43,15 +43,25 @@ from radon.visitors import Function
 W_FUNCTION: float = 0.7
 W_FILE: float = 0.3
 
-# First-party Python held to the grade-A bar: the shipped package, the workspace
-# libraries under libs/, plus the codegen and CI tooling in ci_scripts/. Test files
+# First-party Python held to the grade-A bar: the shipped package, every workspace
+# library under libs/, plus the codegen and CI tooling in ci_scripts/. Test files
 # are intentionally excluded — an MI gate on parametrised test tables fights their
 # natural shape rather than improving them.
-_SOURCE_ROOTS: tuple[Path, ...] = (
+_FIXED_SOURCE_ROOTS: tuple[Path, ...] = (
     Path("src/tz_ps_composer"),
-    Path("libs/tz_ps_pypsa/src/tz_ps_pypsa"),
     Path("ci_scripts"),
 )
+
+# Workspace libraries are discovered rather than listed: a hardcoded list silently
+# stops covering any library added after it was written, and the gate then passes by
+# measuring nothing. Matches the `libs/<name>/src/<package>` layout every library uses.
+_LIB_PACKAGE_GLOB = "libs/*/src/*"
+
+
+def _source_roots() -> tuple[Path, ...]:
+    lib_packages = (path for path in sorted(Path().glob(_LIB_PACKAGE_GLOB)) if path.is_dir())
+    return (*_FIXED_SOURCE_ROOTS, *lib_packages)
+
 
 # Letter grade to shields.io color (MI has only three grades).
 _GRADE_COLORS: dict[str, str] = {
@@ -244,9 +254,10 @@ def _render_failure(reason: str, detail: str) -> str:
 
 def main() -> int:
     report_path = Path("maintainability_report.md")
-    roots = ", ".join(str(root) for root in _SOURCE_ROOTS)
+    source_roots = _source_roots()
+    roots = ", ".join(str(root) for root in source_roots)
     try:
-        paths = sorted(path for root in _SOURCE_ROOTS for path in root.rglob("*.py"))
+        paths = sorted(path for root in source_roots for path in root.rglob("*.py"))
         files = [_score_file(path) for path in paths]
     except Exception as exc:  # noqa: BLE001 - report any failure to the PR comment, then fail CI
         report_path.write_text(_render_failure(str(exc), traceback.format_exc()), encoding="utf-8")
