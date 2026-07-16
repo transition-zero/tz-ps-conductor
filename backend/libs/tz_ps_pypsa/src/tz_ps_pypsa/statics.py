@@ -5,6 +5,7 @@ import pandas as pd
 from pydantic import ValidationError
 from tz_ps_dw_models import ComponentModel, NetworkModel
 
+from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import create_component
 
 
@@ -33,6 +34,13 @@ def _read_component_defaults(components: Any, component_type: str) -> dict[str, 
     return defaults
 
 
+def _to_python_scalar(value: Any) -> Any:
+    """Coerce numpy scalar types (e.g. np.float64, np.int64, np.bool_) to native
+    Python scalars, since ComponentModel only accepts bool | int | float | str."""
+    item = getattr(value, "item", None)
+    return item() if callable(item) else value
+
+
 def _check_non_default(meta: Any, field: str, default: Any) -> bool:
     if not hasattr(meta, field):
         return False
@@ -47,14 +55,14 @@ def _check_non_default(meta: Any, field: str, default: Any) -> bool:
 
 
 class PyPSAMethods:
-    FRAMEWORK_NAME = "PyPSA"
+    FRAMEWORK_NAME = FRAMEWORK_NAME
 
     @classmethod
     def import_pypsa_network(cls, pypsa_network: Any) -> NetworkModel:
         name = _get_name(pypsa_network, "PyPSA.Network")
         base_model = NetworkModel(
             name=name,
-            framework=PyPSAMethods.FRAMEWORK_NAME,
+            framework=FRAMEWORK_NAME,
         )
 
         network_components = getattr(pypsa_network, "components", None)
@@ -83,7 +91,7 @@ class PyPSAMethods:
             for component in statics.itertuples(index=True):
                 component_name = component[0]
                 metadata = {
-                    k: getattr(component, k)
+                    k: _to_python_scalar(getattr(component, k))
                     for k, d in defaults.items()
                     if _check_non_default(component, k, d)
                 }

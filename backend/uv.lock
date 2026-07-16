@@ -2043,7 +2043,6 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "pandas" },
-    { name = "pandas-stubs" },
     { name = "pydantic" },
     { name = "tz-ps-dw" },
     { name = "tz-ps-pypsa" },
@@ -2056,6 +2055,7 @@ codegen = [
 dev = [
     { name = "import-linter" },
     { name = "mypy" },
+    { name = "pandas-stubs" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -2070,7 +2070,6 @@ registry = [
 [package.metadata]
 requires-dist = [
     { name = "pandas", specifier = ">=3.0.3" },
-    { name = "pandas-stubs", specifier = "~=3.0.3" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-dw", editable = "libs/tz_ps_dw" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
@@ -2081,6 +2080,7 @@ codegen = [{ name = "pyyaml", specifier = ">=6" }]
 dev = [
     { name = "import-linter", specifier = ">=2" },
     { name = "mypy", specifier = ">=2.3.0" },
+    { name = "pandas-stubs", specifier = "~=3.0.3" },
     { name = "pre-commit", specifier = ">=4" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-cov", specifier = ">=5" },
@@ -2121,6 +2121,7 @@ name = "tz-ps-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_pypsa" }
 dependencies = [
+    { name = "pandas" },
     { name = "pydantic" },
     { name = "pypsa" },
     { name = "tz-ps-dw-models" },
@@ -2133,6 +2134,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pandas", specifier = ">=3.0.3" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "pypsa", specifier = "==1.2.4" },
     { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
