@@ -1,13 +1,15 @@
 """The PyPSA solver — pure compute, unaware of the runner.
 
 Given a network, converts it to a ``pypsa.Network``, optimises, and returns the
-results. It conforms to the runner's ``Solver`` protocol structurally — it does
-not import ``tz_ps_runner`` — and just declares the ``framework`` it handles so
-the registry can register it on discovery.
+results. It implements the ``Solver`` contract from ``tz_ps_ports`` (not the
+runner) and declares the ``framework`` it handles so the registry can register it
+on discovery.
 
 v1 lands the seam (provisioning + the declared framework) but not the
 convert+optimise itself, which needs pypsa as a runtime dependency and a
-dedicated converter (tracked separately).
+dedicated converter (tracked separately). A real implementation would raise
+``SolveFailure(FailureReason.INFEASIBLE)`` for an infeasible model — both come
+from ``tz_ps_ports``, so it can do that without depending on the runner.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import importlib.util
 from collections.abc import Mapping
 
 from tz_ps_dw_models import NetworkModel
+from tz_ps_ports import Solver
 from tz_ps_pypsa import FRAMEWORK_NAME
 
 
@@ -24,7 +27,7 @@ def _pypsa_is_importable() -> bool:
     return importlib.util.find_spec("pypsa") is not None
 
 
-class PyPSASolver:
+class PyPSASolver(Solver):
     framework = FRAMEWORK_NAME
 
     def is_provisioned(self) -> bool:

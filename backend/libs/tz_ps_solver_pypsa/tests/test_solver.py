@@ -7,11 +7,16 @@ import importlib.util
 import pytest
 import tz_ps_pypsa
 from tz_ps_dw_models import NetworkModel
+from tz_ps_ports import Solver
 from tz_ps_solver_pypsa.solver import PyPSASolver
 
 
 def _pypsa_installed() -> bool:
     return importlib.util.find_spec("pypsa") is not None
+
+
+def test_implements_the_solver_contract() -> None:
+    assert isinstance(PyPSASolver(), Solver)
 
 
 def test_declares_the_pypsa_framework() -> None:

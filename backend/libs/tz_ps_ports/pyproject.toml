@@ -1,0 +1,22 @@
+[project]
+name = "tz-ps-ports"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+# The plug-in contracts (Solver, Executor) + the failure vocabulary that
+# adapters implement/raise. Depends only on the domain models, so a solver can
+# depend on this and stay unaware of the runner.
+dependencies = ["tz-ps-dw-models"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_ports"]
+
+[tool.uv.sources]
+tz-ps-dw-models = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]

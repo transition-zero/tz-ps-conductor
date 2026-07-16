@@ -1,20 +1,13 @@
-"""Errors raised across the solve seam."""
+"""Errors raised across the solve seam. ``SolveFailure`` comes from tz_ps_ports."""
 
 from __future__ import annotations
 
-from tz_ps_runner.domain.types import FailureReason, ResultRef
+# Re-exported so runner-internal imports keep resolving; canonical home is tz_ps_ports.
+from tz_ps_ports import SolveFailure
 
+from tz_ps_runner.domain.types import ResultRef
 
-class SolveFailure(Exception):
-    """A domain solve failure (infeasible, timed-out, …) a Solver raises.
-
-    Carries a ``FailureReason`` the executor maps straight onto the ``Outcome``.
-    """
-
-    def __init__(self, reason: FailureReason, detail: str | None = None) -> None:
-        super().__init__(detail or reason.value)
-        self.reason = reason
-        self.detail = detail
+__all__ = ["SolveFailure", "UnknownJobError", "UnknownResultError", "UnknownSolverError"]
 
 
 class UnknownJobError(KeyError):
