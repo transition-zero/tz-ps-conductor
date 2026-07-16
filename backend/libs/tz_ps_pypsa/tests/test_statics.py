@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import math
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,6 +12,7 @@ import pypsa
 import pytest
 from tz_ps_dw_models import ComponentModel, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME, import_pypsa_network
+from tz_ps_pypsa.models import Generator
 
 
 def _pypsa_example_1() -> pypsa.Network:
@@ -233,3 +236,71 @@ class TestImportPypsaNetworkRejectsNonPypsaObjects:
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have a 'static' property"):
             import_pypsa_network(network)
+
+
+def _pypsa_solved_generator() -> pypsa.Network:
+    """A network whose generator has an output attribute populated.
+
+    `optimize()` writes the Output-status attributes (`p_nom_opt`, `p`, `mu_*`,
+    ...) back onto the static tables. `p_nom_opt` is set directly here so the
+    test does not need a solver.
+    """
+    n = pypsa.Network(name="PyPSA Solved")
+    n.add("Bus", "zone_1")
+    n.add("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
+    n.generators.loc["gen_1", "p_nom_opt"] = 1234.0
+    return n
+
+
+class TestImportPypsaNetworkOutputAttributes:
+    """The components `defaults` table carries a `status` column of
+    'Input (required)' / 'Input (optional)' / 'Output'. The generated models are
+    projected from the Input attributes only and are `extra="forbid"`, so Output
+    attributes must not be read in as metadata -- otherwise every component of a
+    solved network fails validation and lands on the generic ComponentModel
+    fallback intended for unmodelled component types.
+    """
+
+    def test_output_attributes_are_not_imported_as_metadata(self) -> None:
+        network = import_pypsa_network(_pypsa_solved_generator())
+
+        generators = network.of_type("generators")
+        assert len(generators) == 1
+        assert generators[0].metadata == {"bus": "zone_1", "p_nom": 2000, "marginal_cost": 10}
+
+    def test_solved_network_still_yields_typed_components(self) -> None:
+        network = import_pypsa_network(_pypsa_solved_generator())
+
+        generators = network.of_type("generators")
+        assert len(generators) == 1
+        assert type(generators[0]) is Generator
+
+
+class TestImportPypsaNetworkNaNValues:
+    """A NaN *value* on an attribute whose default is not NaN is currently
+    treated as non-default and copied straight into metadata as float('nan').
+    `ExtendedFloat` models the intended representation of an unset numeric as the
+    string "NaN"; a bare float NaN is neither that nor JSON-serialisable.
+    """
+
+    @staticmethod
+    def _nan_valued_generator() -> pypsa.Network:
+        n = pypsa.Network(name="PyPSA NaN")
+        n.add("Bus", "zone_1")
+        n.add("Generator", "gen_1", bus="zone_1", p_nom=5)
+        # p_nom_max defaults to inf, so NaN here reads as "non-default".
+        n.generators.loc["gen_1", "p_nom_max"] = float("nan")
+        return n
+
+    def test_nan_value_is_not_imported_as_float_nan(self) -> None:
+        network = import_pypsa_network(self._nan_valued_generator())
+
+        metadata = network.of_type("generators")[0].metadata
+        nan_keys = [k for k, v in metadata.items() if isinstance(v, float) and math.isnan(v)]
+        assert nan_keys == []
+
+    def test_imported_metadata_is_json_serialisable(self) -> None:
+        network = import_pypsa_network(self._nan_valued_generator())
+
+        metadata = network.of_type("generators")[0].metadata
+        json.dumps(metadata, allow_nan=False)
