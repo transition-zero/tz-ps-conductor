@@ -279,8 +279,8 @@ class TestImportPypsaNetworkOutputAttributes:
 class TestImportPypsaNetworkNaNValues:
     """Spotting NaN as non-default is fine; copying it in as a bare float isn't --
     it won't serialise, and ExtendedFloat already spells an unset numeric as the
-    string "NaN". Whether it should become that string or just fall back to the
-    default is undecided, so these tests pass either way.
+    string "NaN". These fail on that bare float, and would pass whether you encode
+    it as "NaN" or drop it back to the default.
     """
 
     @staticmethod
