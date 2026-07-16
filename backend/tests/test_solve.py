@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-import pytest
 import tz_ps_pypsa
 from tz_ps_dw_models import NetworkModel
 from tz_ps_runner import (
@@ -47,12 +46,20 @@ def _wire_inline_solver(behaviour: str = "ok") -> None:
     # Register a fake solver and run it synchronously so the handle is terminal
     # by the time solve() returns.
     runner.solvers.register(_Solver(behaviour))
-    runner.executor = InProcessExecutor(runner.run_solve, spawn=lambda work: work())
+    runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
 
 
-def test_solve_on_unregistered_framework_raises() -> None:
-    with pytest.raises(ValueError, match="not registered"):
-        Network(name="n", framework="osemosys").solve()
+def test_solve_on_unregistered_framework_is_a_failed_handle_not_an_exception() -> None:
+    # No solver is wired for osemosys, so this exercises resolution failure. Run
+    # it inline so the handle is terminal by the time solve() returns.
+    runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
+
+    handle = Network(name="n", framework="osemosys").solve()
+
+    assert handle.status() is JobStatus.FAILED
+    outcome = handle.outcome()
+    assert outcome is not None
+    assert outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
 
 def test_successful_solve_reads_back_results_by_id() -> None:

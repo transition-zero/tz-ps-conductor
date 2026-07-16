@@ -8,7 +8,9 @@ If a framework, has been registered then it's ComponentFactory will be
 used to build ComponentModel instances. If however the framework is
 unregistered, then ComponentModels will be built without validation.
 
-Solving the network is only possible if the framework is registered.
+Solving the network needs a solver registered for its framework, which is
+a separate registry from the one above; solve() reports its absence as a
+failed job rather than raising.
 """
 
 from __future__ import annotations
@@ -197,6 +199,10 @@ class Network:
         An abstraction around async solving. Triggers a solve and returns
         a job handle. Does not wait for the solve to complete. Is not blocking.
 
+        Never raises: everything that stops a solve — no solver for the
+        framework, an unprovisioned runtime, an infeasible model — arrives as a
+        failed outcome on the handle, so callers have one channel to check.
+
         V1: this hands the job to the in-process executor and returns with a
         JobHandle straight away.
 
@@ -206,7 +212,4 @@ class Network:
         but the trigger will be an external completion (e.g., tz-mod
         publishing an event).
         """
-        if not self.framework_is_registered():
-            raise ValueError(f"the framework '{self.framework}' is not registered")
-
         return runner.solve(self._model, params or {})
