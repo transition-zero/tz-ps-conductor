@@ -277,10 +277,29 @@ class TestImportPypsaNetworkOutputAttributes:
 
 
 class TestImportPypsaNetworkNaNValues:
-    """A NaN *value* on an attribute whose default is not NaN is currently
-    treated as non-default and copied straight into metadata as float('nan').
-    `ExtendedFloat` models the intended representation of an unset numeric as the
-    string "NaN"; a bare float NaN is neither that nor JSON-serialisable.
+    """A NaN *value* against a non-NaN default is imported as a bare float('nan').
+
+    Noticing NaN as non-default is not itself wrong -- NaN really is different
+    from the inf default, and dropping that on the floor would lose information.
+    The problem is the *representation*, on two counts:
+
+      - It cannot be serialised. json.dumps(..., allow_nan=False) raises, so the
+        component cannot leave the process, whatever NaN is taken to mean.
+      - `p_nom_max` is typed `ExtendedFloat` (`float | Literal["Infinity",
+        "-Infinity", "NaN"]`), which already spells an unset numeric as the
+        *string* "NaN". A float NaN is a `float`, so pydantic validates it
+        happily and nothing complains until serialisation.
+
+    Two readings are defensible, and which applies is a call for the author:
+
+      - NaN means "explicitly unset" -> keep it, encoded as the "NaN" string.
+      - NaN means "missing data" (what it usually means once a network has been
+        round-tripped through CSV/netCDF) -> fall back to the default and omit it.
+
+    What is not defensible is the current outcome, which is neither: it is just
+    whatever `NaN != inf` happens to return. These tests therefore assert only
+    the common ground of both readings -- no bare float NaN survives the import,
+    and metadata must serialise. Either fix above satisfies both.
     """
 
     @staticmethod
@@ -292,7 +311,9 @@ class TestImportPypsaNetworkNaNValues:
         n.generators.loc["gen_1", "p_nom_max"] = float("nan")
         return n
 
-    def test_nan_value_is_not_imported_as_float_nan(self) -> None:
+    def test_nan_value_is_not_imported_as_bare_float_nan(self) -> None:
+        """Passes whether NaN is encoded as the "NaN" string or omitted entirely;
+        fails only on the current bare float('nan')."""
         network = import_pypsa_network(self._nan_valued_generator())
 
         metadata = network.of_type("generators")[0].metadata
@@ -300,6 +321,8 @@ class TestImportPypsaNetworkNaNValues:
         assert nan_keys == []
 
     def test_imported_metadata_is_json_serialisable(self) -> None:
+        """allow_nan=False because Python emits a bare `NaN` token by default,
+        which is not legal JSON and is rejected by strict parsers downstream."""
         network = import_pypsa_network(self._nan_valued_generator())
 
         metadata = network.of_type("generators")[0].metadata
