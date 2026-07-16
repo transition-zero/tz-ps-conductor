@@ -3,12 +3,18 @@ name = "tz-ps-composer-backend"
 version = "0.1.0"
 description = "Backend for the TZ Power System Composer."
 requires-python = ">=3.11,<3.14"
+# The solver packages (tz-ps-solver-*) are listed here so the dev/test monorepo
+# installs them and the runner can discover their entry points. A real deployment
+# picks only the solvers it wants (e.g. cloud-only installs tz-ps-executor-remote
+# and never pulls the pypsa runtime).
 dependencies = [
     "pydantic>=2.7",
     "tz-ps-dw",
     "tz-ps-pypsa",
     "tz-ps-ports",
     "tz-ps-runner",
+    "tz-ps-solver-pypsa",
+    "tz-ps-executor-remote",
 ]
 
 [dependency-groups]
@@ -71,6 +77,8 @@ mypy_path = [
     "libs/tz_ps_dw_models/src",
     "libs/tz_ps_ports/src",
     "libs/tz_ps_runner/src",
+    "libs/tz_ps_solver_pypsa/src",
+    "libs/tz_ps_executor_remote/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.11/3.12/3.13) type-checks against its own version. Pinning to
@@ -78,7 +86,7 @@ mypy_path = [
 
 # Architectural boundaries between the workspace packages, enforced by
 # import-linter (`uv run lint-imports`, run as a pre-commit hook via `make lint`).
-# All packages install into one shared venv, so nothing at the Python level
+# All four packages install into one shared venv, so nothing at the Python level
 # stops them importing each other — these contracts are the only enforcement.
 [tool.importlinter]
 root_packages = [
@@ -88,6 +96,8 @@ root_packages = [
     "tz_ps_dw_models",
     "tz_ps_ports",
     "tz_ps_runner",
+    "tz_ps_solver_pypsa",
+    "tz_ps_executor_remote",
 ]
 
 # Framework model packages (tz_ps_pypsa), the warehouse (tz_ps_dw), and the
@@ -110,6 +120,8 @@ forbidden_modules = [
     "tz_ps_dw",
     "tz_ps_ports",
     "tz_ps_runner",
+    "tz_ps_solver_pypsa",
+    "tz_ps_executor_remote",
 ]
 
 # tz_ps_ports holds only the plug-in contracts; it sits just above dw_models and
@@ -123,27 +135,56 @@ forbidden_modules = [
     "tz_ps_pypsa",
     "tz_ps_dw",
     "tz_ps_runner",
+    "tz_ps_solver_pypsa",
+    "tz_ps_executor_remote",
     "tz_ps_composer",
 ]
 
-# The runner owns the ports; it must not import the composer. Solvers and
-# composer depend on the runner, never the reverse.
+# The runner owns the ports; it must not import the adapters that implement them
+# (the solver and executor packages) nor the composer. Solvers and composer depend on the
+# runner, never the reverse.
 [[tool.importlinter.contracts]]
-name = "tz_ps_runner must not import the composer"
+name = "tz_ps_runner must not import solvers or composer"
 type = "forbidden"
 source_modules = ["tz_ps_runner"]
 forbidden_modules = [
+    "tz_ps_solver_pypsa",
+    "tz_ps_executor_remote",
     "tz_ps_composer",
 ]
 
-# Framework/warehouse packages sit below the runner and the composer.
+# Framework/warehouse packages sit below the solver/executor adapters and the composer.
 [[tool.importlinter.contracts]]
-name = "framework and warehouse packages must not import the composer"
+name = "framework and warehouse packages must not import solvers or composer"
 type = "forbidden"
 source_modules = ["tz_ps_pypsa", "tz_ps_dw"]
 forbidden_modules = [
+    "tz_ps_solver_pypsa",
+    "tz_ps_executor_remote",
     "tz_ps_composer",
 ]
+
+# Solver packages are sibling adapters: independent of each other, and below the
+# composer (the composition root imports them, never the reverse).
+[[tool.importlinter.contracts]]
+name = "solver and executor packages are independent"
+type = "independence"
+modules = ["tz_ps_solver_pypsa", "tz_ps_executor_remote"]
+
+[[tool.importlinter.contracts]]
+name = "solver and executor packages must not import the composer"
+type = "forbidden"
+source_modules = ["tz_ps_solver_pypsa", "tz_ps_executor_remote"]
+forbidden_modules = ["tz_ps_composer"]
+
+# Solvers are pure compute: they implement the Solver contract from tz_ps_ports,
+# so a solver package must not import the runner. (Executors legitimately do —
+# they call the runner's update_job_status.)
+[[tool.importlinter.contracts]]
+name = "solver packages must not import the runner"
+type = "forbidden"
+source_modules = ["tz_ps_solver_pypsa"]
+forbidden_modules = ["tz_ps_runner"]
 
 [tool.coverage.run]
 source = [
@@ -153,6 +194,8 @@ source = [
     "tz_ps_ports",
     "tz_ps_dw",
     "tz_ps_runner",
+    "tz_ps_solver_pypsa",
+    "tz_ps_executor_remote",
 ]
 branch = true
 
@@ -168,3 +211,5 @@ tz-ps-dw = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }
 tz-ps-runner = { workspace = true }
+tz-ps-solver-pypsa = { workspace = true }
+tz-ps-executor-remote = { workspace = true }

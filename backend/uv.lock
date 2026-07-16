@@ -17,9 +17,11 @@ members = [
     "tz-ps-composer-backend",
     "tz-ps-dw",
     "tz-ps-dw-models",
+    "tz-ps-executor-remote",
     "tz-ps-ports",
     "tz-ps-pypsa",
     "tz-ps-runner",
+    "tz-ps-solver-pypsa",
 ]
 
 [[package]]
@@ -2046,9 +2048,11 @@ source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-dw" },
+    { name = "tz-ps-executor-remote" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
     { name = "tz-ps-runner" },
+    { name = "tz-ps-solver-pypsa" },
 ]
 
 [package.dev-dependencies]
@@ -2075,9 +2079,11 @@ registry = [
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-dw", editable = "libs/tz_ps_dw" },
+    { name = "tz-ps-executor-remote", editable = "libs/tz_ps_executor_remote" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
+    { name = "tz-ps-solver-pypsa", editable = "libs/tz_ps_solver_pypsa" },
 ]
 
 [package.metadata.requires-dev]
@@ -2123,6 +2129,23 @@ dependencies = [
 requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
 
 [[package]]
+name = "tz-ps-executor-remote"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_executor_remote" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "tz-ps-dw-models" },
+    { name = "tz-ps-runner" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
+    { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
+]
+
+[[package]]
 name = "tz-ps-ports"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_ports" }
@@ -2165,6 +2188,25 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+]
+
+[[package]]
+name = "tz-ps-solver-pypsa"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_solver_pypsa" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "tz-ps-dw-models" },
+    { name = "tz-ps-ports" },
+    { name = "tz-ps-pypsa" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
 ]
 
 [[package]]
