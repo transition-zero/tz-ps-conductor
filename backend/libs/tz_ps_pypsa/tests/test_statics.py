@@ -277,29 +277,10 @@ class TestImportPypsaNetworkOutputAttributes:
 
 
 class TestImportPypsaNetworkNaNValues:
-    """A NaN *value* against a non-NaN default is imported as a bare float('nan').
-
-    Noticing NaN as non-default is not itself wrong -- NaN really is different
-    from the inf default, and dropping that on the floor would lose information.
-    The problem is the *representation*, on two counts:
-
-      - It cannot be serialised. json.dumps(..., allow_nan=False) raises, so the
-        component cannot leave the process, whatever NaN is taken to mean.
-      - `p_nom_max` is typed `ExtendedFloat` (`float | Literal["Infinity",
-        "-Infinity", "NaN"]`), which already spells an unset numeric as the
-        *string* "NaN". A float NaN is a `float`, so pydantic validates it
-        happily and nothing complains until serialisation.
-
-    Two readings are defensible, and which applies is a call for the author:
-
-      - NaN means "explicitly unset" -> keep it, encoded as the "NaN" string.
-      - NaN means "missing data" (what it usually means once a network has been
-        round-tripped through CSV/netCDF) -> fall back to the default and omit it.
-
-    What is not defensible is the current outcome, which is neither: it is just
-    whatever `NaN != inf` happens to return. These tests therefore assert only
-    the common ground of both readings -- no bare float NaN survives the import,
-    and metadata must serialise. Either fix above satisfies both.
+    """Spotting NaN as non-default is fine; copying it in as a bare float isn't --
+    it won't serialise, and ExtendedFloat already spells an unset numeric as the
+    string "NaN". Whether it should become that string or just fall back to the
+    default is undecided, so these tests pass either way.
     """
 
     @staticmethod
