@@ -30,6 +30,7 @@ from tz_ps_runner.domain.types import FailureReason, JobId, Outcome
 from tz_ps_runner.ports.outbound.executor import Executor
 from tz_ps_runner.ports.outbound.job_store import JobStore
 from tz_ps_runner.ports.outbound.result_store import ResultStore
+from tz_ps_runner.ports.outbound.solver import Solver
 from tz_ps_runner.registry import SolverRegistry
 
 
@@ -64,37 +65,29 @@ class Runner:
         failure becomes a recorded Outcome rather than a raised exception.
         """
         try:
-            solver = self.solvers.get(model.framework)
-        except UnknownSolverError as exc:
-            self.update_job_status(
-                job_id, Outcome.failure(FailureReason.NO_SOLVER_FOUND, detail=str(exc))
-            )
-            return
-
-        if not solver.is_provisioned():
-            self.update_job_status(
-                job_id,
-                Outcome.failure(
-                    FailureReason.SOLVER_NOT_PROVISIONED,
-                    detail=f"the {model.framework} solver runtime is not installed",
-                ),
-            )
-            return
-
-        self.mark_running(job_id)
-        try:
+            solver = self._get_solver(model.framework)
+            self.mark_running(job_id)
             results = solver.solve(model, params)
+            outcome = Outcome.success(self.results.put(results))
         except SolveFailure as failure:
-            self.update_job_status(job_id, Outcome.failure(failure.reason, failure.detail))
-            return
+            outcome = Outcome.failure(failure.reason, failure.detail)
+        except UnknownSolverError as exc:
+            outcome = Outcome.failure(FailureReason.NO_SOLVER_FOUND, detail=str(exc))
         except Exception as exc:
-            self.update_job_status(
-                job_id,
-                Outcome.failure(FailureReason.SOLVER_ERROR, detail=f"{type(exc).__name__}: {exc}"),
+            outcome = Outcome.failure(
+                FailureReason.SOLVER_ERROR, detail=f"{type(exc).__name__}: {exc}"
             )
-            return
 
-        self.update_job_status(job_id, Outcome.success(self.results.put(results)))
+        self.update_job_status(job_id, outcome)
+
+    def _get_solver(self, framework: str) -> Solver:
+        solver = self.solvers.get(framework)
+        if not solver.is_provisioned():
+            raise SolveFailure(
+                FailureReason.SOLVER_NOT_PROVISIONED,
+                detail=f"the {framework} solver runtime is not installed",
+            )
+        return solver
 
     def mark_running(self, job_id: JobId) -> None:
         """Advance a job to RUNNING; a solver reports this when work actually starts."""
