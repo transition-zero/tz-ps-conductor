@@ -40,6 +40,62 @@ def _pypsa_example_1() -> pypsa.Network:
     return n
 
 
+def _validate_example_1(network: Network, solved: bool = False) -> None:
+    assert len(network.components) == 7 if not solved else 8
+
+    buses = network.of_type("buses")
+    assert len(buses) == 2
+    assert buses[0].name == "zone_1"
+    assert buses[0].metadata == {}
+    assert buses[1].name == "zone_2"
+    assert buses[1].metadata == {}
+
+    loads = network.of_type("loads")
+    assert len(loads) == 2
+    assert loads[0].name == "load_1"
+    assert loads[0].metadata == {"bus": "zone_1", "p_set": 500}
+    assert loads[1].name == "load_2"
+    assert loads[1].metadata == {"bus": "zone_2", "p_set": 1500}
+
+    lines = network.of_type("lines")
+    assert len(lines) == 1
+    assert lines[0].name == "line_1"
+    with_carrier = {"carrier": "AC"} if solved else {}
+    assert lines[0].metadata == {
+        "bus0": "zone_1",
+        "bus1": "zone_2",
+        **with_carrier,
+        "x": 0.01,
+        "s_nom": 400,
+    }
+
+    generators = network.of_type("generators")
+    assert len(generators) == 2
+    assert generators[0].name == "gen_1"
+    with_control = {"control": "Slack"} if solved else {}
+    assert generators[0].metadata == {
+        "bus": "zone_1",
+        **with_control,
+        "p_nom": 2000,
+        "marginal_cost": 10,
+        "marginal_cost_quadratic": 0.005,
+    }
+    assert generators[1].name == "gen_2"
+    assert generators[1].metadata == {
+        "bus": "zone_2",
+        "p_nom": 2000,
+        "marginal_cost": 13,
+        "marginal_cost_quadratic": 0.01,
+    }
+
+    if solved:
+        ## Expected to have a sub-network
+        sub_network = network.of_type("sub_networks")
+        assert len(sub_network) == 1
+        assert sub_network[0].name == "0"
+        assert sub_network[0].metadata == {}
+
+
 class TestImportPypsaNetwork:
     def test_can_import_default_network(self) -> None:
         pypsa_n = pypsa.Network()
@@ -86,46 +142,17 @@ class TestImportPypsaNetwork:
         network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
 
         assert isinstance(network, Network)
-
         assert network.name == pypsa_n.name
+        _validate_example_1(network)
 
-        assert len(network.components) == 7
+    def test_can_import_example_1_solved(self) -> None:
+        pypsa_n = _pypsa_example_1()
+        pypsa_n.optimize()
+        network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
 
-        buses = network.of_type("buses")
-        assert len(buses) == 2
-        assert buses[0].name == "zone_1"
-        assert buses[0].metadata == {}
-        assert buses[1].name == "zone_2"
-        assert buses[1].metadata == {}
-
-        loads = network.of_type("loads")
-        assert len(loads) == 2
-        assert loads[0].name == "load_1"
-        assert loads[0].metadata == {"bus": "zone_1", "p_set": 500}
-        assert loads[1].name == "load_2"
-        assert loads[1].metadata == {"bus": "zone_2", "p_set": 1500}
-
-        generators = network.of_type("generators")
-        assert len(generators) == 2
-        assert generators[0].name == "gen_1"
-        assert generators[0].metadata == {
-            "bus": "zone_1",
-            "p_nom": 2000,
-            "marginal_cost": 10,
-            "marginal_cost_quadratic": 0.005,
-        }
-        assert generators[1].name == "gen_2"
-        assert generators[1].metadata == {
-            "bus": "zone_2",
-            "p_nom": 2000,
-            "marginal_cost": 13,
-            "marginal_cost_quadratic": 0.01,
-        }
-
-        lines = network.of_type("lines")
-        assert len(lines) == 1
-        assert lines[0].name == "line_1"
-        assert lines[0].metadata == {"bus0": "zone_1", "bus1": "zone_2", "x": 0.01, "s_nom": 400}
+        assert isinstance(network, Network)
+        assert network.name == pypsa_n.name
+        _validate_example_1(network, solved=True)
 
 
 class TestImportPypsaNetworkUnsupportedComponentType:

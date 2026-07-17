@@ -27,6 +27,8 @@ def _get_dataframe(pypsa_object: Any, attribute: str, label: str) -> pd.DataFram
 def _read_component_defaults(components: Any, component_type: str) -> dict[str, Any]:
     """Helper method to safely read the default values from a components table"""
     defaults_df = _get_dataframe(components, "defaults", component_type)
+    if "status" in defaults_df.columns:
+        defaults_df = defaults_df[defaults_df["status"] != "Output"]
     defaults = {
         t[0]: t[1] for t in defaults_df[["default"]].itertuples(index=True) if t[0] != "name"
     }
