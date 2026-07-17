@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeAlias
 
 from pydantic import (
     Field,
@@ -14,7 +15,6 @@ from pydantic import (
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
 from tz_ps_dw_models.component import ComponentKey, ComponentModel
-from tz_ps_dw_models.framework import Framework
 from tz_ps_dw_models.types import NamedModel
 
 
@@ -50,6 +50,8 @@ class NetworkModel(NamedModel):
     @model_validator(mode="wrap")
     @classmethod
     def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> NetworkModel:
+        from tz_ps_dw_models.framework import Framework
+
         if not isinstance(data, dict) or "components" not in data:
             result = handler(data)
             if not isinstance(result, NetworkModel):
@@ -140,3 +142,6 @@ class NetworkModel(NamedModel):
     def of_type(self, component_type: str) -> list[ComponentModel]:
         """All components of one type, in insertion order."""
         return [c for c in self._components.values() if c.component_type == component_type]
+
+
+NetworkImporter: TypeAlias = Callable[[Any], NetworkModel]

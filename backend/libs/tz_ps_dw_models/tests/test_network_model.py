@@ -32,6 +32,10 @@ def _factory(data: dict[str, Any]) -> ComponentModel:
     )
 
 
+def _importer(network: Any) -> NetworkModel:
+    raise NotImplementedError
+
+
 @pytest.fixture(autouse=True)
 def clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
@@ -39,7 +43,7 @@ def clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture()
 def framework() -> Framework:
-    return Framework.register("test_fw", _factory)
+    return Framework.register("test_fw", _factory, _importer)
 
 
 def _network(**kwargs: object) -> NetworkModel:
@@ -278,8 +282,8 @@ class TestEquality:
     def test_not_equal_different_framework(self) -> None:
         """framework is part of a network's identity: two networks that agree on
         name and components but disagree on framework must not compare equal."""
-        Framework.register("fw_a", _factory)
-        Framework.register("fw_b", _factory)
+        Framework.register("fw_a", _factory, _importer)
+        Framework.register("fw_b", _factory, _importer)
         a = NetworkModel(name="n", framework="fw_a")
         b = NetworkModel(name="n", framework="fw_b")
         assert a != b
@@ -360,7 +364,7 @@ class TestModelValidator:
         def bad_factory(data: dict[str, Any]) -> Any:
             return "not-a-component-model"
 
-        Framework.register("bad_fw", bad_factory)
+        Framework.register("bad_fw", bad_factory, _importer)
         payload = {
             "name": "n",
             "framework": "bad_fw",
