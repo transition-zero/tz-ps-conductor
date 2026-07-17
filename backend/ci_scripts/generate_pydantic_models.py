@@ -170,7 +170,7 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
         '    model_config = ConfigDict(extra="forbid", validate_assignment=True)',
         "",
     ]
-    discriminator = f'    component_type: Literal["{list_name}"] = "{list_name}"'
+    discriminator = f'    component_type: Literal["{stem}"] = "{stem}"'
     emitted_discriminator = False
     for attr in inputs:
         lines += _field_lines(attr)
@@ -179,6 +179,10 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
             emitted_discriminator = True
     if not emitted_discriminator:  # a type without a name input still needs its Literal
         lines.append(discriminator)
+    lines.append("")
+    lines.append("    @classmethod")
+    lines.append("    def list_name(cls) -> str:")
+    lines.append(f"        return '{list_name}'")
     lines.append("")
     return "\n".join(lines)
 

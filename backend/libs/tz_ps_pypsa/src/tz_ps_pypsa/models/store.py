@@ -20,7 +20,7 @@ class Store(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["stores"] = "stores"
+    component_type: Literal["Store"] = "Store"
     bus: str = Field(
         description="Name of bus to which store is attached.",
     )
@@ -222,3 +222,7 @@ class Store(ComponentModel):
         description="Lifetime [years]",
         json_schema_extra={"registry_default": "Infinity"},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "stores"

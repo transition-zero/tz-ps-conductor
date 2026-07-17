@@ -46,7 +46,7 @@ def _pypsa_example_1() -> pypsa.Network:
 def _validate_example_1(network: Network, solved: bool = False) -> None:
     assert len(network.components) == 7
 
-    buses = network.of_type("buses")
+    buses = network.of_type("Bus")
     assert len(buses) == 2
     assert isinstance(buses[0], Bus)
     assert buses[0].name == "zone_1"
@@ -55,7 +55,7 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
     assert buses[1].name == "zone_2"
     assert buses[1].metadata == {}
 
-    loads = network.of_type("loads")
+    loads = network.of_type("Load")
     assert len(loads) == 2
     assert isinstance(loads[0], Load)
     assert loads[0].name == "load_1"
@@ -64,7 +64,7 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
     assert loads[1].name == "load_2"
     assert loads[1].metadata == {"bus": "zone_2", "p_set": 1500}
 
-    lines = network.of_type("lines")
+    lines = network.of_type("Line")
     assert len(lines) == 1
     assert isinstance(lines[0], Line)
     assert lines[0].name == "line_1"
@@ -77,7 +77,7 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
         "s_nom": 400,
     }
 
-    generators = network.of_type("generators")
+    generators = network.of_type("Generator")
     assert len(generators) == 2
     assert isinstance(generators[0], Generator)
     assert generators[0].name == "gen_1"
@@ -185,14 +185,12 @@ class TestImportPypsaNetworkUnsupportedComponentType:
                 "bar": {"widget_1": "custom", "widget_2": "default-bar"},
             }
         )
-        component = SimpleNamespace(
-            empty=False, list_name="widgets", defaults=defaults, static=static
-        )
+        component = SimpleNamespace(empty=False, name="Widget", defaults=defaults, static=static)
         network = SimpleNamespace(name="n", components=[component])
 
         result = Network.import_network(FRAMEWORK_NAME, network)
 
-        widgets = result.of_type("widgets")
+        widgets = result.of_type("Widget")
         assert len(widgets) == 2
 
         assert widgets[0].name == "widget_1"
@@ -241,27 +239,27 @@ class TestImportPypsaNetworkRejectsNonPypsaObjects:
         with pytest.raises(TypeError, match="must have an 'empty' boolean property"):
             Network.import_network(FRAMEWORK_NAME, network)
 
-    def test_rejects_component_missing_list_name(self) -> None:
+    def test_rejects_component_missing_name(self) -> None:
         component = SimpleNamespace(empty=False)
         network = SimpleNamespace(name="n", components=[component])
-        with pytest.raises(TypeError, match="must have a 'list_name' property"):
+        with pytest.raises(TypeError, match="must have a 'name' property"):
             Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_missing_defaults(self) -> None:
-        component = SimpleNamespace(empty=False, list_name="buses")
+        component = SimpleNamespace(empty=False, name="Bus")
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have a 'defaults' property"):
             Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_with_non_dataframe_defaults(self) -> None:
-        component = SimpleNamespace(empty=False, list_name="buses", defaults={"default": {}})
+        component = SimpleNamespace(empty=False, name="Bus", defaults={"default": {}})
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have a 'defaults' property"):
             Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_missing_static(self) -> None:
         defaults_df = pd.DataFrame({"default": []}, index=pd.Index([], name="name"))
-        component = SimpleNamespace(empty=False, list_name="buses", defaults=defaults_df)
+        component = SimpleNamespace(empty=False, name="Bus", defaults=defaults_df)
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have a 'static' property"):
             Network.import_network(FRAMEWORK_NAME, network)
@@ -269,7 +267,7 @@ class TestImportPypsaNetworkRejectsNonPypsaObjects:
     def test_rejects_component_with_non_dataframe_static(self) -> None:
         defaults_df = pd.DataFrame({"default": []}, index=pd.Index([], name="name"))
         component = SimpleNamespace(
-            empty=False, list_name="buses", defaults=defaults_df, static={"not": "a dataframe"}
+            empty=False, name="Bus", defaults=defaults_df, static={"not": "a dataframe"}
         )
         network = SimpleNamespace(name="n", components=[component])
         with pytest.raises(TypeError, match="must have a 'static' property"):
@@ -288,14 +286,14 @@ class TestImportPypsaNetworkOutputAttributes:
     def test_output_attributes_are_not_imported_as_metadata(self) -> None:
         network = Network.import_network(FRAMEWORK_NAME, _pypsa_solved_generator())
 
-        generators = network.of_type("generators")
+        generators = network.of_type("Generator")
         assert len(generators) == 1
         assert generators[0].metadata == {"bus": "zone_1", "p_nom": 2000, "marginal_cost": 10}
 
     def test_solved_network_still_yields_typed_components(self) -> None:
         network = Network.import_network(FRAMEWORK_NAME, _pypsa_solved_generator())
 
-        generators = network.of_type("generators")
+        generators = network.of_type("Generator")
         assert len(generators) == 1
         assert isinstance(generators[0], Generator)
 
@@ -322,7 +320,7 @@ class TestImportPypsaNetworkNaNValues:
         pypsa_network = self._nan_valued_generator()
         network = Network.import_network(FRAMEWORK_NAME, pypsa_network)
 
-        metadata = network.of_type("generators")[0].metadata
+        metadata = network.of_type("Generator")[0].metadata
         nan_keys = [k for k, v in metadata.items() if isinstance(v, float) and math.isnan(v)]
         assert nan_keys == []
 
@@ -331,5 +329,5 @@ class TestImportPypsaNetworkNaNValues:
         which is not legal JSON and is rejected by strict parsers downstream."""
         network = Network.import_network(FRAMEWORK_NAME, self._nan_valued_generator())
 
-        metadata = network.of_type("generators")[0].metadata
+        metadata = network.of_type("Generator")[0].metadata
         json.dumps(metadata, allow_nan=False)

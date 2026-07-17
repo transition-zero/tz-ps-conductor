@@ -20,7 +20,7 @@ class Generator(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["generators"] = "generators"
+    component_type: Literal["Generator"] = "Generator"
     bus: str = Field(
         description="Name of bus to which generator is attached",
     )
@@ -323,3 +323,7 @@ class Generator(ComponentModel):
         description="Weighting of a generator. Only used for network clustering.",
         json_schema_extra={"registry_default": 1},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "generators"

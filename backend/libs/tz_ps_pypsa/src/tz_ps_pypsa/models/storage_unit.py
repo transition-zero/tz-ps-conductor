@@ -20,7 +20,7 @@ class StorageUnit(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["storage_units"] = "storage_units"
+    component_type: Literal["StorageUnit"] = "StorageUnit"
     bus: str = Field(
         description="Name of bus to which storage unit is attached.",
     )
@@ -293,3 +293,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "storage_units"

@@ -20,7 +20,7 @@ class TransformerType(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["transformer_types"] = "transformer_types"
+    component_type: Literal["TransformerType"] = "TransformerType"
     f_nom: float | None = Field(
         default=None,
         description="Nominal frequency [Hz]",
@@ -102,3 +102,7 @@ class TransformerType(ComponentModel):
         default=None,
         description="References for electrical parameters",
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "transformer_types"

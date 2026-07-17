@@ -88,10 +88,10 @@ class PyPSAMethods:
             if is_empty:
                 continue
 
-            component_type = _get_name(components, "PyPSA.Components", "list_name")
+            component_type = _get_name(components, "PyPSA.Components", "name")
 
             ## Black list reading these types.
-            if component_type in ("line_types", "transformer_types", "sub_networks"):
+            if component_type in ("LineType", "TransformerType", "SubNetwork"):
                 continue
 
             ## Build Defaults

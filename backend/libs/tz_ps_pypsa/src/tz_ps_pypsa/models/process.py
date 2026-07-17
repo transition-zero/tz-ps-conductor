@@ -20,7 +20,7 @@ class Process(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["processes"] = "processes"
+    component_type: Literal["Process"] = "Process"
     bus0: str = Field(
         description="Name of first bus to which process is attached.",
     )
@@ -348,3 +348,7 @@ class Process(ComponentModel):
         ),
         json_schema_extra={"registry_default": True},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "processes"

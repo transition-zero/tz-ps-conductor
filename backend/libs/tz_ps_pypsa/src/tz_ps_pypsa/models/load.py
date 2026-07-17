@@ -20,7 +20,7 @@ class Load(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["loads"] = "loads"
+    component_type: Literal["Load"] = "Load"
     bus: str = Field(
         description="Name of bus to which load is attached.",
     )
@@ -58,3 +58,7 @@ class Load(ComponentModel):
         description="Whether to consider the component in optimisation or not.",
         json_schema_extra={"registry_default": True},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "loads"

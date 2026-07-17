@@ -82,7 +82,7 @@ class TestFrameworkRegistration:
         assert framework is not None
 
     def test_framework_builder(self) -> None:
-        metadata = {"name": "zone_1", "component_type": "buses", "x": 100, "y": 200}
+        metadata = {"name": "zone_1", "component_type": "Bus", "x": 100, "y": 200}
         framework = Framework.get(FRAMEWORK_NAME)
         bus = framework.make_component(metadata)
         assert bus is not None

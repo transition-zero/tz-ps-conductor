@@ -90,7 +90,7 @@ class TestGeneratorEmission:
 
     def test_discriminator_literal_after_name(self, registry_row: Row) -> None:
         widget = gen.build(_registry(registry_row))["widget.py"]
-        assert 'component_type: Literal["widgets"] = "widgets"' in widget
+        assert 'component_type: Literal["Widget"] = "Widget"' in widget
 
     def test_union_in_init(self, registry_row: Row) -> None:
         init = gen.build(_registry(registry_row))["__init__.py"]
@@ -105,7 +105,7 @@ class TestGeneratorEmission:
             row for row in attributes if row["attribute"] != "name"
         ]
         widget = gen.build(registry)["widget.py"]
-        assert 'component_type: Literal["widgets"] = "widgets"' in widget
+        assert 'component_type: Literal["Widget"] = "Widget"' in widget
 
 
 class TestGeneratedModels:
@@ -113,7 +113,7 @@ class TestGeneratedModels:
         g = Generator(name="gen_1", bus="zone_1", p_nom=2000)
         assert g.to_wire() == {
             "name": "gen_1",
-            "component_type": "generators",
+            "component_type": "Generator",
             "bus": "zone_1",
             "p_nom": 2000.0,
         }
@@ -133,7 +133,7 @@ class TestGeneratedModels:
 
     def test_union_discriminates_on_component_type(self) -> None:
         adapter: TypeAdapter[Component] = TypeAdapter(Component)
-        parsed = adapter.validate_python({"name": "zone_1", "component_type": "buses"})
+        parsed = adapter.validate_python({"name": "zone_1", "component_type": "Bus"})
         assert isinstance(parsed, Bus)
 
     def test_required_with_default_is_omittable(self) -> None:
@@ -143,7 +143,7 @@ class TestGeneratedModels:
         t = Transformer(name="t1", bus0="a", bus1="b")
         assert t.to_wire() == {
             "name": "t1",
-            "component_type": "transformers",
+            "component_type": "Transformer",
             "bus0": "a",
             "bus1": "b",
         }
@@ -182,7 +182,7 @@ class TestDerivedTypeMetadata:
 
     def test_bus_component_key(self) -> None:
         b = Bus(name="zone_1")
-        assert b.component_key == ComponentKey(name="zone_1", component_type="buses")
+        assert b.component_key == ComponentKey(name="zone_1", component_type="Bus")
 
     def test_generator_metadata_contains_float_and_str_fields(self) -> None:
         g = Generator(name="gen_1", bus="zone_1", p_nom=2000.0, marginal_cost=10.0)
@@ -211,11 +211,11 @@ class TestDerivedTypeMetadata:
 
     def test_generator_component_key(self) -> None:
         g = Generator(name="gen_1", bus="zone_1")
-        assert g.component_key == ComponentKey(name="gen_1", component_type="generators")
+        assert g.component_key == ComponentKey(name="gen_1", component_type="Generator")
 
     def test_line_component_key(self) -> None:
         line = Line(name="line_1", bus0="zone_1", bus1="zone_2")
-        assert line.component_key == ComponentKey(name="line_1", component_type="lines")
+        assert line.component_key == ComponentKey(name="line_1", component_type="Line")
 
     def test_metadata_consistent_with_to_wire(self) -> None:
         b = Bus(name="b", v_nom=110.0, carrier="AC")

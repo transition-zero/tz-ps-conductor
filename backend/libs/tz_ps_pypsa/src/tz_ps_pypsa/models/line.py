@@ -20,7 +20,7 @@ class Line(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["lines"] = "lines"
+    component_type: Literal["Line"] = "Line"
     bus0: str = Field(
         description="Name of origin bus to which branch is attached.",
     )
@@ -211,3 +211,7 @@ class Line(ComponentModel):
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "lines"
