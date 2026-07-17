@@ -10,7 +10,6 @@ from typing import Any
 import pandas as pd
 import pypsa
 import pytest
-from pypsa import SubNetwork
 from tz_ps_dw_models import ComponentModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
@@ -45,7 +44,7 @@ def _pypsa_example_1() -> pypsa.Network:
 
 
 def _validate_example_1(network: Network, solved: bool = False) -> None:
-    assert len(network.components) == 7 if not solved else 8
+    assert len(network.components) == 7
 
     buses = network.of_type("buses")
     assert len(buses) == 2
@@ -98,14 +97,6 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
         "marginal_cost": 13,
         "marginal_cost_quadratic": 0.01,
     }
-
-    if solved:
-        ## Expected to have a sub-network
-        sub_network = network.of_type("sub_networks")
-        assert len(sub_network) == 1
-        assert isinstance(sub_network[0], SubNetwork)
-        assert sub_network[0].name == "0"
-        assert sub_network[0].metadata == {}
 
 
 def _pypsa_solved_generator() -> pypsa.Network:
@@ -328,7 +319,8 @@ class TestImportPypsaNetworkNaNValues:
     def test_nan_value_is_not_imported_as_float_nan(self) -> None:
         """Passes whether NaN is encoded as the "NaN" string or omitted entirely;
         fails only on the current bare float('nan')."""
-        network = Network.import_network(FRAMEWORK_NAME, self._nan_valued_generator())
+        pypsa_network = self._nan_valued_generator()
+        network = Network.import_network(FRAMEWORK_NAME, pypsa_network)
 
         metadata = network.of_type("generators")[0].metadata
         nan_keys = [k for k, v in metadata.items() if isinstance(v, float) and math.isnan(v)]

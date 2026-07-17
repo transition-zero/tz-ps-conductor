@@ -1,5 +1,6 @@
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from pydantic import ValidationError
 from tz_ps_dw_models import ComponentModel, NetworkModel
@@ -39,7 +40,15 @@ def _to_python_scalar(value: Any) -> Any:
     """Coerce numpy scalar types (e.g. np.float64, np.int64, np.bool_) to native
     Python scalars, since ComponentModel only accepts bool | int | float | str."""
     item = getattr(value, "item", None)
-    return item() if callable(item) else value
+    python_scalar = item() if callable(item) else value
+
+    if isinstance(python_scalar, float):
+        if np.isnan(python_scalar):
+            return "NaN"
+        elif np.isinf(python_scalar):
+            return "Infinity" if python_scalar > 0 else "-Infinity"
+
+    return python_scalar
 
 
 def _check_non_default(meta: Any, field: str, default: Any) -> bool:
@@ -82,7 +91,7 @@ class PyPSAMethods:
             component_type = _get_name(components, "PyPSA.Components", "list_name")
 
             ## Black list reading these types.
-            if component_type in ("line_types", "transformer_types"):
+            if component_type in ("line_types", "transformer_types", "sub_networks"):
                 continue
 
             ## Build Defaults
