@@ -10,9 +10,10 @@ from typing import Any
 import pandas as pd
 import pypsa
 import pytest
+from pypsa import SubNetwork
 from tz_ps_dw_models import ComponentModel
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_pypsa.models import Generator
+from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
 
@@ -48,20 +49,25 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
 
     buses = network.of_type("buses")
     assert len(buses) == 2
+    assert isinstance(buses[0], Bus)
     assert buses[0].name == "zone_1"
     assert buses[0].metadata == {}
+    assert isinstance(buses[1], Bus)
     assert buses[1].name == "zone_2"
     assert buses[1].metadata == {}
 
     loads = network.of_type("loads")
     assert len(loads) == 2
+    assert isinstance(loads[0], Load)
     assert loads[0].name == "load_1"
     assert loads[0].metadata == {"bus": "zone_1", "p_set": 500}
+    assert isinstance(loads[1], Load)
     assert loads[1].name == "load_2"
     assert loads[1].metadata == {"bus": "zone_2", "p_set": 1500}
 
     lines = network.of_type("lines")
     assert len(lines) == 1
+    assert isinstance(lines[0], Line)
     assert lines[0].name == "line_1"
     with_carrier = {"carrier": "AC"} if solved else {}
     assert lines[0].metadata == {
@@ -74,6 +80,7 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
 
     generators = network.of_type("generators")
     assert len(generators) == 2
+    assert isinstance(generators[0], Generator)
     assert generators[0].name == "gen_1"
     with_control = {"control": "Slack"} if solved else {}
     assert generators[0].metadata == {
@@ -83,6 +90,7 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
         "marginal_cost": 10,
         "marginal_cost_quadratic": 0.005,
     }
+    assert isinstance(generators[1], Generator)
     assert generators[1].name == "gen_2"
     assert generators[1].metadata == {
         "bus": "zone_2",
@@ -95,6 +103,7 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
         ## Expected to have a sub-network
         sub_network = network.of_type("sub_networks")
         assert len(sub_network) == 1
+        assert isinstance(sub_network[0], SubNetwork)
         assert sub_network[0].name == "0"
         assert sub_network[0].metadata == {}
 
