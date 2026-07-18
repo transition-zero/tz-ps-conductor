@@ -197,3 +197,63 @@ class TestReadComponentDefaultsStatusFiltering:
 
         widgets = result.of_type("Widget")
         assert widgets[0].metadata == {"foo": 1.0, "bar": 2.0}
+
+
+class TestImportPypsaNetworkSkipsEmptyComponentGroups:
+    """A components group with empty=True is skipped before its name/defaults/
+    static are ever read -- a bare object with only `empty` set would raise if
+    the code tried to read anything else from it, so this also proves the skip
+    happens first."""
+
+    def test_empty_component_group_is_skipped(self) -> None:
+        empty_group = SimpleNamespace(empty=True)
+        populated = _mock_components("Bus", defaults={"x": 0.0}, rows={"bus_1": {"x": 1.0}})
+        network = SimpleNamespace(name="n", components=[empty_group, populated])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        assert len(result.components) == 1
+        assert result.of_type("Bus")[0].name == "bus_1"
+
+
+class TestCheckNonDefaultEdgeCases:
+    """Edge cases in _check_non_default's comparison logic, exercised through
+    the public import_network entry point."""
+
+    def test_attribute_missing_from_static_table_is_treated_as_default(self) -> None:
+        """A defaults table can list an attribute that a particular components
+        group's static table never materialised as a column (e.g. it was never
+        populated for any row). hasattr(component, field) is then False, and it
+        must be silently treated as "at default", not raise."""
+        defaults_df = pd.DataFrame({"default": {"foo": 0.0, "bar": 5.0}})
+        static_df = pd.DataFrame({"foo": {"widget_1": 1.0}})
+        components = SimpleNamespace(
+            empty=False, name="Widget", defaults=defaults_df, static=static_df
+        )
+        network = SimpleNamespace(name="n", components=[components])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        widgets = result.of_type("Widget")
+        assert len(widgets) == 1
+        assert widgets[0].metadata == {"foo": 1.0}
+
+    def test_nan_default_excludes_nan_actual_but_keeps_real_value(self) -> None:
+        """Some registry attributes default to NaN. An actual value that is
+        also NaN must be treated as "at default" (excluded); a real value must
+        still be read and converted to a JSON-safe scalar."""
+        defaults_df = pd.DataFrame({"default": {"nan_attr": float("nan")}})
+        static_df = pd.DataFrame({"nan_attr": {"widget_1": float("nan"), "widget_2": 3.5}})
+        components = SimpleNamespace(
+            empty=False, name="Widget", defaults=defaults_df, static=static_df
+        )
+        network = SimpleNamespace(name="n", components=[components])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        widgets = {w.name: w for w in result.of_type("Widget")}
+        assert widgets["widget_1"].metadata == {}
+        assert widgets["widget_2"].metadata == {"nan_attr": 3.5}

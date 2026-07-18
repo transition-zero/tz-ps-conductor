@@ -436,6 +436,44 @@ class TestModelValidatorUnregisteredFramework:
 
 
 # ---------------------------------------------------------------------------
+# model_validator when a Framework's factory misbehaves
+# ---------------------------------------------------------------------------
+
+
+class _MisbehavingFramework(Framework):
+    """A Framework whose factory violates its contract by not returning a
+    ComponentModel -- exercises the defensive check in NetworkModel's
+    dict-based construction path."""
+
+    _name: str
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        return {"not": "a ComponentModel"}  # type: ignore[return-value]
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented")
+
+
+class TestModelValidatorMisbehavingFramework:
+    def test_factory_returning_non_component_model_raises(self) -> None:
+        Framework.register(_MisbehavingFramework("bad_fw"))
+        payload = {
+            "name": "n",
+            "framework": "bad_fw",
+            "components": [{"name": "bus_1", "component_type": "bus"}],
+        }
+        with pytest.raises((TypeError, ValidationError), match="must return ComponentModel"):
+            NetworkModel.model_validate(payload)
+
+
+# ---------------------------------------------------------------------------
 # Round-trip
 # ---------------------------------------------------------------------------
 

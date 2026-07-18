@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from tz_ps_dw_models import ComponentModel, NetworkModel
-from tz_ps_dw_models.framework import Framework, _tidy_framework_name
+from tz_ps_dw_models.framework import ComponentModelFramework, Framework, _tidy_framework_name
 
 
 class TestFramework(Framework):
@@ -151,3 +151,33 @@ def test_make_component_returns_component_model() -> None:
     result = fw.make_component({"name": "gen_1"})
     assert isinstance(result, ComponentModel)
     assert result.name == "gen_1"
+
+
+# ---------------------------------------------------------------------------
+# Framework.import_network (default implementation)
+# ---------------------------------------------------------------------------
+
+
+def test_import_network_default_raises_when_not_overridden() -> None:
+    """A Framework subclass that doesn't override import_network falls back to
+    the Protocol's own default body, which must raise. Calling it via the base
+    class (rather than a subclass that omits the override) sidesteps mypy's
+    "trivial body" rule, which otherwise treats a non-overriding subclass as
+    uninstantiable even though Python permits it at runtime."""
+    fw = TestFramework("pypsa")
+    with pytest.raises(NotImplementedError, match="`import_network` method is not implemented"):
+        Framework.import_network(fw, object())
+
+
+# ---------------------------------------------------------------------------
+# ComponentModelFramework (the get_framework_or_fallback fallback)
+# ---------------------------------------------------------------------------
+
+
+def test_component_model_framework_name() -> None:
+    assert ComponentModelFramework().name == "ComponentModelFramework"
+
+
+def test_component_model_framework_import_network_raises() -> None:
+    with pytest.raises(NotImplementedError, match="not implemented for ComponentModelFramework"):
+        ComponentModelFramework().import_network(object())
