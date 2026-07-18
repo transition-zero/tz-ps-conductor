@@ -34,6 +34,9 @@ class Framework(Protocol):
         :param framework: the framework to be registered. Note the name must be non-empty.
         :return: existing framework model if already registered or the passed framework model
         """
+        if not isinstance(framework, Framework):
+            raise TypeError(f"Framework {framework} is not a subclass of Framework")
+
         tidied_name = _tidy_framework_name(framework.name)
         if tidied_name in _frameworks:
             return _frameworks[tidied_name]
