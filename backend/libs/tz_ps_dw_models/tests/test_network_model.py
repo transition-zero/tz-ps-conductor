@@ -375,6 +375,67 @@ class TestModelValidator:
 
 
 # ---------------------------------------------------------------------------
+# model_validator when the framework isn't registered (fallback factory)
+# ---------------------------------------------------------------------------
+
+
+class TestModelValidatorUnregisteredFramework:
+    """No Framework is registered for "test_fw" in these tests (the `framework`
+    fixture is never requested), so get_framework_or_fallback must fall back to
+    ComponentModelFramework, which builds a plain ComponentModel from the raw
+    dict rather than any framework-specific subclass/factory."""
+
+    def test_builds_generic_component_model(self) -> None:
+        n = _network(components=[{"name": "bus_1", "component_type": "bus"}])
+        c = n.get(_key("bus_1", "bus"))
+        assert c is not None
+        assert type(c) is ComponentModel
+
+    def test_extra_metadata_is_preserved(self) -> None:
+        n = _network(components=[{"name": "bus_1", "component_type": "bus", "v_nom": 110.0}])
+        c = n.get(_key("bus_1", "bus"))
+        assert c is not None
+        assert c.metadata == {"v_nom": 110.0}
+
+    def test_multiple_components_of_different_types(self) -> None:
+        n = _network(
+            components=[
+                {"name": "bus_1", "component_type": "bus"},
+                {"name": "gen_1", "component_type": "generator"},
+            ]
+        )
+        assert len(n.components) == 2
+
+    def test_missing_name_raises(self) -> None:
+        with pytest.raises((ValueError, ValidationError), match="name"):
+            _network(components=[{"component_type": "bus"}])
+
+    def test_non_string_name_raises(self) -> None:
+        with pytest.raises((ValueError, ValidationError), match="name"):
+            _network(components=[{"name": 123, "component_type": "bus"}])
+
+    def test_missing_component_type_raises(self) -> None:
+        with pytest.raises((ValueError, ValidationError), match="component_type"):
+            _network(components=[{"name": "bus_1"}])
+
+    def test_non_string_component_type_raises(self) -> None:
+        with pytest.raises((ValueError, ValidationError), match="component_type"):
+            _network(components=[{"name": "bus_1", "component_type": 123}])
+
+    def test_registering_framework_later_does_not_change_existing_network(self) -> None:
+        """Once components are built via the fallback, later registering a real
+        Framework under the same name must not retroactively alter them."""
+        n = _network(components=[{"name": "bus_1", "component_type": "bus"}])
+        c_before = n.get(_key("bus_1", "bus"))
+
+        Framework.register(TestFramework("test_fw"))
+
+        c_after = n.get(_key("bus_1", "bus"))
+        assert c_after is c_before
+        assert type(c_after) is ComponentModel
+
+
+# ---------------------------------------------------------------------------
 # Round-trip
 # ---------------------------------------------------------------------------
 

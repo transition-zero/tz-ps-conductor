@@ -49,7 +49,7 @@ class NetworkModel(NamedModel):
     @model_validator(mode="wrap")
     @classmethod
     def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> NetworkModel:
-        from tz_ps_dw_models.framework import Framework
+        from tz_ps_dw_models.framework import get_framework_or_fallback
 
         if not isinstance(data, dict) or "components" not in data:
             result = handler(data)
@@ -68,7 +68,7 @@ class NetworkModel(NamedModel):
         if not isinstance(raw_components, (list, tuple)):
             raise TypeError("components must be a list or tuple")
 
-        fw = Framework.get(result.framework)
+        fw = get_framework_or_fallback(result.framework)
         components: list[ComponentModel] = []
         for c in raw_components:
             if isinstance(c, ComponentModel):

@@ -72,3 +72,27 @@ class Framework(Protocol):
         :return: NetworkModel of the network
         """
         raise NotImplementedError("`import_network` method is not implemented")
+
+
+class ComponentModelFramework(Framework):
+    @property
+    def name(self) -> str:
+        return "ComponentModelFramework"
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        if "name" not in data or not isinstance(data["name"], str):
+            raise ValueError("`name` property is not a string")
+        if "component_type" not in data or not isinstance(data["component_type"], str):
+            raise ValueError("`component_type` property is not a string")
+        return ComponentModel(**data)
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented for ComponentModelFramework")
+
+
+def get_framework_or_fallback(framework_name: str) -> Framework:
+    tidied_name = _tidy_framework_name(framework_name)
+    if tidied_name in _frameworks:
+        return _frameworks[tidied_name]
+    else:
+        return ComponentModelFramework()
