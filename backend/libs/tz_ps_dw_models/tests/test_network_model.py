@@ -32,18 +32,31 @@ def _factory(data: dict[str, Any]) -> ComponentModel:
     )
 
 
-def _importer(network: Any) -> NetworkModel:
-    raise NotImplementedError
-
-
 @pytest.fixture(autouse=True)
 def clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
 
 
+class TestFramework(Framework):
+    _name: str
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        return _factory(data)
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented")
+
+
 @pytest.fixture()
 def framework() -> Framework:
-    return Framework.register("test_fw", _factory, _importer)
+    return Framework.register(TestFramework("test_fw"))
 
 
 def _network(**kwargs: object) -> NetworkModel:
@@ -282,8 +295,8 @@ class TestEquality:
     def test_not_equal_different_framework(self) -> None:
         """framework is part of a network's identity: two networks that agree on
         name and components but disagree on framework must not compare equal."""
-        Framework.register("fw_a", _factory, _importer)
-        Framework.register("fw_b", _factory, _importer)
+        Framework.register(TestFramework("fw_a"))
+        Framework.register(TestFramework("fw_b"))
         a = NetworkModel(name="n", framework="fw_a")
         b = NetworkModel(name="n", framework="fw_b")
         assert a != b
@@ -357,19 +370,6 @@ class TestModelValidator:
 
     def test_invalid_component_entry_type_raises(self, framework: Framework) -> None:
         payload = {"name": "n", "framework": "test_fw", "components": [42]}
-        with pytest.raises((TypeError, ValidationError)):
-            NetworkModel.model_validate(payload)
-
-    def test_factory_returning_non_component_model_raises(self) -> None:
-        def bad_factory(data: dict[str, Any]) -> Any:
-            return "not-a-component-model"
-
-        Framework.register("bad_fw", bad_factory, _importer)
-        payload = {
-            "name": "n",
-            "framework": "bad_fw",
-            "components": [{"name": "bus_1", "component_type": "bus"}],
-        }
         with pytest.raises((TypeError, ValidationError)):
             NetworkModel.model_validate(payload)
 

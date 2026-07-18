@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable
-from typing import Any, TypeAlias
+from typing import Any
 
 from pydantic import (
     Field,
@@ -142,6 +141,3 @@ class NetworkModel(NamedModel):
     def of_type(self, component_type: str) -> list[ComponentModel]:
         """All components of one type, in insertion order."""
         return [c for c in self._components.values() if c.component_type == component_type]
-
-
-NetworkImporter: TypeAlias = Callable[[Any], NetworkModel]
