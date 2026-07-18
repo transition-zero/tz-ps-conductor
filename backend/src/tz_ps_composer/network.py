@@ -4,7 +4,7 @@ Provides the API for working with a generalised power system network.
 
 A Network has a name and is associated with a framework.
 
-If a framework, has been registered then it's make_component will be
+If a framework, has been registered then its make_component will be
 used to build ComponentModel instances. If however the framework is
 unregistered, then ComponentModels will be built without validation.
 

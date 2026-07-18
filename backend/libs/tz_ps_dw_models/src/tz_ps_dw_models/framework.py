@@ -31,8 +31,8 @@ class Framework(Protocol):
     def register(cls, framework: Framework) -> Framework:
         """
         Register a framework model into the framework registry.
-        :param framework: Name of the framework (case insensitive, must be non-empty)
-        :return: existing framework model if already registered or a the passed framework model
+        :param framework: the framework to be registered. Note the name must be non-empty.
+        :return: existing framework model if already registered or the passed framework model
         """
         tidied_name = _tidy_framework_name(framework.name)
         if tidied_name in _frameworks:
@@ -80,10 +80,12 @@ class ComponentModelFramework(Framework):
         return "ComponentModelFramework"
 
     def make_component(self, data: dict[str, Any]) -> ComponentModel:
-        if "name" not in data or not isinstance(data["name"], str):
-            raise ValueError("`name` property is not a string")
-        if "component_type" not in data or not isinstance(data["component_type"], str):
-            raise ValueError("`component_type` property is not a string")
+        name = data.get("name")
+        if not isinstance(name, str):
+            raise ValueError("`name` must be a string")
+        component_type = data.get("component_type")
+        if not isinstance(component_type, str):
+            raise ValueError("`component_type` must be a string")
         return ComponentModel(**data)
 
     def import_network(self, network: Any) -> NetworkModel:

@@ -5,7 +5,6 @@ from tz_ps_dw_models.framework import Framework
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import create_component
-from tz_ps_pypsa.statics import PyPSAMethods
 
 
 class PyPSAFramework(Framework):
@@ -23,6 +22,8 @@ class PyPSAFramework(Framework):
         tz_ps_pypsa itself stays cheap for callers that only need model/registry
         registration.
         """
+        from tz_ps_pypsa.statics import PyPSAMethods
+
         return PyPSAMethods.import_pypsa_network(network)
 
 
