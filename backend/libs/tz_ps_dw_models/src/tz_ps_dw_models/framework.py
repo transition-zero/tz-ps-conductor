@@ -35,7 +35,7 @@ class Framework(Protocol):
         :return: existing framework model if already registered or the passed framework model
         """
         if not isinstance(framework, Framework):
-            raise TypeError(f"Framework {framework} is not a subclass of Framework")
+            raise TypeError(f"Expected framework to be a Framework, not {type(framework)}")
 
         tidied_name = _tidy_framework_name(framework.name)
         if tidied_name in _frameworks:
