@@ -8,14 +8,18 @@ If a framework, has been registered then it's ComponentFactory will be
 used to build ComponentModel instances. If however the framework is
 unregistered, then ComponentModels will be built without validation.
 
-Solving the network is only possible if the framework is registered.
+Solving the network needs a solver registered for its framework, which is
+a separate registry from the one above; solve() reports its absence as a
+failed job rather than raising.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from tz_ps_dw_models import ComponentKey, ComponentModel, Framework, NetworkModel
+from tz_ps_runner import JobHandle, runner
 
 
 class Network:
@@ -71,12 +75,7 @@ class Network:
         return self._model.framework
 
     def framework_is_registered(self) -> bool:
-        """Whether the framework this network belongs to is registered."""
-        try:
-            Framework.get(self.framework)
-            return True
-        except KeyError:
-            return False
+        return Framework.is_registered(self.framework)
 
     def _get_framework(self) -> Framework:
         try:
@@ -194,9 +193,23 @@ class Network:
         """Detach an attached component if present, or return None (the typed route)."""
         return self.remove_if_present(component.component_type, component.name)
 
-    def solve(self) -> None:
-        """Solve the network.
-        Initial placeholder."""
-        if not self.framework_is_registered():
-            raise ValueError(f"the framework '{self.framework}' is not registered")
-        raise NotImplementedError
+    def solve(self, *, params: Mapping[str, object] | None = None) -> JobHandle:
+        """Fire-and-forget.
+
+        An abstraction around async solving. Triggers a solve and returns
+        a job handle. Does not wait for the solve to complete. Is not blocking.
+
+        Never raises: everything that stops a solve — no solver for the
+        framework, an unprovisioned runtime, an infeasible model — arrives as a
+        failed outcome on the handle, so callers have one channel to check.
+
+        V1: this hands the job to the in-process executor and returns with a
+        JobHandle straight away.
+
+        After the solve finishes it will call an ``update_job_status`` handler.
+
+        For later non-local versions the same handler will be called
+        but the trigger will be an external completion (e.g., tz-mod
+        publishing an event).
+        """
+        return runner.solve(self._model, params or {})
