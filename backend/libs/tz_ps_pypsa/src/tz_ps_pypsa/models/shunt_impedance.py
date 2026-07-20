@@ -20,7 +20,7 @@ class ShuntImpedance(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["shunt_impedances"] = "shunt_impedances"
+    component_type: Literal["ShuntImpedance"] = "ShuntImpedance"
     bus: str = Field(
         description="Name of bus to which shunt impedance is attached.",
     )
@@ -44,3 +44,7 @@ class ShuntImpedance(ComponentModel):
         description="Whether to consider the component as active component or not",
         json_schema_extra={"registry_default": True},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "shunt_impedances"

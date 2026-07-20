@@ -20,7 +20,7 @@ class Carrier(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["carriers"] = "carriers"
+    component_type: Literal["Carrier"] = "Carrier"
     co2_emissions: float | None = Field(
         default=None,
         description=(
@@ -56,3 +56,7 @@ class Carrier(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "carriers"

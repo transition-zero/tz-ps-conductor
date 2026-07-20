@@ -20,7 +20,7 @@ class Transformer(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["transformers"] = "transformers"
+    component_type: Literal["Transformer"] = "Transformer"
     bus0: str = Field(
         description=(
             "Name of origin bus (typically higher voltage) to which transformer is attached."
@@ -237,3 +237,7 @@ class Transformer(ComponentModel):
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "transformers"

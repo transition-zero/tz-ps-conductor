@@ -20,7 +20,7 @@ class Shape(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["shapes"] = "shapes"
+    component_type: Literal["Shape"] = "Shape"
     geometry: str | None = Field(
         default=None,
         description="Geometry WKT geometry string.",
@@ -37,3 +37,7 @@ class Shape(ComponentModel):
         default=None,
         description="Type of geometry",
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "shapes"

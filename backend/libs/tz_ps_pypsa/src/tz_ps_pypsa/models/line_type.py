@@ -20,7 +20,7 @@ class LineType(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["line_types"] = "line_types"
+    component_type: Literal["LineType"] = "LineType"
     f_nom: float | None = Field(
         default=None,
         description="Nominal frequency [Hz]",
@@ -60,3 +60,7 @@ class LineType(ComponentModel):
         default=None,
         description="References for electrical parameters",
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "line_types"

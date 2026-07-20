@@ -20,7 +20,7 @@ class Bus(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["buses"] = "buses"
+    component_type: Literal["Bus"] = "Bus"
     v_nom: float | None = Field(
         default=None,
         description="Nominal voltage [kV]",
@@ -88,3 +88,7 @@ class Bus(ComponentModel):
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "buses"

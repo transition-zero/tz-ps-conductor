@@ -20,7 +20,7 @@ class Link(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["links"] = "links"
+    component_type: Literal["Link"] = "Link"
     bus0: str = Field(
         description="Name of origin bus to which link is attached.",
     )
@@ -315,3 +315,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": True},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "links"

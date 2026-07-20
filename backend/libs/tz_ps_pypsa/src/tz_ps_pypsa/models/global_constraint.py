@@ -20,7 +20,7 @@ class GlobalConstraint(ComponentModel):
     name: str = Field(
         description="Unique name",
     )
-    component_type: Literal["global_constraints"] = "global_constraints"
+    component_type: Literal["GlobalConstraint"] = "GlobalConstraint"
     type: str | None = Field(
         default=None,
         description=(
@@ -69,3 +69,7 @@ class GlobalConstraint(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
+
+    @classmethod
+    def list_name(cls) -> str:
+        return "global_constraints"
