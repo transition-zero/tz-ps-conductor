@@ -50,7 +50,8 @@ def test_update_job_status_is_idempotent() -> None:
     first = Outcome.success(ResultRef(key="results/first"))
 
     r.update_job_status(job_id, first)
-    r.update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
+    # A redelivery of the same terminal status is a no-op; first write wins.
+    r.update_job_status(job_id, Outcome.success(ResultRef(key="results/second")))
 
     job = r.jobs.get(job_id)
     assert job is not None

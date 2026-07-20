@@ -11,18 +11,6 @@ from tz_ps_dw_models.types import NamedModel
 _frameworks: dict[str, Framework] = {}
 
 
-def _tidy_framework_name(framework_name: str) -> str:
-    """
-    Tidy a framework model name (remove leading and trailing whitespace and lowercase)
-    :param framework_name: raw framework name
-    :return: tidy framework name
-    """
-    tidied_name = framework_name.strip().lower()
-    if tidied_name == "":
-        raise ValueError(f"Invalid framework name {framework_name} - must not be empty")
-    return tidied_name
-
-
 class Framework(NamedModel):
     """
     Framework Model representing a modelling framework
@@ -35,10 +23,14 @@ class Framework(NamedModel):
     @classmethod
     def normalise_name(cls, framework_name: str) -> str:
         """
+        Tidy a framework model name (strip surrounding whitespace and lowercase).
         :param framework_name: raw framework name
         :return: tidy framework name
         """
-        return _tidy_framework_name(framework_name)
+        tidied_name = framework_name.strip().lower()
+        if tidied_name == "":
+            raise ValueError(f"Invalid framework name {framework_name} - must not be empty")
+        return tidied_name
 
     @classmethod
     def register(
@@ -53,7 +45,7 @@ class Framework(NamedModel):
         :param component_factory: Factory function for creating a framework model
         :return: existing framework model if already registered or a new framework model
         """
-        tidied_name = _tidy_framework_name(framework_name)
+        tidied_name = cls.normalise_name(framework_name)
         if tidied_name in _frameworks:
             return _frameworks[tidied_name]
 
@@ -70,7 +62,7 @@ class Framework(NamedModel):
         :param framework_name:
         :return:
         """
-        tidied_name = _tidy_framework_name(framework_name)
+        tidied_name = cls.normalise_name(framework_name)
         return _frameworks[tidied_name]
 
     def _get_component_factory(self) -> ComponentFactory:

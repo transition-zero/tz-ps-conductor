@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import uuid
 
-from tz_ps_runner.domain.errors import UnknownJobError
+from tz_ps_runner.domain.errors import ConflictingOutcomeError, UnknownJobError
 from tz_ps_runner.domain.types import Job, JobId, JobStatus, Outcome
 from tz_ps_runner.ports.outbound.job_store import JobStore
 
@@ -46,5 +46,9 @@ class InMemoryJobStore(JobStore):
                 raise UnknownJobError(job_id)
             has_already_recorded_final = job.status in _TERMINAL
             if has_already_recorded_final:
+                # First terminal write wins. A redelivery of the same terminal
+                # status is a harmless no-op; a different one is a real conflict.
+                if outcome.status is not job.status:
+                    raise ConflictingOutcomeError(job_id, job.status.value, outcome.status.value)
                 return
             self._jobs[job_id] = Job(job_id=job.job_id, status=outcome.status, outcome=outcome)

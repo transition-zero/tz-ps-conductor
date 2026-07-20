@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from tz_ps_dw_models import ComponentModel, NetworkModel
-from tz_ps_dw_models.framework import Framework, _tidy_framework_name
+from tz_ps_dw_models.framework import Framework
 
 
 def _factory(data: dict[str, str]) -> ComponentModel:
@@ -25,34 +25,20 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# _tidy_framework_name
-# ---------------------------------------------------------------------------
-
-
-def test_tidy_strips_and_lowercases() -> None:
-    assert _tidy_framework_name("  PyPSA  ") == "pypsa"
-
-
-def test_tidy_empty_raises() -> None:
-    with pytest.raises(ValueError, match="must not be empty"):
-        _tidy_framework_name("")
-
-
-def test_tidy_whitespace_only_raises() -> None:
-    with pytest.raises(ValueError, match="must not be empty"):
-        _tidy_framework_name("   ")
-
-
-# ---------------------------------------------------------------------------
 # Framework.normalise_name
 # ---------------------------------------------------------------------------
 
 
-def test_normalise_name_is_the_public_face_of_the_same_rule() -> None:
-    assert Framework.normalise_name("  PyPSA  ") == _tidy_framework_name("  PyPSA  ") == "pypsa"
+def test_normalise_name_strips_and_lowercases() -> None:
+    assert Framework.normalise_name("  PyPSA  ") == "pypsa"
 
 
 def test_normalise_name_rejects_an_empty_name() -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        Framework.normalise_name("")
+
+
+def test_normalise_name_rejects_a_whitespace_only_name() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
         Framework.normalise_name("   ")
 

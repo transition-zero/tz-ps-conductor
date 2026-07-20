@@ -22,5 +22,6 @@ class JobStore(Protocol):
         ...
 
     def record_outcome(self, job_id: JobId, outcome: Outcome) -> None:
-        """Attach a terminal outcome (idempotent: first terminal write wins)."""
+        """Attach a terminal outcome. First terminal write wins; a redelivery of the
+        same status is a no-op, a conflicting one raises ConflictingOutcomeError."""
         ...

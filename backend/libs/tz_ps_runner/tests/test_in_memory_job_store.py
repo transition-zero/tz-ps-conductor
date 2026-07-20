@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_runner import (
+    ConflictingOutcomeError,
     FailureReason,
     InMemoryJobStore,
     JobId,
@@ -69,21 +70,39 @@ def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write() 
     store.record_outcome(job_id, Outcome.success(ResultRef("results-1")))
 
     store.mark_running(job_id)
-    store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE))
+    # Without the guard the revert to RUNNING would clear record_outcome's terminal
+    # check; the guard keeps the job terminal, so this conflicting write is rejected.
+    with pytest.raises(ConflictingOutcomeError):
+        store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE))
 
-    # Without the guard the revert to RUNNING clears record_outcome's terminal
-    # check, letting this second write turn a SUCCEEDED job into a FAILED one.
     job = store.get(job_id)
     assert job is not None
     assert job.status is JobStatus.SUCCEEDED
 
 
-def test_first_terminal_write_wins() -> None:
+def test_a_conflicting_terminal_write_raises() -> None:
     store = InMemoryJobStore()
     job_id = store.create()
 
     store.record_outcome(job_id, Outcome.success(ResultRef("first")))
-    store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
+    with pytest.raises(ConflictingOutcomeError):
+        store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
+
+    # The first outcome stands; the conflicting one never overwrites it.
+    job = store.get(job_id)
+    assert job is not None
+    assert job.status is JobStatus.SUCCEEDED
+    assert job.outcome is not None
+    assert job.outcome.result_ref == ResultRef("first")
+
+
+def test_a_redelivered_terminal_write_of_the_same_status_is_a_no_op() -> None:
+    store = InMemoryJobStore()
+    job_id = store.create()
+
+    store.record_outcome(job_id, Outcome.success(ResultRef("first")))
+    # Same terminal status arriving twice (a redelivery) is idempotent, not a conflict.
+    store.record_outcome(job_id, Outcome.success(ResultRef("second")))
 
     job = store.get(job_id)
     assert job is not None

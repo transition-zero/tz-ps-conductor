@@ -23,6 +23,7 @@ class InMemoryResultStore(ResultStore):
 
     def get(self, ref: ResultRef) -> object:
         with self._lock:
-            if ref.key not in self._results:
-                raise UnknownResultError(ref)
-            return self._results[ref.key]
+            try:
+                return self._results[ref.key]
+            except KeyError:
+                raise UnknownResultError(ref) from None
