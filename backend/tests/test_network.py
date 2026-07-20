@@ -274,15 +274,3 @@ class TestRemoveIfPresent:
     def test_remove_component_if_present_returns_none_when_absent(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         assert n.remove_component_if_present(Bus(name="ghost")) is None
-
-
-class TestSolve:
-    def test_solve_raises_for_unregistered_framework(self) -> None:
-        n = Network(name="n", framework="unknown")
-        with pytest.raises(ValueError, match="not registered"):
-            n.solve()
-
-    def test_solve_raises_not_implemented_for_registered_framework(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        with pytest.raises(NotImplementedError):
-            n.solve()

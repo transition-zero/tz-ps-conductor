@@ -1,0 +1,29 @@
+[project]
+name = "tz-ps-solver-pypsa"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+# No tz-ps-runner dependency: a solver is pure compute. It implements the Solver
+# contract from tz-ps-ports (the shared plug-in contracts), not the runner.
+dependencies = ["tz-ps-dw-models", "tz-ps-ports", "tz-ps-pypsa"]
+
+# Enables this solver by mere installation: the runner's registry discovers this
+# entry point, instantiates the class, and registers it under its `framework`. A
+# cloud deployment simply does not install this package (nor the pypsa runtime).
+[project.entry-points."tz_ps_runner.solvers"]
+pypsa = "tz_ps_solver_pypsa:PyPSASolver"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_solver_pypsa"]
+
+[tool.uv.sources]
+tz-ps-dw-models = { workspace = true }
+tz-ps-ports = { workspace = true }
+tz-ps-pypsa = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
