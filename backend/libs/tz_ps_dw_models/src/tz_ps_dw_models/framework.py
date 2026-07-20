@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from typing import Any
+from abc import abstractmethod
+from typing import Any, Protocol, runtime_checkable
 
-from pydantic import PrivateAttr
-
-from tz_ps_dw_models.component import ComponentFactory, ComponentModel
-from tz_ps_dw_models.network import NetworkImporter, NetworkModel
-from tz_ps_dw_models.types import NamedModel
+from tz_ps_dw_models.component import ComponentModel
+from tz_ps_dw_models.network import NetworkModel
 
 _frameworks: dict[str, Framework] = {}
 
@@ -23,37 +21,28 @@ def _tidy_framework_name(framework_name: str) -> str:
     return tidied_name
 
 
-class Framework(NamedModel):
+@runtime_checkable
+class Framework(Protocol):
     """
     Framework Model representing a modelling framework
     """
 
-    _component_factory: ComponentFactory = PrivateAttr()
-
-    _network_importer: NetworkImporter = PrivateAttr()
-
     @classmethod
-    def register(
-        cls,
-        framework_name: str,
-        component_factory: ComponentFactory,
-        network_importer: NetworkImporter,
-    ) -> Framework:
+    def register(cls, framework: Framework) -> Framework:
         """
         Register a framework model into the framework registry.
-        :param framework_name: Name of the framework (case insensitive, must be non-empty)
-        :param component_factory: Factory function for creating a framework model
-        :return: existing framework model if already registered or a new framework model
+        :param framework: the framework to be registered. Note the name must be non-empty.
+        :return: existing framework model if already registered or the passed framework model
         """
-        tidied_name = _tidy_framework_name(framework_name)
+        if not isinstance(framework, Framework):
+            raise TypeError(f"Expected framework to be a Framework, not {type(framework)}")
+
+        tidied_name = _tidy_framework_name(framework.name)
         if tidied_name in _frameworks:
             return _frameworks[tidied_name]
 
-        new_framework = Framework(name=tidied_name)
-        new_framework._component_factory = component_factory
-        new_framework._network_importer = network_importer
-        _frameworks[tidied_name] = new_framework
-        return new_framework
+        _frameworks[tidied_name] = framework
+        return framework
 
     @classmethod
     def get(cls, framework_name: str) -> Framework:
@@ -65,29 +54,19 @@ class Framework(NamedModel):
         tidied_name = _tidy_framework_name(framework_name)
         return _frameworks[tidied_name]
 
-    def _get_component_factory(self) -> ComponentFactory:
-        factory: ComponentFactory | None = getattr(self, "_component_factory", None)
-        if factory is None:
-            raise RuntimeError(
-                "Framework has no component factory; register it via Framework.register(...) first"
-            )
-        return factory
+    @property
+    @abstractmethod
+    def name(self) -> str:
+        raise NotImplementedError("`name` property is not implemented")
 
+    @abstractmethod
     def make_component(self, data: dict[str, Any]) -> ComponentModel:
         """
         Make a component model using the framework's factory function
         :param data: raw component data as a dict
         :return: component model
         """
-        return self._get_component_factory()(data)
-
-    def _get_network_importer(self) -> NetworkImporter:
-        importer: NetworkImporter | None = getattr(self, "_network_importer", None)
-        if importer is None:
-            raise RuntimeError(
-                "Framework has no network importer; register it via Framework.register(...) first"
-            )
-        return importer
+        raise NotImplementedError("`make_component` method is not implemented")
 
     def import_network(self, network: Any) -> NetworkModel:
         """
@@ -95,4 +74,30 @@ class Framework(NamedModel):
         :param network: network to be imported via the framework's factory function
         :return: NetworkModel of the network
         """
-        return self._get_network_importer()(network)
+        raise NotImplementedError("`import_network` method is not implemented")
+
+
+class ComponentModelFramework(Framework):
+    @property
+    def name(self) -> str:
+        return "ComponentModelFramework"
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        name = data.get("name")
+        if not isinstance(name, str):
+            raise ValueError("`name` must be a string")
+        component_type = data.get("component_type")
+        if not isinstance(component_type, str):
+            raise ValueError("`component_type` must be a string")
+        return ComponentModel(**data)
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented for ComponentModelFramework")
+
+
+def get_framework_or_fallback(framework_name: str) -> Framework:
+    tidied_name = _tidy_framework_name(framework_name)
+    if tidied_name in _frameworks:
+        return _frameworks[tidied_name]
+    else:
+        return ComponentModelFramework()

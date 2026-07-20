@@ -4,7 +4,7 @@ Provides the API for working with a generalised power system network.
 
 A Network has a name and is associated with a framework.
 
-If a framework, has been registered then it's ComponentFactory will be
+If a framework, has been registered then its make_component will be
 used to build ComponentModel instances. If however the framework is
 unregistered, then ComponentModels will be built without validation.
 
@@ -22,7 +22,7 @@ class Network:
     _model: NetworkModel
 
     def __new__(cls, name: str, framework: Framework | str) -> Network:
-        framework = framework.name if isinstance(framework, Framework) else framework
+        framework = framework if isinstance(framework, str) else framework.name
         new_self = super().__new__(cls)
         new_self._model = NetworkModel(name=name, framework=framework)
         return new_self
@@ -36,7 +36,7 @@ class Network:
     @classmethod
     def import_network(cls, framework: Framework | str, network: Any) -> Network:
         """Import a Network model via a framework."""
-        framework = framework if isinstance(framework, Framework) else Framework.get(framework)
+        framework = Framework.get(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network)
         result = Network(name=inner_model.name, framework=inner_model.framework)
         result._model = inner_model

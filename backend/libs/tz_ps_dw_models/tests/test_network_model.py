@@ -32,18 +32,31 @@ def _factory(data: dict[str, Any]) -> ComponentModel:
     )
 
 
-def _importer(network: Any) -> NetworkModel:
-    raise NotImplementedError
-
-
 @pytest.fixture(autouse=True)
 def clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
 
 
+class TestFramework(Framework):
+    _name: str
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        return _factory(data)
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented")
+
+
 @pytest.fixture()
 def framework() -> Framework:
-    return Framework.register("test_fw", _factory, _importer)
+    return Framework.register(TestFramework("test_fw"))
 
 
 def _network(**kwargs: object) -> NetworkModel:
@@ -282,8 +295,8 @@ class TestEquality:
     def test_not_equal_different_framework(self) -> None:
         """framework is part of a network's identity: two networks that agree on
         name and components but disagree on framework must not compare equal."""
-        Framework.register("fw_a", _factory, _importer)
-        Framework.register("fw_b", _factory, _importer)
+        Framework.register(TestFramework("fw_a"))
+        Framework.register(TestFramework("fw_b"))
         a = NetworkModel(name="n", framework="fw_a")
         b = NetworkModel(name="n", framework="fw_b")
         assert a != b
@@ -360,17 +373,103 @@ class TestModelValidator:
         with pytest.raises((TypeError, ValidationError)):
             NetworkModel.model_validate(payload)
 
-    def test_factory_returning_non_component_model_raises(self) -> None:
-        def bad_factory(data: dict[str, Any]) -> Any:
-            return "not-a-component-model"
 
-        Framework.register("bad_fw", bad_factory, _importer)
+# ---------------------------------------------------------------------------
+# model_validator when the framework isn't registered (fallback factory)
+# ---------------------------------------------------------------------------
+
+
+class TestModelValidatorUnregisteredFramework:
+    """No Framework is registered for "test_fw" in these tests (the `framework`
+    fixture is never requested), so get_framework_or_fallback must fall back to
+    ComponentModelFramework, which builds a plain ComponentModel from the raw
+    dict rather than any framework-specific subclass/factory."""
+
+    def test_builds_generic_component_model(self) -> None:
+        n = _network(components=[{"name": "bus_1", "component_type": "bus"}])
+        c = n.get(_key("bus_1", "bus"))
+        assert c is not None
+        assert type(c) is ComponentModel
+
+    def test_extra_metadata_is_preserved(self) -> None:
+        n = _network(components=[{"name": "bus_1", "component_type": "bus", "v_nom": 110.0}])
+        c = n.get(_key("bus_1", "bus"))
+        assert c is not None
+        assert c.metadata == {"v_nom": 110.0}
+
+    def test_multiple_components_of_different_types(self) -> None:
+        n = _network(
+            components=[
+                {"name": "bus_1", "component_type": "bus"},
+                {"name": "gen_1", "component_type": "generator"},
+            ]
+        )
+        assert len(n.components) == 2
+
+    def test_missing_name_raises(self) -> None:
+        with pytest.raises((ValueError, ValidationError), match="name"):
+            _network(components=[{"component_type": "bus"}])
+
+    def test_non_string_name_raises(self) -> None:
+        with pytest.raises((ValueError, ValidationError), match="name"):
+            _network(components=[{"name": 123, "component_type": "bus"}])
+
+    def test_missing_component_type_raises(self) -> None:
+        with pytest.raises((ValueError, ValidationError), match="component_type"):
+            _network(components=[{"name": "bus_1"}])
+
+    def test_non_string_component_type_raises(self) -> None:
+        with pytest.raises((ValueError, ValidationError), match="component_type"):
+            _network(components=[{"name": "bus_1", "component_type": 123}])
+
+    def test_registering_framework_later_does_not_change_existing_network(self) -> None:
+        """Once components are built via the fallback, later registering a real
+        Framework under the same name must not retroactively alter them."""
+        n = _network(components=[{"name": "bus_1", "component_type": "bus"}])
+        c_before = n.get(_key("bus_1", "bus"))
+
+        Framework.register(TestFramework("test_fw"))
+
+        c_after = n.get(_key("bus_1", "bus"))
+        assert c_after is c_before
+        assert type(c_after) is ComponentModel
+
+
+# ---------------------------------------------------------------------------
+# model_validator when a Framework's factory misbehaves
+# ---------------------------------------------------------------------------
+
+
+class _MisbehavingFramework(Framework):
+    """A Framework whose factory violates its contract by not returning a
+    ComponentModel -- exercises the defensive check in NetworkModel's
+    dict-based construction path."""
+
+    _name: str
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        return {"not": "a ComponentModel"}  # type: ignore[return-value]
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented")
+
+
+class TestModelValidatorMisbehavingFramework:
+    def test_factory_returning_non_component_model_raises(self) -> None:
+        Framework.register(_MisbehavingFramework("bad_fw"))
         payload = {
             "name": "n",
             "framework": "bad_fw",
             "components": [{"name": "bus_1", "component_type": "bus"}],
         }
-        with pytest.raises((TypeError, ValidationError)):
+        with pytest.raises((TypeError, ValidationError), match="must return ComponentModel"):
             NetworkModel.model_validate(payload)
 
 

@@ -2,20 +2,36 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
 from tz_ps_dw_models import ComponentModel, NetworkModel
-from tz_ps_dw_models.framework import Framework, _tidy_framework_name
+from tz_ps_dw_models.framework import ComponentModelFramework, Framework, _tidy_framework_name
 
 
-def _factory(data: dict[str, str]) -> ComponentModel:
-    return ComponentModel(name=data["name"], component_type="test")
+class TestFramework(Framework):
+    _name: str
 
+    def __init__(
+        self,
+        name: str,
+        make_component_fn: Callable[[dict[str, Any]], ComponentModel] | None = None,
+    ) -> None:
+        self._name = name
+        self._make_component_fn = make_component_fn
 
-def _import_network(network: Any) -> NetworkModel:
-    raise NotImplementedError
+    @property
+    def name(self) -> str:
+        return self._name
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        if self._make_component_fn is not None:
+            return self._make_component_fn(data)
+        return ComponentModel(name=data["name"], component_type="test")
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented")
 
 
 @pytest.fixture(autouse=True)
@@ -49,48 +65,42 @@ def test_tidy_whitespace_only_raises() -> None:
 
 
 def test_register_returns_framework() -> None:
-    fw = Framework.register("pypsa", _factory, _import_network)
+    fw = Framework.register(TestFramework("pypsa"))
     assert isinstance(fw, Framework)
 
 
 def test_register_sets_name() -> None:
-    fw = Framework.register("pypsa", _factory, _import_network)
+    fw = Framework.register(TestFramework("pypsa"))
     assert fw.name == "pypsa"
 
 
 def test_register_existing_returns_same_instance() -> None:
-    fw1 = Framework.register("pypsa", _factory, _import_network)
-    fw2 = Framework.register("pypsa", _factory, _import_network)
+    fw1 = Framework.register(TestFramework("pypsa"))
+    fw2 = Framework.register(TestFramework("pypsa"))
     assert fw1 is fw2
 
 
 def test_register_is_case_insensitive() -> None:
-    fw1 = Framework.register("PyPSA", _factory, _import_network)
-    fw2 = Framework.register("pypsa", _factory, _import_network)
+    fw1 = Framework.register(TestFramework("PyPSA"))
+    fw2 = Framework.register(TestFramework("pypsa"))
     assert fw1 is fw2
+    assert fw1.name == "PyPSA"
 
 
 def test_register_empty_name_raises() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
-        Framework.register("", _factory, _import_network)
+        Framework.register(TestFramework(""))
 
 
 def test_register_whitespace_name_raises() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
-        Framework.register("   ", _factory, _import_network)
+        Framework.register(TestFramework("   "))
 
 
 def test_register_distinct_names_return_different_instances() -> None:
-    fw1 = Framework.register("pypsa", _factory, _import_network)
-    fw2 = Framework.register("pandapower", _factory, _import_network)
+    fw1 = Framework.register(TestFramework("pypsa"))
+    fw2 = Framework.register(TestFramework("pandapower"))
     assert fw1 is not fw2
-
-
-def test_framework_rejects_extra_fields() -> None:
-    """Framework inherits NamedModel, whose ``extra="forbid"`` should reject
-    unknown fields so a typo fails loudly rather than being silently dropped."""
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        Framework(name="pypsa", unknown_field="oops")  # type: ignore[call-arg]
 
 
 # ---------------------------------------------------------------------------
@@ -99,12 +109,12 @@ def test_framework_rejects_extra_fields() -> None:
 
 
 def test_get_returns_registered_framework() -> None:
-    fw = Framework.register("pypsa", _factory, _import_network)
+    fw = Framework.register(TestFramework("pypsa"))
     assert Framework.get("pypsa") is fw
 
 
 def test_get_is_case_insensitive() -> None:
-    fw = Framework.register("PyPSA", _factory, _import_network)
+    fw = Framework.register(TestFramework("PyPSA"))
     assert Framework.get("pypsa") is fw
 
 
@@ -130,21 +140,44 @@ def test_make_component_calls_factory() -> None:
         calls.append(data)
         return ComponentModel(name=data["name"], component_type="test")
 
-    fw = Framework.register("pypsa", recording_factory, _import_network)
+    fw = Framework.register(TestFramework("pypsa", make_component_fn=recording_factory))
     fw.make_component({"name": "bus_1"})
 
     assert calls == [{"name": "bus_1"}]
 
 
 def test_make_component_returns_component_model() -> None:
-    fw = Framework.register("pypsa", _factory, _import_network)
+    fw = Framework.register(TestFramework("pypsa"))
     result = fw.make_component({"name": "gen_1"})
     assert isinstance(result, ComponentModel)
     assert result.name == "gen_1"
 
 
-def test_make_component_raises_when_no_factory() -> None:
-    """A Framework built directly (not via register) has no factory."""
-    fw = Framework(name="bare")
-    with pytest.raises(RuntimeError, match="no component factory"):
-        fw.make_component({"name": "bus_1"})
+# ---------------------------------------------------------------------------
+# Framework.import_network (default implementation)
+# ---------------------------------------------------------------------------
+
+
+def test_import_network_default_raises_when_not_overridden() -> None:
+    """A Framework subclass that doesn't override import_network falls back to
+    the Protocol's own default body, which must raise. Calling it via the base
+    class (rather than a subclass that omits the override) sidesteps mypy's
+    "trivial body" rule, which otherwise treats a non-overriding subclass as
+    uninstantiable even though Python permits it at runtime."""
+    fw = TestFramework("pypsa")
+    with pytest.raises(NotImplementedError, match="`import_network` method is not implemented"):
+        Framework.import_network(fw, object())
+
+
+# ---------------------------------------------------------------------------
+# ComponentModelFramework (the get_framework_or_fallback fallback)
+# ---------------------------------------------------------------------------
+
+
+def test_component_model_framework_name() -> None:
+    assert ComponentModelFramework().name == "ComponentModelFramework"
+
+
+def test_component_model_framework_import_network_raises() -> None:
+    with pytest.raises(NotImplementedError, match="not implemented for ComponentModelFramework"):
+        ComponentModelFramework().import_network(object())

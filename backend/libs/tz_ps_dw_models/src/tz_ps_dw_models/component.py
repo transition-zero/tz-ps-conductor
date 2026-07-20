@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from typing import Any, NamedTuple, TypeAlias
 
 from pydantic import ConfigDict, model_validator
@@ -83,6 +82,3 @@ class ComponentModel(NamedModel):
     def is_metadata_value(cls, value: Any) -> bool:
         """Check if a value is valid for this model."""
         return isinstance(value, (bool, int, float, str))
-
-
-ComponentFactory: TypeAlias = Callable[[dict[str, Any]], ComponentModel]

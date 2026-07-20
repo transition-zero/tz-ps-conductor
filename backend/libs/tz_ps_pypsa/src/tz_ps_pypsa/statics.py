@@ -55,13 +55,16 @@ def _check_non_default(meta: Any, field: str, default: Any) -> bool:
     if not hasattr(meta, field):
         return False
 
-    meta_value = _to_python_scalar(getattr(meta, field))
-    default_value = _to_python_scalar(default)
+    raw_meta_value = getattr(meta, field)
 
     # Treat NaN/NA defaults as "equal" when the actual value is also NaN/NA.
-    if pd.isna(default_value):
-        return not pd.isna(meta_value)
+    # Checked on the raw values, before _to_python_scalar stringifies NaN --
+    # otherwise pd.isna() would never see a real NaN/NA to detect.
+    if pd.isna(default):
+        return not pd.isna(raw_meta_value)
 
+    meta_value = _to_python_scalar(raw_meta_value)
+    default_value = _to_python_scalar(default)
     return bool(meta_value != default_value)
 
 
