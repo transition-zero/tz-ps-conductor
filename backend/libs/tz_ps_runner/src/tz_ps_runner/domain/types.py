@@ -8,7 +8,15 @@ from enum import Enum
 # Re-exported for internal convenience; canonical home is tz_ps_ports.
 from tz_ps_ports import FailureReason, JobId
 
-__all__ = ["JobId", "FailureReason", "JobStatus", "ResultRef", "Outcome", "Job"]
+__all__ = [
+    "JobId",
+    "FailureReason",
+    "JobStatus",
+    "RecordResult",
+    "ResultRef",
+    "Outcome",
+    "Job",
+]
 
 
 class JobStatus(Enum):
@@ -18,6 +26,19 @@ class JobStatus(Enum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+
+
+class RecordResult(Enum):
+    """The disposition of a ``record_outcome`` call.
+
+    CONFLICT is a genuine fault (two different terminal outcomes for one job); the
+    store logs it and an out-of-process caller should alert on it and ack — never
+    retry, since redelivery cannot reconcile a contradiction.
+    """
+
+    APPLIED = "applied"  # the outcome was written (job was non-terminal)
+    DUPLICATE = "duplicate"  # same terminal status already recorded; first write stands
+    CONFLICT = "conflict"  # a *different* terminal status was refused
 
 
 @dataclass(frozen=True)
