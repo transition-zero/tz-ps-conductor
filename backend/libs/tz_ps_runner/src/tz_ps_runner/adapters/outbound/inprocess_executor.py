@@ -1,4 +1,5 @@
-"""In-process Executor adapter (v1): run the solve on a background thread."""
+"""In-process Executor adapter (v1): schedule the LocalSolveWorker on a background
+thread. It knows only about scheduling — the solve itself is the worker's."""
 
 from __future__ import annotations
 
@@ -9,8 +10,8 @@ from tz_ps_dw_models import NetworkModel
 
 from tz_ps_runner.domain.types import JobId
 from tz_ps_runner.ports.outbound.executor import Executor
+from tz_ps_runner.worker import LocalSolveWorker
 
-RunSolve = Callable[[JobId, NetworkModel, Mapping[str, object]], None]
 Spawn = Callable[[Callable[[], None]], None]
 
 
@@ -19,9 +20,9 @@ def _thread_spawn(work: Callable[[], None]) -> None:
 
 
 class InProcessExecutor(Executor):
-    def __init__(self, run: RunSolve, spawn: Spawn = _thread_spawn) -> None:
-        self._run = run
+    def __init__(self, worker: LocalSolveWorker, spawn: Spawn = _thread_spawn) -> None:
+        self._worker = worker
         self._spawn = spawn
 
     def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-        self._spawn(lambda: self._run(job_id, model, params))
+        self._spawn(lambda: self._worker.run(job_id, model, params))

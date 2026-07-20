@@ -8,29 +8,11 @@ from tz_ps_runner.domain.types import ResultRef
 
 __all__ = [
     "SolveFailure",
-    "ConflictingOutcomeError",
     "JobNotFinishedError",
     "UnknownJobError",
     "UnknownResultError",
     "UnknownSolverError",
 ]
-
-
-class ConflictingOutcomeError(RuntimeError):
-    """Raised when a job that already has a terminal outcome is handed a different one.
-
-    A redelivery of the *same* terminal status is a harmless no-op; a conflicting
-    one (e.g. SUCCEEDED then FAILED) signals a real delivery or solver fault that
-    must not be silently swallowed.
-    """
-
-    def __init__(self, job_id: str, recorded: str, incoming: str) -> None:
-        super().__init__(
-            f"job {job_id!r} already recorded {recorded}; refusing conflicting {incoming}"
-        )
-        self.job_id = job_id
-        self.recorded = recorded
-        self.incoming = incoming
 
 
 class JobNotFinishedError(ValueError):

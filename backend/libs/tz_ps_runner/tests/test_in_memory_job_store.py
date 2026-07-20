@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 from tz_ps_runner import (
-    ConflictingOutcomeError,
     FailureReason,
     InMemoryJobStore,
     JobId,
     JobStatus,
     Outcome,
+    RecordResult,
     ResultRef,
     UnknownJobError,
 )
@@ -54,7 +56,9 @@ def test_a_late_mark_running_does_not_resurrect_a_succeeded_job() -> None:
     job_id = store.create()
     store.record_outcome(job_id, Outcome.success(ResultRef("results-1")))
 
-    store.mark_running(job_id)  # a redelivered 'started', arriving after completion
+    # A redelivered 'started' arriving after completion: absorbed, not applied. The
+    # returned terminal status lets an out-of-process caller ack rather than loop.
+    assert store.mark_running(job_id) is JobStatus.SUCCEEDED
 
     job = store.get(job_id)
     assert job is not None
@@ -64,6 +68,13 @@ def test_a_late_mark_running_does_not_resurrect_a_succeeded_job() -> None:
     assert job.outcome.result_ref == ResultRef("results-1")
 
 
+def test_mark_running_returns_running_when_applied() -> None:
+    store = InMemoryJobStore()
+    job_id = store.create()
+
+    assert store.mark_running(job_id) is JobStatus.RUNNING
+
+
 def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write() -> None:
     store = InMemoryJobStore()
     job_id = store.create()
@@ -71,22 +82,29 @@ def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write() 
 
     store.mark_running(job_id)
     # Without the guard the revert to RUNNING would clear record_outcome's terminal
-    # check; the guard keeps the job terminal, so this conflicting write is rejected.
-    with pytest.raises(ConflictingOutcomeError):
-        store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE))
+    # check; the guard keeps the job terminal, so this conflicting write is refused.
+    result = store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE))
+    assert result is RecordResult.CONFLICT
 
     job = store.get(job_id)
     assert job is not None
     assert job.status is JobStatus.SUCCEEDED
 
 
-def test_a_conflicting_terminal_write_raises() -> None:
+def test_a_conflicting_terminal_write_is_refused_and_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     store = InMemoryJobStore()
     job_id = store.create()
 
     store.record_outcome(job_id, Outcome.success(ResultRef("first")))
-    with pytest.raises(ConflictingOutcomeError):
-        store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
+    with caplog.at_level(logging.ERROR):
+        result = store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
+
+    # Refused (not raised), so an out-of-process caller can ack instead of looping...
+    assert result is RecordResult.CONFLICT
+    # ...but the contradiction is surfaced loudly rather than silently swallowed.
+    assert any("conflicting outcome" in r.message for r in caplog.records)
 
     # The first outcome stands; the conflicting one never overwrites it.
     job = store.get(job_id)
@@ -96,13 +114,14 @@ def test_a_conflicting_terminal_write_raises() -> None:
     assert job.outcome.result_ref == ResultRef("first")
 
 
-def test_a_redelivered_terminal_write_of_the_same_status_is_a_no_op() -> None:
+def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate() -> None:
     store = InMemoryJobStore()
     job_id = store.create()
 
-    store.record_outcome(job_id, Outcome.success(ResultRef("first")))
-    # Same terminal status arriving twice (a redelivery) is idempotent, not a conflict.
-    store.record_outcome(job_id, Outcome.success(ResultRef("second")))
+    assert store.record_outcome(job_id, Outcome.success(ResultRef("first"))) is RecordResult.APPLIED
+    # Same terminal status arriving twice (a redelivery) is an idempotent duplicate.
+    second = store.record_outcome(job_id, Outcome.success(ResultRef("second")))
+    assert second is RecordResult.DUPLICATE
 
     job = store.get(job_id)
     assert job is not None

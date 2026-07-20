@@ -6,7 +6,6 @@ from tz_ps_runner.adapters.outbound.in_memory_job_store import InMemoryJobStore
 from tz_ps_runner.adapters.outbound.in_memory_result_store import InMemoryResultStore
 from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
 from tz_ps_runner.domain.errors import (
-    ConflictingOutcomeError,
     JobNotFinishedError,
     SolveFailure,
     UnknownJobError,
@@ -20,6 +19,7 @@ from tz_ps_runner.domain.types import (
     JobId,
     JobStatus,
     Outcome,
+    RecordResult,
     ResultRef,
 )
 from tz_ps_runner.ports.outbound.executor import Executor
@@ -28,17 +28,18 @@ from tz_ps_runner.ports.outbound.result_store import ResultStore
 from tz_ps_runner.ports.outbound.solver import Solver
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.runner import Runner, runner
+from tz_ps_runner.worker import LocalSolveWorker
 
 __all__ = [
     "Job",
     "JobHandle",
     "JobId",
     "JobStatus",
+    "RecordResult",
     "FailureReason",
     "Outcome",
     "ResultRef",
     "SolveFailure",
-    "ConflictingOutcomeError",
     "JobNotFinishedError",
     "UnknownJobError",
     "UnknownResultError",
@@ -50,6 +51,7 @@ __all__ = [
     "InMemoryJobStore",
     "InMemoryResultStore",
     "InProcessExecutor",
+    "LocalSolveWorker",
     "Runner",
     "runner",
     "SolverRegistry",

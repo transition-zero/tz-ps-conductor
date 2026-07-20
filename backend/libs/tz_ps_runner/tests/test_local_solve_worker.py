@@ -1,4 +1,4 @@
-"""Runner.run_solve: resolve a framework's solver, compute, and record the outcome."""
+"""LocalSolveWorker.run: resolve a framework's solver, compute, and record the outcome."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from tz_ps_runner import (
     JobId,
     JobStatus,
     Outcome,
+    RecordResult,
     Runner,
     SolveFailure,
 )
@@ -37,7 +38,7 @@ def _run(behaviour: str) -> tuple[Runner, Outcome]:
     r = Runner()
     r.solvers.register(_Solver(behaviour))
     job_id = r.jobs.create()
-    r.run_solve(job_id, NetworkModel(name="n", framework="faux"), {})
+    r.worker.run(job_id, NetworkModel(name="n", framework="faux"), {})
     job = r.jobs.get(job_id)
     assert job is not None
     assert job.outcome is not None
@@ -71,7 +72,7 @@ def test_unprovisioned_solver_fails_cleanly() -> None:
 def test_no_solver_for_framework_is_no_solver_found() -> None:
     r = Runner()
     job_id = r.jobs.create()
-    r.run_solve(job_id, NetworkModel(name="n", framework="unregistered"), {})
+    r.worker.run(job_id, NetworkModel(name="n", framework="unregistered"), {})
     job = r.jobs.get(job_id)
     assert job is not None
     assert job.outcome is not None
@@ -79,7 +80,7 @@ def test_no_solver_for_framework_is_no_solver_found() -> None:
 
 
 def test_a_malformed_solve_failure_still_reaches_a_terminal_state() -> None:
-    # run_solve promises never to raise, and it runs on a worker thread where an
+    # worker.run promises never to raise, and it runs on a worker thread where an
     # escape would go to stderr and nowhere else, stranding the job in RUNNING for
     # good. A SolveFailure carrying UNKNOWN with no detail is rejected at
     # construction now, so fake the shape a non-conforming solver could still
@@ -101,7 +102,7 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state() -> None:
     r.solvers.register(_Malformed())
     job_id = r.jobs.create()
 
-    r.run_solve(job_id, NetworkModel(name="n", framework="faux"), {})
+    r.worker.run(job_id, NetworkModel(name="n", framework="faux"), {})
 
     job = r.jobs.get(job_id)
     assert job is not None
@@ -112,11 +113,11 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state() -> None:
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller() -> None:
     class _BrokenStore(InMemoryJobStore):
-        def record_outcome(self, job_id: JobId, outcome: Outcome) -> None:
+        def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
             raise RuntimeError("store unreachable")
 
     r = Runner(job_store=_BrokenStore())
     r.solvers.register(_Solver("ok"))
     job_id = r.jobs.create()
 
-    r.run_solve(job_id, NetworkModel(name="n", framework="faux"), {})  # must not raise
+    r.worker.run(job_id, NetworkModel(name="n", framework="faux"), {})  # must not raise

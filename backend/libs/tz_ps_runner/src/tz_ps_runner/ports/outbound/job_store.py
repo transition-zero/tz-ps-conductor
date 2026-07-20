@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from tz_ps_runner.domain.types import Job, JobId, Outcome
+from tz_ps_runner.domain.types import Job, JobId, JobStatus, Outcome, RecordResult
 
 
 class JobStore(Protocol):
@@ -17,11 +17,22 @@ class JobStore(Protocol):
 
     def get(self, job_id: JobId) -> Job | None: ...
 
-    def mark_running(self, job_id: JobId) -> None:
-        """Advance a job to RUNNING, unless already terminal. Raises UnknownJobError if absent."""
+    def mark_running(self, job_id: JobId) -> JobStatus:
+        """Advance a job to RUNNING and return its status after the call.
+
+        Returns RUNNING when applied. If the job is already terminal it is left
+        untouched and its terminal status is returned — a late or redelivered
+        'started' is absorbed, not an error, so an out-of-process caller can ack the
+        delivery instead of looping. Raises UnknownJobError if the job is absent.
+        """
         ...
 
-    def record_outcome(self, job_id: JobId, outcome: Outcome) -> None:
-        """Attach a terminal outcome. First terminal write wins; a redelivery of the
-        same status is a no-op, a conflicting one raises ConflictingOutcomeError."""
+    def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+        """Attach a terminal outcome and report the disposition.
+
+        APPLIED when written; DUPLICATE if the same terminal status was already
+        recorded (first write stands); CONFLICT if a *different* terminal status was
+        refused — a genuine fault the adapter logs, which an out-of-process caller
+        should alert on and ack, never retry. Raises UnknownJobError if absent.
+        """
         ...
