@@ -1,8 +1,10 @@
+import inspect
 from typing import Any
 
 from tz_ps_dw_models import ComponentModel, ComponentType, NetworkModel
 from tz_ps_dw_models.framework import Framework
 
+import tz_ps_pypsa.models
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import create_component
 
@@ -11,6 +13,15 @@ class PyPSAFramework(Framework):
     @property
     def name(self) -> str:
         return FRAMEWORK_NAME
+
+    @property
+    def component_types(self) -> list[ComponentType]:
+        """Gets a list of component types supported by this framework."""
+        return [
+            ComponentType(name=name, framework_name=FRAMEWORK_NAME)
+            for name, clazz in inspect.getmembers(tz_ps_pypsa.models, inspect.isclass)
+            if name not in ["Annotated", "Any", "ComponentModel", "TypeAdapter"]
+        ]
 
     def make_component(self, data: dict[str, Any]) -> ComponentModel:
         component_type = data.get("component_type")

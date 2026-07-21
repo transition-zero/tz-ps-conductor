@@ -70,7 +70,7 @@ class Framework(Protocol):
         raise NotImplementedError("`name` property is not implemented")
 
     @property
-    def component_type(self) -> list[ComponentType]:
+    def component_types(self) -> list[ComponentType]:
         """Gets a list of component types supported by this framework"""
         return []
 
