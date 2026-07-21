@@ -223,8 +223,13 @@ def _init_module(stems: dict[str, str], header: str, descriptions: dict[str, str
     ]
 
     lines += [
-        f"    ComponentType(\n        name='{stem}',\n        framework_name=FRAMEWORK_NAME,"
-        + f"\n        description='{descriptions[stem]}'  # noqa: E501\n),"
+        (
+            "    ComponentType("
+            + f"\n        name='{stem}',"
+            + "\n        framework_name=FRAMEWORK_NAME,"
+            + f"\n        list_name='{stems[stem]}',"
+            + f"\n        description='{descriptions[stem]}'  # noqa: E501\n),"
+        )
         for stem in stems
     ]
 
@@ -258,6 +263,12 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
             continue  # wholly derived (e.g. SubNetwork) -- no model
 
         list_name: str = component["list_name"]
+        if list_name in stems.values():
+            raise ValueError(
+                f"{stem}: duplicate list_name {list_name!r} in registry -- would cause "
+                "issues in the REST API."
+            )
+
         stems[stem] = list_name
         files[f"{_snake(stem)}.py"] = _model_module(stem, list_name, attributes, header)
         descriptions[stem] = component["description"].replace("'", "\\'")

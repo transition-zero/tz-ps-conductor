@@ -1,6 +1,6 @@
 from typing import Any, NamedTuple, TypeAlias
 
-from pydantic import ConfigDict, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from tz_ps_dw_models.types import NamedModel
 
@@ -87,6 +87,8 @@ class ComponentModel(NamedModel):
 class ComponentType(NamedModel):
     """a type of component within a Framework"""
 
-    framework_name: str
+    framework_name: str = Field(description="Name of the defining framework")
 
-    description: str = ""
+    list_name: str = Field(description="Plural name of the component type, used for list names")
+
+    description: str = Field(default_factory=str, description="Description of the component type")
