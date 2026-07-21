@@ -47,7 +47,7 @@ class Framework(Protocol):
     @classmethod
     def list_names(cls) -> list[str]:
         """Gets a list of framework names currently registered"""
-        return [*_frameworks.keys()]
+        return [fw.name for fw in _frameworks.values()]
 
     @classmethod
     def get(cls, framework_name: str) -> Framework:
