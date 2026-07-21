@@ -70,9 +70,9 @@ class Framework(Protocol):
         raise NotImplementedError("`name` property is not implemented")
 
     @property
-    def component_types(self) -> list[ComponentType]:
-        """Gets a list of component types supported by this framework"""
-        return []
+    def component_types(self) -> tuple[ComponentType, ...]:
+        """Gets a tuple of component types supported by this framework"""
+        return ()
 
     @abstractmethod
     def make_component(self, data: dict[str, Any]) -> ComponentModel:

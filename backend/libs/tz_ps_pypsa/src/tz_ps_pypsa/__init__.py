@@ -13,9 +13,9 @@ class PyPSAFramework(Framework):
         return FRAMEWORK_NAME
 
     @property
-    def component_types(self) -> list[ComponentType]:
+    def component_types(self) -> tuple[ComponentType, ...]:
         """Gets a list of component types supported by this framework."""
-        return [*component_types]
+        return component_types
 
     def make_component(self, data: dict[str, Any]) -> ComponentModel:
         component_type = data.get("component_type")

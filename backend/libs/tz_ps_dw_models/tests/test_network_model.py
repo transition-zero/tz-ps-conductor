@@ -37,9 +37,7 @@ def clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
 
 
-class TestFramework(Framework):
-    _name: str
-
+class MockFramework(Framework):
     def __init__(self, name: str) -> None:
         self._name = name
 
@@ -56,7 +54,7 @@ class TestFramework(Framework):
 
 @pytest.fixture()
 def framework() -> Framework:
-    return Framework.register(TestFramework("test_fw"))
+    return Framework.register(MockFramework("test_fw"))
 
 
 def _network(**kwargs: object) -> NetworkModel:
@@ -295,8 +293,8 @@ class TestEquality:
     def test_not_equal_different_framework(self) -> None:
         """framework is part of a network's identity: two networks that agree on
         name and components but disagree on framework must not compare equal."""
-        Framework.register(TestFramework("fw_a"))
-        Framework.register(TestFramework("fw_b"))
+        Framework.register(MockFramework("fw_a"))
+        Framework.register(MockFramework("fw_b"))
         a = NetworkModel(name="n", framework="fw_a")
         b = NetworkModel(name="n", framework="fw_b")
         assert a != b
@@ -428,7 +426,7 @@ class TestModelValidatorUnregisteredFramework:
         n = _network(components=[{"name": "bus_1", "component_type": "bus"}])
         c_before = n.get(_key("bus_1", "bus"))
 
-        Framework.register(TestFramework("test_fw"))
+        Framework.register(MockFramework("test_fw"))
 
         c_after = n.get(_key("bus_1", "bus"))
         assert c_after is c_before
