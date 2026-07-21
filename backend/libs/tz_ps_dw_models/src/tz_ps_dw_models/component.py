@@ -82,3 +82,11 @@ class ComponentModel(NamedModel):
     def is_metadata_value(cls, value: Any) -> bool:
         """Check if a value is valid for this model."""
         return isinstance(value, (bool, int, float, str))
+
+
+class ComponentType(NamedModel):
+    """a type of component within a Framework"""
+
+    framework_name: str
+
+    description: str = ""

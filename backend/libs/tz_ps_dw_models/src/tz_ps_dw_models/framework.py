@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import Any, Protocol, runtime_checkable
 
-from tz_ps_dw_models.component import ComponentModel
+from tz_ps_dw_models.component import ComponentModel, ComponentType
 from tz_ps_dw_models.network import NetworkModel
 
 _frameworks: dict[str, Framework] = {}
@@ -45,6 +45,11 @@ class Framework(Protocol):
         return framework
 
     @classmethod
+    def list_names(cls) -> list[str]:
+        """Gets a list of framework names currently registered"""
+        return [*_frameworks.keys()]
+
+    @classmethod
     def get(cls, framework_name: str) -> Framework:
         """
         Get a framework model from the framework registry.
@@ -54,10 +59,20 @@ class Framework(Protocol):
         tidied_name = _tidy_framework_name(framework_name)
         return _frameworks[tidied_name]
 
+    @classmethod
+    def get_all(cls) -> list[Framework]:
+        """Gets a list of framework models currently registered"""
+        return [*_frameworks.values()]
+
     @property
     @abstractmethod
     def name(self) -> str:
         raise NotImplementedError("`name` property is not implemented")
+
+    @property
+    def component_type(self) -> list[ComponentType]:
+        """Gets a list of component types supported by this framework"""
+        return []
 
     @abstractmethod
     def make_component(self, data: dict[str, Any]) -> ComponentModel:
@@ -86,9 +101,14 @@ class ComponentModelFramework(Framework):
         name = data.get("name")
         if not isinstance(name, str):
             raise ValueError("`name` must be a string")
+
         component_type = data.get("component_type")
+        if isinstance(component_type, ComponentType):
+            component_type = component_type.name
+            data = {**data, "component_type": component_type}
         if not isinstance(component_type, str):
-            raise ValueError("`component_type` must be a string")
+            raise ValueError("`component_type` must be a string or ComponentType")
+
         return ComponentModel(**data)
 
     def import_network(self, network: Any) -> NetworkModel:

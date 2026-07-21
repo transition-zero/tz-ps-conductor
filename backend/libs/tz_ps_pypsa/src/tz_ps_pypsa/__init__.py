@@ -1,6 +1,6 @@
 from typing import Any
 
-from tz_ps_dw_models import ComponentModel, NetworkModel
+from tz_ps_dw_models import ComponentModel, ComponentType, NetworkModel
 from tz_ps_dw_models.framework import Framework
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
@@ -13,6 +13,12 @@ class PyPSAFramework(Framework):
         return FRAMEWORK_NAME
 
     def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        component_type = data.get("component_type")
+        if isinstance(component_type, ComponentType):
+            component_type = component_type.name
+            data = {**data, "component_type": component_type}
+        if not isinstance(component_type, str):
+            raise ValueError("`component_type` must be a string or ComponentType")
         return create_component(data)
 
     def import_network(self, network: Any) -> NetworkModel:
