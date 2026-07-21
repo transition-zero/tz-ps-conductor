@@ -11,8 +11,9 @@ from __future__ import annotations
 from typing import Annotated, Any, TypeAlias
 
 from pydantic import Field, TypeAdapter
-from tz_ps_dw_models import ComponentModel
+from tz_ps_dw_models import ComponentModel, ComponentType
 
+from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models.bus import Bus
 from tz_ps_pypsa.models.carrier import Carrier
 from tz_ps_pypsa.models.generator import Generator
@@ -56,6 +57,84 @@ def create_component(metadata: dict[str, Any]) -> ComponentModel:
     """Factory method to make a typed PyPSA Component."""
     return _COMPONENT_ADAPTER.validate_python(metadata)
 
+
+component_types = (
+    ComponentType(
+        name="Bus",
+        framework_name=FRAMEWORK_NAME,
+        description="Fundamental node where all components attach.",  # noqa: E501
+    ),
+    ComponentType(
+        name="Carrier",
+        framework_name=FRAMEWORK_NAME,
+        description='Energy carriers of buses (e.g. "AC" for alternating current, "DC" for direct current, "hydrogen", or "heat") or technologies of other components (e.g. "wind", "gas turbine", "electrolyser", or "heat pump")',  # noqa: E501
+    ),
+    ComponentType(
+        name="Generator",
+        framework_name=FRAMEWORK_NAME,
+        description="Power generator for the bus carrier it attaches to.",  # noqa: E501
+    ),
+    ComponentType(
+        name="GlobalConstraint",
+        framework_name=FRAMEWORK_NAME,
+        description="Constraints in the optimisation problem that apply to multiple components at once.",  # noqa: E501
+    ),
+    ComponentType(
+        name="Line",
+        framework_name=FRAMEWORK_NAME,
+        description="Lines include distribution and transmission lines, overhead lines and cables.",  # noqa: E501
+    ),
+    ComponentType(
+        name="LineType",
+        framework_name=FRAMEWORK_NAME,
+        description="Standard line types with per length values for impedances.",  # noqa: E501
+    ),
+    ComponentType(
+        name="Link",
+        framework_name=FRAMEWORK_NAME,
+        description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
+    ),
+    ComponentType(
+        name="Load",
+        framework_name=FRAMEWORK_NAME,
+        description="Loads represent a demand at the bus they are connected to (e.g. PQ power consumer).",  # noqa: E501
+    ),
+    ComponentType(
+        name="Process",
+        framework_name=FRAMEWORK_NAME,
+        description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
+    ),
+    ComponentType(
+        name="Shape",
+        framework_name=FRAMEWORK_NAME,
+        description="Geographical shapes of network components.",  # noqa: E501
+    ),
+    ComponentType(
+        name="ShuntImpedance",
+        framework_name=FRAMEWORK_NAME,
+        description="Shunt with voltage-dependent admittance.",  # noqa: E501
+    ),
+    ComponentType(
+        name="StorageUnit",
+        framework_name=FRAMEWORK_NAME,
+        description="Storage units enable inter-temporal energy shifting with fixed nominal-energy-to-nominal-power ratio.",  # noqa: E501
+    ),
+    ComponentType(
+        name="Store",
+        framework_name=FRAMEWORK_NAME,
+        description="Stores provide fundamental inter-temporal storage functionality not limited in charging or discharging power.",  # noqa: E501
+    ),
+    ComponentType(
+        name="Transformer",
+        framework_name=FRAMEWORK_NAME,
+        description="2-winding transformer.",  # noqa: E501
+    ),
+    ComponentType(
+        name="TransformerType",
+        framework_name=FRAMEWORK_NAME,
+        description="Standard 2-winding transformer types.",  # noqa: E501
+    ),
+)
 
 __all__ = [
     "Bus",

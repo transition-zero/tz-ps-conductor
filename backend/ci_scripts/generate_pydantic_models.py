@@ -187,7 +187,7 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
     return "\n".join(lines)
 
 
-def _init_module(stems: dict[str, str], header: str) -> str:
+def _init_module(stems: dict[str, str], header: str, descriptions: dict[str, str]) -> str:
     """Emit the models package __init__ with the discriminated union."""
     lines = [
         header,
@@ -197,8 +197,9 @@ def _init_module(stems: dict[str, str], header: str) -> str:
         "from typing import Annotated, Any, TypeAlias",
         "",
         "from pydantic import Field, TypeAdapter",
-        "from tz_ps_dw_models import ComponentModel",
+        "from tz_ps_dw_models import ComponentModel, ComponentType",
         "",
+        "from tz_ps_pypsa._constants import FRAMEWORK_NAME",
     ]
     lines += [f"from tz_ps_pypsa.models.{_snake(stem)} import {stem}" for stem in stems]
     members = list(stems)
@@ -218,6 +219,18 @@ def _init_module(stems: dict[str, str], header: str) -> str:
         '    """Factory method to make a typed PyPSA Component."""',
         "    return _COMPONENT_ADAPTER.validate_python(metadata)",
         "",
+        "component_types = (",
+    ]
+
+    lines += [
+        f"    ComponentType(\n        name='{stem}',\n        framework_name=FRAMEWORK_NAME,"
+        + f"\n        description='{descriptions[stem]}'  # noqa: E501\n),"
+        for stem in stems
+    ]
+
+    lines += [
+        ")",
+        "",
         "__all__ = [",
         *[f'    "{stem}",' for stem in sorted(stems)],
         '    "Component",',
@@ -232,19 +245,23 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
     header = _header(registry["source"], registry["content_hash"])
     files: dict[str, str] = {}
     stems: dict[str, str] = {}
+    descriptions: dict[str, str] = {}
     for stem, component in registry["components"].items():
+        if stem in stems:
+            raise ValueError(
+                f"{stem}: duplicate component_type {stem!r} in registry -- would corrupt "
+                "the discriminated union."
+            )
+
         attributes = parse_attributes(stem, component)
         if not any(attr.is_input for attr in attributes):
             continue  # wholly derived (e.g. SubNetwork) -- no model
+
         list_name: str = component["list_name"]
-        if list_name in stems.values():
-            raise ValueError(
-                f"{stem}: duplicate list_name {list_name!r} in registry -- would corrupt "
-                "the discriminated union."
-            )
         stems[stem] = list_name
         files[f"{_snake(stem)}.py"] = _model_module(stem, list_name, attributes, header)
-    files["__init__.py"] = _init_module(stems, header)
+        descriptions[stem] = component["description"].replace("'", "\\'")
+    files["__init__.py"] = _init_module(stems, header, descriptions)
     return files
 
 
