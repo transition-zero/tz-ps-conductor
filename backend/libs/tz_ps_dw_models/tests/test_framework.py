@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from tz_ps_dw_models import ComponentModel, NetworkModel
-from tz_ps_dw_models.framework import ComponentModelFramework, Framework, _tidy_framework_name
+from tz_ps_dw_models.framework import ComponentModelFramework, Framework
 
 
 class MockFramework(Framework):
@@ -39,22 +39,28 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# _tidy_framework_name
+# Framework.normalise_name
 # ---------------------------------------------------------------------------
 
 
-def test_tidy_strips_and_lowercases() -> None:
-    assert _tidy_framework_name("  PyPSA  ") == "pypsa"
+def test_normalise_name_strips_and_lowercases() -> None:
+    assert Framework.normalise_name("  PyPSA  ") == "pypsa"
 
 
-def test_tidy_empty_raises() -> None:
+def test_normalise_name_rejects_an_empty_name() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
-        _tidy_framework_name("")
+        Framework.normalise_name("")
 
 
-def test_tidy_whitespace_only_raises() -> None:
+def test_normalise_name_rejects_a_whitespace_only_name() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
-        _tidy_framework_name("   ")
+        Framework.normalise_name("   ")
+
+
+def test_normalise_name_agrees_with_the_key_register_stores_under() -> None:
+    Framework.register(TestFramework("  PyPSA  "))
+
+    assert Framework.get(Framework.normalise_name("PYPSA")).name == "  PyPSA  "
 
 
 # ---------------------------------------------------------------------------
@@ -124,6 +130,25 @@ def test_get_unregistered_raises() -> None:
 def test_get_empty_name_raises() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
         Framework.get("")
+
+
+# ---------------------------------------------------------------------------
+# Framework.is_registered
+# ---------------------------------------------------------------------------
+
+
+def test_is_registered_true_for_registered_framework() -> None:
+    Framework.register(TestFramework("PyPSA"))
+    assert Framework.is_registered("pypsa") is True
+
+
+def test_is_registered_false_for_unregistered_framework() -> None:
+    assert Framework.is_registered("missing") is False
+
+
+def test_is_registered_empty_name_raises() -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        Framework.is_registered("")
 
 
 # ---------------------------------------------------------------------------

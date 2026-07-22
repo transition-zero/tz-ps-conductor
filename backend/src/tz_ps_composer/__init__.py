@@ -13,8 +13,3 @@ __all__ = [
     "ComponentKey",
     "Network",
 ]
-
-
-def greeting() -> str:
-    """Placeholder function so there is something to test and cover."""
-    return "hello"
