@@ -9,23 +9,23 @@ from tz_ps_dw_models.network import NetworkModel
 _frameworks: dict[str, Framework] = {}
 
 
-def _tidy_framework_name(framework_name: str) -> str:
-    """
-    Tidy a framework model name (remove leading and trailing whitespace and lowercase)
-    :param framework_name: raw framework name
-    :return: tidy framework name
-    """
-    tidied_name = framework_name.strip().lower()
-    if tidied_name == "":
-        raise ValueError(f"Invalid framework name {framework_name} - must not be empty")
-    return tidied_name
-
-
 @runtime_checkable
 class Framework(Protocol):
     """
     Framework Model representing a modelling framework
     """
+
+    @classmethod
+    def normalise_name(cls, framework_name: str) -> str:
+        """
+        Tidy a framework model name (strip surrounding whitespace and lowercase).
+        :param framework_name: raw framework name
+        :return: tidy framework name
+        """
+        tidied_name = framework_name.strip().lower()
+        if tidied_name == "":
+            raise ValueError(f"Invalid framework name {framework_name} - must not be empty")
+        return tidied_name
 
     @classmethod
     def register(cls, framework: Framework) -> Framework:
@@ -37,7 +37,7 @@ class Framework(Protocol):
         if not isinstance(framework, Framework):
             raise TypeError(f"Expected framework to be a Framework, not {type(framework)}")
 
-        tidied_name = _tidy_framework_name(framework.name)
+        tidied_name = cls.normalise_name(framework.name)
         if tidied_name in _frameworks:
             return _frameworks[tidied_name]
 
@@ -51,8 +51,13 @@ class Framework(Protocol):
         :param framework_name:
         :return:
         """
-        tidied_name = _tidy_framework_name(framework_name)
+        tidied_name = cls.normalise_name(framework_name)
         return _frameworks[tidied_name]
+
+    @classmethod
+    def is_registered(cls, framework_name: str) -> bool:
+        tidied_name = cls.normalise_name(framework_name)
+        return tidied_name in _frameworks
 
     @property
     @abstractmethod
@@ -96,7 +101,7 @@ class ComponentModelFramework(Framework):
 
 
 def get_framework_or_fallback(framework_name: str) -> Framework:
-    tidied_name = _tidy_framework_name(framework_name)
+    tidied_name = Framework.normalise_name(framework_name)
     if tidied_name in _frameworks:
         return _frameworks[tidied_name]
     else:
