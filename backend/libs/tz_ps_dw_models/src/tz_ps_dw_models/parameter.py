@@ -1,8 +1,12 @@
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from pydantic import Field
 
-from tz_ps_dw_models import NamedModel
+from tz_ps_dw_models.types import NamedModel
+
+if TYPE_CHECKING:
+    from tz_ps_dw_models.framework import Framework
 
 
 class ValueType(StrEnum):
@@ -22,6 +26,13 @@ class ParameterType(NamedModel):
     """a parameter type within a Framework"""
 
     framework_name: str = Field(description="Name of the defining framework")
+
+    @property
+    def framework(self) -> Framework:
+        """The Framework that the component is defined in"""
+        from tz_ps_dw_models.framework import Framework
+
+        return Framework.get(self.framework_name)
 
     value_type: ValueType = Field(description="Valid value type of the parameter type")
 

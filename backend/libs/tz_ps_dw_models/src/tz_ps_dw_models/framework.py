@@ -6,6 +6,7 @@ from typing import Any, Protocol, runtime_checkable
 from tz_ps_dw_models.component import ComponentModel, ComponentType
 from tz_ps_dw_models.network import NetworkModel
 from tz_ps_dw_models.parameter import ParameterType
+from tz_ps_dw_models.types import NamedModel
 
 _frameworks: dict[str, Framework] = {}
 
@@ -23,10 +24,7 @@ class Framework(Protocol):
         :param framework_name: raw framework name
         :return: tidy framework name
         """
-        tidied_name = framework_name.strip().lower()
-        if tidied_name == "":
-            raise ValueError(f"Invalid framework name {framework_name} - must not be empty")
-        return tidied_name
+        return NamedModel.normalise_name(framework_name, "framework name")
 
     @classmethod
     def register(cls, framework: Framework) -> Framework:
