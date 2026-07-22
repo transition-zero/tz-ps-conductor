@@ -2450,7 +2450,6 @@ name = "tz-ps-composer-backend"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "ipykernel" },
     { name = "pydantic" },
     { name = "tz-ps-dw" },
     { name = "tz-ps-pypsa" },
@@ -2462,6 +2461,7 @@ codegen = [
 ]
 dev = [
     { name = "import-linter" },
+    { name = "ipykernel" },
     { name = "mypy" },
     { name = "pandas-stubs" },
     { name = "pre-commit" },
@@ -2478,7 +2478,6 @@ registry = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ipykernel", specifier = ">=7.3.0" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-dw", editable = "libs/tz_ps_dw" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
@@ -2488,6 +2487,7 @@ requires-dist = [
 codegen = [{ name = "pyyaml", specifier = ">=6" }]
 dev = [
     { name = "import-linter", specifier = ">=2" },
+    { name = "ipykernel", specifier = ">=7.3.0" },
     { name = "mypy", specifier = ">=2.3.0" },
     { name = "pandas-stubs", specifier = "~=3.0.3" },
     { name = "pre-commit", specifier = ">=4" },
