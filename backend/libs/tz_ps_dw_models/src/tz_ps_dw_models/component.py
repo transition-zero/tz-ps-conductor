@@ -2,6 +2,7 @@ from typing import Any, NamedTuple, TypeAlias
 
 from pydantic import ConfigDict, Field, model_validator
 
+from tz_ps_dw_models import Framework
 from tz_ps_dw_models.types import NamedModel
 
 # bool must come before float: in Python bool is a subclass of int, and Pydantic
@@ -86,6 +87,11 @@ class ComponentModel(NamedModel):
 
 class ComponentType(NamedModel):
     """a type of component within a Framework"""
+
+    @property
+    def normalised_name(self) -> str:
+        """Returns a normalised name of the component"""
+        return Framework.normalise_name(self.name)
 
     framework_name: str = Field(description="Name of the defining framework")
 

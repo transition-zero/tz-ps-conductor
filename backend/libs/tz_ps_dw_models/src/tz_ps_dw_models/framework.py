@@ -5,6 +5,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from tz_ps_dw_models.component import ComponentModel, ComponentType
 from tz_ps_dw_models.network import NetworkModel
+from tz_ps_dw_models.parameter import ParameterType
 
 _frameworks: dict[str, Framework] = {}
 
@@ -96,6 +97,22 @@ class Framework(Protocol):
         :return: NetworkModel of the network
         """
         raise NotImplementedError("`import_network` method is not implemented")
+
+    def parameters_by_type(self, component_type: ComponentType | str) -> list[ParameterType]:
+        if isinstance(component_type, str):
+            normalised_name = self.normalise_name(component_type)
+            matching = next(
+                (x for x in self.component_types if x.normalised_name == normalised_name), None
+            )
+            if not matching:
+                raise ValueError(
+                    f"Invalid component type {component_type} for {self.name} framework"
+                )
+            return self.parameters_by_type(matching)
+        else:
+            if component_type.framework_name != self.name:
+                raise ValueError(f"Invalid component type for {self.name} framework")
+            return []
 
 
 class ComponentModelFramework(Framework):
