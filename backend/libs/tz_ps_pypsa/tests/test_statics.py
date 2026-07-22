@@ -9,6 +9,13 @@ import pandas as pd
 from tz_ps_dw_models import Framework, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus
+from tz_ps_pypsa.statics import classify_types
+
+# Real PyPSA v1.2.4 standard type names, named once so a version rename is a
+# single-line change rather than a hunt across every fixture and assertion.
+STD_LINE = "NAYY 4x50 SE"
+STD_LINE_ALT = "149-AL1/24-ST1A 10.0"
+STD_TRAFO = "25 MVA 110/20 kV"
 
 
 def _mock_components(
@@ -78,6 +85,63 @@ def _mock_example_1_network() -> SimpleNamespace:
         rows={"line_1": {"bus0": "zone_1", "bus1": "zone_2", "x": 0.01, "s_nom": 400.0}},
     )
     return SimpleNamespace(name="Mock Example 1", components=[buses, loads, generators, lines])
+
+
+STANDARD = pd.DataFrame({"r_per_length": {STD_LINE: 0.642, STD_LINE_ALT: 0.306}})
+
+
+class TestClassifyTypes:
+    """Unit tests for the pure classify_types decision (issue #66 Examples)."""
+
+    def test_user_defined_and_referenced_is_stored(self) -> None:
+        instance = pd.DataFrame({"r_per_length": {"my_hvdc_type": 0.01}})
+        keep = classify_types(instance, STANDARD, referenced_names={"my_hvdc_type"})
+        assert keep == {"my_hvdc_type"}
+
+    def test_user_defined_but_unreferenced_is_stored(self) -> None:
+        instance = pd.DataFrame({"r_per_length": {"my_unused_type": 0.05}})
+        assert classify_types(instance, STANDARD, set()) == {"my_unused_type"}
+
+    def test_standard_type_referenced_is_stored(self) -> None:
+        instance = STANDARD.copy()
+        keep = classify_types(instance, STANDARD, referenced_names={STD_LINE})
+        assert STD_LINE in keep
+
+    def test_edited_standard_type_is_stored_even_if_unreferenced(self) -> None:
+        instance = STANDARD.copy()
+        instance.loc[STD_LINE, "r_per_length"] = 999.0
+        assert classify_types(instance, STANDARD, set()) == {STD_LINE}
+
+    def test_unchanged_standard_type_is_not_stored(self) -> None:
+        instance = STANDARD.copy()
+        assert classify_types(instance, STANDARD, set()) == set()
+
+    def test_nan_column_is_not_treated_as_an_edit(self) -> None:
+        """A standard NaN column, matched by a NaN in the instance, is not an edit.
+
+        Both rows share the same name and a NaN c_per_length, so the only thing
+        under test is NaN-vs-NaN equality: a plain != would call this an edit and
+        wrongly keep it, which is exactly what _scalars_equal must prevent.
+        """
+        standard = pd.DataFrame({"c_per_length": {"T": float("nan")}})
+        instance = pd.DataFrame({"c_per_length": {"T": float("nan")}})
+        assert classify_types(instance, standard, set()) == set()
+
+    def test_edit_in_instance_only_column_is_detected(self) -> None:
+        """A column present on the instance but not the standard reference is a
+        user customisation: a non-null value there means the type is edited and
+        must be kept, even though every shared column matches the standard."""
+        standard = pd.DataFrame({"r_per_length": {"T": 0.5}})
+        instance = pd.DataFrame({"r_per_length": {"T": 0.5}, "custom": {"T": 9.9}})
+        assert classify_types(instance, standard, set()) == {"T"}
+
+    def test_standard_only_column_is_not_a_phantom_edit(self) -> None:
+        """A column the standard has but the instance lacks entirely is a schema
+        difference, not a per-row edit: a pristine unreferenced standard type
+        must still be dropped, not retained as if edited."""
+        standard = pd.DataFrame({"r_per_length": {"T": 0.5}, "references": {"T": "ref"}})
+        instance = pd.DataFrame({"r_per_length": {"T": 0.5}})
+        assert classify_types(instance, standard, set()) == set()
 
 
 class TestFrameworkName:
@@ -257,3 +321,146 @@ class TestCheckNonDefaultEdgeCases:
         widgets = {w.name: w for w in result.of_type("Widget")}
         assert widgets["widget_1"].metadata == {}
         assert widgets["widget_2"].metadata == {"nan_attr": 3.5}
+
+
+# --- FakeNetwork: a pypsa-free stand-in whose *fresh* instances carry a standard
+# type set, so type(instance)() reconstructs it exactly as type(pypsa.Network)()
+# would. This exercises the real import seam (Steps 3-5) without importing pypsa.
+_STD_LINE_TYPES = pd.DataFrame({"r_per_length": {STD_LINE: 0.642, STD_LINE_ALT: 0.306}})
+_STD_TRAFO_TYPES = pd.DataFrame({"s_nom": {STD_TRAFO: 25.0}})
+
+
+def _defaults_for(static: pd.DataFrame) -> dict[Any, Any]:
+    """A default per column: "" for text, 0.0 for numeric — enough for the
+    importer to diff each row against and capture the non-default values."""
+    return {c: ("" if static[c].dtype == object else 0.0) for c in static.columns}
+
+
+def _grp(name: str, static: pd.DataFrame, empty: bool = False) -> SimpleNamespace:
+    # NOTE the `defaults` frame — the import loop reads it before any row.
+    defaults = pd.DataFrame({"default": _defaults_for(static)})
+    return SimpleNamespace(
+        name=name, empty=empty or bool(static.empty), defaults=defaults, static=static
+    )
+
+
+def _type_col(refs: dict[str, str] | None) -> pd.DataFrame:
+    if refs:
+        return pd.DataFrame({"type": dict(refs)})
+    return pd.DataFrame({"type": pd.Series(dtype=str)})
+
+
+class FakeNetwork:
+    """Default-constructible: FakeNetwork() carries only the standard type sets,
+    so type(instance)() rebuilds them — the exact contract the importer needs."""
+
+    def __init__(
+        self,
+        name: str = "fake",
+        line_types: pd.DataFrame | None = None,
+        transformer_types: pd.DataFrame | None = None,
+        line_refs: dict[str, str] | None = None,
+        transformer_refs: dict[str, str] | None = None,
+        extra: list[SimpleNamespace] | None = None,
+    ) -> None:
+        self.name = name
+        lt = _STD_LINE_TYPES if line_types is None else line_types
+        tt = _STD_TRAFO_TYPES if transformer_types is None else transformer_types
+        self.components = [
+            _grp("Line", _type_col(line_refs)),
+            _grp("LineType", lt),
+            _grp("Transformer", _type_col(transformer_refs)),
+            _grp("TransformerType", tt),
+            *(extra or []),
+        ]
+
+
+def _import(network: Any) -> NetworkModel:
+    return Framework.get(FRAMEWORK_NAME).import_network(network)
+
+
+def _stored_line_type_names(result: NetworkModel) -> set[str]:
+    return {c.name for c in result.of_type("LineType")}
+
+
+def _stored_trafo_type_names(result: NetworkModel) -> set[str]:
+    return {c.name for c in result.of_type("TransformerType")}
+
+
+class TestImportClassifiesLineTypes:
+    def test_stores_user_and_referenced_standard_drops_the_rest(self) -> None:
+        instance = _STD_LINE_TYPES.copy()
+        instance.loc["my_hvdc_type", "r_per_length"] = 0.01  # user-defined
+        net = FakeNetwork(
+            line_types=instance,
+            line_refs={"l1": "my_hvdc_type", "l2": STD_LINE},  # both referenced
+        )
+        stored = _stored_line_type_names(_import(net))
+        assert stored == {"my_hvdc_type", STD_LINE}  # 149 dropped: pristine + unref
+
+    def test_referenced_standard_type_carries_its_values(self) -> None:
+        net = FakeNetwork(line_refs={"l1": STD_LINE})
+        stored = {c.name: c for c in _import(net).of_type("LineType")}
+        # r_per_length differs from the group default, so it is captured as metadata.
+        assert stored[STD_LINE].metadata["r_per_length"] == 0.642
+
+    def test_edited_standard_type_is_stored_when_unreferenced(self) -> None:
+        instance = _STD_LINE_TYPES.copy()
+        instance.loc[STD_LINE_ALT, "r_per_length"] = 999.0
+        stored = _stored_line_type_names(_import(FakeNetwork(line_types=instance)))
+        assert stored == {STD_LINE_ALT}
+
+    def test_unreferenced_standard_in_importer_is_dropped(self) -> None:
+        # "created on an old version" == present, unreferenced, matches the importer's standard
+        stored = _stored_line_type_names(_import(FakeNetwork()))  # instance == standard
+        assert stored == set()
+
+
+class TestImportClassifiesTransformerTypes:
+    def test_user_and_referenced_standard_stored(self) -> None:
+        instance = _STD_TRAFO_TYPES.copy()
+        instance.loc["my_trafo", "s_nom"] = 100.0  # user-defined
+        net = FakeNetwork(
+            transformer_types=instance,
+            transformer_refs={"t1": "my_trafo", "t2": STD_TRAFO},
+        )
+        assert _stored_trafo_type_names(_import(net)) == {"my_trafo", STD_TRAFO}
+
+
+class TestImportExcludesSubNetwork:
+    def test_subnetwork_components_are_not_stored(self) -> None:
+        sub = _grp("SubNetwork", pd.DataFrame({"carrier": {"sub_0": "AC"}}))
+        result = _import(FakeNetwork(extra=[sub]))
+        assert result.of_type("SubNetwork") == []
+
+
+class _RefLacksLineTypeTable:
+    """A network whose *fresh* instance carries no LineType group, so the
+    reconstructed reference has no standard LineType table — while a seeded
+    instance does have one. Exercises the missing-standard-table fallback."""
+
+    def __init__(self, seed: bool = False) -> None:
+        self.name = "ref-lacks-line-types"
+        self.components: list[SimpleNamespace] = []
+        if seed:
+            self.components.append(
+                _grp("LineType", pd.DataFrame({"r_per_length": {"custom_type": 1.0}}))
+            )
+
+
+class TestImportMissingStandardTable:
+    def test_missing_standard_table_keeps_all_rows_instead_of_crashing(self) -> None:
+        # type(net)() -> _RefLacksLineTypeTable() has no LineType table; the seeded
+        # instance does. Without a standard reference every row is user-defined.
+        result = _import(_RefLacksLineTypeTable(seed=True))
+        assert {c.name for c in result.of_type("LineType")} == {"custom_type"}
+
+
+class TestImportHandlesOneShotComponents:
+    def test_one_shot_components_iterable_is_fully_imported(self) -> None:
+        # Use a generator to verify that the initial type-reference scan does not
+        # consume the components before the import loop runs.
+        bus = _grp("Bus", pd.DataFrame({"v_nom": {"b0": 10.0}}))
+        net = SimpleNamespace(name="gen-net", components=(g for g in [bus]))
+        result = _import(net)
+        assert {c.name for c in result.of_type("Bus")} == {"b0"}
