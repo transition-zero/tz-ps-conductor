@@ -64,7 +64,7 @@ class Framework(Protocol):
         """Gets a list of framework models currently registered"""
         return [*_frameworks.values()]
 
-    @classmethod     
+    @classmethod
     def is_registered(cls, framework_name: str) -> bool:
         """Check if a framework is registered."""
         tidied_name = cls.normalise_name(framework_name)

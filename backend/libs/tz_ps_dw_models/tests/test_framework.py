@@ -58,7 +58,7 @@ def test_normalise_name_rejects_a_whitespace_only_name() -> None:
 
 
 def test_normalise_name_agrees_with_the_key_register_stores_under() -> None:
-    Framework.register(TestFramework("  PyPSA  "))
+    Framework.register(MockFramework("  PyPSA  "))
 
     assert Framework.get(Framework.normalise_name("PYPSA")).name == "  PyPSA  "
 
@@ -138,7 +138,7 @@ def test_get_empty_name_raises() -> None:
 
 
 def test_is_registered_true_for_registered_framework() -> None:
-    Framework.register(TestFramework("PyPSA"))
+    Framework.register(MockFramework("PyPSA"))
     assert Framework.is_registered("pypsa") is True
 
 

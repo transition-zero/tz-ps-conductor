@@ -187,6 +187,22 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
     return "\n".join(lines)
 
 
+def _component_type_literal(stem: str, list_name: str, description: str) -> str:
+    """Emit one ComponentType(...) entry for the component_types tuple."""
+    return textwrap.indent(
+        textwrap.dedent(
+            f"""\
+            ComponentType(
+                name={stem!r},
+                framework_name=FRAMEWORK_NAME,
+                list_name={list_name!r},
+                description={description!r},  # noqa: E501
+            ),"""
+        ),
+        "    ",
+    )
+
+
 def _init_module(stems: dict[str, str], header: str, descriptions: dict[str, str]) -> str:
     """Emit the models package __init__ with the discriminated union."""
     lines = [
@@ -222,17 +238,7 @@ def _init_module(stems: dict[str, str], header: str, descriptions: dict[str, str
         "component_types = (",
     ]
 
-    lines += [
-        (
-            "    ComponentType("
-            + f"\n        name='{stem}',"
-            + "\n        framework_name=FRAMEWORK_NAME,"
-            + f"\n        list_name='{stems[stem]}',"
-            + f"\n        description='{descriptions[stem]}'  # noqa: E501\n),"
-        )
-        for stem in stems
-    ]
-
+    lines += [_component_type_literal(stem, stems[stem], descriptions[stem]) for stem in stems]
     lines += [
         ")",
         "",
