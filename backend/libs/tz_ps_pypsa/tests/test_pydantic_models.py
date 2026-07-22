@@ -47,6 +47,7 @@ def _registry(row: Row, list_name: str = "widgets") -> dict[str, Any]:
         "components": {
             "Widget": {
                 "list_name": list_name,
+                "description": "My First Test Widgets",
                 "attributes": [
                     row(
                         attribute="name",

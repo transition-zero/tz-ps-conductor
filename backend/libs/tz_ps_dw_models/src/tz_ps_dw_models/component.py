@@ -1,6 +1,6 @@
 from typing import Any, NamedTuple, TypeAlias
 
-from pydantic import ConfigDict, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from tz_ps_dw_models.types import NamedModel
 
@@ -82,3 +82,13 @@ class ComponentModel(NamedModel):
     def is_metadata_value(cls, value: Any) -> bool:
         """Check if a value is valid for this model."""
         return isinstance(value, (bool, int, float, str))
+
+
+class ComponentType(NamedModel):
+    """a type of component within a Framework"""
+
+    framework_name: str = Field(description="Name of the defining framework")
+
+    list_name: str = Field(description="Plural name of the component type, used for list names")
+
+    description: str = Field(default_factory=str, description="Description of the component type")

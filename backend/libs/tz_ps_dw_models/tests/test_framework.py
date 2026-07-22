@@ -10,9 +10,7 @@ from tz_ps_dw_models import ComponentModel, NetworkModel
 from tz_ps_dw_models.framework import ComponentModelFramework, Framework
 
 
-class TestFramework(Framework):
-    _name: str
-
+class MockFramework(Framework):
     def __init__(
         self,
         name: str,
@@ -60,7 +58,7 @@ def test_normalise_name_rejects_a_whitespace_only_name() -> None:
 
 
 def test_normalise_name_agrees_with_the_key_register_stores_under() -> None:
-    Framework.register(TestFramework("  PyPSA  "))
+    Framework.register(MockFramework("  PyPSA  "))
 
     assert Framework.get(Framework.normalise_name("PYPSA")).name == "  PyPSA  "
 
@@ -71,41 +69,41 @@ def test_normalise_name_agrees_with_the_key_register_stores_under() -> None:
 
 
 def test_register_returns_framework() -> None:
-    fw = Framework.register(TestFramework("pypsa"))
+    fw = Framework.register(MockFramework("pypsa"))
     assert isinstance(fw, Framework)
 
 
 def test_register_sets_name() -> None:
-    fw = Framework.register(TestFramework("pypsa"))
+    fw = Framework.register(MockFramework("pypsa"))
     assert fw.name == "pypsa"
 
 
 def test_register_existing_returns_same_instance() -> None:
-    fw1 = Framework.register(TestFramework("pypsa"))
-    fw2 = Framework.register(TestFramework("pypsa"))
+    fw1 = Framework.register(MockFramework("pypsa"))
+    fw2 = Framework.register(MockFramework("pypsa"))
     assert fw1 is fw2
 
 
 def test_register_is_case_insensitive() -> None:
-    fw1 = Framework.register(TestFramework("PyPSA"))
-    fw2 = Framework.register(TestFramework("pypsa"))
+    fw1 = Framework.register(MockFramework("PyPSA"))
+    fw2 = Framework.register(MockFramework("pypsa"))
     assert fw1 is fw2
     assert fw1.name == "PyPSA"
 
 
 def test_register_empty_name_raises() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
-        Framework.register(TestFramework(""))
+        Framework.register(MockFramework(""))
 
 
 def test_register_whitespace_name_raises() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
-        Framework.register(TestFramework("   "))
+        Framework.register(MockFramework("   "))
 
 
 def test_register_distinct_names_return_different_instances() -> None:
-    fw1 = Framework.register(TestFramework("pypsa"))
-    fw2 = Framework.register(TestFramework("pandapower"))
+    fw1 = Framework.register(MockFramework("pypsa"))
+    fw2 = Framework.register(MockFramework("pandapower"))
     assert fw1 is not fw2
 
 
@@ -115,12 +113,12 @@ def test_register_distinct_names_return_different_instances() -> None:
 
 
 def test_get_returns_registered_framework() -> None:
-    fw = Framework.register(TestFramework("pypsa"))
+    fw = Framework.register(MockFramework("pypsa"))
     assert Framework.get("pypsa") is fw
 
 
 def test_get_is_case_insensitive() -> None:
-    fw = Framework.register(TestFramework("PyPSA"))
+    fw = Framework.register(MockFramework("PyPSA"))
     assert Framework.get("pypsa") is fw
 
 
@@ -140,7 +138,7 @@ def test_get_empty_name_raises() -> None:
 
 
 def test_is_registered_true_for_registered_framework() -> None:
-    Framework.register(TestFramework("PyPSA"))
+    Framework.register(MockFramework("PyPSA"))
     assert Framework.is_registered("pypsa") is True
 
 
@@ -165,14 +163,14 @@ def test_make_component_calls_factory() -> None:
         calls.append(data)
         return ComponentModel(name=data["name"], component_type="test")
 
-    fw = Framework.register(TestFramework("pypsa", make_component_fn=recording_factory))
+    fw = Framework.register(MockFramework("pypsa", make_component_fn=recording_factory))
     fw.make_component({"name": "bus_1"})
 
     assert calls == [{"name": "bus_1"}]
 
 
 def test_make_component_returns_component_model() -> None:
-    fw = Framework.register(TestFramework("pypsa"))
+    fw = Framework.register(MockFramework("pypsa"))
     result = fw.make_component({"name": "gen_1"})
     assert isinstance(result, ComponentModel)
     assert result.name == "gen_1"
@@ -189,7 +187,7 @@ def test_import_network_default_raises_when_not_overridden() -> None:
     class (rather than a subclass that omits the override) sidesteps mypy's
     "trivial body" rule, which otherwise treats a non-overriding subclass as
     uninstantiable even though Python permits it at runtime."""
-    fw = TestFramework("pypsa")
+    fw = MockFramework("pypsa")
     with pytest.raises(NotImplementedError, match="`import_network` method is not implemented"):
         Framework.import_network(fw, object())
 

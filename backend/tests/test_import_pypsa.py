@@ -164,7 +164,7 @@ class TestImportPypsaNetwork:
 
     def test_can_import_example_1_solved(self) -> None:
         pypsa_n = _pypsa_example_1()
-        pypsa_n.optimize()
+        pypsa_n.optimize(include_objective_constant=False)
         network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
 
         assert isinstance(network, Network)
