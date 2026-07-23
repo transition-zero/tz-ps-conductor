@@ -48,13 +48,13 @@ def test_mark_running_on_an_unknown_job_raises() -> None:
 
 def test_record_outcome_on_an_unknown_job_raises() -> None:
     with pytest.raises(UnknownJobError):
-        InMemoryJobStore().record_outcome(JobId("nope"), Outcome.success(ResultRef("k")))
+        InMemoryJobStore().record_outcome(JobId("nope"), Outcome.success(ResultRef(key="k")))
 
 
 def test_a_late_mark_running_does_not_resurrect_a_succeeded_job() -> None:
     store = InMemoryJobStore()
     job_id = store.create()
-    store.record_outcome(job_id, Outcome.success(ResultRef("results-1")))
+    store.record_outcome(job_id, Outcome.success(ResultRef(key="results-1")))
 
     # A redelivered 'started' arriving after completion: absorbed, not applied. The
     # returned terminal status lets an out-of-process caller ack rather than loop.
@@ -65,7 +65,7 @@ def test_a_late_mark_running_does_not_resurrect_a_succeeded_job() -> None:
     assert job.status is JobStatus.SUCCEEDED
     # The outcome is the only pointer to the stored results; losing it orphans them.
     assert job.outcome is not None
-    assert job.outcome.result_ref == ResultRef("results-1")
+    assert job.outcome.result_ref == ResultRef(key="results-1")
 
 
 def test_mark_running_returns_running_when_applied() -> None:
@@ -78,7 +78,7 @@ def test_mark_running_returns_running_when_applied() -> None:
 def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write() -> None:
     store = InMemoryJobStore()
     job_id = store.create()
-    store.record_outcome(job_id, Outcome.success(ResultRef("results-1")))
+    store.record_outcome(job_id, Outcome.success(ResultRef(key="results-1")))
 
     store.mark_running(job_id)
     # Without the guard the revert to RUNNING would clear record_outcome's terminal
@@ -97,7 +97,7 @@ def test_a_conflicting_terminal_write_is_refused_and_logged(
     store = InMemoryJobStore()
     job_id = store.create()
 
-    store.record_outcome(job_id, Outcome.success(ResultRef("first")))
+    store.record_outcome(job_id, Outcome.success(ResultRef(key="first")))
     with caplog.at_level(logging.ERROR):
         result = store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
 
@@ -111,20 +111,23 @@ def test_a_conflicting_terminal_write_is_refused_and_logged(
     assert job is not None
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
-    assert job.outcome.result_ref == ResultRef("first")
+    assert job.outcome.result_ref == ResultRef(key="first")
 
 
 def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate() -> None:
     store = InMemoryJobStore()
     job_id = store.create()
 
-    assert store.record_outcome(job_id, Outcome.success(ResultRef("first"))) is RecordResult.APPLIED
+    assert (
+        store.record_outcome(job_id, Outcome.success(ResultRef(key="first")))
+        is RecordResult.APPLIED
+    )
     # Same terminal status arriving twice (a redelivery) is an idempotent duplicate.
-    second = store.record_outcome(job_id, Outcome.success(ResultRef("second")))
+    second = store.record_outcome(job_id, Outcome.success(ResultRef(key="second")))
     assert second is RecordResult.DUPLICATE
 
     job = store.get(job_id)
     assert job is not None
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
-    assert job.outcome.result_ref == ResultRef("first")
+    assert job.outcome.result_ref == ResultRef(key="first")

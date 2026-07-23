@@ -6,9 +6,8 @@ import logging
 import threading
 import uuid
 
-from tz_ps_runner.domain.errors import UnknownJobError
-from tz_ps_runner.domain.types import Job, JobId, JobStatus, Outcome, RecordResult
-from tz_ps_runner.ports.outbound.job_store import JobStore
+from tz_ps_models import Job, JobId, JobStatus, Outcome, RecordResult
+from tz_ps_ports import JobStore, UnknownJobError
 
 logger = logging.getLogger(__name__)
 

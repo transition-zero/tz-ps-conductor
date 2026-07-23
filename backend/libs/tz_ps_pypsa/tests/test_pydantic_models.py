@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
-from tz_ps_dw_models.component import ComponentKey
+from tz_ps_models.component import ComponentKey
 from tz_ps_pypsa.models import Bus, Component, Generator, Line, Transformer
 
 Row = Callable[..., dict[str, str]]

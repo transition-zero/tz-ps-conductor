@@ -11,10 +11,10 @@ from __future__ import annotations
 import importlib.metadata
 import logging
 
-from tz_ps_dw_models import Framework
+from tz_ps_models import Framework
+from tz_ps_ports import Solver
 
-from tz_ps_runner.domain.errors import UnknownSolverError
-from tz_ps_runner.ports.outbound.solver import Solver
+from tz_ps_runner.errors import UnknownSolverError
 
 ENTRY_POINT_GROUP = "tz_ps_runner.solvers"
 

@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_dw_models.component import ComponentKey, ComponentModel, ComponentType, MetadataValue
-from tz_ps_dw_models.framework import Framework
-from tz_ps_dw_models.network import NetworkModel
+from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, MetadataValue
+from tz_ps_models.framework import Framework
+from tz_ps_models.network import NetworkModel
 
 # ---------------------------------------------------------------------------
 # A minimal subclass with optional fields to exercise to_wire's exclude logic.
@@ -307,7 +307,7 @@ class _MockFramework(Framework):
 
 @pytest.fixture(autouse=True)
 def _clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
 
 
 def test_component_type_framework_returns_registered_framework() -> None:

@@ -8,7 +8,7 @@ requires-python = ">=3.11,<3.14"
 # picks only the solvers it wants.
 dependencies = [
     "pydantic>=2.7",
-    "tz-ps-dw",
+    "tz-ps-datawarehouse",
     "tz-ps-pypsa",
     "tz-ps-ports",
     "tz-ps-runner",
@@ -72,8 +72,8 @@ namespace_packages = true
 mypy_path = [
     "src",
     "libs/tz_ps_pypsa/src",
-    "libs/tz_ps_dw/src",
-    "libs/tz_ps_dw_models/src",
+    "libs/tz_ps_datawarehouse/src",
+    "libs/tz_ps_models/src",
     "libs/tz_ps_ports/src",
     "libs/tz_ps_runner/src",
     "libs/tz_ps_solver_pypsa/src",
@@ -90,46 +90,46 @@ mypy_path = [
 root_packages = [
     "tz_ps_composer",
     "tz_ps_pypsa",
-    "tz_ps_dw",
-    "tz_ps_dw_models",
+    "tz_ps_datawarehouse",
+    "tz_ps_models",
     "tz_ps_ports",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
 ]
 
-# Framework model packages (tz_ps_pypsa), the warehouse (tz_ps_dw), and the
+# Framework model packages (tz_ps_pypsa), the warehouse (tz_ps_datawarehouse), and the
 # execution seam (tz_ps_runner) are peers that must not import one another.
 # Crucially, framework packages stay pure: a solver is NOT part of a framework's
 # model package — it is a separate solver/executor adapter below.
 [[tool.importlinter.contracts]]
-name = "tz_ps_pypsa, tz_ps_dw and tz_ps_runner are independent"
+name = "tz_ps_pypsa, tz_ps_datawarehouse and tz_ps_runner are independent"
 type = "independence"
-modules = ["tz_ps_pypsa", "tz_ps_dw", "tz_ps_runner"]
+modules = ["tz_ps_pypsa", "tz_ps_datawarehouse", "tz_ps_runner"]
 
-# tz_ps_dw_models is the base layer: everything above may depend on it, but it
+# tz_ps_models is the base layer: everything above may depend on it, but it
 # must not reach back up to any sibling. Models are just models.
 [[tool.importlinter.contracts]]
-name = "tz_ps_dw_models must not import sibling packages"
+name = "tz_ps_models must not import sibling packages"
 type = "forbidden"
-source_modules = ["tz_ps_dw_models"]
+source_modules = ["tz_ps_models"]
 forbidden_modules = [
     "tz_ps_pypsa",
-    "tz_ps_dw",
+    "tz_ps_datawarehouse",
     "tz_ps_ports",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
 ]
 
-# tz_ps_ports holds only the plug-in contracts; it sits just above dw_models and
+# tz_ps_ports holds only the plug-in contracts; it sits just above tz_ps_models and
 # must not depend on anything else, so a solver can implement its Solver without
 # pulling in the runner.
 [[tool.importlinter.contracts]]
-name = "tz_ps_ports may only depend on dw_models"
+name = "tz_ps_ports may only depend on tz_ps_models"
 type = "forbidden"
 source_modules = ["tz_ps_ports"]
 forbidden_modules = [
     "tz_ps_pypsa",
-    "tz_ps_dw",
+    "tz_ps_datawarehouse",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
     "tz_ps_composer",
@@ -151,7 +151,7 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "framework and warehouse packages must not import solvers or composer"
 type = "forbidden"
-source_modules = ["tz_ps_pypsa", "tz_ps_dw"]
+source_modules = ["tz_ps_pypsa", "tz_ps_datawarehouse"]
 forbidden_modules = [
     "tz_ps_solver_pypsa",
     "tz_ps_composer",
@@ -182,9 +182,9 @@ forbidden_modules = ["tz_ps_runner"]
 source = [
     "tz_ps_composer",
     "tz_ps_pypsa",
-    "tz_ps_dw_models",
+    "tz_ps_models",
     "tz_ps_ports",
-    "tz_ps_dw",
+    "tz_ps_datawarehouse",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
 ]
@@ -198,7 +198,7 @@ skip_covered = false
 members = ["libs/*"]
 
 [tool.uv.sources]
-tz-ps-dw = { workspace = true }
+tz-ps-datawarehouse = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }
 tz-ps-runner = { workspace = true }

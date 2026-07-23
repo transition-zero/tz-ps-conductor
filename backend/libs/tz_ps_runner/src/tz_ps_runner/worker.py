@@ -12,13 +12,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 
-from tz_ps_dw_models import NetworkModel
+from tz_ps_models import FailureReason, JobId, NetworkModel, Outcome
+from tz_ps_ports import JobStore, ResultStore, SolveFailure, Solver
 
-from tz_ps_runner.domain.errors import SolveFailure, UnknownSolverError
-from tz_ps_runner.domain.types import FailureReason, JobId, Outcome
-from tz_ps_runner.ports.outbound.job_store import JobStore
-from tz_ps_runner.ports.outbound.result_store import ResultStore
-from tz_ps_runner.ports.outbound.solver import Solver
+from tz_ps_runner.errors import UnknownSolverError
 from tz_ps_runner.registry import SolverRegistry
 
 logger = logging.getLogger(__name__)

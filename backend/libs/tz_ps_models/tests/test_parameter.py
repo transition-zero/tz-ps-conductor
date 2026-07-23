@@ -6,10 +6,10 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_dw_models.component import ComponentModel
-from tz_ps_dw_models.framework import Framework
-from tz_ps_dw_models.network import NetworkModel
-from tz_ps_dw_models.parameter import ParameterType, ValueType
+from tz_ps_models.component import ComponentModel
+from tz_ps_models.framework import Framework
+from tz_ps_models.network import NetworkModel
+from tz_ps_models.parameter import ParameterType, ValueType
 
 
 class _MockFramework(Framework):
@@ -29,7 +29,7 @@ class _MockFramework(Framework):
 
 @pytest.fixture(autouse=True)
 def _clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
 
 
 def _parameter_type(**overrides: object) -> ParameterType:

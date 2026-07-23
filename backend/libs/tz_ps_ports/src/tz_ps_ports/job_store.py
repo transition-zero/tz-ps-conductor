@@ -1,13 +1,14 @@
 """The JobStore outbound (driven) port: the domain's record of a run, keyed by job id.
 
-Adapters: ``adapters.outbound.in_memory_job_store`` (v1), a DB-backed store later.
+Adapters: ``tz_ps_runner.adapters.outbound.in_memory_job_store`` (v1), a DB-backed
+store later.
 """
 
 from __future__ import annotations
 
 from typing import Protocol
 
-from tz_ps_runner.domain.types import Job, JobId, JobStatus, Outcome, RecordResult
+from tz_ps_models import Job, JobId, JobStatus, Outcome, RecordResult
 
 
 class JobStore(Protocol):

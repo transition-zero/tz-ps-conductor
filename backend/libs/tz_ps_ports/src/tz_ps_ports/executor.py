@@ -11,9 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Protocol
 
-from tz_ps_dw_models import NetworkModel
-
-from tz_ps_ports.types import JobId
+from tz_ps_models import JobId, NetworkModel
 
 
 class Executor(Protocol):

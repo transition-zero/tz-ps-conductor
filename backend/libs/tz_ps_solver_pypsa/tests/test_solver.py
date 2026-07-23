@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 
 import pytest
-from tz_ps_dw_models import NetworkModel
+from tz_ps_models import NetworkModel
 from tz_ps_solver_pypsa.solver import PyPSASolver
 
 

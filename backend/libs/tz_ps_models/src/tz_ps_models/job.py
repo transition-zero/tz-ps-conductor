@@ -1,22 +1,28 @@
-"""Value types for the solve seam. ``JobId`` / ``FailureReason`` come from tz_ps_ports."""
+"""Value types for the solve seam: the job record, its outcome, and the failure
+vocabulary. These cross the wire, so they are Pydantic models."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from enum import Enum
+from typing import NewType
 
-# Re-exported for internal convenience; canonical home is tz_ps_ports.
-from tz_ps_ports import FailureReason, JobId
+from pydantic import BaseModel, ConfigDict
 
-__all__ = [
-    "JobId",
-    "FailureReason",
-    "JobStatus",
-    "RecordResult",
-    "ResultRef",
-    "Outcome",
-    "Job",
-]
+# Opaque correlation id linking a submission to its later completion.
+JobId = NewType("JobId", str)
+
+
+class FailureReason(Enum):
+    """Why a job failed — a closed vocabulary; ``UNKNOWN`` requires a custom detail."""
+
+    INFEASIBLE = "infeasible"
+    TIMED_OUT = "timed_out"
+    SOLVER_NOT_PROVISIONED = "solver_not_provisioned"
+    TRANSPORT_NOT_CONFIGURED = "transport_not_configured"
+    NO_SOLVER_FOUND = "no_solver_found"
+    DISPATCH_ERROR = "dispatch_error"
+    SOLVER_ERROR = "solver_error"
+    UNKNOWN = "unknown"
 
 
 class JobStatus(Enum):
@@ -41,16 +47,18 @@ class RecordResult(Enum):
     CONFLICT = "conflict"  # a *different* terminal status was refused
 
 
-@dataclass(frozen=True)
-class ResultRef:
+class ResultRef(BaseModel):
     """An opaque results locator; v1 keys the in-memory store, later a blob/parquet object."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     key: str
 
 
-@dataclass(frozen=True)
-class Outcome:
+class Outcome(BaseModel):
     """The terminal disposition of a job; build via :meth:`success` / :meth:`failure`."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     is_success: bool
     result_ref: ResultRef | None = None
@@ -73,9 +81,10 @@ class Outcome:
         return JobStatus.SUCCEEDED if self.is_success else JobStatus.FAILED
 
 
-@dataclass(frozen=True)
-class Job:
+class Job(BaseModel):
     """The stored record of a run: its id, current status, and outcome once done."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     job_id: JobId
     status: JobStatus

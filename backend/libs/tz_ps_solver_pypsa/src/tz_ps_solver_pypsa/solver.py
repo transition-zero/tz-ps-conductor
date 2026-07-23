@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 from collections.abc import Mapping
 
-from tz_ps_dw_models import NetworkModel
+from tz_ps_models import NetworkModel
 from tz_ps_ports import Solver
 from tz_ps_pypsa import FRAMEWORK_NAME
 

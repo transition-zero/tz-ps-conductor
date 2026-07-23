@@ -5,16 +5,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 
-from tz_ps_dw_models import NetworkModel
+from tz_ps_models import FailureReason, JobId, JobStatus, NetworkModel, Outcome, RecordResult
+from tz_ps_ports import Executor, JobStore, ResultStore
 
 from tz_ps_runner.adapters.outbound.in_memory_job_store import InMemoryJobStore
 from tz_ps_runner.adapters.outbound.in_memory_result_store import InMemoryResultStore
 from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
-from tz_ps_runner.domain.handle import JobHandle
-from tz_ps_runner.domain.types import FailureReason, JobId, JobStatus, Outcome, RecordResult
-from tz_ps_runner.ports.outbound.executor import Executor
-from tz_ps_runner.ports.outbound.job_store import JobStore
-from tz_ps_runner.ports.outbound.result_store import ResultStore
+from tz_ps_runner.handle import JobHandle
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.worker import LocalSolveWorker
 

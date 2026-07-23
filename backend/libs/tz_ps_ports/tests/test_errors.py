@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_ports import FailureReason, SolveFailure
+from tz_ps_models import FailureReason
+from tz_ps_ports import SolveFailure
 
 
 def test_reason_without_a_detail_reads_as_the_reason() -> None:

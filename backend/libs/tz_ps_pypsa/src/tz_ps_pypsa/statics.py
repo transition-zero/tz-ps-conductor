@@ -3,7 +3,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from pydantic import ValidationError
-from tz_ps_dw_models import ComponentModel, NetworkModel
+from tz_ps_models import ComponentModel, NetworkModel
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import create_component

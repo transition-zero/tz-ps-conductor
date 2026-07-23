@@ -1,6 +1,6 @@
 """TZ Power System Composer backend."""
 
-from tz_ps_dw_models import ComponentKey, ComponentModel, ComponentType, Framework
+from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework
 
 from tz_ps_composer.network import Network
 

@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_runner.domain.errors import JobNotFinishedError, UnknownJobError
-from tz_ps_runner.domain.types import Job, JobId, JobStatus, Outcome
-from tz_ps_runner.ports.outbound.job_store import JobStore
-from tz_ps_runner.ports.outbound.result_store import ResultStore
+from tz_ps_models import Job, JobId, JobStatus, Outcome
+from tz_ps_ports import JobStore, ResultStore, UnknownJobError
+
+from tz_ps_runner.errors import JobNotFinishedError
 
 
 @dataclass(frozen=True)
