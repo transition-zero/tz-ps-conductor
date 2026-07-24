@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import (
     Field,
@@ -14,10 +14,8 @@ from pydantic import (
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
 from tz_ps_dw_models.component import ComponentKey, ComponentModel
+from tz_ps_dw_models.framework import Framework
 from tz_ps_dw_models.types import NamedModel
-
-if TYPE_CHECKING:
-    from tz_ps_dw_models.framework import Framework
 
 
 class NetworkModel(NamedModel):

@@ -38,7 +38,7 @@ def _parameter_type(**overrides: object) -> ParameterType:
         "framework_name": "pypsa",
         "value_type": ValueType.FLOAT,
         "display_name": "Nominal Power",
-        "output_field": False,
+        "is_output_field": False,
         **overrides,
     }
     return ParameterType(**fields)  # type: ignore[arg-type]

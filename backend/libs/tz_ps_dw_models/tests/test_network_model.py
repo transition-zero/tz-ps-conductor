@@ -94,11 +94,11 @@ class TestConstruction:
             NetworkModel(name="n")  # type: ignore[call-arg]
 
     def test_empty_framework_rejected(self, framework: Framework) -> None:
-        with pytest.raises(ValidationError, match="non-empty"):
+        with pytest.raises(ValidationError, match="must not be empty"):
             NetworkModel(name="n", framework_name="")
 
     def test_whitespace_framework_rejected(self, framework: Framework) -> None:
-        with pytest.raises(ValidationError, match="non-empty"):
+        with pytest.raises(ValidationError, match="must not be empty"):
             NetworkModel(name="n", framework_name="   ")
 
 

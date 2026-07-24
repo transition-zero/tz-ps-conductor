@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_dw_models.component import ComponentModel, ComponentType
-from tz_ps_dw_models.network import NetworkModel
 from tz_ps_dw_models.parameter import ParameterType
 from tz_ps_dw_models.types import NamedModel
+
+if TYPE_CHECKING:
+    from tz_ps_dw_models.network import NetworkModel
+
 
 _frameworks: dict[str, Framework] = {}
 
