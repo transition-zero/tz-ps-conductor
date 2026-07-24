@@ -2,7 +2,7 @@
 
 ``UnknownSolverError`` is a registry lookup miss the worker translates into a
 ``SolveFailure`` before it crosses the seam; ``JobNotFinishedError`` is a
-``JobHandle`` usage error. The contract exceptions (``SolveFailure``,
+``Runner.result`` usage error. The contract exceptions (``SolveFailure``,
 ``UnknownJobError``, ``UnknownResultError``) live in ``tz_ps_ports``.
 """
 

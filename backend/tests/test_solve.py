@@ -43,21 +43,21 @@ def _network() -> Network:
 
 
 def _wire_inline_solver(behaviour: str = "ok") -> None:
-    # Register a fake solver and run it synchronously so the handle is terminal
+    # Register a fake solver and run it synchronously so the job is terminal
     # by the time solve() returns.
     runner.solvers.register(_Solver(behaviour))
     runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
 
 
-def test_solve_on_unregistered_framework_is_a_failed_handle_not_an_exception() -> None:
+def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception() -> None:
     # No solver is wired for osemosys, so this exercises resolution failure. Run
-    # it inline so the handle is terminal by the time solve() returns.
+    # it inline so the job is terminal by the time solve() returns.
     runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
 
-    handle = Network(name="n", framework="osemosys").solve()
+    job_id = Network(name="n", framework="osemosys").solve()
 
-    assert handle.status() is JobStatus.FAILED
-    outcome = handle.outcome()
+    assert runner.status(job_id) is JobStatus.FAILED
+    outcome = runner.outcome(job_id)
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
@@ -65,19 +65,19 @@ def test_solve_on_unregistered_framework_is_a_failed_handle_not_an_exception() -
 def test_successful_solve_reads_back_results_by_id() -> None:
     _wire_inline_solver()
 
-    handle = _network().solve()
+    job_id = _network().solve()
 
-    assert handle.status() is JobStatus.SUCCEEDED
-    assert handle.result() == {"objective": 1.23, "network": "n"}
+    assert runner.status(job_id) is JobStatus.SUCCEEDED
+    assert runner.result(job_id) == {"objective": 1.23, "network": "n"}
 
 
-def test_job_failure_is_a_failed_handle_not_an_exception() -> None:
+def test_job_failure_is_a_failed_job_not_an_exception() -> None:
     _wire_inline_solver("infeasible")
 
-    handle = _network().solve()
+    job_id = _network().solve()
 
-    assert handle.status() is JobStatus.FAILED
-    outcome = handle.outcome()
+    assert runner.status(job_id) is JobStatus.FAILED
+    outcome = runner.outcome(job_id)
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.INFEASIBLE
 
@@ -87,10 +87,10 @@ def test_dispatch_failure_records_a_failed_job() -> None:
     # and returns rather than propagating.
     runner.executor = _RaisingExecutor()
 
-    handle = _network().solve()
+    job_id = _network().solve()
 
-    assert handle.status() is JobStatus.FAILED
-    outcome = handle.outcome()
+    assert runner.status(job_id) is JobStatus.FAILED
+    outcome = runner.outcome(job_id)
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.DISPATCH_ERROR
 

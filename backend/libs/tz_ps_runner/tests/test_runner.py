@@ -27,10 +27,10 @@ def test_solve_creates_a_job_and_delegates_to_the_executor() -> None:
     executor = _RecordingExecutor()
     r = Runner(executor=executor)
 
-    handle = r.solve(NetworkModel(name="n", framework_name="pypsa"), {})
+    job_id = r.solve(NetworkModel(name="n", framework_name="pypsa"), {})
 
-    assert executor.calls == [handle.job_id]
-    assert r.jobs.get(handle.job_id) is not None
+    assert executor.calls == [job_id]
+    assert r.jobs.get(job_id) is not None
 
 
 def test_update_job_status_records_the_outcome() -> None:
