@@ -4,7 +4,9 @@ version = "0.1.0"
 requires-python = ">=3.11,<3.14"
 # No tz-ps-runner dependency: a solver is pure compute. It implements the Solver
 # contract from tz-ps-ports (the shared plug-in contracts), not the runner.
-dependencies = ["tz-ps-models", "tz-ps-ports", "tz-ps-pypsa"]
+# This solver is the only component that runs pypsa, so it declares the runtime here;
+# tz-ps-pypsa itself stays pypsa-free (its converters are duck-typed).
+dependencies = ["tz-ps-models", "tz-ps-ports", "tz-ps-pypsa", "pypsa==1.2.4"]
 
 # Enables this solver by mere installation: the runner's registry discovers this
 # entry point, instantiates the class, and registers it under its `framework`. A
