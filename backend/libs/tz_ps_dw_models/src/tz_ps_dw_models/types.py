@@ -2,7 +2,7 @@
 
 from typing import Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ExtendedFloat: TypeAlias = float | Literal["Infinity", "-Infinity", "NaN"]
 """A numeric field that can also carry an unbounded or unset sentinel.
@@ -22,7 +22,12 @@ class NamedModel(BaseModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    name: str
+    name: str = Field(description="The name of the model object")
+
+    @property
+    def normalised_name(self) -> str:
+        """Returns a normalised name of the component"""
+        return self.normalise_name(self.name)
 
     @field_validator("name")
     @classmethod
@@ -32,3 +37,15 @@ class NamedModel(BaseModel):
                 raise ValueError("name must be non-empty")
             raise ValueError(f"name {name!r} has leading/trailing whitespace")
         return name
+
+    @classmethod
+    def normalise_name(cls, name: str, label: str = "name") -> str:
+        """
+        Tidy a model name (strip surrounding whitespace and lowercase).
+        :param name: raw name
+        :return: tidy name
+        """
+        tidied_name = name.strip().lower()
+        if tidied_name == "":
+            raise ValueError(f"Invalid {label} '{name}' - must not be empty")
+        return tidied_name

@@ -58,7 +58,7 @@ def framework() -> Framework:
 
 
 def _network(**kwargs: object) -> NetworkModel:
-    return NetworkModel(name="n", framework="test_fw", **kwargs)
+    return NetworkModel(name="n", framework_name="test_fw", **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ class TestConstruction:
     def test_valid_empty_network(self, framework: Framework) -> None:
         n = _network()
         assert n.name == "n"
-        assert n.framework == "test_fw"
+        assert n.framework_name == "test_fw"
         assert n.components == ()
 
     def test_network_extra_forbidden(self) -> None:
@@ -79,27 +79,55 @@ class TestConstruction:
 
     def test_empty_name_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="non-empty"):
-            NetworkModel(name="", framework="test_fw")
+            NetworkModel(name="", framework_name="test_fw")
 
     def test_whitespace_name_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="non-empty"):
-            NetworkModel(name="   ", framework="test_fw")
+            NetworkModel(name="   ", framework_name="test_fw")
 
     def test_extra_field_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            NetworkModel(name="n", framework="test_fw", snapshots=[1, 2])  # type: ignore[call-arg]
+            NetworkModel(name="n", framework_name="test_fw", snapshots=[1, 2])  # type: ignore[call-arg]
 
     def test_framework_field_required(self) -> None:
         with pytest.raises(ValidationError):
             NetworkModel(name="n")  # type: ignore[call-arg]
 
     def test_empty_framework_rejected(self, framework: Framework) -> None:
-        with pytest.raises(ValidationError, match="non-empty"):
-            NetworkModel(name="n", framework="")
+        with pytest.raises(ValidationError, match="must not be empty"):
+            NetworkModel(name="n", framework_name="")
 
     def test_whitespace_framework_rejected(self, framework: Framework) -> None:
-        with pytest.raises(ValidationError, match="non-empty"):
-            NetworkModel(name="n", framework="   ")
+        with pytest.raises(ValidationError, match="must not be empty"):
+            NetworkModel(name="n", framework_name="   ")
+
+
+# ---------------------------------------------------------------------------
+# framework property
+# ---------------------------------------------------------------------------
+
+
+class TestFrameworkProperty:
+    def test_getter_returns_registered_framework(self, framework: Framework) -> None:
+        n = _network()
+        assert n.framework is framework
+
+    def test_getter_raises_for_unregistered_framework(self) -> None:
+        n = NetworkModel(name="n", framework_name="unknown")
+        with pytest.raises(KeyError, match="not registered"):
+            _ = n.framework
+
+    def test_setter_updates_framework_name(self, framework: Framework) -> None:
+        other = Framework.register(MockFramework("other_fw"))
+        n = _network()
+        n.framework = other
+        assert n.framework_name == "other_fw"
+        assert n.framework is other
+
+    def test_setter_rejects_non_framework(self, framework: Framework) -> None:
+        n = _network()
+        with pytest.raises(TypeError, match="must be Framework"):
+            n.framework = "not-a-framework"  # type: ignore[assignment]
 
 
 # ---------------------------------------------------------------------------
@@ -253,6 +281,21 @@ class TestLookup:
         n.add_or_replace(_component("bus_1", "bus"))
         assert n.of_type("generator") == []
 
+    def test_of_type_is_case_insensitive(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1", "Bus"))
+        assert [c.name for c in n.of_type("BUS")] == ["bus_1"]
+        assert [c.name for c in n.of_type("  bus  ")] == ["bus_1"]
+
+    def test_of_type_matches_component_type_not_name(self, framework: Framework) -> None:
+        """Regression test: of_type must filter on component_type, not on the
+        component's own name — a component can happen to be named after a type."""
+        n = _network()
+        n.add_or_replace(_component("generator", "bus"))
+        n.add_or_replace(_component("bus_1", "generator"))
+        assert [c.name for c in n.of_type("bus")] == ["generator"]
+        assert [c.name for c in n.of_type("generator")] == ["bus_1"]
+
 
 # ---------------------------------------------------------------------------
 # Equality
@@ -268,8 +311,8 @@ class TestEquality:
         assert a == b
 
     def test_not_equal_different_name(self, framework: Framework) -> None:
-        a = NetworkModel(name="a", framework="test_fw")
-        b = NetworkModel(name="b", framework="test_fw")
+        a = NetworkModel(name="a", framework_name="test_fw")
+        b = NetworkModel(name="b", framework_name="test_fw")
         assert a != b
 
     def test_not_equal_different_components(self, framework: Framework) -> None:
@@ -295,8 +338,8 @@ class TestEquality:
         name and components but disagree on framework must not compare equal."""
         Framework.register(MockFramework("fw_a"))
         Framework.register(MockFramework("fw_b"))
-        a = NetworkModel(name="n", framework="fw_a")
-        b = NetworkModel(name="n", framework="fw_b")
+        a = NetworkModel(name="n", framework_name="fw_a")
+        b = NetworkModel(name="n", framework_name="fw_b")
         assert a != b
 
 
@@ -307,13 +350,13 @@ class TestEquality:
 
 class TestModelValidator:
     def test_construction_without_components(self, framework: Framework) -> None:
-        n = NetworkModel.model_validate({"name": "n", "framework": "test_fw"})
+        n = NetworkModel.model_validate({"name": "n", "framework_name": "test_fw"})
         assert n.components == ()
 
     def test_construction_with_components_dict(self, framework: Framework) -> None:
         payload = {
             "name": "n",
-            "framework": "test_fw",
+            "framework_name": "test_fw",
             "components": [
                 {"name": "bus_1", "component_type": "bus"},
                 {"name": "gen_1", "component_type": "generator"},
@@ -325,7 +368,7 @@ class TestModelValidator:
     def test_component_dicts_built_via_factory(self, framework: Framework) -> None:
         payload = {
             "name": "n",
-            "framework": "test_fw",
+            "framework_name": "test_fw",
             "components": [{"name": "bus_1", "component_type": "bus", "v_nom": 110.0}],
         }
         n = NetworkModel.model_validate(payload)
@@ -339,7 +382,7 @@ class TestModelValidator:
     def test_duplicate_components_in_dict_rejected(self, framework: Framework) -> None:
         payload = {
             "name": "n",
-            "framework": "test_fw",
+            "framework_name": "test_fw",
             "components": [
                 {"name": "bus_1", "component_type": "bus"},
                 {"name": "bus_1", "component_type": "bus"},
@@ -350,7 +393,7 @@ class TestModelValidator:
 
     def test_prebuilt_component_objects_accepted(self, framework: Framework) -> None:
         c = _component("bus_1", "bus")
-        payload = {"name": "n", "framework": "test_fw", "components": [c]}
+        payload = {"name": "n", "framework_name": "test_fw", "components": [c]}
         n = NetworkModel.model_validate(payload)
         assert n.get(_key("bus_1", "bus")) == c
 
@@ -362,12 +405,12 @@ class TestModelValidator:
             NetworkModel.model_validate(123)
 
     def test_components_not_list_or_tuple_raises(self, framework: Framework) -> None:
-        payload = {"name": "n", "framework": "test_fw", "components": "not-a-list"}
+        payload = {"name": "n", "framework_name": "test_fw", "components": "not-a-list"}
         with pytest.raises((TypeError, ValidationError)):
             NetworkModel.model_validate(payload)
 
     def test_invalid_component_entry_type_raises(self, framework: Framework) -> None:
-        payload = {"name": "n", "framework": "test_fw", "components": [42]}
+        payload = {"name": "n", "framework_name": "test_fw", "components": [42]}
         with pytest.raises((TypeError, ValidationError)):
             NetworkModel.model_validate(payload)
 
@@ -464,7 +507,7 @@ class TestModelValidatorMisbehavingFramework:
         Framework.register(_MisbehavingFramework("bad_fw"))
         payload = {
             "name": "n",
-            "framework": "bad_fw",
+            "framework_name": "bad_fw",
             "components": [{"name": "bus_1", "component_type": "bus"}],
         }
         with pytest.raises((TypeError, ValidationError), match="must return ComponentModel"):

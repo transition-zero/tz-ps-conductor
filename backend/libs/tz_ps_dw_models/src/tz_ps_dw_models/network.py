@@ -14,21 +14,35 @@ from pydantic import (
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
 from tz_ps_dw_models.component import ComponentKey, ComponentModel
+from tz_ps_dw_models.framework import Framework
 from tz_ps_dw_models.types import NamedModel
 
 
 class NetworkModel(NamedModel):
     """A named collection of components, unique per (component_type, name)."""
 
-    framework: str = Field(description="Name of the framework the network is built upon.")
+    framework_name: str = Field(description="Name of the framework the network is built upon.")
 
-    @field_validator("framework")
+    @field_validator("framework_name")
     @classmethod
     def _validate_framework(cls, framework: str) -> str:
-        framework = framework.strip()
-        if framework == "":
-            raise ValueError("framework must be non-empty")
-        return framework.lower()
+        return Framework.normalise_name(framework)
+
+    @property
+    def framework(self) -> Framework:
+        """The Framework that the network is defined for"""
+        from tz_ps_dw_models.framework import Framework
+
+        return Framework.get(self.framework_name)
+
+    @framework.setter
+    def framework(self, framework: Framework) -> None:
+        """Sets the Framework that the network is defined for"""
+        from tz_ps_dw_models.framework import Framework
+
+        if not isinstance(framework, Framework):
+            raise TypeError(f"framework must be Framework, not {type(framework)}")
+        self.framework_name = framework.name
 
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
@@ -36,7 +50,7 @@ class NetworkModel(NamedModel):
         if isinstance(other, NetworkModel):
             if self.name != other.name:
                 return False
-            if self.framework != other.framework:
+            if self.framework_name != other.framework_name:
                 return False
             if len(self._components) != len(other._components):
                 return False
@@ -68,7 +82,7 @@ class NetworkModel(NamedModel):
         if not isinstance(raw_components, (list, tuple)):
             raise TypeError("components must be a list or tuple")
 
-        fw = get_framework_or_fallback(result.framework)
+        fw = get_framework_or_fallback(result.framework_name)
         components: list[ComponentModel] = []
         for c in raw_components:
             if isinstance(c, ComponentModel):
@@ -140,4 +154,9 @@ class NetworkModel(NamedModel):
 
     def of_type(self, component_type: str) -> list[ComponentModel]:
         """All components of one type, in insertion order."""
-        return [c for c in self._components.values() if c.component_type == component_type]
+        normalized_type = NamedModel.normalise_name(component_type, "component type")
+        return [
+            c
+            for c in self._components.values()
+            if NamedModel.normalise_name(c.component_type, "component type") == normalized_type
+        ]

@@ -1,12 +1,27 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_dw_models.component import ComponentModel, ComponentType
-from tz_ps_dw_models.network import NetworkModel
+from tz_ps_dw_models.parameter import ParameterType
+from tz_ps_dw_models.types import NamedModel
+
+if TYPE_CHECKING:
+    from tz_ps_dw_models.network import NetworkModel
+
 
 _frameworks: dict[str, Framework] = {}
+
+
+def _require_component_type(framework: Framework, type_name: str) -> ComponentType:
+    normalised_name = NamedModel.normalise_name(type_name, "component type")
+    matching = next(
+        (ct for ct in framework.component_types if ct.normalised_name == normalised_name), None
+    )
+    if matching is None:
+        raise ValueError(f"Invalid component type {type_name} for {framework.name} framework")
+    return matching
 
 
 @runtime_checkable
@@ -22,10 +37,7 @@ class Framework(Protocol):
         :param framework_name: raw framework name
         :return: tidy framework name
         """
-        tidied_name = framework_name.strip().lower()
-        if tidied_name == "":
-            raise ValueError(f"Invalid framework name {framework_name} - must not be empty")
-        return tidied_name
+        return NamedModel.normalise_name(framework_name, "framework name")
 
     @classmethod
     def register(cls, framework: Framework) -> Framework:
@@ -57,7 +69,10 @@ class Framework(Protocol):
         :return:
         """
         tidied_name = cls.normalise_name(framework_name)
-        return _frameworks[tidied_name]
+        try:
+            return _frameworks[tidied_name]
+        except KeyError:
+            raise KeyError(f"framework {tidied_name!r} not registered") from None
 
     @classmethod
     def get_all(cls) -> list[Framework]:
@@ -96,6 +111,19 @@ class Framework(Protocol):
         :return: NetworkModel of the network
         """
         raise NotImplementedError("`import_network` method is not implemented")
+
+    def parameters_by_type_name(self, type_name: str) -> list[ParameterType]:
+        return self.parameters_by_type(_require_component_type(self, type_name))
+
+    def parameters_by_type(self, component_type: ComponentType) -> list[ParameterType]:
+        if not self._owns_component_type(component_type):
+            raise ValueError(f"Invalid component type for {self.name} framework")
+        return []
+
+    def _owns_component_type(self, component_type: ComponentType) -> bool:
+        return NamedModel.normalise_name(
+            component_type.framework_name, "framework name"
+        ) == NamedModel.normalise_name(self.name, "framework name")
 
 
 class ComponentModelFramework(Framework):

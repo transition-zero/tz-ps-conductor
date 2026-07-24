@@ -207,7 +207,7 @@ class PyPSAMethods:
         name = _get_name(pypsa_network, "PyPSA.Network")
         base_model = NetworkModel(
             name=name,
-            framework=FRAMEWORK_NAME,
+            framework_name=FRAMEWORK_NAME,
         )
 
         raw_components = getattr(pypsa_network, "components", None)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
-from tz_ps_dw_models import ComponentModel
+from tz_ps_dw_models import ComponentModel, Framework
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
@@ -152,7 +152,7 @@ class TestLookup:
 
     def test_duplicates_rejected_on_load_not_just_via_add(self) -> None:
         payload = {
-            "framework": tz_ps_pypsa.FRAMEWORK_NAME,
+            "framework_name": tz_ps_pypsa.FRAMEWORK_NAME,
             "name": "n",
             "components": [
                 {"component_type": "Bus", "name": "zone_1"},
@@ -211,7 +211,33 @@ class TestFramework:
     def test_get_framework_raises_for_unregistered(self) -> None:
         n = Network(name="n", framework="unknown")
         with pytest.raises(KeyError, match="not registered"):
-            n._get_framework()
+            _ = n.framework
+
+    def test_framework_name_getter(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        assert n.framework_name == Framework.normalise_name(tz_ps_pypsa.FRAMEWORK_NAME)
+
+    def test_framework_name_setter(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        n.framework_name = "unknown"
+        assert n.framework_name == "unknown"
+        assert n.framework_is_registered() is False
+
+    def test_framework_getter_returns_registered_framework(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        assert n.framework is Framework.get(tz_ps_pypsa.FRAMEWORK_NAME)
+
+    def test_framework_setter_updates_framework_name(self) -> None:
+        n = Network(name="n", framework="unknown")
+        fw = Framework.get(tz_ps_pypsa.FRAMEWORK_NAME)
+        n.framework = fw
+        assert n.framework_name == fw.name.lower()
+        assert n.framework is fw
+
+    def test_framework_setter_rejects_non_framework(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(TypeError, match="must be Framework"):
+            n.framework = "not-a-framework"  # type: ignore[assignment]
 
 
 class TestUnregisteredFramework:

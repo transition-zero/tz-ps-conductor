@@ -28,7 +28,7 @@ class Network:
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         framework = framework if isinstance(framework, str) else framework.name
         new_self = super().__new__(cls)
-        new_self._model = NetworkModel(name=name, framework=framework)
+        new_self._model = NetworkModel(name=name, framework_name=framework)
         return new_self
 
     def __eq__(self, other: object) -> bool:
@@ -42,7 +42,7 @@ class Network:
         """Import a Network model via a framework."""
         framework = Framework.get(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network)
-        result = Network(name=inner_model.name, framework=inner_model.framework)
+        result = Network(name=inner_model.name, framework=inner_model.framework_name)
         result._model = inner_model
         return result
 
@@ -50,7 +50,7 @@ class Network:
     def load_model(cls, obj: Any) -> Network:
         """Load a Network model from the given object."""
         inner_model = NetworkModel.model_validate(obj)
-        result = Network(name=inner_model.name, framework=inner_model.framework)
+        result = Network(name=inner_model.name, framework=inner_model.framework_name)
         result._model = inner_model
         return result
 
@@ -68,26 +68,35 @@ class Network:
         self._model.name = name
 
     @property
-    def framework(self) -> str:
+    def framework_name(self) -> str:
         """The framework this network belongs to.
         Note: does not confirm that the framework has been initialized.
         """
+        return self._model.framework_name
+
+    @framework_name.setter
+    def framework_name(self, framework_name: str) -> None:
+        """Set the framework name."""
+        self._model.framework_name = framework_name
+
+    @property
+    def framework(self) -> Framework:
+        """The framework this network belongs to."""
         return self._model.framework
 
-    def framework_is_registered(self) -> bool:
-        return Framework.is_registered(self.framework)
+    @framework.setter
+    def framework(self, framework: Framework) -> None:
+        """Set the framework via a Framework model."""
+        self._model.framework = framework
 
-    def _get_framework(self) -> Framework:
-        try:
-            return Framework.get(self.framework)
-        except KeyError as key_error:
-            raise KeyError(f"framework {self.framework!r} not registered") from key_error
+    def framework_is_registered(self) -> bool:
+        return Framework.is_registered(self.framework_name)
 
     def _create_component(
         self, component_type: str, name: str, attributes: dict[str, object]
     ) -> ComponentModel:
         if self.framework_is_registered():
-            component = self._get_framework().make_component(
+            component = self.framework.make_component(
                 {"component_type": component_type, "name": name, **attributes}
             )
         else:
