@@ -101,7 +101,7 @@ class Framework(Protocol):
 
     def parameters_by_type(self, component_type: ComponentType | str) -> list[ParameterType]:
         if isinstance(component_type, str):
-            normalised_name = self.normalise_name(component_type)
+            normalised_name = NamedModel.normalise_name(component_type, "component type")
             matching = next(
                 (x for x in self.component_types if x.normalised_name == normalised_name), None
             )
