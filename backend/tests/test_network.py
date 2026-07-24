@@ -152,7 +152,7 @@ class TestLookup:
 
     def test_duplicates_rejected_on_load_not_just_via_add(self) -> None:
         payload = {
-            "framework": tz_ps_pypsa.FRAMEWORK_NAME,
+            "framework_name": tz_ps_pypsa.FRAMEWORK_NAME,
             "name": "n",
             "components": [
                 {"component_type": "Bus", "name": "zone_1"},
@@ -211,7 +211,7 @@ class TestFramework:
     def test_get_framework_raises_for_unregistered(self) -> None:
         n = Network(name="n", framework="unknown")
         with pytest.raises(KeyError, match="not registered"):
-            n._get_framework()
+            _ = n.framework
 
 
 class TestUnregisteredFramework:

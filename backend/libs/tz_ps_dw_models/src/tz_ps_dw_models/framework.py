@@ -56,7 +56,10 @@ class Framework(Protocol):
         :return:
         """
         tidied_name = cls.normalise_name(framework_name)
-        return _frameworks[tidied_name]
+        try:
+            return _frameworks[tidied_name]
+        except KeyError:
+            raise KeyError(f"framework {tidied_name!r} not registered") from None
 
     @classmethod
     def get_all(cls) -> list[Framework]:

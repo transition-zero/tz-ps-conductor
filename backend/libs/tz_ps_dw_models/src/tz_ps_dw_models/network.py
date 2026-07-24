@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import (
     Field,
@@ -13,9 +13,11 @@ from pydantic import (
 )
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
-from tz_ps_dw_models import Framework
 from tz_ps_dw_models.component import ComponentKey, ComponentModel
 from tz_ps_dw_models.types import NamedModel
+
+if TYPE_CHECKING:
+    from tz_ps_dw_models.framework import Framework
 
 
 class NetworkModel(NamedModel):
@@ -34,11 +36,15 @@ class NetworkModel(NamedModel):
     @property
     def framework(self) -> Framework:
         """The Framework that the network is defined for"""
+        from tz_ps_dw_models.framework import Framework
+
         return Framework.get(self.framework_name)
 
     @framework.setter
     def framework(self, framework: Framework) -> None:
         """Sets the Framework that the network is defined for"""
+        from tz_ps_dw_models.framework import Framework
+
         if not isinstance(framework, Framework):
             raise TypeError(f"framework must be Framework, not {type(framework)}")
         self.framework_name = framework.name
@@ -153,5 +159,9 @@ class NetworkModel(NamedModel):
 
     def of_type(self, component_type: str) -> list[ComponentModel]:
         """All components of one type, in insertion order."""
-        normalized_name = NamedModel.normalise_name(component_type)
-        return [c for c in self._components.values() if c.normalised_name == normalized_name]
+        normalized_type = NamedModel.normalise_name(component_type)
+        return [
+            c
+            for c in self._components.values()
+            if NamedModel.normalise_name(c.component_type) == normalized_type
+        ]

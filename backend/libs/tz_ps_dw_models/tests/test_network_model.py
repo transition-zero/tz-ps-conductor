@@ -307,13 +307,13 @@ class TestEquality:
 
 class TestModelValidator:
     def test_construction_without_components(self, framework: Framework) -> None:
-        n = NetworkModel.model_validate({"name": "n", "framework": "test_fw"})
+        n = NetworkModel.model_validate({"name": "n", "framework_name": "test_fw"})
         assert n.components == ()
 
     def test_construction_with_components_dict(self, framework: Framework) -> None:
         payload = {
             "name": "n",
-            "framework": "test_fw",
+            "framework_name": "test_fw",
             "components": [
                 {"name": "bus_1", "component_type": "bus"},
                 {"name": "gen_1", "component_type": "generator"},
@@ -325,7 +325,7 @@ class TestModelValidator:
     def test_component_dicts_built_via_factory(self, framework: Framework) -> None:
         payload = {
             "name": "n",
-            "framework": "test_fw",
+            "framework_name": "test_fw",
             "components": [{"name": "bus_1", "component_type": "bus", "v_nom": 110.0}],
         }
         n = NetworkModel.model_validate(payload)
@@ -339,7 +339,7 @@ class TestModelValidator:
     def test_duplicate_components_in_dict_rejected(self, framework: Framework) -> None:
         payload = {
             "name": "n",
-            "framework": "test_fw",
+            "framework_name": "test_fw",
             "components": [
                 {"name": "bus_1", "component_type": "bus"},
                 {"name": "bus_1", "component_type": "bus"},
@@ -350,7 +350,7 @@ class TestModelValidator:
 
     def test_prebuilt_component_objects_accepted(self, framework: Framework) -> None:
         c = _component("bus_1", "bus")
-        payload = {"name": "n", "framework": "test_fw", "components": [c]}
+        payload = {"name": "n", "framework_name": "test_fw", "components": [c]}
         n = NetworkModel.model_validate(payload)
         assert n.get(_key("bus_1", "bus")) == c
 
@@ -362,12 +362,12 @@ class TestModelValidator:
             NetworkModel.model_validate(123)
 
     def test_components_not_list_or_tuple_raises(self, framework: Framework) -> None:
-        payload = {"name": "n", "framework": "test_fw", "components": "not-a-list"}
+        payload = {"name": "n", "framework_name": "test_fw", "components": "not-a-list"}
         with pytest.raises((TypeError, ValidationError)):
             NetworkModel.model_validate(payload)
 
     def test_invalid_component_entry_type_raises(self, framework: Framework) -> None:
-        payload = {"name": "n", "framework": "test_fw", "components": [42]}
+        payload = {"name": "n", "framework_name": "test_fw", "components": [42]}
         with pytest.raises((TypeError, ValidationError)):
             NetworkModel.model_validate(payload)
 
@@ -464,7 +464,7 @@ class TestModelValidatorMisbehavingFramework:
         Framework.register(_MisbehavingFramework("bad_fw"))
         payload = {
             "name": "n",
-            "framework": "bad_fw",
+            "framework_name": "bad_fw",
             "components": [{"name": "bus_1", "component_type": "bus"}],
         }
         with pytest.raises((TypeError, ValidationError), match="must return ComponentModel"):

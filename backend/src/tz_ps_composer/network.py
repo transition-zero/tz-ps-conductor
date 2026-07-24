@@ -68,26 +68,35 @@ class Network:
         self._model.name = name
 
     @property
-    def framework(self) -> str:
+    def framework_name(self) -> str:
         """The framework this network belongs to.
         Note: does not confirm that the framework has been initialized.
         """
         return self._model.framework_name
 
-    def framework_is_registered(self) -> bool:
-        return Framework.is_registered(self.framework)
+    @framework_name.setter
+    def framework_name(self, framework_name: str) -> None:
+        """Set the framework name."""
+        self._model.framework_name = framework_name
 
-    def _get_framework(self) -> Framework:
-        try:
-            return Framework.get(self.framework)
-        except KeyError as key_error:
-            raise KeyError(f"framework {self.framework!r} not registered") from key_error
+    @property
+    def framework(self) -> Framework:
+        """The framework this network belongs to."""
+        return self._model.framework
+
+    @framework.setter
+    def framework(self, framework: Framework) -> None:
+        """Set the framework via a Framework model."""
+        self._model.framework = framework
+
+    def framework_is_registered(self) -> bool:
+        return Framework.is_registered(self.framework_name)
 
     def _create_component(
         self, component_type: str, name: str, attributes: dict[str, object]
     ) -> ComponentModel:
         if self.framework_is_registered():
-            component = self._get_framework().make_component(
+            component = self.framework.make_component(
                 {"component_type": component_type, "name": name, **attributes}
             )
         else:
