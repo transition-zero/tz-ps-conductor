@@ -1,0 +1,70 @@
+"""NetworkModel <-> pypsa.Network conversion: build the problem, read the solution back.
+
+Typed against the real pypsa API (this package owns the pypsa runtime), unlike the
+duck-typed importer in tz_ps_pypsa.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import pypsa
+from tz_ps_models import ComponentModel, NetworkModel
+from tz_ps_models.component import MetadataValue
+
+
+def export_pypsa_network(model: NetworkModel) -> pypsa.Network:
+    """Build a pypsa.Network from the canonical NetworkModel (the inverse of import)."""
+    network = pypsa.Network()
+    network.name = model.name
+    for component in model.components:
+        # metadata is a dynamic attribute bag; pypsa.add types each field individually.
+        network.add(component.component_type, component.name, **component.metadata)  # type: ignore[arg-type]
+    return network
+
+
+def extract_solution(model: NetworkModel, solved: pypsa.Network) -> NetworkModel:
+    """Fold the solved single-snapshot outputs onto the input model's components."""
+    snapshot = _single_snapshot(solved)
+    result = NetworkModel(name=model.name, framework_name=model.framework_name)
+    for component in model.components:
+        outputs = _solved_outputs(solved, component.component_type, component.name, snapshot)
+        result.add_or_replace(
+            ComponentModel(
+                component_type=component.component_type,
+                name=component.name,
+                **{**component.metadata, **outputs},
+            )
+        )
+    return result
+
+
+def _single_snapshot(solved: pypsa.Network) -> Any:
+    snapshots = solved.snapshots
+    if len(snapshots) != 1:
+        raise ValueError(f"solution extraction supports a single snapshot, got {len(snapshots)}")
+    return snapshots[0]
+
+
+def _solved_outputs(
+    solved: pypsa.Network, component_type: str, name: str, snapshot: Any
+) -> dict[str, MetadataValue]:
+    """One component's solved per-snapshot series values (its dispatch, prices, flows)."""
+    dynamic = solved.components[component_type].dynamic
+    return {
+        attribute: _to_scalar(frame.at[snapshot, name])
+        for attribute, frame in dynamic.items()
+        if name in frame.columns
+    }
+
+
+def _to_scalar(value: Any) -> MetadataValue:
+    """Coerce a numpy scalar to a native scalar; non-finite floats become sentinels."""
+    scalar = value.item() if hasattr(value, "item") else value
+    if isinstance(scalar, float):
+        if math.isnan(scalar):
+            return "NaN"
+        if math.isinf(scalar):
+            return "Infinity" if scalar > 0 else "-Infinity"
+    return scalar  # type: ignore[no-any-return]

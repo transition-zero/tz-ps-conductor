@@ -2471,7 +2471,6 @@ dev = [
     { name = "mypy" },
     { name = "pandas-stubs" },
     { name = "pre-commit" },
-    { name = "pypsa" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "radon" },
@@ -2500,7 +2499,6 @@ dev = [
     { name = "mypy", specifier = ">=2.3.0" },
     { name = "pandas-stubs", specifier = "~=3.0.3" },
     { name = "pre-commit", specifier = ">=4.6.1" },
-    { name = "pypsa", specifier = "==1.2.4" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-cov", specifier = ">=5" },
     { name = "radon", specifier = ">=6" },
@@ -2585,6 +2583,7 @@ name = "tz-ps-solver-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_solver_pypsa" }
 dependencies = [
+    { name = "pypsa" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
@@ -2592,6 +2591,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pypsa", specifier = "==1.2.4" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
