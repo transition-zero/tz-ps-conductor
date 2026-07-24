@@ -58,7 +58,7 @@ def framework() -> Framework:
 
 
 def _network(**kwargs: object) -> NetworkModel:
-    return NetworkModel(name="n", framework="test_fw", **kwargs)
+    return NetworkModel(name="n", framework_name="test_fw", **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ class TestConstruction:
     def test_valid_empty_network(self, framework: Framework) -> None:
         n = _network()
         assert n.name == "n"
-        assert n.framework == "test_fw"
+        assert n.framework_name == "test_fw"
         assert n.components == ()
 
     def test_network_extra_forbidden(self) -> None:
@@ -79,15 +79,15 @@ class TestConstruction:
 
     def test_empty_name_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="non-empty"):
-            NetworkModel(name="", framework="test_fw")
+            NetworkModel(name="", framework_name="test_fw")
 
     def test_whitespace_name_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="non-empty"):
-            NetworkModel(name="   ", framework="test_fw")
+            NetworkModel(name="   ", framework_name="test_fw")
 
     def test_extra_field_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            NetworkModel(name="n", framework="test_fw", snapshots=[1, 2])  # type: ignore[call-arg]
+            NetworkModel(name="n", framework_name="test_fw", snapshots=[1, 2])  # type: ignore[call-arg]
 
     def test_framework_field_required(self) -> None:
         with pytest.raises(ValidationError):
@@ -95,11 +95,11 @@ class TestConstruction:
 
     def test_empty_framework_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="non-empty"):
-            NetworkModel(name="n", framework="")
+            NetworkModel(name="n", framework_name="")
 
     def test_whitespace_framework_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="non-empty"):
-            NetworkModel(name="n", framework="   ")
+            NetworkModel(name="n", framework_name="   ")
 
 
 # ---------------------------------------------------------------------------
@@ -268,8 +268,8 @@ class TestEquality:
         assert a == b
 
     def test_not_equal_different_name(self, framework: Framework) -> None:
-        a = NetworkModel(name="a", framework="test_fw")
-        b = NetworkModel(name="b", framework="test_fw")
+        a = NetworkModel(name="a", framework_name="test_fw")
+        b = NetworkModel(name="b", framework_name="test_fw")
         assert a != b
 
     def test_not_equal_different_components(self, framework: Framework) -> None:
@@ -295,8 +295,8 @@ class TestEquality:
         name and components but disagree on framework must not compare equal."""
         Framework.register(MockFramework("fw_a"))
         Framework.register(MockFramework("fw_b"))
-        a = NetworkModel(name="n", framework="fw_a")
-        b = NetworkModel(name="n", framework="fw_b")
+        a = NetworkModel(name="n", framework_name="fw_a")
+        b = NetworkModel(name="n", framework_name="fw_b")
         assert a != b
 
 

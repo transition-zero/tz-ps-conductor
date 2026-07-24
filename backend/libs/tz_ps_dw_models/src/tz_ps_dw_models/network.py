@@ -13,6 +13,7 @@ from pydantic import (
 )
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
+from tz_ps_dw_models import Framework
 from tz_ps_dw_models.component import ComponentKey, ComponentModel
 from tz_ps_dw_models.types import NamedModel
 
@@ -20,15 +21,27 @@ from tz_ps_dw_models.types import NamedModel
 class NetworkModel(NamedModel):
     """A named collection of components, unique per (component_type, name)."""
 
-    framework: str = Field(description="Name of the framework the network is built upon.")
+    framework_name: str = Field(description="Name of the framework the network is built upon.")
 
-    @field_validator("framework")
+    @field_validator("framework_name")
     @classmethod
     def _validate_framework(cls, framework: str) -> str:
         framework = framework.strip()
         if framework == "":
-            raise ValueError("framework must be non-empty")
+            raise ValueError("framework name must be non-empty")
         return framework.lower()
+
+    @property
+    def framework(self) -> Framework:
+        """The Framework that the network is defined for"""
+        return Framework.get(self.framework_name)
+
+    @framework.setter
+    def framework(self, framework: Framework) -> None:
+        """Sets the Framework that the network is defined for"""
+        if not isinstance(framework, Framework):
+            raise TypeError(f"framework must be Framework, not {type(framework)}")
+        self.framework_name = framework.name
 
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
@@ -36,7 +49,7 @@ class NetworkModel(NamedModel):
         if isinstance(other, NetworkModel):
             if self.name != other.name:
                 return False
-            if self.framework != other.framework:
+            if self.framework_name != other.framework_name:
                 return False
             if len(self._components) != len(other._components):
                 return False
@@ -68,7 +81,7 @@ class NetworkModel(NamedModel):
         if not isinstance(raw_components, (list, tuple)):
             raise TypeError("components must be a list or tuple")
 
-        fw = get_framework_or_fallback(result.framework)
+        fw = get_framework_or_fallback(result.framework_name)
         components: list[ComponentModel] = []
         for c in raw_components:
             if isinstance(c, ComponentModel):

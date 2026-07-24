@@ -28,7 +28,7 @@ class Network:
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         framework = framework if isinstance(framework, str) else framework.name
         new_self = super().__new__(cls)
-        new_self._model = NetworkModel(name=name, framework=framework)
+        new_self._model = NetworkModel(name=name, framework_name=framework)
         return new_self
 
     def __eq__(self, other: object) -> bool:
@@ -42,7 +42,7 @@ class Network:
         """Import a Network model via a framework."""
         framework = Framework.get(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network)
-        result = Network(name=inner_model.name, framework=inner_model.framework)
+        result = Network(name=inner_model.name, framework=inner_model.framework_name)
         result._model = inner_model
         return result
 
@@ -50,7 +50,7 @@ class Network:
     def load_model(cls, obj: Any) -> Network:
         """Load a Network model from the given object."""
         inner_model = NetworkModel.model_validate(obj)
-        result = Network(name=inner_model.name, framework=inner_model.framework)
+        result = Network(name=inner_model.name, framework=inner_model.framework_name)
         result._model = inner_model
         return result
 
@@ -72,7 +72,7 @@ class Network:
         """The framework this network belongs to.
         Note: does not confirm that the framework has been initialized.
         """
-        return self._model.framework
+        return self._model.framework_name
 
     def framework_is_registered(self) -> bool:
         return Framework.is_registered(self.framework)

@@ -19,4 +19,4 @@ def test_is_provisioned_reflects_pypsa_availability() -> None:
 
 def test_solve_is_the_tracked_gap() -> None:
     with pytest.raises(NotImplementedError, match="not implemented yet"):
-        PyPSASolver().solve(NetworkModel(name="n", framework="pypsa"), {})
+        PyPSASolver().solve(NetworkModel(name="n", framework_name="pypsa"), {})

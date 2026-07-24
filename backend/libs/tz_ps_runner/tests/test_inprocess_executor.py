@@ -32,7 +32,7 @@ def test_solve_is_non_blocking() -> None:
     executor = InProcessExecutor(r.worker, spawn=deferred.append)
     job_id = r.jobs.create()
 
-    executor.solve(job_id, NetworkModel(name="n", framework="faux"), {})
+    executor.solve(job_id, NetworkModel(name="n", framework_name="faux"), {})
 
     submitted = r.jobs.get(job_id)
     assert submitted is not None

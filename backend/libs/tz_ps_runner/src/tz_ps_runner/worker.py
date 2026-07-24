@@ -49,7 +49,7 @@ class LocalSolveWorker:
     def _compute(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> Outcome:
         """Run the solve and translate its result — success or failure — into an Outcome."""
         try:
-            solver = self._get_solver(model.framework)
+            solver = self._get_solver(model.framework_name)
             self._jobs.mark_running(job_id)
             results = solver.solve(model, params)
             return Outcome.success(self._results.put(results))
