@@ -16,6 +16,11 @@ from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
 
+# Real PyPSA v1.2.4 standard type names, named once so a version rename is a
+# single-line change rather than a hunt across every assertion.
+STD_LINE = "NAYY 4x50 SE"
+STD_TRAFO = "0.25 MVA 10/0.4 kV"
+
 
 def _pypsa_example_1() -> pypsa.Network:
     n = pypsa.Network(name="PyPSA Example 1")
@@ -331,3 +336,49 @@ class TestImportPypsaNetworkNaNValues:
 
         metadata = network.of_type("Generator")[0].metadata
         json.dumps(metadata, allow_nan=False)
+
+
+class TestImportClassifiesLineAndTransformerTypes:
+    """Real-pypsa belt-and-braces for issue #66. The pypsa-free member suite is
+    the acceptance suite; these prove the same classification against a genuine
+    pypsa.Network, exercising the type(n)() standard-table reconstruction."""
+
+    def test_referenced_and_user_line_types_stored_pristine_dropped(self) -> None:
+        n = pypsa.Network(name="types")
+        n.add("Bus", "b0")
+        n.add("Bus", "b1")
+        n.add("LineType", "my_hvdc_type", r_per_length=0.01)  # user-defined
+        n.add("Line", "l1", bus0="b0", bus1="b1", type="my_hvdc_type")  # references user type
+        n.add("Line", "l2", bus0="b0", bus1="b1", type=STD_LINE)  # references standard
+        network = Network.import_network(FRAMEWORK_NAME, n)
+
+        stored = {c.name for c in network.of_type("LineType")}
+        assert stored == {"my_hvdc_type", STD_LINE}  # pristine unref standards dropped
+
+    def test_referenced_standard_line_type_carries_values(self) -> None:
+        n = pypsa.Network(name="types")
+        n.add("Bus", "b0")
+        n.add("Bus", "b1")
+        n.add("Line", "l1", bus0="b0", bus1="b1", type=STD_LINE)
+        network = Network.import_network(FRAMEWORK_NAME, n)
+
+        stored = {c.name: c for c in network.of_type("LineType")}
+        assert stored[STD_LINE].metadata["r_per_length"] == 0.642
+
+    def test_edited_standard_line_type_stored_when_unreferenced(self) -> None:
+        n = pypsa.Network(name="types")
+        n.line_types.loc[STD_LINE, "r_per_length"] = 999.0  # in-place edit
+        network = Network.import_network(FRAMEWORK_NAME, n)
+
+        stored = {c.name for c in network.of_type("LineType")}
+        assert stored == {STD_LINE}
+
+    def test_referenced_standard_transformer_type_stored(self) -> None:
+        n = pypsa.Network(name="types")
+        n.add("Bus", "b0", v_nom=10.0)
+        n.add("Bus", "b1", v_nom=0.4)
+        n.add("Transformer", "t1", bus0="b0", bus1="b1", type=STD_TRAFO)
+        network = Network.import_network(FRAMEWORK_NAME, n)
+
+        stored = {c.name for c in network.of_type("TransformerType")}
+        assert stored == {STD_TRAFO}
