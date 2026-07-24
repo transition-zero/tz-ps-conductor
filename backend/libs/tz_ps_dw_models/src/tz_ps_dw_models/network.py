@@ -159,9 +159,9 @@ class NetworkModel(NamedModel):
 
     def of_type(self, component_type: str) -> list[ComponentModel]:
         """All components of one type, in insertion order."""
-        normalized_type = NamedModel.normalise_name(component_type)
+        normalized_type = NamedModel.normalise_name(component_type, "component type")
         return [
             c
             for c in self._components.values()
-            if NamedModel.normalise_name(c.component_type) == normalized_type
+            if NamedModel.normalise_name(c.component_type, "component type") == normalized_type
         ]
