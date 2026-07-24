@@ -7,7 +7,7 @@ import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_valid
 from tz_ps_models import ComponentKey, FailureReason, NetworkModel
 from tz_ps_ports import SolveFailure
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_solver_pypsa.solver import PyPSASolver
+from tz_ps_solver_pypsa.solver import PyPSASolver, _failure_reason
 from tz_ps_solver_pypsa.statics import export_pypsa_network, extract_solution
 
 
@@ -84,3 +84,7 @@ def test_solve_maps_an_infeasible_model_to_a_solve_failure() -> None:
         PyPSASolver().solve(_single_bus_network(generator_capacity=100), {})
 
     assert raised.value.reason is FailureReason.INFEASIBLE
+
+
+def test_ambiguous_infeasibility_maps_to_infeasible() -> None:
+    assert _failure_reason("infeasible_or_unbounded") is FailureReason.INFEASIBLE

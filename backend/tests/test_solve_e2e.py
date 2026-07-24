@@ -44,7 +44,8 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = 30.0) -> None:
 def test_zero_di_solve_optimizes_and_returns_a_solved_network(dispatch_network: Network) -> None:
     job_id = dispatch_network.solve()
 
-    _wait_until(lambda: runner.status(job_id) is JobStatus.SUCCEEDED)  # runs on a real thread
+    _wait_until(lambda: runner.outcome(job_id) is not None)  # runs on a real thread
+    assert runner.status(job_id) is JobStatus.SUCCEEDED, runner.outcome(job_id)
     result = runner.result(job_id)
 
     assert isinstance(result, NetworkModel)

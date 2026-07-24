@@ -22,7 +22,10 @@ def _pypsa_is_importable() -> bool:
 
 
 def _failure_reason(condition: str) -> FailureReason:
-    return FailureReason.INFEASIBLE if condition == "infeasible" else FailureReason.SOLVER_ERROR
+    # Covers "infeasible_or_unbounded": HiGHS presolve cannot always split the two.
+    if condition.startswith("infeasible"):
+        return FailureReason.INFEASIBLE
+    return FailureReason.SOLVER_ERROR
 
 
 class PyPSASolver(Solver):
