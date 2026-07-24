@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from tz_ps_dw_models import ComponentModel, NetworkModel
+from tz_ps_dw_models.component import ComponentType
 from tz_ps_dw_models.framework import ComponentModelFramework, Framework
 
 
@@ -15,13 +16,19 @@ class MockFramework(Framework):
         self,
         name: str,
         make_component_fn: Callable[[dict[str, Any]], ComponentModel] | None = None,
+        component_types: tuple[ComponentType, ...] = (),
     ) -> None:
         self._name = name
         self._make_component_fn = make_component_fn
+        self._component_types = component_types
 
     @property
     def name(self) -> str:
         return self._name
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return self._component_types
 
     def make_component(self, data: dict[str, Any]) -> ComponentModel:
         if self._make_component_fn is not None:
@@ -204,3 +211,45 @@ def test_component_model_framework_name() -> None:
 def test_component_model_framework_import_network_raises() -> None:
     with pytest.raises(NotImplementedError, match="not implemented for ComponentModelFramework"):
         ComponentModelFramework().import_network(object())
+
+
+# ---------------------------------------------------------------------------
+# Framework.parameters_by_type
+# ---------------------------------------------------------------------------
+
+
+def _component_type(name: str, framework_name: str) -> ComponentType:
+    return ComponentType(name=name, framework_name=framework_name, list_name=f"{name}s")
+
+
+def test_parameters_by_type_with_matching_component_type_returns_empty_list() -> None:
+    fw = Framework.register(MockFramework("pypsa"))
+    component_type = _component_type("Bus", "pypsa")
+    assert fw.parameters_by_type(component_type) == []
+
+
+def test_parameters_by_type_rejects_component_type_from_another_framework() -> None:
+    fw = Framework.register(MockFramework("pypsa"))
+    component_type = _component_type("Bus", "pandapower")
+    with pytest.raises(ValueError, match="Invalid component type for pypsa framework"):
+        fw.parameters_by_type(component_type)
+
+
+def test_parameters_by_type_with_matching_string_resolves_component_type() -> None:
+    bus = _component_type("Bus", "pypsa")
+    fw = Framework.register(MockFramework("pypsa", component_types=(bus,)))
+    assert fw.parameters_by_type("bus") == []
+
+
+def test_parameters_by_type_string_lookup_is_case_insensitive() -> None:
+    bus = _component_type("Bus", "pypsa")
+    fw = Framework.register(MockFramework("pypsa", component_types=(bus,)))
+    assert fw.parameters_by_type("  BUS  ") == []
+
+
+def test_parameters_by_type_unknown_string_raises() -> None:
+    fw = Framework.register(
+        MockFramework("pypsa", component_types=(_component_type("Bus", "pypsa"),))
+    )
+    with pytest.raises(ValueError, match="Invalid component type missing for pypsa framework"):
+        fw.parameters_by_type("missing")

@@ -1,0 +1,117 @@
+"""Tests for ParameterType and ValueType."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+from tz_ps_dw_models.component import ComponentModel
+from tz_ps_dw_models.framework import Framework
+from tz_ps_dw_models.network import NetworkModel
+from tz_ps_dw_models.parameter import ParameterType, ValueType
+
+
+class _MockFramework(Framework):
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel(name=data["name"], component_type="test")
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented")
+
+
+@pytest.fixture(autouse=True)
+def _clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
+
+
+def _parameter_type(**overrides: object) -> ParameterType:
+    fields: dict[str, object] = {
+        "name": "p_nom",
+        "framework_name": "pypsa",
+        "value_type": ValueType.FLOAT,
+        "display_name": "Nominal Power",
+        "output_field": False,
+        **overrides,
+    }
+    return ParameterType(**fields)  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# ValueType
+# ---------------------------------------------------------------------------
+
+
+def test_value_type_members() -> None:
+    assert ValueType.BOOL.value == "bool"
+    assert ValueType.INT.value == "int"
+    assert ValueType.FLOAT.value == "float"
+    assert ValueType.STRING.value == "string"
+
+
+# ---------------------------------------------------------------------------
+# ParameterType — construction
+# ---------------------------------------------------------------------------
+
+
+def test_construction_sets_fields() -> None:
+    p = _parameter_type()
+    assert p.name == "p_nom"
+    assert p.framework_name == "pypsa"
+    assert p.value_type == ValueType.FLOAT
+    assert p.display_name == "Nominal Power"
+    assert p.output_field is False
+
+
+def test_description_defaults_to_empty_string() -> None:
+    p = _parameter_type()
+    assert p.description == ""
+
+
+def test_description_can_be_set() -> None:
+    p = _parameter_type(description="The nominal power of the component")
+    assert p.description == "The nominal power of the component"
+
+
+def test_value_type_accepts_plain_string() -> None:
+    p = _parameter_type(value_type="bool")
+    assert p.value_type == ValueType.BOOL
+
+
+def test_invalid_value_type_rejected() -> None:
+    with pytest.raises(ValidationError):
+        _parameter_type(value_type="not-a-type")
+
+
+def test_empty_name_rejected() -> None:
+    with pytest.raises(ValidationError, match="name must be non-empty"):
+        _parameter_type(name="")
+
+
+def test_extra_fields_rejected() -> None:
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        _parameter_type(unexpected="value")
+
+
+# ---------------------------------------------------------------------------
+# ParameterType — framework
+# ---------------------------------------------------------------------------
+
+
+def test_framework_returns_registered_framework() -> None:
+    fw = Framework.register(_MockFramework("pypsa"))
+    p = _parameter_type(framework_name="pypsa")
+    assert p.framework is fw
+
+
+def test_framework_raises_for_unregistered_framework() -> None:
+    p = _parameter_type(framework_name="unknown")
+    with pytest.raises(KeyError, match="not registered"):
+        _ = p.framework

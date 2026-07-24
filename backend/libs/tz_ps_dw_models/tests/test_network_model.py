@@ -103,6 +103,34 @@ class TestConstruction:
 
 
 # ---------------------------------------------------------------------------
+# framework property
+# ---------------------------------------------------------------------------
+
+
+class TestFrameworkProperty:
+    def test_getter_returns_registered_framework(self, framework: Framework) -> None:
+        n = _network()
+        assert n.framework is framework
+
+    def test_getter_raises_for_unregistered_framework(self) -> None:
+        n = NetworkModel(name="n", framework_name="unknown")
+        with pytest.raises(KeyError, match="not registered"):
+            _ = n.framework
+
+    def test_setter_updates_framework_name(self, framework: Framework) -> None:
+        other = Framework.register(MockFramework("other_fw"))
+        n = _network()
+        n.framework = other
+        assert n.framework_name == "other_fw"
+        assert n.framework is other
+
+    def test_setter_rejects_non_framework(self, framework: Framework) -> None:
+        n = _network()
+        with pytest.raises(TypeError, match="must be Framework"):
+            n.framework = "not-a-framework"  # type: ignore[assignment]
+
+
+# ---------------------------------------------------------------------------
 # set_components
 # ---------------------------------------------------------------------------
 
@@ -252,6 +280,21 @@ class TestLookup:
         n = _network()
         n.add_or_replace(_component("bus_1", "bus"))
         assert n.of_type("generator") == []
+
+    def test_of_type_is_case_insensitive(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1", "Bus"))
+        assert [c.name for c in n.of_type("BUS")] == ["bus_1"]
+        assert [c.name for c in n.of_type("  bus  ")] == ["bus_1"]
+
+    def test_of_type_matches_component_type_not_name(self, framework: Framework) -> None:
+        """Regression test: of_type must filter on component_type, not on the
+        component's own name — a component can happen to be named after a type."""
+        n = _network()
+        n.add_or_replace(_component("generator", "bus"))
+        n.add_or_replace(_component("bus_1", "generator"))
+        assert [c.name for c in n.of_type("bus")] == ["generator"]
+        assert [c.name for c in n.of_type("generator")] == ["bus_1"]
 
 
 # ---------------------------------------------------------------------------

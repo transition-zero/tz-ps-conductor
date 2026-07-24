@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
-from tz_ps_dw_models.component import ComponentKey, ComponentModel, MetadataValue
+from tz_ps_dw_models.component import ComponentKey, ComponentModel, ComponentType, MetadataValue
+from tz_ps_dw_models.framework import Framework
+from tz_ps_dw_models.network import NetworkModel
 
 # ---------------------------------------------------------------------------
 # A minimal subclass with optional fields to exercise to_wire's exclude logic.
@@ -279,3 +283,40 @@ def test_not_equal_across_subclasses() -> None:
     base = ComponentModel(name="bus_1", component_type="Bus")
     sub = _BusLike(name="bus_1", component_type="Bus")
     assert base != sub
+
+
+# ---------------------------------------------------------------------------
+# ComponentType — framework
+# ---------------------------------------------------------------------------
+
+
+class _MockFramework(Framework):
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel(name=data["name"], component_type="test")
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented")
+
+
+@pytest.fixture(autouse=True)
+def _clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
+
+
+def test_component_type_framework_returns_registered_framework() -> None:
+    fw = Framework.register(_MockFramework("pypsa"))
+    component_type = ComponentType(name="Bus", framework_name="pypsa", list_name="Buses")
+    assert component_type.framework is fw
+
+
+def test_component_type_framework_raises_for_unregistered_framework() -> None:
+    component_type = ComponentType(name="Bus", framework_name="unknown", list_name="Buses")
+    with pytest.raises(KeyError, match="not registered"):
+        _ = component_type.framework
