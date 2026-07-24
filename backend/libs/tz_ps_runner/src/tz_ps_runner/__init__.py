@@ -25,14 +25,12 @@ from tz_ps_runner.adapters.outbound.in_memory_job_store import InMemoryJobStore
 from tz_ps_runner.adapters.outbound.in_memory_result_store import InMemoryResultStore
 from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
 from tz_ps_runner.errors import JobNotFinishedError, UnknownSolverError
-from tz_ps_runner.handle import JobHandle
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.runner import Runner, runner
 from tz_ps_runner.worker import LocalSolveWorker
 
 __all__ = [
     "Job",
-    "JobHandle",
     "JobId",
     "JobStatus",
     "RecordResult",
