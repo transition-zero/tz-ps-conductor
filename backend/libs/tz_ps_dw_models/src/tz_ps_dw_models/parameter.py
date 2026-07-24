@@ -42,4 +42,4 @@ class ParameterType(NamedModel):
 
     description: str = Field(default_factory=str, description="Description of the parameter type")
 
-    output_field: bool = Field(description="Is the field the result of solving the model")
+    is_output_field: bool = Field(description="Is the field the result of solving the model")

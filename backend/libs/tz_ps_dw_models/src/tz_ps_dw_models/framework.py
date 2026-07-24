@@ -11,6 +11,16 @@ from tz_ps_dw_models.types import NamedModel
 _frameworks: dict[str, Framework] = {}
 
 
+def _require_component_type(framework: Framework, type_name: str) -> ComponentType:
+    normalised_name = NamedModel.normalise_name(type_name, "component type")
+    matching = next(
+        (ct for ct in framework.component_types if ct.normalised_name == normalised_name), None
+    )
+    if matching is None:
+        raise ValueError(f"Invalid component type {type_name} for {framework.name} framework")
+    return matching
+
+
 @runtime_checkable
 class Framework(Protocol):
     """
@@ -99,21 +109,18 @@ class Framework(Protocol):
         """
         raise NotImplementedError("`import_network` method is not implemented")
 
-    def parameters_by_type(self, component_type: ComponentType | str) -> list[ParameterType]:
-        if isinstance(component_type, str):
-            normalised_name = NamedModel.normalise_name(component_type, "component type")
-            matching = next(
-                (x for x in self.component_types if x.normalised_name == normalised_name), None
-            )
-            if not matching:
-                raise ValueError(
-                    f"Invalid component type {component_type} for {self.name} framework"
-                )
-            return self.parameters_by_type(matching)
-        else:
-            if component_type.framework_name != self.name:
-                raise ValueError(f"Invalid component type for {self.name} framework")
-            return []
+    def parameters_by_type_name(self, type_name: str) -> list[ParameterType]:
+        return self.parameters_by_type(_require_component_type(self, type_name))
+
+    def parameters_by_type(self, component_type: ComponentType) -> list[ParameterType]:
+        if not self._owns_component_type(component_type):
+            raise ValueError(f"Invalid component type for {self.name} framework")
+        return []
+
+    def _owns_component_type(self, component_type: ComponentType) -> bool:
+        return NamedModel.normalise_name(
+            component_type.framework_name, "framework name"
+        ) == NamedModel.normalise_name(self.name, "framework name")
 
 
 class ComponentModelFramework(Framework):

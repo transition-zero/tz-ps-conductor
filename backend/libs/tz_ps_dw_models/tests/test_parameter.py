@@ -67,7 +67,7 @@ def test_construction_sets_fields() -> None:
     assert p.framework_name == "pypsa"
     assert p.value_type == ValueType.FLOAT
     assert p.display_name == "Nominal Power"
-    assert p.output_field is False
+    assert p.is_output_field is False
 
 
 def test_description_defaults_to_empty_string() -> None:

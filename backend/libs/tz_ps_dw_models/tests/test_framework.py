@@ -238,13 +238,13 @@ def test_parameters_by_type_rejects_component_type_from_another_framework() -> N
 def test_parameters_by_type_with_matching_string_resolves_component_type() -> None:
     bus = _component_type("Bus", "pypsa")
     fw = Framework.register(MockFramework("pypsa", component_types=(bus,)))
-    assert fw.parameters_by_type("bus") == []
+    assert fw.parameters_by_type_name("bus") == []
 
 
 def test_parameters_by_type_string_lookup_is_case_insensitive() -> None:
     bus = _component_type("Bus", "pypsa")
     fw = Framework.register(MockFramework("pypsa", component_types=(bus,)))
-    assert fw.parameters_by_type("  BUS  ") == []
+    assert fw.parameters_by_type_name("  BUS  ") == []
 
 
 def test_parameters_by_type_unknown_string_raises() -> None:
@@ -252,4 +252,4 @@ def test_parameters_by_type_unknown_string_raises() -> None:
         MockFramework("pypsa", component_types=(_component_type("Bus", "pypsa"),))
     )
     with pytest.raises(ValueError, match="Invalid component type missing for pypsa framework"):
-        fw.parameters_by_type("missing")
+        fw.parameters_by_type_name("missing")

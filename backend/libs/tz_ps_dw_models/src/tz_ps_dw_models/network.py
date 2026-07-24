@@ -28,10 +28,7 @@ class NetworkModel(NamedModel):
     @field_validator("framework_name")
     @classmethod
     def _validate_framework(cls, framework: str) -> str:
-        framework = framework.strip()
-        if framework == "":
-            raise ValueError("framework name must be non-empty")
-        return framework.lower()
+        return Framework.normalise_name(framework)
 
     @property
     def framework(self) -> Framework:
