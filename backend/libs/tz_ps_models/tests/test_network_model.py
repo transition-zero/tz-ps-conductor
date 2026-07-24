@@ -1,4 +1,4 @@
-"""Tests for the NetworkModel container in tz_ps_dw_models."""
+"""Tests for the NetworkModel container in tz_ps_models."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_dw_models.component import ComponentKey, ComponentModel
-from tz_ps_dw_models.framework import Framework
-from tz_ps_dw_models.network import NetworkModel
+from tz_ps_models.component import ComponentKey, ComponentModel
+from tz_ps_models.framework import Framework
+from tz_ps_models.network import NetworkModel
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -34,7 +34,7 @@ def _factory(data: dict[str, Any]) -> ComponentModel:
 
 @pytest.fixture(autouse=True)
 def clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
 
 
 class MockFramework(Framework):

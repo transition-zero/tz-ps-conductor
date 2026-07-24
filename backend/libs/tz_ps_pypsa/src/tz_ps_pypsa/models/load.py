@@ -9,7 +9,7 @@
 from typing import Literal
 
 from pydantic import ConfigDict, Field
-from tz_ps_dw_models import ComponentModel
+from tz_ps_models import ComponentModel
 
 
 class Load(ComponentModel):

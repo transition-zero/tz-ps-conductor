@@ -10,7 +10,7 @@ from typing import Any
 import pandas as pd
 import pypsa
 import pytest
-from tz_ps_dw_models import ComponentModel
+from tz_ps_models import ComponentModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 

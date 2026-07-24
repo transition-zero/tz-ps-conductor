@@ -5,10 +5,10 @@ from typing import TYPE_CHECKING
 
 from pydantic import Field
 
-from tz_ps_dw_models.types import NamedModel
+from tz_ps_models.types import NamedModel
 
 if TYPE_CHECKING:
-    from tz_ps_dw_models.framework import Framework
+    from tz_ps_models.framework import Framework
 
 
 class ValueType(StrEnum):
@@ -32,7 +32,7 @@ class ParameterType(NamedModel):
     @property
     def framework(self) -> Framework:
         """The Framework that the component is defined in"""
-        from tz_ps_dw_models.framework import Framework
+        from tz_ps_models.framework import Framework
 
         return Framework.get(self.framework_name)
 

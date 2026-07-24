@@ -5,7 +5,7 @@ requires-python = ">=3.11,<3.14"
 dependencies = [
     "pandas>=3.0.3",
     "pydantic>=2.7",
-    "tz-ps-dw-models",
+    "tz-ps-models",
 ]
 
 [build-system]
@@ -16,7 +16,7 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_pypsa"]
 
 [tool.uv.sources]
-tz-ps-dw-models = { workspace = true }
+tz-ps-models = { workspace = true }
 
 [tool.pytest.ini_options]
 # Lets this member run in isolation — `uv run --directory libs/tz_ps_pypsa

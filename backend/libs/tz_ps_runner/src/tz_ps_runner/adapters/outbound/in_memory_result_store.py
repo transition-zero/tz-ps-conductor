@@ -5,9 +5,8 @@ from __future__ import annotations
 import threading
 import uuid
 
-from tz_ps_runner.domain.errors import UnknownResultError
-from tz_ps_runner.domain.types import ResultRef
-from tz_ps_runner.ports.outbound.result_store import ResultStore
+from tz_ps_models import ResultRef
+from tz_ps_ports import ResultStore, UnknownResultError
 
 
 class InMemoryResultStore(ResultStore):

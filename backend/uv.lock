@@ -15,8 +15,8 @@ resolution-markers = [
 [manifest]
 members = [
     "tz-ps-composer-backend",
-    "tz-ps-dw",
-    "tz-ps-dw-models",
+    "tz-ps-datawarehouse",
+    "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-pypsa",
     "tz-ps-runner",
@@ -129,7 +129,7 @@ name = "cffi"
 version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/57/5f/ff100cae70ebe9d8df1c01a00e510e45d9adb5c1fdda84791b199141de97/cffi-2.1.0.tar.gz", hash = "sha256:efc1cdd798b1aaf39b4610bba7aad28c9bea9b910f25c784ccf9ec1fa719d1f9", size = 531036, upload-time = "2026-07-06T21:34:30.382Z" }
 wheels = [
@@ -1508,7 +1508,7 @@ name = "pexpect"
 version = "4.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ptyprocess" },
+    { name = "ptyprocess", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce1f4d06852fc19a2f11d180f23dc32d9588bee2f149d/pexpect-4.9.0.tar.gz", hash = "sha256:ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f", size = 166450, upload-time = "2023-11-25T09:07:26.339Z" }
 wheels = [
@@ -2454,7 +2454,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
-    { name = "tz-ps-dw" },
+    { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
     { name = "tz-ps-runner" },
@@ -2485,7 +2485,7 @@ registry = [
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
-    { name = "tz-ps-dw", editable = "libs/tz_ps_dw" },
+    { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
@@ -2510,24 +2510,24 @@ dev = [
 registry = [{ name = "pypsa", specifier = "==1.2.4" }]
 
 [[package]]
-name = "tz-ps-dw"
+name = "tz-ps-datawarehouse"
 version = "0.1.0"
-source = { editable = "libs/tz_ps_dw" }
+source = { editable = "libs/tz_ps_datawarehouse" }
 dependencies = [
     { name = "pydantic" },
-    { name = "tz-ps-dw-models" },
+    { name = "tz-ps-models" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
-    { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]
 
 [[package]]
-name = "tz-ps-dw-models"
+name = "tz-ps-models"
 version = "0.1.0"
-source = { editable = "libs/tz_ps_dw_models" }
+source = { editable = "libs/tz_ps_models" }
 dependencies = [
     { name = "pydantic" },
 ]
@@ -2540,11 +2540,11 @@ name = "tz-ps-ports"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_ports" }
 dependencies = [
-    { name = "tz-ps-dw-models" },
+    { name = "tz-ps-models" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" }]
+requires-dist = [{ name = "tz-ps-models", editable = "libs/tz_ps_models" }]
 
 [[package]]
 name = "tz-ps-pypsa"
@@ -2553,14 +2553,14 @@ source = { editable = "libs/tz_ps_pypsa" }
 dependencies = [
     { name = "pandas" },
     { name = "pydantic" },
-    { name = "tz-ps-dw-models" },
+    { name = "tz-ps-models" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pandas", specifier = ">=3.0.3" },
     { name = "pydantic", specifier = ">=2.7" },
-    { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]
 
 [[package]]
@@ -2569,14 +2569,14 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_runner" }
 dependencies = [
     { name = "pydantic" },
-    { name = "tz-ps-dw-models" },
+    { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
-    { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]
 
@@ -2585,14 +2585,14 @@ name = "tz-ps-solver-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_solver_pypsa" }
 dependencies = [
-    { name = "tz-ps-dw-models" },
+    { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "tz-ps-dw-models", editable = "libs/tz_ps_dw_models" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
 ]

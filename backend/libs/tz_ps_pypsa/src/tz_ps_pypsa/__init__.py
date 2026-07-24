@@ -1,7 +1,7 @@
 from typing import Any
 
-from tz_ps_dw_models import ComponentModel, ComponentType, NetworkModel
-from tz_ps_dw_models.framework import Framework
+from tz_ps_models import ComponentModel, ComponentType, NetworkModel
+from tz_ps_models.framework import Framework
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import component_types, create_component

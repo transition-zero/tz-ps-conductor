@@ -40,5 +40,16 @@ backend/
   Makefile
   src/
     tz_ps_composer/       # application package
+  libs/                   # workspace libraries (uv workspace members)
   tests/                  # pytest suite (fixtures live in conftest.py)
 ```
+
+## Modules
+
+- `tz_ps_composer` (`src/`) — the application package: the `Network` API for building and editing power system networks against a framework.
+- `tz_ps_models` — the base layer: network, component, framework, and job/outcome models; imports no sibling package.
+- `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`, `JobStore`, `ResultStore`) and the exceptions they raise.
+- `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
+- `tz_ps_datawarehouse` — persistence for networks and results; currently an empty stub.
+- `tz_ps_runner` — the solve seam: submits jobs, dispatches to solvers via the registry, and records outcomes; ships in-memory adapters.
+- `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.

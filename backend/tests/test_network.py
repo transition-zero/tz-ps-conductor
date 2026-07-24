@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
-from tz_ps_dw_models import ComponentModel, Framework
+from tz_ps_models import ComponentModel, Framework
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network

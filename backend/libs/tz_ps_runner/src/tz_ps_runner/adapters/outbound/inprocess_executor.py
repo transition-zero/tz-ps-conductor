@@ -6,10 +6,9 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Mapping
 
-from tz_ps_dw_models import NetworkModel
+from tz_ps_models import JobId, NetworkModel
+from tz_ps_ports import Executor
 
-from tz_ps_runner.domain.types import JobId
-from tz_ps_runner.ports.outbound.executor import Executor
 from tz_ps_runner.worker import LocalSolveWorker
 
 Spawn = Callable[[Callable[[], None]], None]

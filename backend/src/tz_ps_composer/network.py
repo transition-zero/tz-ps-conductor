@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from tz_ps_dw_models import ComponentKey, ComponentModel, Framework, NetworkModel
+from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel
 from tz_ps_runner import JobHandle, runner
 
 

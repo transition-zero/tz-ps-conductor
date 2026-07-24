@@ -48,6 +48,6 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Maintainability:** keep functions small and simple; every source file must stay
   at grade A (`make maintainability`).
 - **Package boundaries:** enforced by import-linter (`[tool.importlinter]` in
-  `pyproject.toml`). `tz_ps_pypsa` and `tz_ps_dw` may not import each other (either
-  direction); `tz_ps_dw_models` is the base layer and may not import either sibling
+  `pyproject.toml`). `tz_ps_pypsa` and `tz_ps_datawarehouse` may not import each other (either
+  direction); `tz_ps_models` is the base layer and may not import either sibling
   (they may import it). Run `make lint-imports`.

@@ -6,9 +6,9 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_dw_models import ComponentModel, NetworkModel
-from tz_ps_dw_models.component import ComponentType
-from tz_ps_dw_models.framework import ComponentModelFramework, Framework
+from tz_ps_models import ComponentModel, NetworkModel
+from tz_ps_models.component import ComponentType
+from tz_ps_models.framework import ComponentModelFramework, Framework
 
 
 class MockFramework(Framework):
@@ -42,7 +42,7 @@ class MockFramework(Framework):
 @pytest.fixture(autouse=True)
 def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     """Isolate each test from module-level registry state."""
-    monkeypatch.setattr("tz_ps_dw_models.framework._frameworks", {})
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
 
 
 # ---------------------------------------------------------------------------

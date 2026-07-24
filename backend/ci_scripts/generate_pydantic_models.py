@@ -151,7 +151,7 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
     uses_extended = any(
         _python_type(a, interpret_default(a.default)) == "ExtendedFloat" for a in inputs
     )
-    types_import = "from tz_ps_dw_models import ComponentModel" + (
+    types_import = "from tz_ps_models import ComponentModel" + (
         ", ExtendedFloat" if uses_extended else ""
     )
     lines = [
@@ -213,7 +213,7 @@ def _init_module(stems: dict[str, str], header: str, descriptions: dict[str, str
         "from typing import Annotated, Any, TypeAlias",
         "",
         "from pydantic import Field, TypeAdapter",
-        "from tz_ps_dw_models import ComponentModel, ComponentType",
+        "from tz_ps_models import ComponentModel, ComponentType",
         "",
         "from tz_ps_pypsa._constants import FRAMEWORK_NAME",
     ]

@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Annotated, Any, TypeAlias
 
 from pydantic import Field, TypeAdapter
-from tz_ps_dw_models import ComponentModel, ComponentType
+from tz_ps_models import ComponentModel, ComponentType
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models.bus import Bus

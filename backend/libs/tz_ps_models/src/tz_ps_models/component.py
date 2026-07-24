@@ -4,10 +4,10 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypeAlias
 
 from pydantic import ConfigDict, Field, model_validator
 
-from tz_ps_dw_models.types import NamedModel
+from tz_ps_models.types import NamedModel
 
 if TYPE_CHECKING:
-    from tz_ps_dw_models.framework import Framework
+    from tz_ps_models.framework import Framework
 
 # bool must come before float: in Python bool is a subclass of int, and Pydantic
 # would otherwise coerce True/False to 1.0/0.0 if float were matched first.
@@ -97,7 +97,7 @@ class ComponentType(NamedModel):
     @property
     def framework(self) -> Framework:
         """The Framework that the component is defined in"""
-        from tz_ps_dw_models.framework import Framework
+        from tz_ps_models.framework import Framework
 
         return Framework.get(self.framework_name)
 

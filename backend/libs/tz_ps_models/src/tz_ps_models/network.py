@@ -13,9 +13,9 @@ from pydantic import (
 )
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
-from tz_ps_dw_models.component import ComponentKey, ComponentModel
-from tz_ps_dw_models.framework import Framework
-from tz_ps_dw_models.types import NamedModel
+from tz_ps_models.component import ComponentKey, ComponentModel
+from tz_ps_models.framework import Framework
+from tz_ps_models.types import NamedModel
 
 
 class NetworkModel(NamedModel):
@@ -31,14 +31,14 @@ class NetworkModel(NamedModel):
     @property
     def framework(self) -> Framework:
         """The Framework that the network is defined for"""
-        from tz_ps_dw_models.framework import Framework
+        from tz_ps_models.framework import Framework
 
         return Framework.get(self.framework_name)
 
     @framework.setter
     def framework(self, framework: Framework) -> None:
         """Sets the Framework that the network is defined for"""
-        from tz_ps_dw_models.framework import Framework
+        from tz_ps_models.framework import Framework
 
         if not isinstance(framework, Framework):
             raise TypeError(f"framework must be Framework, not {type(framework)}")
@@ -63,7 +63,7 @@ class NetworkModel(NamedModel):
     @model_validator(mode="wrap")
     @classmethod
     def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> NetworkModel:
-        from tz_ps_dw_models.framework import get_framework_or_fallback
+        from tz_ps_models.framework import get_framework_or_fallback
 
         if not isinstance(data, dict) or "components" not in data:
             result = handler(data)

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
-from tz_ps_dw_models import Framework, NetworkModel
+from tz_ps_models import Framework, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus
 from tz_ps_pypsa.statics import classify_types

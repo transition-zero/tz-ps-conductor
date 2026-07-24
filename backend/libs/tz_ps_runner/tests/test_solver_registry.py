@@ -6,7 +6,7 @@ import importlib.metadata
 from collections.abc import Callable, Mapping
 
 import pytest
-from tz_ps_dw_models import NetworkModel
+from tz_ps_models import NetworkModel
 from tz_ps_runner import SolverRegistry, UnknownSolverError
 from tz_ps_runner.registry import ENTRY_POINT_GROUP
 
