@@ -120,14 +120,26 @@ class Framework(Protocol):
         return self.parameters_by_type(self.require_component_type(type_name))
 
     @classmethod
-    def owns_component_type(cls, component_type: ComponentType, framework_name: str) -> bool:
-        """Whether component_type.framework_name matches framework_name (tidied-name comparison)."""
+    def component_type_matches_framework(
+        cls, component_type: ComponentType, framework_name: str
+    ) -> bool:
+        """Whether component_type.framework_name matches framework_name (tidied-name comparison).
+
+        A classmethod (rather than an instance method) so this works without
+        a registered Framework instance to call it on — NetworkModel.of_type
+        uses this to check a ComponentType against a network's framework_name
+        string, which may not correspond to any currently-registered framework.
+        """
         return cls.normalise_name(component_type.framework_name) == cls.normalise_name(
             framework_name
         )
 
+    def owns_component_type(self, component_type: ComponentType) -> bool:
+        """Whether component_type belongs to this framework (tidied-name comparison)."""
+        return self.component_type_matches_framework(component_type, self.name)
+
     def parameters_by_type(self, component_type: ComponentType) -> list[ParameterType]:
-        if not self.owns_component_type(component_type, self.name):
+        if not self.owns_component_type(component_type):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return []
 

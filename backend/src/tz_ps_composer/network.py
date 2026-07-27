@@ -209,22 +209,31 @@ class Network:
     def remove_component(self, component: ComponentModel) -> ComponentModel:
         """Detach an attached component (the typed route).
 
-        Raises ValueError if component_type isn't declared by this network's
-        framework, or if the component isn't present.
+        Raises ValueError if the component isn't present, or if it isn't
+        present and its component_type isn't declared by this network's
+        framework.
         """
-        self._verify_component_type(component.component_type)
-        return self.remove(component.component_type, component.name)
+        result = self.remove_component_if_present(component)
+        if result is None:
+            raise ValueError(
+                f"no component {component.name!r} of type {component.component_type!r}"
+            )
+        return result
 
     def remove_component_if_present(self, component: ComponentModel) -> ComponentModel | None:
         """Detach an attached component if present, or return None (the typed route).
 
-        Raises ValueError if component_type isn't declared by this network's
-        framework — this is the one case where the "if_present" route still
-        raises, since an undeclared type is a genuinely invalid argument, not
-        a legitimate "not found."
+        A component already attached (e.g. via the ``components`` setter,
+        which bypasses type validation) is always removable regardless of
+        whether its type is declared — presence is what matters for removal.
+        Only when the component isn't found does an undeclared type raise,
+        to distinguish "invalid type" from a legitimate "not found".
         """
-        self._verify_component_type(component.component_type)
-        return self.remove_if_present(component.component_type, component.name)
+        key = ComponentKey(component_type=component.component_type, name=component.name)
+        if self._model.get(key) is None:
+            self._verify_component_type(component.component_type)
+            return None
+        return self._model.remove_if_present(key)
 
     def solve(self, *, params: Mapping[str, object] | None = None) -> JobHandle:
         """Fire-and-forget.

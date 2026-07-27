@@ -100,6 +100,11 @@ class TestRemove:
         assert n.remove_component(bus) is bus
         assert n.get("Bus", "zone_2") is None
 
+    def test_remove_component_missing_raises(self) -> None:
+        n = _example_1()
+        with pytest.raises(ValueError, match=r"no component 'ghost'"):
+            n.remove_component(Bus(name="ghost"))
+
     def test_remove_leaves_dangling_references_alone(self) -> None:
         """Documented scope: no cross-reference cleanup on remove."""
         n = _example_1()

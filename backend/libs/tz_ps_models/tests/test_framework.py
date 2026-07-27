@@ -256,7 +256,8 @@ def test_parameters_by_type_unknown_string_raises() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Framework.require_component_type / Framework.owns_component_type
+# Framework.require_component_type / Framework.component_type_matches_framework
+# / Framework.owns_component_type
 # ---------------------------------------------------------------------------
 
 
@@ -278,16 +279,28 @@ def test_require_component_type_is_case_insensitive() -> None:
     assert fw.require_component_type("  BUS  ") == bus
 
 
-def test_owns_component_type_matches() -> None:
+def test_component_type_matches_framework_matches() -> None:
     bus = _component_type("Bus", "pypsa")
-    assert Framework.owns_component_type(bus, "pypsa") is True
+    assert Framework.component_type_matches_framework(bus, "pypsa") is True
 
 
-def test_owns_component_type_mismatch() -> None:
+def test_component_type_matches_framework_mismatch() -> None:
     bus = _component_type("Bus", "pandapower")
-    assert Framework.owns_component_type(bus, "pypsa") is False
+    assert Framework.component_type_matches_framework(bus, "pypsa") is False
 
 
-def test_owns_component_type_framework_name_is_tidied() -> None:
+def test_component_type_matches_framework_name_is_tidied() -> None:
     bus = _component_type("Bus", "  PyPSA  ")
-    assert Framework.owns_component_type(bus, "pypsa") is True
+    assert Framework.component_type_matches_framework(bus, "pypsa") is True
+
+
+def test_owns_component_type_instance_method_matches() -> None:
+    bus = _component_type("Bus", "pypsa")
+    fw = MockFramework("pypsa")
+    assert fw.owns_component_type(bus) is True
+
+
+def test_owns_component_type_instance_method_mismatch() -> None:
+    bus = _component_type("Bus", "pandapower")
+    fw = MockFramework("pypsa")
+    assert fw.owns_component_type(bus) is False

@@ -160,7 +160,7 @@ class NetworkModel(NamedModel):
         it isn't a valid type for this network's framework.
         """
         if isinstance(component_type, ComponentType):
-            if not Framework.owns_component_type(component_type, self.framework_name):
+            if not Framework.component_type_matches_framework(component_type, self.framework_name):
                 return []
             type_name = component_type.name
         elif isinstance(component_type, str):
