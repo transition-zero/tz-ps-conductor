@@ -61,6 +61,7 @@ def parameters_for_component_type(component_type: ComponentType) -> list[Paramet
         raise ValueError(f"Invalid component type for {FRAMEWORK_NAME} framework")
     model_cls = _model_class_for(component_type)
     return [
+        ParameterType(
             name=field_name,
             framework_name=FRAMEWORK_NAME,
             value_type=_value_type_for(field.annotation),
