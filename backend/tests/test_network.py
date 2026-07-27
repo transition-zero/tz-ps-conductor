@@ -339,3 +339,14 @@ class TestRemoveIfPresent:
         widget = ComponentModel(component_type="Widget", name="w1")
         with pytest.raises(ValueError, match="Invalid component type Widget"):
             n.remove_component_if_present(widget)
+
+    def test_component_attached_via_setter_is_still_removable(self) -> None:
+        """
+        Should widget never be added in the first place if removing it causes
+        "ValueError: Invalid component type Widget for PyPSA framework"?
+        """
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        n.components = [*n.components, widget]  # setter bypasses type validation
+        assert n.get("Widget", "w1") is widget
+        assert n.remove_component_if_present(widget) is widget
