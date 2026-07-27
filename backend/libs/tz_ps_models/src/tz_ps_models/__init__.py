@@ -10,7 +10,13 @@ from tz_ps_models.job import (
     ResultRef,
 )
 from tz_ps_models.network import NetworkModel
-from tz_ps_models.parameter import ParameterType, ValueType
+from tz_ps_models.parameter import (
+    Parameter,
+    ParameterKey,
+    ParameterType,
+    ValueKind,
+    ValueType,
+)
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
 __all__ = [
@@ -21,7 +27,10 @@ __all__ = [
     "ComponentModel",
     "ComponentKey",
     "ComponentType",
+    "Parameter",
+    "ParameterKey",
     "ParameterType",
+    "ValueKind",
     "ValueType",
     "JobId",
     "FailureReason",

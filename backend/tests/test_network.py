@@ -371,3 +371,42 @@ class TestTimesteps:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.timesteps = [1, 2, 3]
         assert n.timesteps == ("1", "2", "3")
+
+
+class TestSeries:
+    """The public facade for per-timestep series (issue #68)."""
+
+    @staticmethod
+    def _with_timesteps() -> Network:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ["s0", "s1", "s2"]
+        network.add("Bus", "zone_1")
+        network.add("Generator", "solar", bus="zone_1")
+        return network
+
+    def test_set_get_series_for_remove_round_trip(self) -> None:
+        network = self._with_timesteps()
+        network.set_series("solar", "Generator", "p_max_pu", [0.1, 0.5, 0.9])
+        assert network.get_series("solar", "Generator", "p_max_pu") == (0.1, 0.5, 0.9)
+        assert "p_max_pu" in network.series_for("solar", "Generator")
+        assert network.remove_series("solar", "Generator", "p_max_pu") == (0.1, 0.5, 0.9)
+        assert network.get_series("solar", "Generator", "p_max_pu") is None
+
+    def test_get_series_absent_is_none(self) -> None:
+        assert self._with_timesteps().get_series("solar", "Generator", "p_max_pu") is None
+
+    def test_series_for_deduplicates_attributes_across_selectors(self) -> None:
+        network = self._with_timesteps()
+        network.set_series("solar", "Generator", "p_max_pu", [0.1, 0.5, 0.9], {"fuel": "gas"})
+        network.set_series("solar", "Generator", "p_max_pu", [0.2, 0.6, 1.0], {"fuel": "coal"})
+        assert network.series_for("solar", "Generator") == ["p_max_pu"]
+
+    def test_set_series_coerces_non_finite_to_sentinels(self) -> None:
+        network = self._with_timesteps()
+        network.set_series("solar", "Generator", "p_max_pu", [float("nan"), 0.5, float("inf")])
+        assert network.get_series("solar", "Generator", "p_max_pu") == ("NaN", 0.5, "Infinity")
+
+    def test_set_series_rejects_a_non_capable_attribute(self) -> None:
+        network = self._with_timesteps()
+        with pytest.raises(ValueError, match="series-capable"):
+            network.set_series("zone_1", "Bus", "v_nom", [1.0, 1.0, 1.0])
