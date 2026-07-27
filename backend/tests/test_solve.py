@@ -54,30 +54,30 @@ def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception() -> N
     # it inline so the job is terminal by the time solve() returns.
     runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
 
-    job_id = Network(name="n", framework="osemosys").solve()
+    job = Network(name="n", framework="osemosys").solve()
 
-    assert runner.status(job_id) is JobStatus.FAILED
-    outcome = runner.outcome(job_id)
+    assert job.status() is JobStatus.FAILED
+    outcome = job.outcome()
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
 
-def test_successful_solve_reads_back_results_by_id() -> None:
+def test_successful_solve_reads_back_results_through_the_job() -> None:
     _wire_inline_solver()
 
-    job_id = _network().solve()
+    job = _network().solve()
 
-    assert runner.status(job_id) is JobStatus.SUCCEEDED
-    assert runner.result(job_id) == {"objective": 1.23, "network": "n"}
+    assert job.status() is JobStatus.SUCCEEDED
+    assert job.result() == {"objective": 1.23, "network": "n"}
 
 
 def test_job_failure_is_a_failed_job_not_an_exception() -> None:
     _wire_inline_solver("infeasible")
 
-    job_id = _network().solve()
+    job = _network().solve()
 
-    assert runner.status(job_id) is JobStatus.FAILED
-    outcome = runner.outcome(job_id)
+    assert job.status() is JobStatus.FAILED
+    outcome = job.outcome()
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.INFEASIBLE
 
@@ -87,10 +87,10 @@ def test_dispatch_failure_records_a_failed_job() -> None:
     # and returns rather than propagating.
     runner.executor = _RaisingExecutor()
 
-    job_id = _network().solve()
+    job = _network().solve()
 
-    assert runner.status(job_id) is JobStatus.FAILED
-    outcome = runner.outcome(job_id)
+    assert job.status() is JobStatus.FAILED
+    outcome = job.outcome()
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.DISPATCH_ERROR
 

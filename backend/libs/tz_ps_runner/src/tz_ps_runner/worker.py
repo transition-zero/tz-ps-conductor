@@ -1,19 +1,21 @@
 """LocalSolveWorker — the in-process solve use-case: resolve a framework's solver,
-compute, and record the outcome.
+compute, and report the outcome.
 
-It runs ONLY in this process, driven by ``InProcessExecutor``. The remote path is a
-different ``Executor`` that publishes a 'solve' event and receives a reply event via
-the inbound seam (``Runner.mark_running`` / ``Runner.update_job_status``); it never
-invokes this worker.
+It runs ONLY in this process, driven by ``InProcessExecutor``, and reports through
+the same inbound seam as the remote path (``mark_running`` / ``update_job_status``),
+so job completion has exactly one definition. The remote path is a different
+``Executor`` that publishes a 'solve' event and receives a reply event via that
+seam; it never invokes this worker.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from typing import Protocol
 
-from tz_ps_models import FailureReason, JobId, NetworkModel, Outcome
-from tz_ps_ports import JobStore, ResultStore, SolveFailure, Solver
+from tz_ps_models import FailureReason, JobId, JobStatus, NetworkModel, Outcome, RecordResult
+from tz_ps_ports import ResultStore, SolveFailure, Solver
 
 from tz_ps_runner.errors import UnknownSolverError
 from tz_ps_runner.registry import SolverRegistry
@@ -21,14 +23,24 @@ from tz_ps_runner.registry import SolverRegistry
 logger = logging.getLogger(__name__)
 
 
+class JobLifecycle(Protocol):
+    """The inbound seam the worker reports to: 'started' and 'finished'."""
+
+    def mark_running(self, job_id: JobId) -> JobStatus: ...
+
+    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult: ...
+
+
 class LocalSolveWorker:
-    def __init__(self, solvers: SolverRegistry, results: ResultStore, jobs: JobStore) -> None:
+    def __init__(
+        self, solvers: SolverRegistry, results: ResultStore, lifecycle: JobLifecycle
+    ) -> None:
         self._solvers = solvers
         self._results = results
-        self._jobs = jobs
+        self._lifecycle = lifecycle
 
     def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-        """Compute the solve and record its outcome. Never raises: it runs on a worker
+        """Compute the solve and report its outcome. Never raises: it runs on a worker
         thread where an escape would be invisible and strand the job in RUNNING."""
         try:
             outcome = self._compute(job_id, model, params)
@@ -39,7 +51,7 @@ class LocalSolveWorker:
             )
 
         try:
-            self._jobs.record_outcome(job_id, outcome)
+            self._lifecycle.update_job_status(job_id, outcome)
         except Exception:
             logger.exception("could not record the outcome for job %r", job_id)
 
@@ -47,7 +59,7 @@ class LocalSolveWorker:
         """Run the solve and translate its result — success or failure — into an Outcome."""
         try:
             solver = self._get_solver(model.framework_name)
-            self._jobs.mark_running(job_id)
+            self._lifecycle.mark_running(job_id)
             results = solver.solve(model, params)
             return Outcome.success(self._results.put(results))
         except SolveFailure as failure:

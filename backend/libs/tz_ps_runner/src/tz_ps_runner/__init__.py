@@ -27,6 +27,7 @@ from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
 from tz_ps_runner.errors import JobNotFinishedError, UnknownSolverError
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.runner import Runner, runner
+from tz_ps_runner.solve_job import SolveJob
 from tz_ps_runner.worker import LocalSolveWorker
 
 __all__ = [
@@ -52,5 +53,6 @@ __all__ = [
     "LocalSolveWorker",
     "Runner",
     "runner",
+    "SolveJob",
     "SolverRegistry",
 ]

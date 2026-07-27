@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Mapping
+from concurrent.futures import Future
 
 from tz_ps_models import (
     FailureReason,
@@ -38,8 +40,11 @@ class Runner:
         self.jobs: JobStore = job_store or InMemoryJobStore()
         self.results: ResultStore = result_store or InMemoryResultStore()
         self.solvers: SolverRegistry = solvers or SolverRegistry()
+        self._waiters: dict[JobId, Future[Outcome]] = {}
+        self._waiters_lock = threading.Lock()
         # The in-process solve use-case; public so inline-executor wiring can reuse it.
-        self.worker = LocalSolveWorker(self.solvers, self.results, self.jobs)
+        # It reports back through this runner's inbound seam, like the remote path.
+        self.worker = LocalSolveWorker(self.solvers, self.results, self)
         self.executor: Executor = executor or InProcessExecutor(self.worker)
 
     def solve(self, model: NetworkModel, params: Mapping[str, object]) -> JobId:
@@ -82,6 +87,24 @@ class Runner:
             raise UnknownJobError(job_id)
         return job
 
+    def terminal_future(self, job_id: JobId) -> Future[Outcome]:
+        """A thread-safe future resolved with the job's terminal outcome by the
+        completion seam (``update_job_status``); pre-resolved if it already finished."""
+        with self._waiters_lock:
+            outcome = self.outcome(job_id)
+            if outcome is None:
+                return self._waiters.setdefault(job_id, Future())
+        resolved: Future[Outcome] = Future()
+        resolved.set_result(outcome)
+        return resolved
+
+    def _notify_waiter(self, job_id: JobId) -> None:
+        with self._waiters_lock:
+            waiter = self._waiters.pop(job_id, None)
+        outcome = self.outcome(job_id)
+        if waiter is not None and outcome is not None:
+            waiter.set_result(outcome)
+
     def mark_running(self, job_id: JobId) -> JobStatus:
         """The inbound seam's 'started' entry point; returns the status after the attempt.
 
@@ -92,15 +115,19 @@ class Runner:
     def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult:
         """The inbound seam's completion entry point; reports the disposition
         (see JobStore.record_outcome). Idempotent on redelivery."""
-        return self.jobs.record_outcome(job_id, outcome)
+        record_result = self.jobs.record_outcome(job_id, outcome)
+        self._notify_waiter(job_id)
+        return record_result
 
     def reset(self) -> None:
         """Restore fresh stores, registry, worker, and the default executor. For tests."""
         self.jobs = InMemoryJobStore()
         self.results = InMemoryResultStore()
         self.solvers = SolverRegistry()
+        with self._waiters_lock:
+            self._waiters = {}
         # Rebuild the worker: it captured the previous stores by reference.
-        self.worker = LocalSolveWorker(self.solvers, self.results, self.jobs)
+        self.worker = LocalSolveWorker(self.solvers, self.results, self)
         self.executor = InProcessExecutor(self.worker)
 
 

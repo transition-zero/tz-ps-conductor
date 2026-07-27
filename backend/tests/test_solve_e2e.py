@@ -1,16 +1,20 @@
-"""The zero-DI solve path end to end: discovery resolves the real solver, read back by id."""
+"""The zero-DI solve path end to end: discovery resolves the real solver, and the
+returned SolveJob is read back un-awaited (polling) or awaited (event-driven)."""
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import ComponentKey, NetworkModel
-from tz_ps_runner import JobStatus, runner
+from tz_ps_runner import JobStatus, SolveJob
 
 from tz_ps_composer.network import Network
+
+_SOLVE_TIMEOUT_SECONDS = 30.0
 
 
 @pytest.fixture
@@ -32,7 +36,7 @@ def dispatch_network() -> Network:
     return network
 
 
-def _wait_until(predicate: Callable[[], bool], timeout: float = 30.0) -> None:
+def _wait_until(predicate: Callable[[], bool], timeout: float = _SOLVE_TIMEOUT_SECONDS) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -41,14 +45,27 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = 30.0) -> None:
     raise AssertionError("condition not met within timeout")
 
 
-def test_zero_di_solve_optimizes_and_returns_a_solved_network(dispatch_network: Network) -> None:
-    job_id = dispatch_network.solve()
-
-    _wait_until(lambda: runner.outcome(job_id) is not None)  # runs on a real thread
-    assert runner.status(job_id) is JobStatus.SUCCEEDED, runner.outcome(job_id)
-    result = runner.result(job_id)
-
+def _assert_gen_1_dispatches_500(result: object) -> None:
     assert isinstance(result, NetworkModel)
     generator = result.get(ComponentKey(name="gen_1", component_type="Generator"))
     assert generator is not None
     assert generator.metadata["p"] == pytest.approx(500.0)
+
+
+def test_unawaited_solve_is_a_passive_job_polled_to_completion(dispatch_network: Network) -> None:
+    job = dispatch_network.solve()  # no await: nothing pushes into the job
+
+    _wait_until(lambda: job.outcome() is not None)  # runs on a real thread
+    assert job.status() is JobStatus.SUCCEEDED, job.outcome()
+
+    _assert_gen_1_dispatches_500(job.result())
+
+
+def test_awaited_solve_suspends_until_the_outcome_is_recorded(dispatch_network: Network) -> None:
+    async def solve_and_await() -> SolveJob:
+        return await dispatch_network.solve()
+
+    job = asyncio.run(asyncio.wait_for(solve_and_await(), timeout=_SOLVE_TIMEOUT_SECONDS))
+
+    assert job.status() is JobStatus.SUCCEEDED, job.outcome()
+    _assert_gen_1_dispatches_500(job.result())

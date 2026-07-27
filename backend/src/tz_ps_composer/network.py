@@ -19,7 +19,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework, NetworkModel
-from tz_ps_runner import JobId, runner
+from tz_ps_runner import SolveJob, runner
 
 
 class Network:
@@ -254,18 +254,23 @@ class Network:
         """
         self._model.timesteps = timesteps  # type: ignore[assignment]
 
-    def solve(self, *, params: Mapping[str, object] | None = None) -> JobId:
-        """Fire-and-forget.
+    def solve(self, *, params: Mapping[str, object] | None = None) -> SolveJob:
+        """Fire-and-forget, optionally awaited.
 
-        An abstraction around async solving. Triggers a solve and returns a job
-        id. Does not wait for the solve to complete. Is not blocking.
+        An abstraction around async solving. Triggers a solve and returns a
+        SolveJob straight away. Does not wait for the solve to complete. Is not
+        blocking. Awaiting the returned job suspends until the completion
+        callback has recorded a terminal outcome; un-awaited, the job is a
+        passive view whose reads go back through the runner.
 
         Never raises: everything that stops a solve — no solver for the
         framework, an unprovisioned runtime, an infeasible model — arrives as a
-        failed outcome, read back by id via ``runner.status``/``result``.
+        failed outcome on the job, so callers have one channel to check. That
+        holds when awaited too: awaiting a failing solve completes normally and
+        the failure stays on ``outcome()``/``result()``.
 
         V1: this hands the job to the in-process executor and returns with a
-        JobId straight away.
+        SolveJob straight away.
 
         After the solve finishes it will call an ``update_job_status`` handler.
 
@@ -273,4 +278,4 @@ class Network:
         but the trigger will be an external completion (e.g., tz-mod
         publishing an event).
         """
-        return runner.solve(self._model, params or {})
+        return SolveJob(job_id=runner.solve(self._model, params or {}), runner=runner)
