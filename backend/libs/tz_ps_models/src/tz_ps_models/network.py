@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Set
-from typing import Any
+from typing import NamedTuple
 
 from pydantic import (
     Field,
@@ -19,6 +19,17 @@ from tz_ps_models.framework import Framework
 from tz_ps_models.types import NamedModel
 
 
+class NetworkKey(NamedTuple):
+    """The identity key for a network record in the warehouse: (project, name).
+
+    A NamedTuple so it is hashable, immutable, and unpackable, mirroring
+    ``ComponentKey``.
+    """
+
+    project: str
+    name: str
+
+
 class NetworkModel(NamedModel):
     """A named collection of components, unique per (component_type, name)."""
 
@@ -28,6 +39,20 @@ class NetworkModel(NamedModel):
     @classmethod
     def _validate_framework(cls, framework: str) -> str:
         return Framework.normalise_name(framework)
+
+    project: str = Field(default="", description="Name of the project this network belongs to.")
+
+    @field_validator("project")
+    @classmethod
+    def _validate_project(cls, project: str) -> str:
+        if project.strip() != project:
+            raise ValueError(f"project {project!r} has leading/trailing whitespace")
+        return project
+
+    @property
+    def network_key(self) -> NetworkKey:
+        """The identity the warehouse enforces uniqueness on."""
+        return NetworkKey(project=self.project, name=self.name)
 
     @property
     def framework(self) -> Framework:
@@ -153,6 +178,8 @@ class NetworkModel(NamedModel):
     def __eq__(self, other: object) -> bool:
         if isinstance(other, NetworkModel):
             if self.name != other.name:
+                return False
+            if self.project != other.project:
                 return False
             if self.framework_name != other.framework_name:
                 return False

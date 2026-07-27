@@ -9,7 +9,7 @@ from tz_ps_models.job import (
     RecordResult,
     ResultRef,
 )
-from tz_ps_models.network import NetworkModel
+from tz_ps_models.network import NetworkKey, NetworkModel
 from tz_ps_models.parameter import ParameterType, ValueType
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
@@ -18,6 +18,7 @@ __all__ = [
     "NamedModel",
     "Framework",
     "NetworkModel",
+    "NetworkKey",
     "ComponentModel",
     "ComponentKey",
     "ComponentType",

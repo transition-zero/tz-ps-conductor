@@ -1,0 +1,57 @@
+"""Tests for the NetworkWarehouse error classes."""
+
+from __future__ import annotations
+
+from tz_ps_datawarehouse import (
+    NetworkAlreadyExistsError,
+    UnknownNetworkError,
+    UnknownVersionError,
+    VersionId,
+)
+from tz_ps_models import NetworkKey
+
+_KEY = NetworkKey(project="acme", name="baseline")
+
+
+class TestUnknownNetworkError:
+    def test_message_names_the_key(self) -> None:
+        err = UnknownNetworkError(_KEY)
+        assert "acme" in str(err)
+        assert "baseline" in str(err)
+
+    def test_stashes_key(self) -> None:
+        err = UnknownNetworkError(_KEY)
+        assert err.key == _KEY
+
+    def test_is_a_key_error(self) -> None:
+        assert isinstance(UnknownNetworkError(_KEY), KeyError)
+
+
+class TestNetworkAlreadyExistsError:
+    def test_message_names_the_key(self) -> None:
+        err = NetworkAlreadyExistsError(_KEY)
+        assert "acme" in str(err)
+        assert "baseline" in str(err)
+
+    def test_stashes_key(self) -> None:
+        err = NetworkAlreadyExistsError(_KEY)
+        assert err.key == _KEY
+
+    def test_is_a_key_error(self) -> None:
+        assert isinstance(NetworkAlreadyExistsError(_KEY), KeyError)
+
+
+class TestUnknownVersionError:
+    def test_message_names_the_key_and_version(self) -> None:
+        err = UnknownVersionError(_KEY, VersionId("v9"))
+        assert "acme" in str(err)
+        assert "baseline" in str(err)
+        assert "v9" in str(err)
+
+    def test_stashes_key_and_version(self) -> None:
+        err = UnknownVersionError(_KEY, VersionId("v9"))
+        assert err.key == _KEY
+        assert err.version_id == VersionId("v9")
+
+    def test_is_a_key_error(self) -> None:
+        assert isinstance(UnknownVersionError(_KEY, VersionId("v9")), KeyError)
