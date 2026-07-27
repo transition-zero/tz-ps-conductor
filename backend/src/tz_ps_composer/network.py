@@ -19,7 +19,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework, NetworkModel
-from tz_ps_runner import JobHandle, runner
+from tz_ps_runner import SolveJob, runner
 
 
 class Network:
@@ -254,23 +254,10 @@ class Network:
         """
         self._model.timesteps = timesteps  # type: ignore[assignment]
 
-    def solve(self, *, params: Mapping[str, object] | None = None) -> JobHandle:
-        """Fire-and-forget.
-
-        An abstraction around async solving. Triggers a solve and returns
-        a job handle. Does not wait for the solve to complete. Is not blocking.
-
-        Never raises: everything that stops a solve — no solver for the
-        framework, an unprovisioned runtime, an infeasible model — arrives as a
-        failed outcome on the handle, so callers have one channel to check.
-
-        V1: this hands the job to the in-process executor and returns with a
-        JobHandle straight away.
-
-        After the solve finishes it will call an ``update_job_status`` handler.
-
-        For later non-local versions the same handler will be called
-        but the trigger will be an external completion (e.g., tz-mod
-        publishing an event).
-        """
-        return runner.solve(self._model, params or {})
+    def solve(self, *, params: Mapping[str, object] | None = None) -> SolveJob:
+        """Trigger a solve and return a SolveJob without waiting; awaiting the job
+        suspends until the completion callback records a terminal outcome. Never
+        raises: every failure (no solver, unprovisioned runtime, infeasible model)
+        arrives as a failed outcome on the job — awaited or not."""
+        job_id = runner.solve(self._model, params or {})
+        return SolveJob(job_id, runner)

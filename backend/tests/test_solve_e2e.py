@@ -1,29 +1,42 @@
-"""The zero-DI solve path end to end: discovery resolves the real solver, read back by id."""
+"""The zero-DI solve path end to end: discovery resolves the real solver, and the
+returned SolveJob is read back un-awaited (polling) or awaited (event-driven)."""
 
 from __future__ import annotations
 
-import importlib.util
+import asyncio
 import time
 from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_runner import FailureReason, JobStatus
+from tz_ps_models import ComponentKey, NetworkModel
+from tz_ps_runner import JobStatus, SolveJob
 
 from tz_ps_composer.network import Network
 
-
-def _example_network() -> Network:
-    n = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="example-1")
-    n.add("buses", "zone_1")
-    n.add("buses", "zone_2")
-    n.add("loads", "load_1", bus="zone_1", p_set=500)
-    n.add("generators", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
-    n.add("lines", "line_1", bus0="zone_1", bus1="zone_2", x=0.01, s_nom=400)
-    return n
+_SOLVE_TIMEOUT_SECONDS = 30.0
 
 
-def _wait_until(predicate: Callable[[], bool], timeout: float = 2.0) -> None:
+@pytest.fixture
+def dispatch_network() -> Network:
+    """A single-snapshot economic-dispatch network, inputs only (no solved outputs yet):
+
+    - buses ``zone_1`` and ``zone_2``, joined by line ``line_1``
+    - a 500 MW load ``load_1`` at ``zone_1``
+    - a 2000 MW generator ``gen_1`` at ``zone_1`` (marginal cost 10)
+
+    Solving it dispatches ``gen_1`` to 500 MW to meet the load.
+    """
+    network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="example-1")
+    network.add("Bus", "zone_1")
+    network.add("Bus", "zone_2")
+    network.add("Load", "load_1", bus="zone_1", p_set=500)
+    network.add("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
+    network.add("Line", "line_1", bus0="zone_1", bus1="zone_2", x=0.01, s_nom=400)
+    return network
+
+
+def _wait_until(predicate: Callable[[], bool], timeout: float = _SOLVE_TIMEOUT_SECONDS) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -32,19 +45,27 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = 2.0) -> None:
     raise AssertionError("condition not met within timeout")
 
 
-@pytest.mark.skipif(
-    importlib.util.find_spec("pypsa") is not None,
-    reason="pypsa runtime present: convert+optimize path is the tracked gap, not this seam",
-)
-def test_zero_di_solve_flows_through_to_a_terminal_outcome() -> None:
-    # No injection: the default in-process executor + discovered PyPSA solver.
-    handle = _example_network().solve()
+def _assert_gen_1_dispatches_500(result: object) -> None:
+    assert isinstance(result, NetworkModel)
+    generator = result.get(ComponentKey(name="gen_1", component_type="Generator"))
+    assert generator is not None
+    assert generator.metadata["p"] == pytest.approx(500.0)
 
-    _wait_until(lambda: handle.status() is JobStatus.FAILED)  # runs on a real thread
-    outcome = handle.outcome()
-    assert outcome is not None
-    assert outcome.failure_reason is FailureReason.SOLVER_NOT_PROVISIONED
 
-    # Results are addressed by id: there are none for a failed job.
-    with pytest.raises(ValueError):
-        handle.result()
+def test_unawaited_solve_is_a_passive_job_polled_to_completion(dispatch_network: Network) -> None:
+    job = dispatch_network.solve()  # solve is already dispatched; the job is a passive view we poll
+
+    _wait_until(lambda: job.outcome() is not None)  # runs on a real thread
+    assert job.status() is JobStatus.SUCCEEDED, job.outcome()
+
+    _assert_gen_1_dispatches_500(job.result())
+
+
+def test_awaited_solve_suspends_until_the_outcome_is_recorded(dispatch_network: Network) -> None:
+    async def solve_and_await() -> SolveJob:
+        return await dispatch_network.solve()
+
+    job = asyncio.run(asyncio.wait_for(solve_and_await(), timeout=_SOLVE_TIMEOUT_SECONDS))
+
+    assert job.status() is JobStatus.SUCCEEDED, job.outcome()
+    _assert_gen_1_dispatches_500(job.result())
