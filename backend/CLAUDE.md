@@ -44,10 +44,21 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Tests:** pytest. Put shared fixtures in `tests/conftest.py`, not in test modules.
 - **Dependencies:** add runtime deps to `[project.dependencies]` and dev-only tools
   to the `dev` dependency-group in `pyproject.toml`, then `uv sync`. `uv.lock` is
-  committed — keep it in sync.
+  committed — keep it in sync. **Do not add a new runtime dependency (or change
+  wheel/packaging config) without confirming with the user first** — state which
+  dependency group you intend to use and why before editing `pyproject.toml`.
 - **Maintainability:** keep functions small and simple; every source file must stay
   at grade A (`make maintainability`).
 - **Package boundaries:** enforced by import-linter (`[tool.importlinter]` in
   `pyproject.toml`). `tz_ps_pypsa` and `tz_ps_datawarehouse` may not import each other (either
   direction); `tz_ps_models` is the base layer and may not import either sibling
   (they may import it). Run `make lint-imports`.
+
+## Coding practices
+
+- Before writing tests or new logic against an existing property, method, or
+  external library behavior, read its actual implementation first rather than
+  assuming how it behaves. Show/confirm the behavior you're relying on if it's
+  non-obvious.
+- A task is only done once `make coverage`, `make lint`, and `make lint-imports`
+  all pass clean — run them before reporting completion, not just once at the end.

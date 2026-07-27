@@ -72,3 +72,12 @@ config via `--config`.
 - Keep cross-cutting changes (shared `.gitignore`, root CI, repo docs) at the root;
   keep stack-specific changes inside `backend/` or `frontend/`.
 - Branch off `main`; open PRs against `main`.
+
+## Git workflow
+
+- Once tests/lint pass for a completed piece of work, stage the relevant files,
+  propose a commit message, and show the diff — don't leave finished work
+  uncommitted by default.
+- For any risky or hard-to-reverse git operation (`reset`, `rebase`, force-push,
+  discarding changes), if the desired end state isn't fully specified, ask before
+  acting rather than guessing at scope.
