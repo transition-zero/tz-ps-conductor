@@ -44,9 +44,11 @@ class SolveJob:
 
     async def _wait_until_terminal(self) -> SolveJob:
         completion = asyncio.wrap_future(self.runner.terminal_future(self.job_id))
-        while True:
-            done, _pending = await asyncio.wait({completion}, timeout=self.poll_seconds)
-            # The store is the truth: the re-check covers a completion event that
-            # woke a different process.
-            if done or self.outcome() is not None:
-                return self
+        try:
+            # The store is the truth: guarding on the outcome covers a completion
+            # event that woke a different process.
+            while self.outcome() is None:
+                await asyncio.wait({completion}, timeout=self.poll_seconds)
+        finally:
+            self.runner.discard_waiter(self.job_id)
+        return self

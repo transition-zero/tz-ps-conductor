@@ -73,3 +73,4 @@ def test_await_survives_the_completion_landing_on_another_replica() -> None:
 
     assert job.status() is JobStatus.SUCCEEDED
     assert job.result() == {"solved": "n"}
+    assert not submitting._waiters  # the poll fallback left no waiter behind

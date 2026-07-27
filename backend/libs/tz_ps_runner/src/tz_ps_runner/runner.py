@@ -43,7 +43,8 @@ class Runner:
         self._waiters: dict[JobId, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
         # The in-process solve use-case; public so inline-executor wiring can reuse it.
-        # It reports back through this runner's inbound seam, like the remote path.
+        # We pass it self so it reports outcomes by calling back into mark_running /
+        # update_job_status, the same inbound seam a remote executor's reply hits.
         self.worker = LocalSolveWorker(self.solvers, self.results, self)
         self.executor: Executor = executor or InProcessExecutor(self.worker)
 
@@ -97,6 +98,11 @@ class Runner:
         resolved: Future[Outcome] = Future()
         resolved.set_result(outcome)
         return resolved
+
+    def discard_waiter(self, job_id: JobId) -> None:
+        """Drop a waiter the poll fallback, not the completion event, woke."""
+        with self._waiters_lock:
+            self._waiters.pop(job_id, None)
 
     def _notify_waiter(self, job_id: JobId) -> None:
         with self._waiters_lock:
