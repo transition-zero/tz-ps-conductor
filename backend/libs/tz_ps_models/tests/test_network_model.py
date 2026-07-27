@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -57,7 +58,7 @@ def framework() -> Framework:
     return Framework.register(MockFramework("test_fw"))
 
 
-def _network(**kwargs: object) -> NetworkModel:
+def _network(**kwargs: Any) -> NetworkModel:
     return NetworkModel(name="n", framework_name="test_fw", **kwargs)
 
 
@@ -75,7 +76,7 @@ class TestConstruction:
 
     def test_network_extra_forbidden(self) -> None:
         with pytest.raises(ValidationError):
-            NetworkModel(name="n", snapshots=[1, 2, 3])  # type: ignore[call-arg]
+            NetworkModel(name="n", framework_name="test_fw", surprise="x")  # type: ignore[call-arg]
 
     def test_empty_name_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="non-empty"):
@@ -87,7 +88,7 @@ class TestConstruction:
 
     def test_extra_field_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            NetworkModel(name="n", framework_name="test_fw", snapshots=[1, 2])  # type: ignore[call-arg]
+            NetworkModel(name="n", framework_name="test_fw", undeclared_field=1)  # type: ignore[call-arg]
 
     def test_framework_field_required(self) -> None:
         with pytest.raises(ValidationError):
@@ -369,6 +370,13 @@ class TestEquality:
         b = NetworkModel(name="n", framework_name="fw_b")
         assert a != b
 
+    def test_not_equal_different_timesteps(self, framework: Framework) -> None:
+        """timesteps are part of a network's identity: same name/framework/
+        components but different timesteps must not compare equal."""
+        a = NetworkModel(name="n", framework_name="test_fw", timesteps=("s0", "s1"))
+        b = NetworkModel(name="n", framework_name="test_fw", timesteps=("s0", "s2"))
+        assert a != b
+
 
 # ---------------------------------------------------------------------------
 # model_validator (dict-based construction via framework factory)
@@ -565,3 +573,143 @@ class TestRoundTrip:
         dumped = n.model_dump()
         assert "components" in dumped
         assert len(dumped["components"]) == 1
+
+    def test_dump_and_reload_preserves_timesteps(self, framework: Framework) -> None:
+        n = NetworkModel(
+            name="n",
+            framework_name="test_fw",
+            timesteps=("2024-01-01T00:00:00", "2024-01-01T01:00:00"),
+        )
+        restored = NetworkModel.model_validate(n.model_dump())
+        assert restored == n
+        assert restored.timesteps == ("2024-01-01T00:00:00", "2024-01-01T01:00:00")
+
+
+def _with_timesteps(timesteps: object) -> NetworkModel:
+    """Build a network from a raw timestep sequence via the validation path.
+
+    Timesteps are canonicalised from heterogeneous inputs (datetimes,
+    ints, strings, a pandas Index), so tests feed raw input through
+    ``model_validate`` — the same path the importer/deserializer takes — rather
+    than the statically-typed constructor.
+    """
+    return NetworkModel.model_validate(
+        {"name": "n", "framework_name": "test_fw", "timesteps": timesteps}
+    )
+
+
+class TestTimesteps:
+    """Timestep policy on NetworkModel
+
+    Timesteps are ordered opaque strings: source order preserved, canonicalised by
+    type, uniqueness enforced after conversion. Canonicalisation is duck-typed so
+    tz_ps_models stays free of pandas/pypsa.
+    """
+
+    def test_source_order_preserved(self) -> None:
+        # source order preserved, never sorted.
+        assert _with_timesteps(["c", "a", "b"]).timesteps == ("c", "a", "b")
+
+    def test_empty_default(self) -> None:
+        # a network with no timesteps defaults to the empty tuple.
+        assert NetworkModel(name="n", framework_name="test_fw").timesteps == ()
+
+    def test_datetime_canonicalised_to_isoformat(self) -> None:
+        # a datetime-like timestep -> its isoformat() (duck-typed, no pandas).
+        ts = datetime(2024, 1, 1, 0, 0)
+        assert _with_timesteps([ts]).timesteps == (ts.isoformat(),)
+
+    def test_now_string_kept_verbatim(self) -> None:
+        # PyPSA's default "now" string is kept verbatim.
+        assert _with_timesteps(["now"]).timesteps == ("now",)
+
+    def test_numeric_timestep_via_str(self) -> None:
+        # other scalar timesteps are converted via str().
+        assert _with_timesteps([1, 2, 3]).timesteps == ("1", "2", "3")
+
+    def test_integer_valued_float_normalises_to_int_form(self) -> None:
+        # 1.0 and 1 are the same value: both canonicalise to "1" (not "1.0"), so a
+        # series built from either representation aligns to the same timestep.
+        assert _with_timesteps([1.0, 2.0]).timesteps == ("1", "2")
+
+    def test_int_and_integer_valued_float_collide(self) -> None:
+        # same value via different representations -> same canonical string -> reject.
+        with pytest.raises(ValidationError, match="not unique after canonicalisation"):
+            _with_timesteps([1, 1.0])
+
+    def test_non_integer_float_kept_as_str(self) -> None:
+        assert _with_timesteps([1.5]).timesteps == ("1.5",)
+
+    def test_post_construction_assignment_canonicalises(self) -> None:
+        # validate_assignment reruns the canonicaliser on assignment; pinned here
+        # as the baseline before the store adds a __setattr__ guard on this path.
+        n = NetworkModel(name="n", framework_name="test_fw")
+        n.timesteps = [1, 2, 3]  # type: ignore[assignment]
+        assert n.timesteps == ("1", "2", "3")
+
+    def test_pandas_datetimeindex_input(self) -> None:
+        # the production input: PyPSA hands a pandas DatetimeIndex whose Timestamps
+        # expose isoformat(), so they canonicalise to isoformat strings.
+        pd = pytest.importorskip("pandas")
+        idx = pd.date_range("2024-01-01", periods=3, freq="h")
+        assert _with_timesteps(idx).timesteps == (
+            "2024-01-01T00:00:00",
+            "2024-01-01T01:00:00",
+            "2024-01-01T02:00:00",
+        )
+
+    def test_post_conversion_collision_rejected(self) -> None:
+        # 1 and "1" both canonicalise to "1" -> rejected after conversion.
+        with pytest.raises(ValidationError, match="not unique after canonicalisation"):
+            _with_timesteps([1, "1"])
+
+    def test_multiindex_timesteps_rejected(self) -> None:
+        # tuple (MultiIndex) timesteps are rejected with a clear error.
+        with pytest.raises(ValidationError, match="MultiIndex"):
+            _with_timesteps([("2024", "a"), ("2024", "b")])
+
+    def test_mapping_rejected(self) -> None:
+        # a mapping would silently reduce to its keys -> reject.
+        with pytest.raises(ValidationError, match="not a mapping"):
+            _with_timesteps({"a": 1, "b": 2})
+
+    def test_set_rejected(self) -> None:
+        # a set has no source order to preserve -> reject.
+        with pytest.raises(ValidationError, match="not a set"):
+            _with_timesteps({"a", "b", "c"})
+
+    def test_bytearray_rejected(self) -> None:
+        # a bytearray is a byte blob, not a sequence of timesteps -> reject.
+        with pytest.raises(ValidationError, match="not a string"):
+            _with_timesteps(bytearray(b"ab"))
+
+    def test_none_timestep_rejected(self) -> None:
+        # a None timestep must not become the literal string "None".
+        with pytest.raises(ValidationError, match="must not be None"):
+            _with_timesteps(["a", None])
+
+    def test_timestep_with_unusable_isoformat_rejected(self) -> None:
+        # an isoformat that needs args (e.g. the datetime class) -> clean reject.
+        with pytest.raises(ValidationError, match="isoformat"):
+            _with_timesteps([datetime])
+
+    def test_nested_list_timestep_rejected(self) -> None:
+        # a structured (non-scalar) timestep must not be stringified to its repr.
+        with pytest.raises(ValidationError, match="not a scalar"):
+            _with_timesteps([["a"]])
+
+    def test_nested_dict_timestep_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="not a scalar"):
+            _with_timesteps([{"period": 1}])
+
+    def test_nested_set_timestep_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="not a scalar"):
+            _with_timesteps([{"a", "b"}])
+
+    def test_timesteps_dump_as_list(self) -> None:
+        # python-mode dump is a list; json-mode is a JSON array.
+        n = _with_timesteps(["a", "b", "c"])
+        dumped = n.model_dump()
+        assert dumped["timesteps"] == ["a", "b", "c"]
+        assert isinstance(dumped["timesteps"], list)
+        assert '"timesteps":["a","b","c"]' in n.model_dump_json().replace(" ", "")

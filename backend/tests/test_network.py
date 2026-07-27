@@ -355,3 +355,19 @@ class TestRemoveIfPresent:
         n.components = [*n.components, widget]  # setter bypasses type validation
         assert n.get("Widget", "w1") is widget
         assert n.remove_component_if_present(widget) is widget
+
+
+class TestTimesteps:
+    def test_timesteps_default_empty(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        assert n.timesteps == ()
+
+    def test_set_timesteps_and_read_back(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        n.timesteps = ["2024-01-01T00:00:00", "2024-01-01T01:00:00"]
+        assert n.timesteps == ("2024-01-01T00:00:00", "2024-01-01T01:00:00")
+
+    def test_set_timesteps_canonicalises(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        n.timesteps = [1, 2, 3]
+        assert n.timesteps == ("1", "2", "3")
