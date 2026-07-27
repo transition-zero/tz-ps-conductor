@@ -53,7 +53,7 @@ def _assert_gen_1_dispatches_500(result: object) -> None:
 
 
 def test_unawaited_solve_is_a_passive_job_polled_to_completion(dispatch_network: Network) -> None:
-    job = dispatch_network.solve()  # no await: nothing pushes into the job
+    job = dispatch_network.solve()  # solve is already dispatched; the job is a passive view we poll
 
     _wait_until(lambda: job.outcome() is not None)  # runs on a real thread
     assert job.status() is JobStatus.SUCCEEDED, job.outcome()
