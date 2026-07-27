@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models.component import ComponentKey, ComponentModel
+from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
 
@@ -295,6 +295,33 @@ class TestLookup:
         n.add_or_replace(_component("bus_1", "generator"))
         assert [c.name for c in n.of_type("bus")] == ["generator"]
         assert [c.name for c in n.of_type("generator")] == ["bus_1"]
+
+    def test_of_type_accepts_component_type(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1", "bus"))
+        ct = ComponentType(name="bus", framework_name="test_fw", list_name="buses")
+        assert [c.name for c in n.of_type(ct)] == ["bus_1"]
+
+    def test_of_type_component_type_wrong_framework_returns_empty(
+        self, framework: Framework
+    ) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1", "bus"))
+        ct = ComponentType(name="bus", framework_name="other_fw", list_name="buses")
+        assert n.of_type(ct) == []
+
+    def test_of_type_component_type_framework_name_is_tidied(self, framework: Framework) -> None:
+        n = _network()
+        n.add_or_replace(_component("bus_1", "bus"))
+        ct = ComponentType(name="bus", framework_name="  Test_FW  ", list_name="buses")
+        assert [c.name for c in n.of_type(ct)] == ["bus_1"]
+
+    def test_of_type_rejects_invalid_type(self, framework: Framework) -> None:
+        n = _network()
+        with pytest.raises(TypeError, match="must be str or ComponentType"):
+            n.of_type(123)  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="must be str or ComponentType"):
+            n.of_type(None)  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------

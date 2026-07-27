@@ -13,7 +13,7 @@ from pydantic import (
 )
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 
-from tz_ps_models.component import ComponentKey, ComponentModel
+from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.framework import Framework
 from tz_ps_models.types import NamedModel
 
@@ -152,9 +152,25 @@ class NetworkModel(NamedModel):
         """
         return self._components.pop(key, None)
 
-    def of_type(self, component_type: str) -> list[ComponentModel]:
-        """All components of one type, in insertion order."""
-        normalized_type = NamedModel.normalise_name(component_type, "component type")
+    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]:
+        """All components of one type, in insertion order.
+
+        If a ComponentType is passed whose framework_name doesn't match this
+        network's framework (tidied-name comparison), returns an empty list —
+        it isn't a valid type for this network's framework.
+        """
+        if isinstance(component_type, ComponentType):
+            if not Framework.component_type_matches_framework(component_type, self.framework_name):
+                return []
+            type_name = component_type.name
+        elif isinstance(component_type, str):
+            type_name = component_type
+        else:
+            raise TypeError(
+                f"component_type must be str or ComponentType, not {type(component_type)}"
+            )
+
+        normalized_type = NamedModel.normalise_name(type_name, "component type")
         return [
             c
             for c in self._components.values()

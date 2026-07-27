@@ -74,6 +74,12 @@ class TestAdd:
         with pytest.raises(ValueError, match=r"'zone_1'.*'Bus'"):
             n.add_component(Bus(name="zone_1"))
 
+    def test_add_component_rejects_undeclared_type(self) -> None:
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        with pytest.raises(ValueError, match="Invalid component type Widget"):
+            n.add_component(widget)
+
 
 class TestRemove:
     def test_remove_detaches_and_returns(self) -> None:
@@ -94,6 +100,11 @@ class TestRemove:
         assert n.remove_component(bus) is bus
         assert n.get("Bus", "zone_2") is None
 
+    def test_remove_component_missing_raises(self) -> None:
+        n = _example_1()
+        with pytest.raises(ValueError, match=r"no component 'ghost'"):
+            n.remove_component(Bus(name="ghost"))
+
     def test_remove_leaves_dangling_references_alone(self) -> None:
         """Documented scope: no cross-reference cleanup on remove."""
         n = _example_1()
@@ -101,6 +112,12 @@ class TestRemove:
         line = n.get("Line", "line_1")
         assert isinstance(line, Line)
         assert line.bus0 == "zone_1"  # still points at the removed bus
+
+    def test_remove_component_rejects_undeclared_type(self) -> None:
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        with pytest.raises(ValueError, match="Invalid component type Widget"):
+            n.remove_component(widget)
 
 
 class TestLookup:
@@ -116,6 +133,15 @@ class TestLookup:
         loads = n.of_type("Load")
         assert [c.name for c in loads] == ["load_1", "load_2"]
         assert all(isinstance(c, Load) for c in loads)
+
+    def test_of_type_accepts_component_type(self) -> None:
+        n = _example_1()
+        load_type = next(
+            ct
+            for ct in Framework.get(tz_ps_pypsa.FRAMEWORK_NAME).component_types
+            if ct.name == "Load"
+        )
+        assert n.of_type(load_type) == n.of_type("Load")
 
     def test_empty_name_rejected(self) -> None:
         with pytest.raises(ValidationError):
@@ -258,6 +284,12 @@ class TestUnregisteredFramework:
         with pytest.raises(ValueError, match="Invalid component attributes"):
             n.add("Bus", "zone_1", tags=["a", "b"])
 
+    def test_component_methods_permissive_for_unregistered_framework(self) -> None:
+        n = Network(name="n", framework="unknown")
+        widget = ComponentModel(component_type="Widget", name="w1")
+        assert n.add_component(widget) is widget
+        assert n.remove_component_if_present(widget) is widget
+
 
 class TestAddOrReplace:
     def test_add_or_replace_new_component_returns_none(self) -> None:
@@ -284,6 +316,12 @@ class TestAddOrReplace:
         old = n.add_or_replace_component(Bus(name="zone_1"))
         assert old is first
 
+    def test_add_or_replace_component_rejects_undeclared_type(self) -> None:
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        with pytest.raises(ValueError, match="Invalid component type Widget"):
+            n.add_or_replace_component(widget)
+
 
 class TestRemoveIfPresent:
     def test_remove_if_present_returns_none_when_absent(self) -> None:
@@ -300,3 +338,20 @@ class TestRemoveIfPresent:
     def test_remove_component_if_present_returns_none_when_absent(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         assert n.remove_component_if_present(Bus(name="ghost")) is None
+
+    def test_remove_component_if_present_rejects_undeclared_type(self) -> None:
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        with pytest.raises(ValueError, match="Invalid component type Widget"):
+            n.remove_component_if_present(widget)
+
+    def test_component_attached_via_setter_is_still_removable(self) -> None:
+        """
+        Should widget never be added in the first place if removing it causes
+        "ValueError: Invalid component type Widget for PyPSA framework"?
+        """
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        n.components = [*n.components, widget]  # setter bypasses type validation
+        assert n.get("Widget", "w1") is widget
+        assert n.remove_component_if_present(widget) is widget

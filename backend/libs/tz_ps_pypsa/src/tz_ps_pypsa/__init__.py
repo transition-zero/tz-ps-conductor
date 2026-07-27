@@ -2,9 +2,11 @@ from typing import Any
 
 from tz_ps_models import ComponentModel, ComponentType, NetworkModel
 from tz_ps_models.framework import Framework
+from tz_ps_models.parameter import ParameterType
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import component_types, create_component
+from tz_ps_pypsa.parameters import parameters_for_component_type
 
 
 class PyPSAFramework(Framework):
@@ -25,6 +27,11 @@ class PyPSAFramework(Framework):
         if not isinstance(component_type, str):
             raise ValueError("`component_type` must be a string or ComponentType")
         return create_component(data)
+
+    def parameters_by_type(self, component_type: ComponentType) -> list[ParameterType]:
+        if not self.owns_component_type(component_type):
+            raise ValueError(f"Invalid component type for {self.name} framework")
+        return parameters_for_component_type(component_type)
 
     def import_network(self, network: Any) -> NetworkModel:
         """Import a PyPSA Network into the canonical NetworkModel.

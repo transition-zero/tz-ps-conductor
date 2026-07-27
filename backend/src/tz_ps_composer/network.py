@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel
+from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework, NetworkModel
 from tz_ps_runner import JobHandle, runner
 
 
@@ -110,6 +110,13 @@ class Network:
             component = ComponentModel(component_type=component_type, name=name, **meta)
         return component
 
+    def _verify_component_type(self, component_type: str) -> None:
+        """Raise ValueError if component_type isn't declared by this network's
+        framework. No-op when the framework isn't registered — permissive,
+        matching _create_component's fallback for unregistered frameworks."""
+        if self.framework_is_registered():
+            self.framework.require_component_type(component_type)
+
     @property
     def components(self) -> tuple[ComponentModel, ...]:
         """The components of this network in insertion order."""
@@ -127,7 +134,7 @@ class Network:
         """The component of that type and name, or None."""
         return self._model.get(ComponentKey(component_type=component_type, name=name))
 
-    def of_type(self, component_type: str) -> list[ComponentModel]:
+    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]:
         """All components of one type, in insertion order."""
         return self._model.of_type(component_type)
 
@@ -143,8 +150,10 @@ class Network:
     def add_component(self, component: ComponentModel) -> ComponentModel:
         """Attach an already-constructed component.
 
-        If the component is already in the network, raises ``ValueError``.
+        Raises ValueError if component_type isn't declared by this network's
+        framework, or if the component is already in the network.
         """
+        self._verify_component_type(component.component_type)
         existing = self._model.get(
             ComponentKey(component_type=component.component_type, name=component.name)
         )
@@ -167,9 +176,12 @@ class Network:
 
     def add_or_replace_component(self, component: ComponentModel) -> ComponentModel | None:
         """Attach an already-constructed component, replacing any existing one.
-        If the component is already in the network, returns the replaced component.
-        Otherwise, returns None.
+
+        Raises ValueError if component_type isn't declared by this network's
+        framework. If the component is already in the network, returns the
+        replaced component. Otherwise, returns None.
         """
+        self._verify_component_type(component.component_type)
         return self._model.add_or_replace(component)
 
     def remove(self, component_type: str, name: str) -> ComponentModel:
@@ -195,12 +207,33 @@ class Network:
         return self._model.remove_if_present(ComponentKey(component_type=component_type, name=name))
 
     def remove_component(self, component: ComponentModel) -> ComponentModel:
-        """Detach an attached component (the typed route)."""
-        return self.remove(component.component_type, component.name)
+        """Detach an attached component (the typed route).
+
+        Raises ValueError if the component isn't present, or if it isn't
+        present and its component_type isn't declared by this network's
+        framework.
+        """
+        result = self.remove_component_if_present(component)
+        if result is None:
+            raise ValueError(
+                f"no component {component.name!r} of type {component.component_type!r}"
+            )
+        return result
 
     def remove_component_if_present(self, component: ComponentModel) -> ComponentModel | None:
-        """Detach an attached component if present, or return None (the typed route)."""
-        return self.remove_if_present(component.component_type, component.name)
+        """Detach an attached component if present, or return None (the typed route).
+
+        A component already attached (e.g. via the ``components`` setter,
+        which bypasses type validation) is always removable regardless of
+        whether its type is declared — presence is what matters for removal.
+        Only when the component isn't found does an undeclared type raise,
+        to distinguish "invalid type" from a legitimate "not found".
+        """
+        key = ComponentKey(component_type=component.component_type, name=component.name)
+        if self._model.get(key) is None:
+            self._verify_component_type(component.component_type)
+            return None
+        return self._model.remove_if_present(key)
 
     def solve(self, *, params: Mapping[str, object] | None = None) -> JobHandle:
         """Fire-and-forget.
