@@ -51,8 +51,8 @@ class Runner:
     def solve(self, model: NetworkModel, params: Mapping[str, object]) -> JobId:
         """Create a job, hand it to the executor, and return its id.
 
-        Reads go back through status/outcome/result, so the stores never leave the
-        composition root."""
+        Callers read the job back by calling status/outcome/result on this runner, so
+        the stores stay hidden inside it."""
         job_id = self.jobs.create()
         try:
             self.executor.solve(job_id, model, params)
