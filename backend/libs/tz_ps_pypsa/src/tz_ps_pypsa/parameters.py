@@ -57,9 +57,10 @@ def _model_class_for(component_type: ComponentType) -> type[ComponentModel]:
 
 def parameters_for_component_type(component_type: ComponentType) -> list[ParameterType]:
     """All ParameterTypes for a component type, one per non-identity model field."""
+    if component_type.framework_name.strip().lower() != FRAMEWORK_NAME.strip().lower():
+        raise ValueError(f"Invalid component type for {FRAMEWORK_NAME} framework")
     model_cls = _model_class_for(component_type)
     return [
-        ParameterType(
             name=field_name,
             framework_name=FRAMEWORK_NAME,
             value_type=_value_type_for(field.annotation),
