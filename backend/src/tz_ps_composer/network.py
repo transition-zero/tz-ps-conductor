@@ -255,27 +255,9 @@ class Network:
         self._model.timesteps = timesteps  # type: ignore[assignment]
 
     def solve(self, *, params: Mapping[str, object] | None = None) -> SolveJob:
-        """Fire-and-forget, optionally awaited.
-
-        An abstraction around async solving. Triggers a solve and returns a
-        SolveJob straight away. Does not wait for the solve to complete. Is not
-        blocking. Awaiting the returned job suspends until the completion
-        callback has recorded a terminal outcome; un-awaited, the job is a
-        passive view whose reads go back through the runner.
-
-        Never raises: everything that stops a solve — no solver for the
-        framework, an unprovisioned runtime, an infeasible model — arrives as a
-        failed outcome on the job, so callers have one channel to check. That
-        holds when awaited too: awaiting a failing solve completes normally and
-        the failure stays on ``outcome()``/``result()``.
-
-        V1: this hands the job to the in-process executor and returns with a
-        SolveJob straight away.
-
-        After the solve finishes it will call an ``update_job_status`` handler.
-
-        For later non-local versions the same handler will be called
-        but the trigger will be an external completion (e.g., tz-mod
-        publishing an event).
-        """
-        return SolveJob(job_id=runner.solve(self._model, params or {}), runner=runner)
+        """Trigger a solve and return a SolveJob without waiting; awaiting the job
+        suspends until the completion callback records a terminal outcome. Never
+        raises: every failure (no solver, unprovisioned runtime, infeasible model)
+        arrives as a failed outcome on the job — awaited or not."""
+        job_id = runner.solve(self._model, params or {})
+        return SolveJob(job_id, runner)
