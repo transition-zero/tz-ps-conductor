@@ -14,16 +14,6 @@ if TYPE_CHECKING:
 _frameworks: dict[str, Framework] = {}
 
 
-def _require_component_type(framework: Framework, type_name: str) -> ComponentType:
-    normalised_name = NamedModel.normalise_name(type_name, "component type")
-    matching = next(
-        (ct for ct in framework.component_types if ct.normalised_name == normalised_name), None
-    )
-    if matching is None:
-        raise ValueError(f"Invalid component type {type_name} for {framework.name} framework")
-    return matching
-
-
 @runtime_checkable
 class Framework(Protocol):
     """
@@ -112,18 +102,34 @@ class Framework(Protocol):
         """
         raise NotImplementedError("`import_network` method is not implemented")
 
+    def require_component_type(self, type_name: str) -> ComponentType:
+        """The ComponentType this framework declares for ``type_name``.
+
+        Raises ValueError if no declared component type matches (tidied-name
+        comparison).
+        """
+        normalised_name = NamedModel.normalise_name(type_name, "component type")
+        matching = next(
+            (ct for ct in self.component_types if ct.normalised_name == normalised_name), None
+        )
+        if matching is None:
+            raise ValueError(f"Invalid component type {type_name} for {self.name} framework")
+        return matching
+
     def parameters_by_type_name(self, type_name: str) -> list[ParameterType]:
-        return self.parameters_by_type(_require_component_type(self, type_name))
+        return self.parameters_by_type(self.require_component_type(type_name))
+
+    @classmethod
+    def owns_component_type(cls, component_type: ComponentType, framework_name: str) -> bool:
+        """Whether component_type.framework_name matches framework_name (tidied-name comparison)."""
+        return cls.normalise_name(component_type.framework_name) == cls.normalise_name(
+            framework_name
+        )
 
     def parameters_by_type(self, component_type: ComponentType) -> list[ParameterType]:
-        if not self._owns_component_type(component_type):
+        if not self.owns_component_type(component_type, self.name):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return []
-
-    def _owns_component_type(self, component_type: ComponentType) -> bool:
-        return NamedModel.normalise_name(
-            component_type.framework_name, "framework name"
-        ) == NamedModel.normalise_name(self.name, "framework name")
 
 
 class ComponentModelFramework(Framework):

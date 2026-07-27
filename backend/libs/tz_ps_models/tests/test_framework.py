@@ -253,3 +253,41 @@ def test_parameters_by_type_unknown_string_raises() -> None:
     )
     with pytest.raises(ValueError, match="Invalid component type missing for pypsa framework"):
         fw.parameters_by_type_name("missing")
+
+
+# ---------------------------------------------------------------------------
+# Framework.require_component_type / Framework.owns_component_type
+# ---------------------------------------------------------------------------
+
+
+def test_require_component_type_returns_matching_type() -> None:
+    bus = _component_type("Bus", "pypsa")
+    fw = MockFramework("pypsa", component_types=(bus,))
+    assert fw.require_component_type("Bus") == bus
+
+
+def test_require_component_type_raises_for_unknown() -> None:
+    fw = MockFramework("pypsa", component_types=(_component_type("Bus", "pypsa"),))
+    with pytest.raises(ValueError, match="Invalid component type missing for pypsa framework"):
+        fw.require_component_type("missing")
+
+
+def test_require_component_type_is_case_insensitive() -> None:
+    bus = _component_type("Bus", "pypsa")
+    fw = MockFramework("pypsa", component_types=(bus,))
+    assert fw.require_component_type("  BUS  ") == bus
+
+
+def test_owns_component_type_matches() -> None:
+    bus = _component_type("Bus", "pypsa")
+    assert Framework.owns_component_type(bus, "pypsa") is True
+
+
+def test_owns_component_type_mismatch() -> None:
+    bus = _component_type("Bus", "pandapower")
+    assert Framework.owns_component_type(bus, "pypsa") is False
+
+
+def test_owns_component_type_framework_name_is_tidied() -> None:
+    bus = _component_type("Bus", "  PyPSA  ")
+    assert Framework.owns_component_type(bus, "pypsa") is True

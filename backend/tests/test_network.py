@@ -74,6 +74,12 @@ class TestAdd:
         with pytest.raises(ValueError, match=r"'zone_1'.*'Bus'"):
             n.add_component(Bus(name="zone_1"))
 
+    def test_add_component_rejects_undeclared_type(self) -> None:
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        with pytest.raises(ValueError, match="Invalid component type Widget"):
+            n.add_component(widget)
+
 
 class TestRemove:
     def test_remove_detaches_and_returns(self) -> None:
@@ -101,6 +107,12 @@ class TestRemove:
         line = n.get("Line", "line_1")
         assert isinstance(line, Line)
         assert line.bus0 == "zone_1"  # still points at the removed bus
+
+    def test_remove_component_rejects_undeclared_type(self) -> None:
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        with pytest.raises(ValueError, match="Invalid component type Widget"):
+            n.remove_component(widget)
 
 
 class TestLookup:
@@ -267,6 +279,12 @@ class TestUnregisteredFramework:
         with pytest.raises(ValueError, match="Invalid component attributes"):
             n.add("Bus", "zone_1", tags=["a", "b"])
 
+    def test_component_methods_permissive_for_unregistered_framework(self) -> None:
+        n = Network(name="n", framework="unknown")
+        widget = ComponentModel(component_type="Widget", name="w1")
+        assert n.add_component(widget) is widget
+        assert n.remove_component_if_present(widget) is widget
+
 
 class TestAddOrReplace:
     def test_add_or_replace_new_component_returns_none(self) -> None:
@@ -293,6 +311,12 @@ class TestAddOrReplace:
         old = n.add_or_replace_component(Bus(name="zone_1"))
         assert old is first
 
+    def test_add_or_replace_component_rejects_undeclared_type(self) -> None:
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        with pytest.raises(ValueError, match="Invalid component type Widget"):
+            n.add_or_replace_component(widget)
+
 
 class TestRemoveIfPresent:
     def test_remove_if_present_returns_none_when_absent(self) -> None:
@@ -309,3 +333,9 @@ class TestRemoveIfPresent:
     def test_remove_component_if_present_returns_none_when_absent(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         assert n.remove_component_if_present(Bus(name="ghost")) is None
+
+    def test_remove_component_if_present_rejects_undeclared_type(self) -> None:
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        with pytest.raises(ValueError, match="Invalid component type Widget"):
+            n.remove_component_if_present(widget)
