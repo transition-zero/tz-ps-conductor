@@ -6,7 +6,7 @@
 
 """Transformer component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
@@ -16,6 +16,8 @@ class Transformer(ComponentModel):
     """Transformer write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    series_fields: ClassVar[frozenset[str]] = frozenset({"s_max_pu"})
 
     name: str = Field(
         description="Unique name",
@@ -127,7 +129,7 @@ class Transformer(ComponentModel):
         default=None,
         description=(
             "The maximum allowed absolute flow per unit of `s_nom` for the "
-            "oprimisation. [per unit] Static scalar here; per-snapshot series via the "
+            "oprimisation. [per unit] Static scalar here; per-timestep series via the "
             "profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},

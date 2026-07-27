@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeAlias
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeAlias
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, field_serializer, model_validator
 
+from tz_ps_models.parameter import ParameterType
 from tz_ps_models.types import NamedModel
 
 if TYPE_CHECKING:
@@ -36,6 +37,11 @@ class ComponentModel(NamedModel):
     model_config = ConfigDict(extra="allow", validate_assignment=True)
 
     component_type: str
+
+    series_fields: ClassVar[frozenset[str]] = frozenset()
+    """Attributes that may carry a per-timestep series (as well as a static
+    scalar). Empty on the framework-neutral base; a framework's generated models
+    override it with the capable attributes for their type."""
 
     @property
     def component_key(self) -> ComponentKey:
@@ -104,3 +110,21 @@ class ComponentType(NamedModel):
     list_name: str = Field(description="Plural name of the component type, used for list names")
 
     description: str = Field(default_factory=str, description="Description of the component type")
+
+    parameter_types: tuple[ParameterType, ...] = Field(
+        default=(),
+        description="The parameter types this component type supports",
+    )
+
+    @field_serializer("parameter_types")
+    def _serialize_parameter_types(self, data: tuple[ParameterType, ...]) -> list[dict[str, Any]]:
+        return [pt.model_dump() for pt in data]
+
+    @property
+    def series_fields(self) -> frozenset[str]:
+        """The *input* attributes that may carry a per-timestep series — the
+        import capability — derived from the parameter types that support a
+        series and are not solver outputs."""
+        return frozenset(
+            pt.name for pt in self.parameter_types if pt.supports_series and not pt.is_output_field
+        )

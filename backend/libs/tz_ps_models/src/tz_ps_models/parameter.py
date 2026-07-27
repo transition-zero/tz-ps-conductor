@@ -38,6 +38,11 @@ class ParameterType(NamedModel):
 
     value_type: ValueType = Field(description="Valid value type of the parameter type")
 
+    supports_series: bool = Field(
+        default=False,
+        description="Whether this parameter may also carry a per-timestep series",
+    )
+
     display_name: str = Field(description="Friendly display name of the parameter type")
 
     description: str = Field(default_factory=str, description="Description of the parameter type")

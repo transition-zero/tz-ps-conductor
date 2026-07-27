@@ -126,7 +126,7 @@ def _description(attr: Attribute) -> str:
     if unit and unit != "n/a":
         desc = f"{desc} [{unit}]" if desc else f"[{unit}]"
     if attr.type is FieldType.STATIC_OR_SERIES:
-        desc += " Static scalar here; per-snapshot series via the profile endpoints."
+        desc += " Static scalar here; per-timestep series via the profile endpoints."
     if attr.type is FieldType.GEOMETRY:
         desc += " WKT geometry string."
     return desc.strip()

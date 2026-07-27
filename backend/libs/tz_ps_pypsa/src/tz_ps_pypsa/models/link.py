@@ -6,7 +6,7 @@
 
 """Link component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
@@ -16,6 +16,20 @@ class Link(ComponentModel):
     """Link write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    series_fields: ClassVar[frozenset[str]] = frozenset(
+        {
+            "efficiency",
+            "marginal_cost",
+            "marginal_cost_quadratic",
+            "p_max_pu",
+            "p_min_pu",
+            "p_set",
+            "ramp_limit_down",
+            "ramp_limit_up",
+            "stand_by_cost",
+        }
+    )
 
     name: str = Field(
         description="Unique name",
@@ -49,7 +63,7 @@ class Link(ComponentModel):
             "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
             "Further efficiency attributes for further buses (e.g. `bus2`, `bus3`, "
             "etc.) are automatically expanded as needed (e.g. `efficiency2`, "
-            "`efficiency3`, etc.). [per unit] Static scalar here; per-snapshot series "
+            "`efficiency3`, etc.). [per unit] Static scalar here; per-timestep series "
             "via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},
@@ -105,7 +119,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "The dispatch set point for `p0` of the link (for optimisation and power "
-            "flow). [MW] Static scalar here; per-snapshot series via the profile "
+            "flow). [MW] Static scalar here; per-timestep series via the profile "
             "endpoints."
         ),
     )
@@ -120,7 +134,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Minimal dispatch per unit of `p_nom` for the link. Can also be negative. "
-            "[per unit of p_nom] Static scalar here; per-snapshot series via the "
+            "[per unit of p_nom] Static scalar here; per-timestep series via the "
             "profile endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
@@ -129,7 +143,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Maximal dispatch per unit of `p_nom` for the link. Can also be negative. "
-            "[per unit of p_nom] Static scalar here; per-snapshot series via the "
+            "[per unit of p_nom] Static scalar here; per-timestep series via the "
             "profile endpoints."
         ),
         json_schema_extra={"registry_default": 1.0},
@@ -173,7 +187,7 @@ class Link(ComponentModel):
         description=(
             "Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable "
             "operation and maintenance costs of an electrolyser but excluding "
-            "electricity costs). [currency/MWh] Static scalar here; per-snapshot "
+            "electricity costs). [currency/MWh] Static scalar here; per-timestep "
             "series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
@@ -182,7 +196,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Quadratic marginal cost for 1 MWh of consumption from `bus0`. "
-            "[currency/MWh] Static scalar here; per-snapshot series via the profile "
+            "[currency/MWh] Static scalar here; per-timestep series via the profile "
             "endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
@@ -192,7 +206,7 @@ class Link(ComponentModel):
         description=(
             "Stand-by cost for operating the link. This cost is incurred whenever the "
             "status is 1 (including when dispatch decision is zero). [currency/h] "
-            "Static scalar here; per-snapshot series via the profile endpoints."
+            "Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -264,7 +278,7 @@ class Link(ComponentModel):
         description=(
             "Maximum increase from one snapshot to the next, per unit of `p_nom`. "
             "Ignored if NaN. Does not consider snapshot weightings. [per unit] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -273,7 +287,7 @@ class Link(ComponentModel):
         description=(
             "Maximum decrease from one snapshot to the next, per unit of `p_nom`. "
             "Ignored if NaN. Does not consider snapshot weightings. [per unit] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )

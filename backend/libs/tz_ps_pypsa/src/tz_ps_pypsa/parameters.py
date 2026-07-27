@@ -56,9 +56,21 @@ def _model_class_for(component_type: ComponentType) -> type[ComponentModel]:
 
 
 def parameters_for_component_type(component_type: ComponentType) -> list[ParameterType]:
-    """All ParameterTypes for a component type, one per non-identity model field."""
+    """All ParameterTypes for a component type.
+
+    Prefer the ParameterTypes carried on the ComponentType: they are projected
+    from the pinned registry at codegen and know each attribute's
+    series-capability (`supports_series`) and whether it is a solver output
+    (`is_output_field`). Fall back to deriving one per non-identity model field
+    only for a ComponentType that carries none, where capability is unknown.
+    """
     if component_type.framework_name.strip().lower() != FRAMEWORK_NAME.strip().lower():
         raise ValueError(f"Invalid component type for {FRAMEWORK_NAME} framework")
+    if component_type.parameter_types:
+        # Copy so callers cannot mutate the framework's canonical ParameterTypes
+        # (NamedModel permits attribute assignment; the reflection path below
+        # likewise returns freshly built instances).
+        return [pt.model_copy() for pt in component_type.parameter_types]
     model_cls = _model_class_for(component_type)
     return [
         ParameterType(

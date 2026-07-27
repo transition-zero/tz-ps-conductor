@@ -6,7 +6,7 @@
 
 """Bus component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
@@ -16,6 +16,8 @@ class Bus(ComponentModel):
     """Bus write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    series_fields: ClassVar[frozenset[str]] = frozenset({"v_mag_pu_set"})
 
     name: str = Field(
         description="Unique name",
@@ -68,7 +70,7 @@ class Bus(ComponentModel):
         default=None,
         description=(
             "Voltage magnitude set point, per unit of `v_nom`. [per unit] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},
     )

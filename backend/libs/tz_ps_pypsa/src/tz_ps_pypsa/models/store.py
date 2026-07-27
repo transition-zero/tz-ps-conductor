@@ -6,7 +6,7 @@
 
 """Store component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
@@ -16,6 +16,20 @@ class Store(ComponentModel):
     """Store write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    series_fields: ClassVar[frozenset[str]] = frozenset(
+        {
+            "e_max_pu",
+            "e_min_pu",
+            "e_set",
+            "marginal_cost",
+            "marginal_cost_quadratic",
+            "marginal_cost_storage",
+            "p_set",
+            "q_set",
+            "standing_loss",
+        }
+    )
 
     name: str = Field(
         description="Unique name",
@@ -70,7 +84,7 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Minimal value of `e` relative to `e_nom` for the optimisation. [per "
-            "unit] Static scalar here; per-snapshot series via the profile endpoints."
+            "unit] Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -78,7 +92,7 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Maximal value of `e` relative to `e_nom` for the optimisation. [per "
-            "unit] Static scalar here; per-snapshot series via the profile endpoints."
+            "unit] Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -115,14 +129,14 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Active power set point (for optimisation and power flow) [MW] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
     )
     q_set: float | None = Field(
         default=None,
         description=(
             "Reactive power set point (for power flow only) [MVar] Static scalar "
-            "here; per-snapshot series via the profile endpoints."
+            "here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -130,7 +144,7 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Fixed energy filling level set point (for optimisation only) [MWh] "
-            "Static scalar here; per-snapshot series via the profile endpoints."
+            "Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -143,7 +157,7 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Marginal cost applied to both charging and discharging of 1 MWh. "
-            "[currency/MWh] Static scalar here; per-snapshot series via the profile "
+            "[currency/MWh] Static scalar here; per-timestep series via the profile "
             "endpoints."
         ),
         json_schema_extra={"registry_default": 0},
@@ -152,7 +166,7 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Quadratic marginal cost of applied to charging and discharging of 1 MWh. "
-            "[currency/MWh] Static scalar here; per-snapshot series via the profile "
+            "[currency/MWh] Static scalar here; per-timestep series via the profile "
             "endpoints."
         ),
         json_schema_extra={"registry_default": 0},
@@ -161,7 +175,7 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h] "
-            "Static scalar here; per-snapshot series via the profile endpoints."
+            "Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -203,7 +217,7 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Losses per hour to energy level. [per unit] Static scalar here; "
-            "per-snapshot series via the profile endpoints."
+            "per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
     )

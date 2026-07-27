@@ -141,7 +141,7 @@ class Framework(Protocol):
     def parameters_by_type(self, component_type: ComponentType) -> list[ParameterType]:
         if not self.owns_component_type(component_type):
             raise ValueError(f"Invalid component type for {self.name} framework")
-        return []
+        return list(component_type.parameter_types)
 
 
 class ComponentModelFramework(Framework):
@@ -173,3 +173,24 @@ def get_framework_or_fallback(framework_name: str) -> Framework:
         return _frameworks[tidied_name]
     else:
         return ComponentModelFramework()
+
+
+def resolve_series_fields(component: ComponentModel, framework_name: str) -> frozenset[str]:
+    """The attributes of ``component`` that may carry a per-timestep series.
+
+    Resolution order: the registered framework's ``ComponentType`` for this
+    component type first (so a generic-fallback ``ComponentModel`` of a known
+    type still gets the right capability), then the component's own class
+    ``series_fields`` (for frameworks without runtime component metadata). An
+    unknown type with a bare instance yields the empty set, so any series set
+    against it is rejected downstream.
+
+    The component's *class* is consulted, not the instance, so a stray extra
+    field named ``series_fields`` cannot shadow the capability declaration.
+    """
+    framework = get_framework_or_fallback(framework_name)
+    target = NamedModel.normalise_name(component.component_type, "component type")
+    for component_type in framework.component_types:
+        if NamedModel.normalise_name(component_type.name, "component type") == target:
+            return component_type.series_fields
+    return type(component).series_fields
