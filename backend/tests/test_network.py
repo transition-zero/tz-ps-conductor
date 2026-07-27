@@ -117,6 +117,15 @@ class TestLookup:
         assert [c.name for c in loads] == ["load_1", "load_2"]
         assert all(isinstance(c, Load) for c in loads)
 
+    def test_of_type_accepts_component_type(self) -> None:
+        n = _example_1()
+        load_type = next(
+            ct
+            for ct in Framework.get(tz_ps_pypsa.FRAMEWORK_NAME).component_types
+            if ct.name == "Load"
+        )
+        assert n.of_type(load_type) == n.of_type("Load")
+
     def test_empty_name_rejected(self) -> None:
         with pytest.raises(ValidationError):
             Network(name="", framework=tz_ps_pypsa.FRAMEWORK_NAME)

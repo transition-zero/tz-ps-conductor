@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel
+from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework, NetworkModel
 from tz_ps_runner import JobHandle, runner
 
 
@@ -127,7 +127,7 @@ class Network:
         """The component of that type and name, or None."""
         return self._model.get(ComponentKey(component_type=component_type, name=name))
 
-    def of_type(self, component_type: str) -> list[ComponentModel]:
+    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]:
         """All components of one type, in insertion order."""
         return self._model.of_type(component_type)
 
