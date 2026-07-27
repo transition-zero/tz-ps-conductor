@@ -53,10 +53,10 @@ def test_await_wakes_on_the_completion_event_without_polling() -> None:
 
 
 def test_await_survives_the_completion_landing_on_another_replica() -> None:
-    # Two runners sharing the stores model two replicas of one service sharing a
-    # database. The solve is submitted (and awaited) on one replica; the completion
-    # callback is delivered to the other, so the awaiter's own future never
-    # resolves and only the poll fallback can wake it.
+    # Two runners on one pair of stores stand in for two copies of the service
+    # sharing a database. One copy submits the solve and awaits it; the "job done"
+    # call arrives at the other copy, so the awaiting one never has its future set
+    # and can only wake by polling the store.
     jobs, results = InMemoryJobStore(), InMemoryResultStore()
     submitting = Runner(job_store=jobs, result_store=results, executor=_RemoteQueueExecutor())
     notified = Runner(job_store=jobs, result_store=results, executor=_RemoteQueueExecutor())
