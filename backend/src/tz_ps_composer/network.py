@@ -15,7 +15,7 @@ failed job rather than raising.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework, NetworkModel
@@ -234,6 +234,25 @@ class Network:
             self._verify_component_type(component.component_type)
             return None
         return self._model.remove_if_present(key)
+
+    # -- timesteps -----------------------------------------------------------
+
+    @property
+    def timesteps(self) -> tuple[str, ...]:
+        """The ordered timesteps of this network."""
+        return self._model.timesteps
+
+    @timesteps.setter
+    def timesteps(self, timesteps: Sequence[object]) -> None:
+        """Set the network's ordered timesteps.
+
+        Labels are canonicalised by type (datetime-like via ``isoformat``, others
+        via ``str``), source order is preserved, and they must be unique after
+        canonicalisation. This is the entry point for adding a time index to a
+        network built manually; the PyPSA importer sets them from the network's
+        snapshots.
+        """
+        self._model.timesteps = timesteps  # type: ignore[assignment]
 
     def solve(self, *, params: Mapping[str, object] | None = None) -> JobHandle:
         """Fire-and-forget.
