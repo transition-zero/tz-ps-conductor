@@ -11,6 +11,7 @@ from tz_ps_datawarehouse.errors import (
     UnknownVersionError,
 )
 from tz_ps_datawarehouse.warehouse import (
+    NetworkDiff,
     NetworkWarehouse,
     ProjectModel,
     ProjectWarehouse,
@@ -24,6 +25,7 @@ __all__ = [
     "ProjectModel",
     "VersionId",
     "VersionInfo",
+    "NetworkDiff",
     "NetworkAlreadyExistsError",
     "UnknownNetworkError",
     "UnknownVersionError",

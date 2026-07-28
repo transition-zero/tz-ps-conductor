@@ -25,12 +25,21 @@ class TestVersionInfo:
         info = _version_info()
         assert info.description == ""
 
+    def test_defaults_parent_version_id_to_none(self) -> None:
+        info = _version_info()
+        assert info.parent_version_id is None
+
     def test_round_trips_fields(self) -> None:
-        info = _version_info(description="Adds a solar plant", version_number=2)
+        info = _version_info(
+            description="Adds a solar plant",
+            version_number=2,
+            parent_version_id=VersionId("v1"),
+        )
         assert info.version_id == VersionId("v1")
         assert info.version_number == 2
         assert info.title == "Initial version"
         assert info.description == "Adds a solar plant"
+        assert info.parent_version_id == VersionId("v1")
 
     def test_is_frozen(self) -> None:
         info = _version_info()

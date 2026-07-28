@@ -15,6 +15,7 @@ from itertools import count
 import pytest
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
+    NetworkDiff,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
@@ -26,7 +27,7 @@ from tz_ps_datawarehouse import (
     VersionId,
     VersionInfo,
 )
-from tz_ps_models import NetworkKey, NetworkModel
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel
 
 
 class FakeProjectWarehouse(ProjectWarehouse):
@@ -83,16 +84,29 @@ class FakeNetworkWarehouse(NetworkWarehouse):
         key = network.network_key
         if key in self._records:
             raise NetworkAlreadyExistsError(key)
-        info = self._version_info(1, title, description)
+        info = self._version_info(1, title, description, parent_version_id=None)
         self._records[key] = [(info, network)]
         return info
 
-    def update(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
+    def update(
+        self,
+        network: NetworkModel,
+        *,
+        title: str,
+        description: str = "",
+        parent_version_id: VersionId | None = None,
+    ) -> VersionInfo:
         key = network.network_key
         versions = self._records.get(key)
         if versions is None:
             raise UnknownNetworkError(key)
-        info = self._version_info(len(versions) + 1, title, description)
+        if parent_version_id is None:
+            parent_version_id = versions[-1][0].version_id
+        elif not any(info.version_id == parent_version_id for info, _ in versions):
+            raise UnknownVersionError(key, parent_version_id)
+        info = self._version_info(
+            len(versions) + 1, title, description, parent_version_id=parent_version_id
+        )
         versions.append((info, network))
         return info
 
@@ -106,6 +120,25 @@ class FakeNetworkWarehouse(NetworkWarehouse):
             if info.version_id == version_id:
                 return network
         raise UnknownVersionError(key, version_id)
+
+    def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
+        stored = self.get(network.network_key, version_id=version_id)
+        old_components = {c.component_key: c for c in stored.components}
+        new_components = {c.component_key: c for c in network.components}
+        added = tuple(c for key, c in new_components.items() if key not in old_components)
+        removed = tuple(c for key, c in old_components.items() if key not in new_components)
+        changed = tuple(
+            (old_components[key], new_components[key])
+            for key in old_components
+            if key in new_components and old_components[key] != new_components[key]
+        )
+        return NetworkDiff(
+            framework_name_changed=stored.framework_name != network.framework_name,
+            timesteps_changed=stored.timesteps != network.timesteps,
+            added_components=added,
+            removed_components=removed,
+            changed_components=changed,
+        )
 
     def delete(self, key: NetworkKey) -> None:
         if key not in self._records:
@@ -124,13 +157,21 @@ class FakeNetworkWarehouse(NetworkWarehouse):
     def list(self, project: str) -> list[NetworkKey]:
         return [key for key in self._records if key.project == project]
 
-    def _version_info(self, version_number: int, title: str, description: str) -> VersionInfo:
+    def _version_info(
+        self,
+        version_number: int,
+        title: str,
+        description: str,
+        *,
+        parent_version_id: VersionId | None,
+    ) -> VersionInfo:
         return VersionInfo(
             version_id=VersionId(str(next(self._ids))),
             version_number=version_number,
             title=title,
             description=description,
             created_at=datetime(2026, 1, version_number),
+            parent_version_id=parent_version_id,
         )
 
 
@@ -175,6 +216,13 @@ class TestCreate:
         with pytest.raises(NetworkAlreadyExistsError):
             warehouse.create(_network(), title="Second attempt")
 
+    def test_create_has_no_parent(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        info = warehouse.create(_network(), title="Initial version")
+        assert info.parent_version_id is None
+
 
 class TestUpdate:
     def test_update_appends_a_version(
@@ -189,6 +237,31 @@ class TestUpdate:
     def test_update_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
         with pytest.raises(UnknownNetworkError):
             warehouse.update(_network(), title="No such record")
+
+    def test_update_defaults_parent_to_current_latest(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = warehouse.create(_network(), title="v1")
+        second = warehouse.update(_network(), title="v2")
+        assert second.parent_version_id == first.version_id
+
+    def test_update_accepts_explicit_non_latest_parent(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = warehouse.create(_network(), title="v1")
+        warehouse.update(_network(), title="v2")
+        branch = warehouse.update(_network(), title="v2-branch", parent_version_id=first.version_id)
+        assert branch.parent_version_id == first.version_id
+
+    def test_update_unknown_parent_version_id_raises(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        warehouse.create(_network(), title="v1")
+        with pytest.raises(UnknownVersionError):
+            warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
 
 
 class TestGet:
@@ -223,6 +296,100 @@ class TestGet:
         warehouse.create(_network(), title="v1")
         with pytest.raises(UnknownVersionError):
             warehouse.get(_network().network_key, version_id=VersionId("nope"))
+
+
+class TestDiff:
+    def test_no_differences(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        warehouse.create(_network(), title="v1")
+        result = warehouse.diff(_network())
+        assert result.framework_name_changed is False
+        assert result.timesteps_changed is False
+        assert result.added_components == ()
+        assert result.removed_components == ()
+        assert result.changed_components == ()
+
+    def test_added_component(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        warehouse.create(_network(), title="v1")
+        incoming = _network()
+        bus = ComponentModel(name="bus_1", component_type="Bus")
+        incoming.set_components([bus])
+        result = warehouse.diff(incoming)
+        assert result.added_components == (bus,)
+        assert result.removed_components == ()
+        assert result.changed_components == ()
+
+    def test_removed_component(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        stored = _network()
+        bus = ComponentModel(name="bus_1", component_type="Bus")
+        stored.set_components([bus])
+        warehouse.create(stored, title="v1")
+        result = warehouse.diff(_network())
+        assert result.added_components == ()
+        assert result.removed_components == (bus,)
+        assert result.changed_components == ()
+
+    def test_changed_component(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        stored = _network()
+        old_bus = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
+        stored.set_components([old_bus])
+        warehouse.create(stored, title="v1")
+        incoming = _network()
+        new_bus = ComponentModel(name="bus_1", component_type="Bus", v_nom=220.0)  # type: ignore[call-arg]
+        incoming.set_components([new_bus])
+        result = warehouse.diff(incoming)
+        assert result.added_components == ()
+        assert result.removed_components == ()
+        assert result.changed_components == ((old_bus, new_bus),)
+
+    def test_framework_name_and_timesteps_changed(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        warehouse.create(_network(), title="v1")
+        incoming = NetworkModel(
+            project="acme", name="baseline", framework_name="pypsa", timesteps=("t1",)
+        )
+        result = warehouse.diff(incoming)
+        assert result.timesteps_changed is True
+        assert result.framework_name_changed is False
+
+    def test_diff_against_specific_version(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = warehouse.create(_network(), title="v1")
+        updated = _network()
+        bus = ComponentModel(name="bus_1", component_type="Bus")
+        updated.set_components([bus])
+        warehouse.update(updated, title="v2")
+        result = warehouse.diff(_network(), version_id=first.version_id)
+        # against the latest (which now has `bus`), this would show up as removed;
+        # asserting it's absent proves the diff used the specific first version.
+        assert result.removed_components == ()
+
+    def test_diff_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
+        with pytest.raises(UnknownNetworkError):
+            warehouse.diff(_network())
+
+    def test_diff_unknown_version_raises(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        warehouse.create(_network(), title="v1")
+        with pytest.raises(UnknownVersionError):
+            warehouse.diff(_network(), version_id=VersionId("nope"))
 
 
 class TestDelete:

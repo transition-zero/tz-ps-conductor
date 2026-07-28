@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import NewType, Protocol
 
 from pydantic import BaseModel, ConfigDict
-from tz_ps_models import NamedModel, NetworkKey, NetworkModel
+from tz_ps_models import ComponentModel, NamedModel, NetworkKey, NetworkModel
 
 VersionId = NewType("VersionId", str)
 
@@ -29,6 +29,21 @@ class VersionInfo(BaseModel):
     title: str
     description: str = ""
     created_at: datetime
+    parent_version_id: VersionId | None = None
+
+
+class NetworkDiff(BaseModel):
+    """Structural difference between an in-memory NetworkModel and a stored
+    version of the same network_key."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    framework_name_changed: bool
+    timesteps_changed: bool
+    added_components: tuple[ComponentModel, ...]
+    removed_components: tuple[ComponentModel, ...]
+    changed_components: tuple[tuple[ComponentModel, ComponentModel], ...]
+    """Each entry is (stored, incoming) for the same ComponentKey."""
 
 
 class ProjectModel(NamedModel):
@@ -98,10 +113,25 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def update(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
+    def update(
+        self,
+        network: NetworkModel,
+        *,
+        title: str,
+        description: str = "",
+        parent_version_id: VersionId | None = None,
+    ) -> VersionInfo:
         """Append a new version to an existing network record.
 
+        ``parent_version_id`` selects which existing version this save
+        branches from. If omitted (the default), it attaches to the current
+        latest version for ``network.network_key`` — i.e. today's linear
+        "append to the tip" behaviour is unchanged unless a caller opts into
+        branching by passing an explicit parent.
+
         Raises UnknownNetworkError if ``network.network_key`` does not exist.
+        Raises UnknownVersionError if ``parent_version_id`` is given but does
+        not exist for this network.
         """
         ...
 
@@ -110,6 +140,15 @@ class NetworkWarehouse(Protocol):
 
         Raises UnknownNetworkError if key is absent, or UnknownVersionError if
         version_id does not exist for a known key.
+        """
+        ...
+
+    def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
+        """Diff ``network`` against a stored version of the same network_key:
+        the latest by default, or a specific version_id.
+
+        Raises UnknownNetworkError if ``network.network_key`` does not exist,
+        or UnknownVersionError if version_id does not exist for a known key.
         """
         ...
 
