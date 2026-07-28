@@ -75,23 +75,6 @@ class ProjectWarehouse(Protocol):
         """
         ...
 
-    def get_network(
-        self,
-        project: str | ProjectModel,
-        name: str,
-        *,
-        version_id: VersionId | None = None,
-    ) -> NetworkModel:
-        """Load a network filed under this project: the latest version by
-        default, or a specific version_id.
-
-        Raises UnknownProjectError if the project does not exist. Raises
-        UnknownNetworkError if no network named ``name`` exists under it, or
-        UnknownVersionError if version_id does not exist for a known key.
-        Raises TypeError if ``project`` is not a str or ProjectModel.
-        """
-        ...
-
     def list(self) -> list[ProjectModel]:
         """All known project records: the authoritative registry of
         projects, independent of whether each currently has any networks.

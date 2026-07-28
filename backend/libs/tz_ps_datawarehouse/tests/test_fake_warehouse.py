@@ -96,19 +96,6 @@ class FakeProjectWarehouse(ProjectWarehouse):
         assert self.networks is not None
         return self.networks.list(name)
 
-    def get_network(
-        self,
-        project: str | ProjectModel,
-        name: str,
-        *,
-        version_id: VersionId | None = None,
-    ) -> NetworkModel:
-        project_name = _project_name(project)
-        if project_name not in self._records:
-            raise UnknownProjectError(project_name)
-        assert self.networks is not None
-        return self.networks.get(NetworkKey(project=project_name, name=name), version_id=version_id)
-
     def list(self) -> list[ProjectModel]:
         return sorted(self._records.values(), key=lambda project: project.name)
 
@@ -629,50 +616,6 @@ class TestProjectListNetworks:
     def test_rejects_invalid_project_type(self, project_warehouse: FakeProjectWarehouse) -> None:
         with pytest.raises(TypeError):
             project_warehouse.list_networks(123)  # type: ignore[arg-type]
-
-
-class TestProjectGetNetwork:
-    def test_gets_the_latest_network_by_default(
-        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
-        updated = _network()
-        updated.set_components([])
-        warehouse.update(updated, title="v2")
-        assert project_warehouse.get_network("acme", "baseline") == updated
-
-    def test_gets_a_specific_version(
-        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
-        warehouse.update(_network(), title="v2")
-        result = project_warehouse.get_network("acme", "baseline", version_id=first.version_id)
-        assert result == _network()
-
-    def test_accepts_project_model(
-        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
-    ) -> None:
-        project = _project(name="acme")
-        project_warehouse.create(project)
-        project_warehouse.add_network(_network(), title="v1")
-        assert project_warehouse.get_network(project, "baseline") == _network()
-
-    def test_rejects_invalid_project_type(self, project_warehouse: FakeProjectWarehouse) -> None:
-        with pytest.raises(TypeError):
-            project_warehouse.get_network(123, "baseline")  # type: ignore[arg-type]
-
-    def test_unknown_project_raises(self, project_warehouse: FakeProjectWarehouse) -> None:
-        with pytest.raises(UnknownProjectError):
-            project_warehouse.get_network("ghost", "baseline")
-
-    def test_unknown_network_raises(
-        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        with pytest.raises(UnknownNetworkError):
-            project_warehouse.get_network("acme", "missing")
 
 
 class TestReferentialIntegrity:
