@@ -1,0 +1,46 @@
+"""Tests for the ProjectWarehouse value types."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+from tz_ps_datawarehouse import ProjectModel
+
+
+def _project(**overrides: Any) -> ProjectModel:
+    defaults: dict[str, Any] = {"name": "acme"}
+    return ProjectModel(**{**defaults, **overrides})
+
+
+class TestProjectModel:
+    def test_defaults_description_to_empty_string(self) -> None:
+        project = _project()
+        assert project.description == ""
+
+    def test_round_trips_fields(self) -> None:
+        project = _project(description="A test project")
+        assert project.name == "acme"
+        assert project.description == "A test project"
+
+    def test_is_frozen(self) -> None:
+        project = _project()
+        with pytest.raises(ValidationError):
+            project.description = "changed"
+
+    def test_extra_field_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            _project(unexpected="field")
+
+    def test_missing_required_field_rejected(self) -> None:
+        with pytest.raises(ValidationError):
+            ProjectModel()  # type: ignore[call-arg]
+
+    def test_rejects_empty_name(self) -> None:
+        with pytest.raises(ValidationError, match="name must be non-empty"):
+            _project(name="")
+
+    def test_rejects_name_with_leading_or_trailing_whitespace(self) -> None:
+        with pytest.raises(ValidationError, match="leading/trailing whitespace"):
+            _project(name=" acme ")

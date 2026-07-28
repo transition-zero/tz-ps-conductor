@@ -1,6 +1,7 @@
-"""The NetworkWarehouse contract: persistence for NetworkModels, keyed by
-(project, name), with a version history recorded as a title + description on
-every save.
+"""The NetworkWarehouse and ProjectWarehouse contracts: persistence for
+NetworkModels, keyed by (project, name) with a version history recorded as a
+title + description on every save, and for the projects networks are filed
+under, kept as plain metadata with no version history of its own.
 
 Adapters: a JSON-file backend (planned), with git-backed history when the
 warehouse root is a git repository.
@@ -12,7 +13,7 @@ from datetime import datetime
 from typing import NewType, Protocol
 
 from pydantic import BaseModel, ConfigDict
-from tz_ps_models import NetworkKey, NetworkModel
+from tz_ps_models import NamedModel, NetworkKey, NetworkModel
 
 VersionId = NewType("VersionId", str)
 
@@ -30,11 +31,69 @@ class VersionInfo(BaseModel):
     created_at: datetime
 
 
+class ProjectModel(NamedModel):
+    """Metadata for a project: identity (``name``) and a free-text
+    description, updated in place — unlike NetworkModel, a project carries
+    no version history."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    description: str = ""
+
+
+class ProjectWarehouse(Protocol):
+    def create(self, project: ProjectModel) -> None:
+        """Create a project record.
+
+        Raises ProjectAlreadyExistsError if ``project.name`` already exists.
+        """
+        ...
+
+    def update(self, project: ProjectModel) -> None:
+        """Update an existing project record's description in place.
+
+        Only ``description`` changes; ``name`` is the record's identity, so
+        renaming is out of scope (create a new project instead).
+
+        Raises UnknownProjectError if ``project.name`` does not exist.
+        """
+        ...
+
+    def get(self, name: str) -> ProjectModel:
+        """Load a project record by name.
+
+        Raises UnknownProjectError if absent.
+        """
+        ...
+
+    def delete(self, name: str) -> None:
+        """Delete a project record.
+
+        Raises UnknownProjectError if absent. Raises ProjectHasNetworksError
+        if any networks still exist under this project — a concrete adapter
+        is responsible for making that check itself; this Protocol makes no
+        assumption about how it accesses NetworkWarehouse state.
+        """
+        ...
+
+    def exists(self, name: str) -> bool:
+        """Whether a project record currently exists for this name."""
+        ...
+
+    def list(self) -> list[ProjectModel]:
+        """All known project records: the authoritative registry of
+        projects, independent of whether each currently has any networks.
+        """
+        ...
+
+
 class NetworkWarehouse(Protocol):
     def create(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
 
-        Raises ValueError if ``network.project`` is empty. Raises
+        Raises UnknownProjectError if ``network.project`` does not exist as
+        a Project record (an empty ``network.project`` will never satisfy
+        this, since "" is never a valid, created project name). Raises
         NetworkAlreadyExistsError if ``network.network_key`` already exists.
         """
         ...
@@ -54,6 +113,13 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def get_history(self, key: NetworkKey) -> list[VersionInfo]:
+        """All versions for a network, oldest first.
+
+        Raises UnknownNetworkError if absent.
+        """
+        ...
+
     def delete(self, key: NetworkKey) -> None:
         """Delete a network record and all its version history.
 
@@ -65,17 +131,6 @@ class NetworkWarehouse(Protocol):
         """Whether a network record currently exists for this key."""
         ...
 
-    def list_projects(self) -> list[str]:
-        """All project names that have at least one network record."""
-        ...
-
-    def list_networks(self, project: str) -> list[NetworkKey]:
+    def list(self, project: str) -> list[NetworkKey]:
         """All network keys within a project."""
-        ...
-
-    def list_versions(self, key: NetworkKey) -> list[VersionInfo]:
-        """All versions for a network, oldest first.
-
-        Raises UnknownNetworkError if absent.
-        """
         ...

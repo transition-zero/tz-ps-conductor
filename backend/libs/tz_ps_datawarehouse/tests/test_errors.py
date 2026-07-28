@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
+    ProjectAlreadyExistsError,
+    ProjectHasNetworksError,
     UnknownNetworkError,
+    UnknownProjectError,
     UnknownVersionError,
     VersionId,
 )
@@ -55,3 +58,47 @@ class TestUnknownVersionError:
 
     def test_is_a_key_error(self) -> None:
         assert isinstance(UnknownVersionError(_KEY, VersionId("v9")), KeyError)
+
+
+class TestUnknownProjectError:
+    def test_message_names_the_project(self) -> None:
+        err = UnknownProjectError("acme")
+        assert "acme" in str(err)
+
+    def test_stashes_name(self) -> None:
+        err = UnknownProjectError("acme")
+        assert err.name == "acme"
+
+    def test_is_a_key_error(self) -> None:
+        assert isinstance(UnknownProjectError("acme"), KeyError)
+
+
+class TestProjectAlreadyExistsError:
+    def test_message_names_the_project(self) -> None:
+        err = ProjectAlreadyExistsError("acme")
+        assert "acme" in str(err)
+
+    def test_stashes_name(self) -> None:
+        err = ProjectAlreadyExistsError("acme")
+        assert err.name == "acme"
+
+    def test_is_a_key_error(self) -> None:
+        assert isinstance(ProjectAlreadyExistsError("acme"), KeyError)
+
+
+class TestProjectHasNetworksError:
+    def test_message_names_the_project_and_count(self) -> None:
+        err = ProjectHasNetworksError("acme", 3)
+        assert "acme" in str(err)
+        assert "3" in str(err)
+
+    def test_stashes_name_and_count(self) -> None:
+        err = ProjectHasNetworksError("acme", 3)
+        assert err.name == "acme"
+        assert err.network_count == 3
+
+    def test_is_not_a_key_error(self) -> None:
+        assert not isinstance(ProjectHasNetworksError("acme", 3), KeyError)
+
+    def test_is_a_runtime_error(self) -> None:
+        assert isinstance(ProjectHasNetworksError("acme", 3), RuntimeError)
