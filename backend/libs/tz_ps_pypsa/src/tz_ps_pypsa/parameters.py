@@ -57,14 +57,14 @@ def _model_class_for(component_type: ComponentType) -> type[ComponentModel]:
 
 def parameters_for_component_type(component_type: ComponentType) -> list[ParameterType]:
     """All ParameterTypes for a component type.
-    
+
     If the ComponentType already carries its ParameterTypes, return those: they
     are built from the pinned registry at codegen, so they know which attributes
     can vary over time (`supports_series`) and which are solver outputs
     (`is_output_field`). Only when it carries none — a framework without codegen —
     fall back to reflecting one ParameterType off each non-identity model field;
     that path has no capability information, so both flags default to False.
-    
+
     Impact: the answer is only as complete as the ComponentType you pass in. A
     registry-sourced one is complete. A hand-built or lossily-deserialized PyPSA
     ComponentType that arrives without its parameter_types takes the fallback and
