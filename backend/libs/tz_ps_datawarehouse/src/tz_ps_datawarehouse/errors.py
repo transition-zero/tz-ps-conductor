@@ -1,4 +1,4 @@
-"""Exceptions the NetworkWarehouse and ProjectWarehouse contracts raise:
+"""Exceptions that the NetworkWarehouse and ProjectWarehouse contracts raise:
 unknown lookups, create-time conflicts, and (for projects) a delete-time
 non-empty conflict."""
 

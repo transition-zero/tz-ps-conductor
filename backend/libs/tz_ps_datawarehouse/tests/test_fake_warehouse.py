@@ -200,12 +200,15 @@ class FakeNetworkWarehouse(NetworkWarehouse):
         *,
         parent_version_id: VersionId | None,
     ) -> VersionInfo:
+        from datetime import timedelta
+
+        base = datetime(2026, 1, 1)
         return VersionInfo(
             version_id=VersionId(str(next(self._ids))),
             version_number=version_number,
             title=title,
             description=description,
-            created_at=datetime(2026, 1, version_number),
+            created_at=base + timedelta(days=version_number - 1),
             parent_version_id=parent_version_id,
         )
 
