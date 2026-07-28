@@ -1,10 +1,4 @@
-"""Execute test_book.ipynb end to end and sanity-check the dispatch it reports.
-
-Complements the static nbqa/mypy notebook check: this runs every cell through a
-real kernel, so it catches runtime drift the type-check cannot, and checks the
-solve's output without coupling to the solver's exact numbers — the two
-generators must together supply the network's total load.
-"""
+"""Execute test_book.ipynb end to end and sanity-check the dispatch it reports."""
 
 from __future__ import annotations
 
