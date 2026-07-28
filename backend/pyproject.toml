@@ -30,6 +30,7 @@ dev = [
     "pytest-cov>=5",
     "ruff>=0.15.22",
     "mypy>=2.3.0",
+    "nbqa>=1.9",
     "pre-commit>=4.6.1",
     "radon>=6",
     "types-pyyaml>=6",
