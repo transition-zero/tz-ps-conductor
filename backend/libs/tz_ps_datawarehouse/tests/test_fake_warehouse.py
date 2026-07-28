@@ -35,7 +35,11 @@ from tz_ps_models import (
 
 
 def _project_name(project: str | ProjectModel) -> str:
-    return project if isinstance(project, str) else project.name
+    if isinstance(project, str):
+        return project
+    if isinstance(project, ProjectModel):
+        return project.name
+    raise TypeError(f"project must be a str or ProjectModel, not {type(project)}")
 
 
 class FakeProjectWarehouse(ProjectWarehouse):
@@ -484,6 +488,10 @@ class TestListing:
             NetworkKey(project="beta", name="c"),
         }
 
+    def test_list_rejects_invalid_project_type(self, warehouse: FakeNetworkWarehouse) -> None:
+        with pytest.raises(TypeError):
+            warehouse.list(project=123)  # type: ignore[arg-type]
+
     def test_list_versions_oldest_first(
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
@@ -603,6 +611,10 @@ class TestProjectListNetworks:
         with pytest.raises(UnknownProjectError):
             project_warehouse.list_networks("ghost")
 
+    def test_rejects_invalid_project_type(self, project_warehouse: FakeProjectWarehouse) -> None:
+        with pytest.raises(TypeError):
+            project_warehouse.list_networks(123)  # type: ignore[arg-type]
+
 
 class TestProjectGetNetwork:
     def test_gets_the_latest_network_by_default(
@@ -631,6 +643,10 @@ class TestProjectGetNetwork:
         project_warehouse.create(project)
         warehouse.create(_network(), title="v1")
         assert project_warehouse.get_network(project, "baseline") == _network()
+
+    def test_rejects_invalid_project_type(self, project_warehouse: FakeProjectWarehouse) -> None:
+        with pytest.raises(TypeError):
+            project_warehouse.get_network(123, "baseline")  # type: ignore[arg-type]
 
     def test_unknown_project_raises(self, project_warehouse: FakeProjectWarehouse) -> None:
         with pytest.raises(UnknownProjectError):

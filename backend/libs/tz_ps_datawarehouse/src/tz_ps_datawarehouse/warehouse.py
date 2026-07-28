@@ -58,7 +58,8 @@ class ProjectWarehouse(Protocol):
 
         Raises UnknownProjectError if the project does not exist. A concrete
         adapter is responsible for accessing NetworkWarehouse state itself,
-        as with the ``delete()`` precondition check above.
+        as with the ``delete()`` precondition check above. Raises TypeError
+        if ``project`` is not a str or ProjectModel.
         """
         ...
 
@@ -75,6 +76,7 @@ class ProjectWarehouse(Protocol):
         Raises UnknownProjectError if the project does not exist. Raises
         UnknownNetworkError if no network named ``name`` exists under it, or
         UnknownVersionError if version_id does not exist for a known key.
+        Raises TypeError if ``project`` is not a str or ProjectModel.
         """
         ...
 
@@ -155,6 +157,9 @@ class NetworkWarehouse(Protocol):
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         """Network keys, optionally filtered to one project (by name or
-        ProjectModel). With no filter, every network key across all projects.
+        ProjectModel). With no filter (``None``), every network key across
+        all projects.
+
+        Raises TypeError if ``project`` is not None, a str, or a ProjectModel.
         """
         ...
