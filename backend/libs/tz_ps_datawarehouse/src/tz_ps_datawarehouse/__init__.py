@@ -13,7 +13,6 @@ from tz_ps_datawarehouse.errors import (
 from tz_ps_datawarehouse.warehouse import (
     NetworkDiff,
     NetworkWarehouse,
-    ProjectModel,
     ProjectWarehouse,
     VersionId,
     VersionInfo,
@@ -22,7 +21,6 @@ from tz_ps_datawarehouse.warehouse import (
 __all__ = [
     "NetworkWarehouse",
     "ProjectWarehouse",
-    "ProjectModel",
     "VersionId",
     "VersionInfo",
     "NetworkDiff",

@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import NewType, Protocol
 
 from pydantic import BaseModel, ConfigDict
-from tz_ps_models import ComponentModel, NamedModel, NetworkKey, NetworkModel
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
 
 VersionId = NewType("VersionId", str)
 
@@ -44,16 +44,6 @@ class NetworkDiff(BaseModel):
     removed_components: tuple[ComponentModel, ...]
     changed_components: tuple[tuple[ComponentModel, ComponentModel], ...]
     """Each entry is (stored, incoming) for the same ComponentKey."""
-
-
-class ProjectModel(NamedModel):
-    """Metadata for a project: identity (``name``) and a free-text
-    description, updated in place — unlike NetworkModel, a project carries
-    no version history."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    description: str = ""
 
 
 class ProjectWarehouse(Protocol):
@@ -93,6 +83,31 @@ class ProjectWarehouse(Protocol):
 
     def exists(self, name: str) -> bool:
         """Whether a project record currently exists for this name."""
+        ...
+
+    def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
+        """All network keys filed under this project (by name or ProjectModel).
+
+        Raises UnknownProjectError if the project does not exist. A concrete
+        adapter is responsible for accessing NetworkWarehouse state itself,
+        as with the ``delete()`` precondition check above.
+        """
+        ...
+
+    def get_network(
+        self,
+        project: str | ProjectModel,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+    ) -> NetworkModel:
+        """Load a network filed under this project: the latest version by
+        default, or a specific version_id.
+
+        Raises UnknownProjectError if the project does not exist. Raises
+        UnknownNetworkError if no network named ``name`` exists under it, or
+        UnknownVersionError if version_id does not exist for a known key.
+        """
         ...
 
     def list(self) -> list[ProjectModel]:
@@ -170,6 +185,8 @@ class NetworkWarehouse(Protocol):
         """Whether a network record currently exists for this key."""
         ...
 
-    def list(self, project: str) -> list[NetworkKey]:
-        """All network keys within a project."""
+    def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
+        """Network keys, optionally filtered to one project (by name or
+        ProjectModel). With no filter, every network key across all projects.
+        """
         ...

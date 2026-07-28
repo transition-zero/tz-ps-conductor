@@ -1,4 +1,4 @@
-"""Tests for the ProjectWarehouse value types."""
+"""Tests for the ProjectModel value type."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_datawarehouse import ProjectModel
+from tz_ps_models import ProjectModel
 
 
 def _project(**overrides: Any) -> ProjectModel:

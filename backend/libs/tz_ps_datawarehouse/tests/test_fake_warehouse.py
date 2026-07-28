@@ -19,7 +19,6 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    ProjectModel,
     ProjectWarehouse,
     UnknownNetworkError,
     UnknownProjectError,
@@ -27,7 +26,11 @@ from tz_ps_datawarehouse import (
     VersionId,
     VersionInfo,
 )
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
+
+
+def _project_name(project: str | ProjectModel) -> str:
+    return project if isinstance(project, str) else project.name
 
 
 class FakeProjectWarehouse(ProjectWarehouse):
@@ -67,6 +70,26 @@ class FakeProjectWarehouse(ProjectWarehouse):
 
     def exists(self, name: str) -> bool:
         return name in self._records
+
+    def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
+        name = _project_name(project)
+        if name not in self._records:
+            raise UnknownProjectError(name)
+        assert self.networks is not None
+        return self.networks.list(name)
+
+    def get_network(
+        self,
+        project: str | ProjectModel,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+    ) -> NetworkModel:
+        project_name = _project_name(project)
+        if project_name not in self._records:
+            raise UnknownProjectError(project_name)
+        assert self.networks is not None
+        return self.networks.get(NetworkKey(project=project_name, name=name), version_id=version_id)
 
     def list(self) -> list[ProjectModel]:
         return sorted(self._records.values(), key=lambda project: project.name)
@@ -154,8 +177,11 @@ class FakeNetworkWarehouse(NetworkWarehouse):
             raise UnknownNetworkError(key)
         return [info for info, _ in versions]
 
-    def list(self, project: str) -> list[NetworkKey]:
-        return [key for key in self._records if key.project == project]
+    def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
+        if project is None:
+            return list(self._records)
+        name = _project_name(project)
+        return [key for key in self._records if key.project == name]
 
     def _version_info(
         self,
@@ -432,6 +458,27 @@ class TestListing:
             NetworkKey(project="acme", name="b"),
         }
 
+    def test_list_scoped_to_project_model(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="acme"))
+        warehouse.create(_network(project="acme", name="a"), title="v1")
+        assert set(warehouse.list(_project(name="acme"))) == {
+            NetworkKey(project="acme", name="a"),
+        }
+
+    def test_list_with_no_filter_returns_every_project(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="acme"))
+        project_warehouse.create(_project(name="beta"))
+        warehouse.create(_network(project="acme", name="a"), title="v1")
+        warehouse.create(_network(project="beta", name="c"), title="v1")
+        assert set(warehouse.list()) == {
+            NetworkKey(project="acme", name="a"),
+            NetworkKey(project="beta", name="c"),
+        }
+
     def test_list_versions_oldest_first(
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
@@ -529,6 +576,67 @@ class TestProjectListing:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="acme"))
         assert [p.name for p in project_warehouse.list()] == ["acme", "zeta"]
+
+
+class TestProjectListNetworks:
+    def test_lists_networks_by_project_name(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="acme"))
+        warehouse.create(_network(project="acme", name="a"), title="v1")
+        assert project_warehouse.list_networks("acme") == [NetworkKey(project="acme", name="a")]
+
+    def test_lists_networks_by_project_model(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project = _project(name="acme")
+        project_warehouse.create(project)
+        warehouse.create(_network(project="acme", name="a"), title="v1")
+        assert project_warehouse.list_networks(project) == [NetworkKey(project="acme", name="a")]
+
+    def test_unknown_project_raises(self, project_warehouse: FakeProjectWarehouse) -> None:
+        with pytest.raises(UnknownProjectError):
+            project_warehouse.list_networks("ghost")
+
+
+class TestProjectGetNetwork:
+    def test_gets_the_latest_network_by_default(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        warehouse.create(_network(), title="v1")
+        updated = _network()
+        updated.set_components([])
+        warehouse.update(updated, title="v2")
+        assert project_warehouse.get_network("acme", "baseline") == updated
+
+    def test_gets_a_specific_version(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = warehouse.create(_network(), title="v1")
+        warehouse.update(_network(), title="v2")
+        result = project_warehouse.get_network("acme", "baseline", version_id=first.version_id)
+        assert result == _network()
+
+    def test_accepts_project_model(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project = _project(name="acme")
+        project_warehouse.create(project)
+        warehouse.create(_network(), title="v1")
+        assert project_warehouse.get_network(project, "baseline") == _network()
+
+    def test_unknown_project_raises(self, project_warehouse: FakeProjectWarehouse) -> None:
+        with pytest.raises(UnknownProjectError):
+            project_warehouse.get_network("ghost", "baseline")
+
+    def test_unknown_network_raises(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        with pytest.raises(UnknownNetworkError):
+            project_warehouse.get_network("acme", "missing")
 
 
 class TestReferentialIntegrity:
