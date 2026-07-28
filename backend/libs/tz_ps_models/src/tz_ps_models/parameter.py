@@ -6,8 +6,8 @@ fixed coordinates distinguishing multiple values for the same component
 attribute (e.g. fuel, mode); the PyPSA case has no selectors, so
 ``selectors_key`` is empty.
 
-In #68 all varying values align to the network's timesteps; future
-indexed-parameter work represents varying dimensions explicitly as axes.
+Today every varying value aligns to the network's timesteps; future
+indexed-parameter work will represent varying dimensions explicitly as axes.
 ``TIME_SERIES`` is the one-dimensional dense indexed case over timesteps.
 
 Framework-neutral: no pandas/pypsa import.
@@ -32,8 +32,8 @@ if TYPE_CHECKING:
 def _finite_or_sentinel(value: Any) -> Any:
     """Map a non-finite real number to its ExtendedFloat sentinel string.
 
-    Recognises any value ``float()`` accepts — a Python ``float``, a NumPy scalar,
-    or a coercible string like ``"inf"``/``"nan"`` — because non-finite values
+    Recognises any value ``float()`` accepts (a Python ``float``, a NumPy scalar,
+    or a coercible string like ``"inf"``/``"nan"``), because non-finite values
     left as ``float`` ``NaN``/``inf`` break round-trip equality and serialise to
     ``null``. Finite values and non-numeric inputs are returned unchanged (so a
     finite scalar keeps its original type and a bad value still fails validation).
@@ -126,7 +126,7 @@ def normalise_selectors(value: Any) -> tuple[tuple[str, str], ...]:
 
     Keys are lower-cased and the pairs sorted, so ``{"fuel": "gas", "mode": "1"}``
     and ``{"mode": "1", "fuel": "gas"}`` share one identity. Two keys that
-    collide under case-normalisation are rejected — silently dropping one would
+    collide under case-normalisation are rejected; silently dropping one would
     be data loss.
     """
     if value is None:

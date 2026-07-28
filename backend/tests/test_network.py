@@ -374,7 +374,7 @@ class TestTimesteps:
 
 
 class TestSeries:
-    """The public facade for per-timestep series (issue #68)."""
+    """The public facade for per-timestep series on a Network."""
 
     @staticmethod
     def _with_timesteps() -> Network:

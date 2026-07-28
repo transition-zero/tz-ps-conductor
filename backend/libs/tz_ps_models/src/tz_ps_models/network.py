@@ -32,8 +32,8 @@ def _as_extended_float(value: object) -> ExtendedFloat | None:
 
     ``effective_value`` may be asked for any attribute, but only a numeric value
     (or one of the ExtendedFloat sentinel strings) is a value in force. Anything
-    else — a string, a bool, ``component_type`` — is not, so it becomes
-    ``None`` rather than leaking a non-numeric value past the return type.
+    else (a string, a bool, ``component_type``) is not, so it becomes ``None``
+    rather than leaking a non-numeric value past the return type.
     """
     if isinstance(value, bool):
         return None
@@ -263,9 +263,8 @@ class NetworkModel(NamedModel):
                 raise TypeError(f"components entries must be dict or ComponentModel, got {type(c)}")
 
         result.set_components(components)
-        # Restore series through the validated accessor, in the documented order
-        # (envelope -> components -> timesteps -> series), after components and
-        # timesteps exist. Serialized data cannot bypass the store's invariants.
+        # Restore series last, once components and timesteps exist, and through
+        # set_parameter so serialized data cannot bypass the store's invariants.
         result._restore_parameters(raw_parameters)
 
         return result
@@ -384,7 +383,7 @@ class NetworkModel(NamedModel):
         entry remains for the key and the displaced parameter (or None) is
         returned. Rejects a parameter whose component is unknown, whose
         attribute is not series-capable, or whose length does not match the
-        timesteps — and rejects any parameter while there are no timesteps.
+        timesteps, and rejects any parameter while there are no timesteps.
 
         ``check_capability`` is only lowered by ``_restore_parameters``:
         deserialisation reconstructs data that was already capability-checked
@@ -449,7 +448,7 @@ class NetworkModel(NamedModel):
         Returns the parameter's series when one is attached (``selectors=None``
         selecting the parameter with no selectors, the PyPSA case), else the
         component's static scalar, else ``None``. The registry default is not
-        materialised — a missing static value stays ``None``.
+        materialised: a missing static value stays ``None``.
         """
         selectors_key = selectors_key_of(normalise_selectors(selectors))
         parameter = self._parameters.get(
@@ -471,7 +470,7 @@ class NetworkModel(NamedModel):
 
         Returns None if the component is not present otherwise returns
         the removed component. Rejected if the component has attached
-        parameters — remove the series first.
+        parameters; remove the series first.
         """
         self._reject_if_has_parameters(key, "remove")
         return self._components.pop(key, None)
