@@ -6,7 +6,7 @@
 
 """Generator component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
@@ -16,6 +16,21 @@ class Generator(ComponentModel):
     """Generator write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    series_fields: ClassVar[frozenset[str]] = frozenset(
+        {
+            "efficiency",
+            "marginal_cost",
+            "marginal_cost_quadratic",
+            "p_max_pu",
+            "p_min_pu",
+            "p_set",
+            "q_set",
+            "ramp_limit_down",
+            "ramp_limit_up",
+            "stand_by_cost",
+        }
+    )
 
     name: str = Field(
         description="Unique name",
@@ -81,7 +96,7 @@ class Generator(ComponentModel):
             "optimization (e.g. a minimal dispatch level for conventional power "
             "plants). Note that if `committable=False` and `p_min_pu>0`, this "
             "represents a must-run condition. [per unit] Static scalar here; "
-            "per-snapshot series via the profile endpoints."
+            "per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -91,7 +106,7 @@ class Generator(ComponentModel):
             "The maximum output for each snapshot per unit of `p_nom` for the "
             "optimization (e.g. changing availability of renewable generators due to "
             "weather conditions or a de-rating of conventional power plants). [per "
-            "unit] Static scalar here; per-snapshot series via the profile endpoints."
+            "unit] Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -99,7 +114,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Active power set point (for optimisation and power flow) [MW] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
     )
     p_init: float | None = Field(
@@ -127,7 +142,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Reactive power set point (for power flow) [MVar] Static scalar here; "
-            "per-snapshot series via the profile endpoints."
+            "per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -150,7 +165,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Marginal cost of production of 1 MWh. [currency/MWh] Static scalar here; "
-            "per-snapshot series via the profile endpoints."
+            "per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -158,7 +173,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Quadratic marginal cost of production of 1 MWh. [currency/MWh] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -216,7 +231,7 @@ class Generator(ComponentModel):
         description=(
             "Ratio output and primary energy carrier input (e.g. 0.4 "
             "MWh~elec~/MWh~fuel~). This is required for global constraints on primary "
-            "energy in optimization. [per unit] Static scalar here; per-snapshot "
+            "energy in optimization. [per unit] Static scalar here; per-timestep "
             "series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},
@@ -243,7 +258,7 @@ class Generator(ComponentModel):
         description=(
             "Stand-by cost for running the generator. This cost is incurred whenever "
             "the status is 1 (including when the dispatch decision is zero). "
-            "[currency/h] Static scalar here; per-snapshot series via the profile "
+            "[currency/h] Static scalar here; per-timestep series via the profile "
             "endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
@@ -287,7 +302,7 @@ class Generator(ComponentModel):
         description=(
             "Maximum active power increase from one snapshot to the next, per unit of "
             "the nominal power. Ignored if NaN. Does not consider snapshot "
-            "weightings. [per unit] Static scalar here; per-snapshot series via the "
+            "weightings. [per unit] Static scalar here; per-timestep series via the "
             "profile endpoints."
         ),
         json_schema_extra={"registry_default": "NaN"},
@@ -297,7 +312,7 @@ class Generator(ComponentModel):
         description=(
             "Maximum active power decrease from one snapshot to the next, per unit of "
             "the nominal power. Ignored if NaN. Does not consider snapshot "
-            "weightings. [per unit] Static scalar here; per-snapshot series via the "
+            "weightings. [per unit] Static scalar here; per-timestep series via the "
             "profile endpoints."
         ),
         json_schema_extra={"registry_default": "NaN"},

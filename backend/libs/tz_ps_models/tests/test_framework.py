@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType
-from tz_ps_models.framework import ComponentModelFramework, Framework
+from tz_ps_models.framework import ComponentModelFramework, Framework, resolve_series_fields
+from tz_ps_models.parameter import ParameterType, ValueType
 
 
 class MockFramework(Framework):
@@ -304,3 +305,94 @@ def test_owns_component_type_instance_method_mismatch() -> None:
     bus = _component_type("Bus", "pandapower")
     fw = MockFramework("pypsa")
     assert fw.owns_component_type(bus) is False
+
+
+# ---------------------------------------------------------------------------
+# resolve_series_fields — capability resolution
+# ---------------------------------------------------------------------------
+
+
+class _FrameworkWithTypes(Framework):
+    """A framework that exposes runtime component metadata (component_types)."""
+
+    def __init__(self, name: str, component_types: tuple[ComponentType, ...]) -> None:
+        self._name = name
+        self._types = component_types
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return self._types
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel(name=data["name"], component_type=data["component_type"])
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented")
+
+
+def _generator_type() -> ComponentType:
+    return ComponentType(
+        name="Generator",
+        framework_name="pypsa",
+        list_name="generators",
+        parameter_types=(
+            ParameterType(
+                name="p_max_pu",
+                framework_name="pypsa",
+                value_type=ValueType.FLOAT,
+                display_name="p_max_pu",
+                supports_series=True,
+                is_output_field=False,
+            ),
+        ),
+    )
+
+
+def test_resolver_uses_framework_component_type_for_a_generic_fallback() -> None:
+    # A bare ComponentModel of a known type carries no capability of its own, but
+    # the framework's ComponentType for that type does.
+    Framework.register(_FrameworkWithTypes("pypsa", (_generator_type(),)))
+    bare = ComponentModel(name="solar", component_type="Generator")
+    assert resolve_series_fields(bare, "pypsa") == frozenset({"p_max_pu"})
+
+
+def test_resolver_matches_component_type_case_insensitively() -> None:
+    # component_type differing only in case must still resolve to the framework's
+    # ComponentType (the registry capability), not fall through to the class
+    # ClassVar - consistent with parameters_by_type_name's case-insensitive lookup.
+    Framework.register(_FrameworkWithTypes("pypsa", (_generator_type(),)))
+    bare = ComponentModel(name="solar", component_type="generator")
+    assert resolve_series_fields(bare, "pypsa") == frozenset({"p_max_pu"})
+
+
+def test_parameters_by_type_returns_the_component_types_parameter_types() -> None:
+    framework = _FrameworkWithTypes("pypsa", (_generator_type(),))
+    parameter_types = framework.parameters_by_type_name("Generator")
+    assert [pt.name for pt in parameter_types] == ["p_max_pu"]
+
+
+def test_parameters_by_type_is_case_insensitive() -> None:
+    framework = _FrameworkWithTypes("pypsa", (_generator_type(),))
+    assert [pt.name for pt in framework.parameters_by_type_name("GENERATOR")] == ["p_max_pu"]
+
+
+def test_resolver_yields_nothing_for_an_unknown_component_type() -> None:
+    # No framework declares this type and the instance is a bare model -> no
+    # attribute is series-capable, so any series set is rejected downstream.
+    Framework.register(_FrameworkWithTypes("pypsa", ()))
+    bare = ComponentModel(name="mystery", component_type="Nonesuch")
+    assert resolve_series_fields(bare, "pypsa") == frozenset()
+
+
+def test_resolver_falls_back_to_the_instance_when_framework_lacks_metadata() -> None:
+    # An unregistered framework has no component_types, but a typed instance
+    # declares its own capability.
+    class _TypedGenerator(ComponentModel):
+        series_fields = frozenset({"p_max_pu"})
+
+    generator = _TypedGenerator(name="solar", component_type="Generator")
+    assert resolve_series_fields(generator, "unregistered") == frozenset({"p_max_pu"})

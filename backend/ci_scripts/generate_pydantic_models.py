@@ -100,7 +100,7 @@ def _description(attr: Attribute) -> str:
     if unit and unit != "n/a":
         desc = f"{desc} [{unit}]" if desc else f"[{unit}]"
     if attr.type is FieldType.STATIC_OR_SERIES:
-        desc += " Static scalar here; per-snapshot series via the profile endpoints."
+        desc += " Static scalar here; per-timestep series via the profile endpoints."
     if attr.type is FieldType.GEOMETRY:
         desc += " WKT geometry string."
     return desc.strip()
@@ -111,11 +111,20 @@ def _literal(value: object) -> str:
     return json.dumps(value) if isinstance(value, str) else repr(value)
 
 
-def _description_lines(text: str) -> list[str]:
-    chunks = textwrap.wrap(text, width=_WRAP, break_long_words=False, break_on_hyphens=False)
-    joined = [
+def _wrap_description_chunks(text: str, width: int) -> list[str]:
+    """Wrap `text` into json-encoded string chunks for implicit concatenation.
+
+    Each chunk keeps a trailing space except the last, so concatenating the
+    emitted string literals reproduces the original text.
+    """
+    chunks = textwrap.wrap(text, width=width, break_long_words=False, break_on_hyphens=False)
+    return [
         json.dumps(chunk + (" " if i < len(chunks) - 1 else "")) for i, chunk in enumerate(chunks)
     ]
+
+
+def _description_lines(text: str) -> list[str]:
+    joined = _wrap_description_chunks(text, _WRAP)
     if len(joined) == 1:
         return [f"        description={joined[0]},"]
     lines = ["        description=("]
@@ -145,20 +154,124 @@ def _field_lines(attr: Attribute) -> list[str]:
     return [f"    {attr.name}: {annotation} = Field(", *field_args, "    )"]
 
 
+def _series_fields(inputs: list[Attribute]) -> list[str]:
+    """The input attributes that may carry a per-timestep series, sorted.
+
+    Sorted so the emitted frozenset literal is deterministic (frozenset
+    iteration order is not).
+    """
+    return sorted(a.name for a in inputs if a.type is FieldType.STATIC_OR_SERIES)
+
+
+def _frozenset_literal(names: list[str]) -> str:
+    return "frozenset({" + ", ".join(_literal(name) for name in names) + "})"
+
+
+def _value_type(attr: Attribute) -> str:
+    """The ValueType member for a field. Exhaustive over FieldType, no catch-all."""
+    match attr.type:
+        case FieldType.INT:
+            return "INT"
+        case FieldType.BOOLEAN:
+            return "BOOL"
+        case FieldType.STRING | FieldType.GEOMETRY:
+            return "STRING"
+        case FieldType.FLOAT | FieldType.STATIC | FieldType.STATIC_OR_SERIES | FieldType.SERIES:
+            return "FLOAT"
+
+
+_IDENTITY_FIELDS = ("name", "component_type")
+_SERIES_TYPES = (FieldType.STATIC_OR_SERIES, FieldType.SERIES)
+
+
+def _parameter_type_spec(attr: Attribute) -> tuple[str, bool]:
+    """The framework-level identity of a parameter type: (scalar type, series capability).
+
+    Deliberately excludes input/output status: a name can be an input on one
+    component and an output on another (e.g. PyPSA ``control`` — an input control
+    strategy on Generator, a solved control type on Bus). Its data type and
+    series capability, however, must be consistent across the framework.
+    """
+    return (_value_type(attr), attr.type in _SERIES_TYPES)
+
+
+def _display_name(name: str) -> str:
+    """Humanize a field name for display, e.g. ``v_nom`` -> ``V Nom``."""
+    return name.replace("_", " ").title()
+
+
+# A ParameterType description nests deeper than a model-field description, so its
+# chunks wrap narrower and land at this column. The noqa guard below only fires
+# for an indivisible token (e.g. a URL) that overflows even when wrapped.
+_PARAM_DESC_INDENT = 20
+_PARAM_DESC_WRAP = _WRAP - 8
+
+
+def _parameter_description_lines(description: str) -> list[str]:
+    """Emit a ParameterType ``description=`` argument.
+
+    A short description stays on one line; a longer one wraps across implicitly
+    concatenated chunks, as the model-field descriptions do. A single chunk that
+    still overflows the line limit - an indivisible token such as a URL - gets a
+    targeted ``noqa``; ordinary descriptions get none.
+    """
+    single = f"description={_literal(description)},"
+    if len(single) <= 76:
+        return [f"    {single}"]
+    body = []
+    for chunk in _wrap_description_chunks(description, _PARAM_DESC_WRAP):
+        overflow = "  # noqa: E501" if _PARAM_DESC_INDENT + len(chunk) > 100 else ""
+        body.append(f"        {chunk}{overflow}")
+    return ["    description=(", *body, "    ),"]
+
+
+def _parameter_type_literal(attr: Attribute) -> str:
+    """One ParameterType(...) entry for an attribute of a component type.
+
+    ``is_output_field`` marks a solver output (known to the metamodel but never
+    imported); ``supports_series`` marks a series-valued field, whether an input
+    static-or-series or a per-timestep output. ``display_name`` and ``description``
+    mirror the model field, so these projected ParameterTypes are the framework's
+    single source of truth for a component type's parameters.
+    """
+    supports_series = attr.type in _SERIES_TYPES
+    output_field = not attr.is_input
+    lines = [
+        "ParameterType(",
+        f"    name={_literal(attr.name)},",
+        "    framework_name=FRAMEWORK_NAME,",
+        f"    value_type=ValueType.{_value_type(attr)},",
+        f"    display_name={_literal(_display_name(attr.name))},",
+    ]
+    description = _description(attr)
+    if description:
+        lines += _parameter_description_lines(description)
+    lines += [
+        f"    supports_series={supports_series},",
+        f"    is_output_field={output_field},",
+        ")",
+    ]
+    return "\n".join(lines)
+
+
 def _model_module(stem: str, list_name: str, attributes: list[Attribute], header: str) -> str:
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
     uses_extended = any(
         _python_type(a, interpret_default(a.default)) == "ExtendedFloat" for a in inputs
     )
+    series = _series_fields(inputs)
     types_import = "from tz_ps_models import ComponentModel" + (
         ", ExtendedFloat" if uses_extended else ""
+    )
+    typing_import = (
+        "from typing import ClassVar, Literal" if series else "from typing import Literal"
     )
     lines = [
         header,
         f'"""{stem} component model (input fields only)."""',
         "",
-        "from typing import Literal",
+        typing_import,
         "",
         "from pydantic import ConfigDict, Field",
         types_import,
@@ -170,6 +283,9 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
         '    model_config = ConfigDict(extra="forbid", validate_assignment=True)',
         "",
     ]
+    if series:
+        lines.append(f"    series_fields: ClassVar[frozenset[str]] = {_frozenset_literal(series)}")
+        lines.append("")
     discriminator = f'    component_type: Literal["{stem}"] = "{stem}"'
     emitted_discriminator = False
     for attr in inputs:
@@ -187,23 +303,32 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
     return "\n".join(lines)
 
 
-def _component_type_literal(stem: str, list_name: str, description: str) -> str:
+def _component_type_literal(
+    stem: str, list_name: str, description: str, parameter_types: list[str]
+) -> str:
     """Emit one ComponentType(...) entry for the component_types tuple."""
-    return textwrap.indent(
-        textwrap.dedent(
-            f"""\
-            ComponentType(
-                name={stem!r},
-                framework_name=FRAMEWORK_NAME,
-                list_name={list_name!r},
-                description={description!r},  # noqa: E501
-            ),"""
-        ),
-        "    ",
-    )
+    lines = [
+        "ComponentType(",
+        f"    name={stem!r},",
+        "    framework_name=FRAMEWORK_NAME,",
+        f"    list_name={list_name!r},",
+        f"    description={description!r},  # noqa: E501",
+    ]
+    if parameter_types:
+        lines.append("    parameter_types=(")
+        for literal in parameter_types:
+            lines.append(textwrap.indent(literal, "        ") + ",")
+        lines.append("    ),")
+    lines.append("),")
+    return textwrap.indent("\n".join(lines), "    ")
 
 
-def _init_module(stems: dict[str, str], header: str, descriptions: dict[str, str]) -> str:
+def _init_module(
+    stems: dict[str, str],
+    header: str,
+    descriptions: dict[str, str],
+    parameter_types_by_stem: dict[str, list[str]],
+) -> str:
     """Emit the models package __init__ with the discriminated union."""
     lines = [
         header,
@@ -214,6 +339,7 @@ def _init_module(stems: dict[str, str], header: str, descriptions: dict[str, str
         "",
         "from pydantic import Field, TypeAdapter",
         "from tz_ps_models import ComponentModel, ComponentType",
+        "from tz_ps_models.parameter import ParameterType, ValueType",
         "",
         "from tz_ps_pypsa._constants import FRAMEWORK_NAME",
     ]
@@ -238,7 +364,12 @@ def _init_module(stems: dict[str, str], header: str, descriptions: dict[str, str
         "component_types = (",
     ]
 
-    lines += [_component_type_literal(stem, stems[stem], descriptions[stem]) for stem in stems]
+    lines += [
+        _component_type_literal(
+            stem, stems[stem], descriptions[stem], parameter_types_by_stem[stem]
+        )
+        for stem in stems
+    ]
     lines += [
         ")",
         "",
@@ -257,6 +388,8 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
     files: dict[str, str] = {}
     stems: dict[str, str] = {}
     descriptions: dict[str, str] = {}
+    parameter_types_by_stem: dict[str, list[str]] = {}
+    parameter_specs: dict[str, tuple[str, bool]] = {}
     for stem, component in registry["components"].items():
         if stem in stems:
             raise ValueError(
@@ -277,8 +410,18 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
 
         stems[stem] = list_name
         files[f"{_snake(stem)}.py"] = _model_module(stem, list_name, attributes, header)
-        descriptions[stem] = component["description"].replace("'", "\\'")
-    files["__init__.py"] = _init_module(stems, header, descriptions)
+        descriptions[stem] = component["description"]
+        parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]
+        for attr in parameter_attributes:
+            spec = _parameter_type_spec(attr)
+            existing = parameter_specs.setdefault(attr.name, spec)
+            if existing != spec:
+                raise ValueError(
+                    f"conflicting ParameterType definition for {attr.name!r} across component "
+                    f"types: {existing} != {spec}"
+                )
+        parameter_types_by_stem[stem] = [_parameter_type_literal(a) for a in parameter_attributes]
+    files["__init__.py"] = _init_module(stems, header, descriptions, parameter_types_by_stem)
     return files
 
 

@@ -6,7 +6,7 @@
 
 """Process component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
@@ -16,6 +16,21 @@ class Process(ComponentModel):
     """Process write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    series_fields: ClassVar[frozenset[str]] = frozenset(
+        {
+            "marginal_cost",
+            "marginal_cost_quadratic",
+            "p_max_pu",
+            "p_min_pu",
+            "p_set",
+            "ramp_limit_down",
+            "ramp_limit_up",
+            "rate0",
+            "rate1",
+            "stand_by_cost",
+        }
+    )
 
     name: str = Field(
         description="Unique name",
@@ -48,7 +63,7 @@ class Process(ComponentModel):
             "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
             "`Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically "
             "expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": -1},
     )
@@ -59,7 +74,7 @@ class Process(ComponentModel):
             "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
             "`Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically "
             "expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -116,7 +131,7 @@ class Process(ComponentModel):
         default=None,
         description=(
             "The dispatch set point for `p0` of the process (for optimisation and "
-            "power flow). [MW] Static scalar here; per-snapshot series via the "
+            "power flow). [MW] Static scalar here; per-timestep series via the "
             "profile endpoints."
         ),
     )
@@ -131,7 +146,7 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Minimal dispatch per unit of `p_nom` for the process. Can also be "
-            "negative. [per unit of p_nom] Static scalar here; per-snapshot series "
+            "negative. [per unit of p_nom] Static scalar here; per-timestep series "
             "via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
@@ -140,7 +155,7 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Maximal dispatch per unit of `p_nom` for the process. Can also be "
-            "negative. [per unit of p_nom] Static scalar here; per-snapshot series "
+            "negative. [per unit of p_nom] Static scalar here; per-timestep series "
             "via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 1.0},
@@ -186,7 +201,7 @@ class Process(ComponentModel):
             "Marginal cost of 1 MWh of internal power `p` (e.g. including variable "
             "operation and maintenance costs of an electrolyser but excluding "
             "electricity costs). Equals the cost per MWh at `bus0` when `rate0=-1`. "
-            "[currency/MWh] Static scalar here; per-snapshot series via the profile "
+            "[currency/MWh] Static scalar here; per-timestep series via the profile "
             "endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
@@ -195,7 +210,7 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Quadratic marginal cost for 1 MWh of internal power `p`. [currency/MWh] "
-            "Static scalar here; per-snapshot series via the profile endpoints."
+            "Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -204,7 +219,7 @@ class Process(ComponentModel):
         description=(
             "Stand-by cost for operating the process. This cost is incurred whenever "
             "the status is 1 (including when dispatch decision is zero). [currency/h] "
-            "Static scalar here; per-snapshot series via the profile endpoints."
+            "Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -277,7 +292,7 @@ class Process(ComponentModel):
         description=(
             "Maximum increase from one snapshot to the next, per unit of `p_nom`. "
             "Ignored if NaN. Does not consider snapshot weightings. [per unit] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -286,7 +301,7 @@ class Process(ComponentModel):
         description=(
             "Maximum decrease from one snapshot to the next, per unit of `p_nom`. "
             "Ignored if NaN. Does not consider snapshot weightings. [per unit] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )

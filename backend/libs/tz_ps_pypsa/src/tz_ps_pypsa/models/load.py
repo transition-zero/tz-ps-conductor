@@ -6,7 +6,7 @@
 
 """Load component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel
@@ -16,6 +16,8 @@ class Load(ComponentModel):
     """Load write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    series_fields: ClassVar[frozenset[str]] = frozenset({"p_set", "q_set"})
 
     name: str = Field(
         description="Unique name",
@@ -36,7 +38,7 @@ class Load(ComponentModel):
         default=None,
         description=(
             "Active power consumption (positive if the load is consuming power). [MW] "
-            "Static scalar here; per-snapshot series via the profile endpoints."
+            "Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -44,7 +46,7 @@ class Load(ComponentModel):
         default=None,
         description=(
             "Reactive power consumption (positive if the load is inductive). [MVar] "
-            "Static scalar here; per-snapshot series via the profile endpoints."
+            "Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
     )

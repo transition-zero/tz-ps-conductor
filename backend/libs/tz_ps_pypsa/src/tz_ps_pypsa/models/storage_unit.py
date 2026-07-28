@@ -6,7 +6,7 @@
 
 """StorageUnit component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
@@ -16,6 +16,26 @@ class StorageUnit(ComponentModel):
     """StorageUnit write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    series_fields: ClassVar[frozenset[str]] = frozenset(
+        {
+            "efficiency_dispatch",
+            "efficiency_store",
+            "inflow",
+            "marginal_cost",
+            "marginal_cost_quadratic",
+            "marginal_cost_storage",
+            "p_dispatch_set",
+            "p_max_pu",
+            "p_min_pu",
+            "p_set",
+            "p_store_set",
+            "q_set",
+            "spill_cost",
+            "standing_loss",
+            "state_of_charge_set",
+        }
+    )
 
     name: str = Field(
         description="Unique name",
@@ -72,7 +92,7 @@ class StorageUnit(ComponentModel):
         description=(
             "The minimum output for each snapshot per unit of `p_nom` for the "
             "optimisation. Negative sign implies storing mode withdrawing power from "
-            "bus. [per unit] Static scalar here; per-snapshot series via the profile "
+            "bus. [per unit] Static scalar here; per-timestep series via the profile "
             "endpoints."
         ),
         json_schema_extra={"registry_default": -1},
@@ -82,7 +102,7 @@ class StorageUnit(ComponentModel):
         description=(
             "The maximum output for each snapshot per unit of `p_nom` for the "
             "optimisation. Positive sign implies discharging mode injecting power "
-            "into bus. [per unit] Static scalar here; per-snapshot series via the "
+            "into bus. [per unit] Static scalar here; per-timestep series via the "
             "profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},
@@ -92,14 +112,14 @@ class StorageUnit(ComponentModel):
         description=(
             "Active power set point. Sets p directly in power flow. In LOPF "
             "optimisation constrains net power (p_dispatch - p_store) [MW] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
     )
     q_set: float | None = Field(
         default=None,
         description=(
             "Reactive power set point (for power flow only) [MVar] Static scalar "
-            "here; per-snapshot series via the profile endpoints."
+            "here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -107,7 +127,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description=(
             "Active power dispatch set point (for optimisation only) [MW] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -115,7 +135,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description=(
             "Active power charging set point (for optimisation only) [MW] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -134,7 +154,7 @@ class StorageUnit(ComponentModel):
     spill_cost: float | None = Field(
         default=None,
         description=(
-            "Cost of spilling 1 MWh [currency/MWh] Static scalar here; per-snapshot "
+            "Cost of spilling 1 MWh [currency/MWh] Static scalar here; per-timestep "
             "series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
@@ -143,7 +163,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description=(
             "Marginal cost of production (discharge) of 1 MWh. [currency/MWh] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -151,7 +171,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description=(
             "Quadratic marginal cost of production (discharge) of 1 MWh. "
-            "[currency/MWh] Static scalar here; per-snapshot series via the profile "
+            "[currency/MWh] Static scalar here; per-timestep series via the profile "
             "endpoints."
         ),
         json_schema_extra={"registry_default": 0},
@@ -160,7 +180,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description=(
             "Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h] "
-            "Static scalar here; per-snapshot series via the profile endpoints."
+            "Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -230,7 +250,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description=(
             "State of charge set points for snapshots in the optimisation. [MWh] "
-            "Static scalar here; per-snapshot series via the profile endpoints."
+            "Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -264,7 +284,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description=(
             "Efficiency of storage on the way into the storage. [per unit] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -272,7 +292,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description=(
             "Efficiency of storage on the way out of the storage. [per unit] Static "
-            "scalar here; per-snapshot series via the profile endpoints."
+            "scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -280,7 +300,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description=(
             "Losses per hour to state of charge. [per unit] Static scalar here; "
-            "per-snapshot series via the profile endpoints."
+            "per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -288,7 +308,7 @@ class StorageUnit(ComponentModel):
         default=None,
         description=(
             "Inflow to the state of charge (e.g. due to river inflow in hydro "
-            "reservoir). [MW] Static scalar here; per-snapshot series via the profile "
+            "reservoir). [MW] Static scalar here; per-timestep series via the profile "
             "endpoints."
         ),
         json_schema_extra={"registry_default": 0},

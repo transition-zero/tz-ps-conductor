@@ -6,7 +6,7 @@
 
 """Line component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
@@ -16,6 +16,8 @@ class Line(ComponentModel):
     """Line write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    series_fields: ClassVar[frozenset[str]] = frozenset({"s_max_pu"})
 
     name: str = Field(
         description="Unique name",
@@ -115,7 +117,7 @@ class Line(ComponentModel):
             "the optimisation (e.g. can set `s_max_pu<1` to approximate $N-1$ "
             "contingency factor, or can be time-varying to represent "
             "weather-dependent dynamic line rating for overhead lines). [per unit] "
-            "Static scalar here; per-snapshot series via the profile endpoints."
+            "Static scalar here; per-timestep series via the profile endpoints."
         ),
         json_schema_extra={"registry_default": 1},
     )

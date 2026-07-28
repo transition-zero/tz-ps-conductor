@@ -9,6 +9,19 @@ from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, MetadataValue
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
+from tz_ps_models.parameter import ParameterType, ValueType
+
+
+def _pt(name: str, *, supports_series: bool = False, output_field: bool = False) -> ParameterType:
+    return ParameterType(
+        name=name,
+        framework_name="pypsa",
+        value_type=ValueType.FLOAT,
+        display_name=name,
+        supports_series=supports_series,
+        is_output_field=output_field,
+    )
+
 
 # ---------------------------------------------------------------------------
 # A minimal subclass with optional fields to exercise to_wire's exclude logic.
@@ -320,3 +333,78 @@ def test_component_type_framework_raises_for_unregistered_framework() -> None:
     component_type = ComponentType(name="Bus", framework_name="unknown", list_name="Buses")
     with pytest.raises(KeyError, match="not registered"):
         _ = component_type.framework
+
+
+class _SeriesCapable(ComponentModel):
+    """A subclass declaring per-attribute series capability, as generated models do."""
+
+    series_fields = frozenset({"marginal_cost", "p_max_pu"})
+
+
+def test_base_component_model_declares_no_series_capability() -> None:
+    assert ComponentModel.series_fields == frozenset()
+
+
+def test_a_subclass_can_declare_series_capable_attributes() -> None:
+    assert _SeriesCapable.series_fields == frozenset({"marginal_cost", "p_max_pu"})
+
+
+def test_component_type_series_fields_default_empty() -> None:
+    ct = ComponentType(name="Bus", framework_name="pypsa", list_name="buses")
+    assert ct.series_fields == frozenset()
+
+
+def test_component_type_series_fields_derive_from_parameter_types() -> None:
+    # series_fields is the set of parameter types that support a series.
+    ct = ComponentType(
+        name="Generator",
+        framework_name="pypsa",
+        list_name="generators",
+        parameter_types=(
+            _pt("p_max_pu", supports_series=True),
+            _pt("marginal_cost", supports_series=True),
+            _pt("p_nom", supports_series=False),  # static-only -> excluded
+        ),
+    )
+    assert ct.series_fields == frozenset({"marginal_cost", "p_max_pu"})
+
+
+def test_series_fields_exclude_output_parameter_types() -> None:
+    # series_fields is import capability: an output parameter is never imported,
+    # so it is excluded even if it were marked series-supporting.
+    ct = ComponentType(
+        name="Generator",
+        framework_name="pypsa",
+        list_name="generators",
+        parameter_types=(
+            _pt("p_max_pu", supports_series=True),
+            _pt("p", supports_series=True, output_field=True),
+        ),
+    )
+    assert ct.series_fields == frozenset({"p_max_pu"})
+
+
+def test_component_type_parameter_types_serialise_as_an_ordered_list() -> None:
+    # parameter_types is an ordered tuple -> a deterministic list on the wire;
+    # series_fields is derived from it, not stored.
+    ct = ComponentType(
+        name="Generator",
+        framework_name="pypsa",
+        list_name="generators",
+        parameter_types=(
+            _pt("p_max_pu", supports_series=True),
+            _pt("marginal_cost", supports_series=True),
+        ),
+    )
+    dumped = ct.model_dump()
+    assert isinstance(dumped["parameter_types"], list)
+    assert [p["name"] for p in dumped["parameter_types"]] == ["p_max_pu", "marginal_cost"]
+
+
+class TestParameterType:
+    def test_construction_and_defaults(self) -> None:
+        pt = _pt("p_max_pu", supports_series=True)
+        assert pt.name == "p_max_pu"
+        assert pt.value_type is ValueType.FLOAT
+        assert pt.supports_series is True
+        assert pt.is_output_field is False

@@ -229,3 +229,125 @@ class TestDerivedTypeMetadata:
         wire = g.to_wire()
         for key, value in g.metadata.items():
             assert wire[key] == value
+
+
+class TestSeriesFieldEmission:
+    """The generator projects `static or series` inputs into series capability."""
+
+    @staticmethod
+    def _with_series(registry_row: Row) -> dict[str, Any]:
+        registry = _registry(registry_row)
+        registry["components"]["Widget"]["attributes"].append(
+            registry_row(attribute="p_max_pu", type="static or series", default="1")
+        )
+        return registry
+
+    def test_series_capable_field_emitted_as_classvar(self, registry_row: Row) -> None:
+        widget = gen.build(self._with_series(registry_row))["widget.py"]
+        assert 'series_fields: ClassVar[frozenset[str]] = frozenset({"p_max_pu"})' in widget
+        assert "from typing import ClassVar, Literal" in widget
+
+    def test_series_capability_projected_into_component_type_entry(self, registry_row: Row) -> None:
+        init = gen.build(self._with_series(registry_row))["__init__.py"]
+        assert "parameter_types=(" in init
+        assert 'name="p_max_pu"' in init
+        assert "value_type=ValueType.FLOAT" in init
+        assert "supports_series=True" in init
+
+    def test_no_series_fields_when_no_capable_attribute(self, registry_row: Row) -> None:
+        widget = gen.build(_registry(registry_row))["widget.py"]
+        assert "series_fields" not in widget  # inherits the empty base ClassVar
+
+    def test_identity_fields_are_not_parameter_types(self, registry_row: Row) -> None:
+        # name/component_type are the component's identity, not parameters.
+        init = gen.build(self._with_series(registry_row))["__init__.py"]
+        assert 'name="name"' not in init
+        assert 'name="component_type"' not in init
+
+    def test_output_attributes_become_parameter_types(self, registry_row: Row) -> None:
+        # outputs exist in the metamodel (is_output_field=True) but are not imported.
+        init = gen.build(self._with_series(registry_row))["__init__.py"]
+        assert 'name="p"' in init  # Widget's `p` is an Output series
+        assert "is_output_field=True" in init
+
+    def test_conflicting_parameter_type_definitions_are_rejected(self, registry_row: Row) -> None:
+        # ParameterType is framework-level: a shared name must agree everywhere.
+        registry = _registry(registry_row)
+        registry["components"]["Gadget"] = {
+            "list_name": "gadgets",
+            "description": "Gadget",
+            "attributes": [
+                registry_row(
+                    attribute="name", type="string", status="Input (required)", default=""
+                ),
+                # Widget defines e_sum_min as a float; here it is a string -> conflict.
+                registry_row(attribute="e_sum_min", type="string", default=""),
+            ],
+        }
+        with pytest.raises(ValueError, match="conflicting"):
+            gen.build(registry)
+
+    def test_same_parameter_name_may_be_input_or_output(self, registry_row: Row) -> None:
+        # A parameter can be an input on one component and an output on another
+        # (e.g. PyPSA `control`): only its type and series-capability must agree,
+        # not its input/output status.
+        registry = _registry(registry_row)
+        registry["components"]["Gadget"] = {
+            "list_name": "gadgets",
+            "description": "Gadget",
+            "attributes": [
+                registry_row(
+                    attribute="name", type="string", status="Input (required)", default=""
+                ),
+                registry_row(attribute="e_sum_min", type="float", status="Output", default="-inf"),
+            ],
+        }
+        assert "gadget.py" in gen.build(registry)  # must not raise
+
+
+class TestSeriesCapability:
+    """The committed models and the framework's component types carry capability."""
+
+    def test_generator_series_capable_fields(self) -> None:
+        assert "p_max_pu" in Generator.series_fields
+        assert "marginal_cost" in Generator.series_fields
+        assert "p_nom" not in Generator.series_fields
+
+    def test_bus_v_nom_is_static_only(self) -> None:
+        # v_nom is a static-only field; only genuinely static-or-series inputs
+        # (e.g. v_mag_pu_set) are capable.
+        assert "v_nom" not in Bus.series_fields
+        assert "v_mag_pu_set" in Bus.series_fields
+
+    def test_component_type_and_model_capability_agree(self) -> None:
+        from tz_ps_pypsa import models
+
+        for component_type in models.component_types:
+            model_cls = getattr(models, component_type.name)
+            assert component_type.series_fields == model_cls.series_fields
+
+    def test_generator_has_output_parameter_types_excluded_from_series(self) -> None:
+        from tz_ps_pypsa import models
+
+        generator = next(ct for ct in models.component_types if ct.name == "Generator")
+        assert any(pt.is_output_field for pt in generator.parameter_types)  # e.g. `p`
+        # no output parameter is series-importable
+        assert not any(
+            pt.name in generator.series_fields
+            for pt in generator.parameter_types
+            if pt.is_output_field
+        )
+
+    def test_output_series_are_marked_series_capable(self) -> None:
+        from tz_ps_pypsa import models
+
+        generator = next(ct for ct in models.component_types if ct.name == "Generator")
+        p = next(pt for pt in generator.parameter_types if pt.name == "p")
+        assert p.is_output_field is True
+        assert p.supports_series is True  # `p` is a per-timestep series (of outputs)
+        assert "p" not in generator.series_fields  # ... but never imported
+
+    # Drift between the committed models and the registry (regeneration produces
+    # no diff) is gated by `make models-check`, which formats with ruff — not
+    # duplicated here to keep this member suite free of a ruff/subprocess
+    # dependency.
