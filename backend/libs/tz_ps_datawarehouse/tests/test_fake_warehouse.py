@@ -44,13 +44,14 @@ def _project_name(project: str | ProjectModel) -> str:
 
 class FakeProjectWarehouse(ProjectWarehouse):
     """In-memory fake for ProjectWarehouse. ``networks`` is wired in after
-    construction (see the ``warehouse`` fixture) so this fake can enforce
-    the "no networks left" precondition on delete() without either fake
-    needing a fully-built instance of the other before it exists itself."""
+    construction (see the ``warehouse`` fixture) so this fake can create and
+    query networks, and enforce the "no networks left" precondition on
+    delete(), without either fake needing a fully-built instance of the
+    other before it exists itself."""
 
     def __init__(self) -> None:
         self._records: dict[str, ProjectModel] = {}
-        self.networks: NetworkWarehouse | None = None
+        self.networks: FakeNetworkWarehouse | None = None
 
     def create(self, project: ProjectModel) -> None:
         if project.name in self._records:
@@ -80,6 +81,14 @@ class FakeProjectWarehouse(ProjectWarehouse):
     def exists(self, name: str) -> bool:
         return name in self._records
 
+    def add_network(
+        self, network: NetworkModel, *, title: str, description: str = ""
+    ) -> VersionInfo:
+        if not self.exists(network.project):
+            raise UnknownProjectError(network.project)
+        assert self.networks is not None
+        return self.networks._insert(network, title=title, description=description)
+
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         name = _project_name(project)
         if name not in self._records:
@@ -105,14 +114,17 @@ class FakeProjectWarehouse(ProjectWarehouse):
 
 
 class FakeNetworkWarehouse(NetworkWarehouse):
-    def __init__(self, projects: ProjectWarehouse) -> None:
-        self._projects = projects
+    def __init__(self) -> None:
         self._records: dict[NetworkKey, list[tuple[VersionInfo, NetworkModel]]] = {}
         self._ids = count(1)
 
-    def create(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
-        if not self._projects.exists(network.project):
-            raise UnknownProjectError(network.project)
+    def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
+        """Insert the first version of a network record.
+
+        Not part of the NetworkWarehouse Protocol: the only public entry
+        point for creating a network is ProjectWarehouse.add_network(),
+        which validates the project exists before delegating here.
+        """
         key = network.network_key
         if key in self._records:
             raise NetworkAlreadyExistsError(key)
@@ -228,38 +240,9 @@ def project_warehouse() -> FakeProjectWarehouse:
 
 @pytest.fixture()
 def warehouse(project_warehouse: FakeProjectWarehouse) -> FakeNetworkWarehouse:
-    network_warehouse = FakeNetworkWarehouse(projects=project_warehouse)
+    network_warehouse = FakeNetworkWarehouse()
     project_warehouse.networks = network_warehouse
     return network_warehouse
-
-
-class TestCreate:
-    def test_create_returns_first_version(
-        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        info = warehouse.create(_network(), title="Initial version")
-        assert info.version_number == 1
-        assert info.title == "Initial version"
-
-    def test_create_rejects_unknown_project(self, warehouse: FakeNetworkWarehouse) -> None:
-        with pytest.raises(UnknownProjectError):
-            warehouse.create(_network(project="nonexistent"), title="Initial version")
-
-    def test_create_twice_raises_already_exists(
-        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        warehouse.create(_network(), title="Initial version")
-        with pytest.raises(NetworkAlreadyExistsError):
-            warehouse.create(_network(), title="Second attempt")
-
-    def test_create_has_no_parent(
-        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        info = warehouse.create(_network(), title="Initial version")
-        assert info.parent_version_id is None
 
 
 class TestUpdate:
@@ -267,7 +250,7 @@ class TestUpdate:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="Initial version")
+        project_warehouse.add_network(_network(), title="Initial version")
         info = warehouse.update(_network(), title="Adds a solar plant")
         assert info.version_number == 2
         assert info.title == "Adds a solar plant"
@@ -280,7 +263,7 @@ class TestUpdate:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = warehouse.create(_network(), title="v1")
+        first = project_warehouse.add_network(_network(), title="v1")
         second = warehouse.update(_network(), title="v2")
         assert second.parent_version_id == first.version_id
 
@@ -288,7 +271,7 @@ class TestUpdate:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = warehouse.create(_network(), title="v1")
+        first = project_warehouse.add_network(_network(), title="v1")
         warehouse.update(_network(), title="v2")
         branch = warehouse.update(_network(), title="v2-branch", parent_version_id=first.version_id)
         assert branch.parent_version_id == first.version_id
@@ -297,7 +280,7 @@ class TestUpdate:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         with pytest.raises(UnknownVersionError):
             warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
 
@@ -307,7 +290,7 @@ class TestGet:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         updated = _network()
         updated.set_components([])
         warehouse.update(updated, title="v2")
@@ -318,7 +301,7 @@ class TestGet:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = warehouse.create(_network(), title="v1")
+        first = project_warehouse.add_network(_network(), title="v1")
         warehouse.update(_network(), title="v2")
         result = warehouse.get(_network().network_key, version_id=first.version_id)
         assert result == _network()
@@ -331,7 +314,7 @@ class TestGet:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         with pytest.raises(UnknownVersionError):
             warehouse.get(_network().network_key, version_id=VersionId("nope"))
 
@@ -341,7 +324,7 @@ class TestDiff:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         result = warehouse.diff(_network())
         assert result.framework_name_changed is False
         assert result.timesteps_changed is False
@@ -353,7 +336,7 @@ class TestDiff:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         incoming = _network()
         bus = ComponentModel(name="bus_1", component_type="Bus")
         incoming.set_components([bus])
@@ -369,7 +352,7 @@ class TestDiff:
         stored = _network()
         bus = ComponentModel(name="bus_1", component_type="Bus")
         stored.set_components([bus])
-        warehouse.create(stored, title="v1")
+        project_warehouse.add_network(stored, title="v1")
         result = warehouse.diff(_network())
         assert result.added_components == ()
         assert result.removed_components == (bus,)
@@ -382,7 +365,7 @@ class TestDiff:
         stored = _network()
         old_bus = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
         stored.set_components([old_bus])
-        warehouse.create(stored, title="v1")
+        project_warehouse.add_network(stored, title="v1")
         incoming = _network()
         new_bus = ComponentModel(name="bus_1", component_type="Bus", v_nom=220.0)  # type: ignore[call-arg]
         incoming.set_components([new_bus])
@@ -395,7 +378,7 @@ class TestDiff:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         incoming = NetworkModel(
             project="acme", name="baseline", framework_name="pypsa", timesteps=("t1",)
         )
@@ -407,7 +390,7 @@ class TestDiff:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = warehouse.create(_network(), title="v1")
+        first = project_warehouse.add_network(_network(), title="v1")
         updated = _network()
         bus = ComponentModel(name="bus_1", component_type="Bus")
         updated.set_components([bus])
@@ -425,7 +408,7 @@ class TestDiff:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         with pytest.raises(UnknownVersionError):
             warehouse.diff(_network(), version_id=VersionId("nope"))
 
@@ -435,7 +418,7 @@ class TestDelete:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         warehouse.delete(_network().network_key)
         assert not warehouse.exists(_network().network_key)
 
@@ -452,7 +435,7 @@ class TestExists:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         assert warehouse.exists(_network().network_key)
 
 
@@ -462,9 +445,9 @@ class TestListing:
     ) -> None:
         project_warehouse.create(_project(name="acme"))
         project_warehouse.create(_project(name="beta"))
-        warehouse.create(_network(project="acme", name="a"), title="v1")
-        warehouse.create(_network(project="acme", name="b"), title="v1")
-        warehouse.create(_network(project="beta", name="c"), title="v1")
+        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
+        project_warehouse.add_network(_network(project="acme", name="b"), title="v1")
+        project_warehouse.add_network(_network(project="beta", name="c"), title="v1")
         assert set(warehouse.list("acme")) == {
             NetworkKey(project="acme", name="a"),
             NetworkKey(project="acme", name="b"),
@@ -474,7 +457,7 @@ class TestListing:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project(name="acme"))
-        warehouse.create(_network(project="acme", name="a"), title="v1")
+        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
         assert set(warehouse.list(_project(name="acme"))) == {
             NetworkKey(project="acme", name="a"),
         }
@@ -484,8 +467,8 @@ class TestListing:
     ) -> None:
         project_warehouse.create(_project(name="acme"))
         project_warehouse.create(_project(name="beta"))
-        warehouse.create(_network(project="acme", name="a"), title="v1")
-        warehouse.create(_network(project="beta", name="c"), title="v1")
+        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
+        project_warehouse.add_network(_network(project="beta", name="c"), title="v1")
         assert set(warehouse.list()) == {
             NetworkKey(project="acme", name="a"),
             NetworkKey(project="beta", name="c"),
@@ -499,7 +482,7 @@ class TestListing:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         warehouse.update(_network(), title="v2")
         warehouse.update(_network(), title="v3")
         versions = warehouse.get_history(_network().network_key)
@@ -559,7 +542,7 @@ class TestProjectDelete:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         with pytest.raises(ProjectHasNetworksError):
             project_warehouse.delete("acme")
 
@@ -567,7 +550,7 @@ class TestProjectDelete:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         warehouse.delete(_network().network_key)
         project_warehouse.delete("acme")
         assert not project_warehouse.exists("acme")
@@ -594,12 +577,41 @@ class TestProjectListing:
         assert [p.name for p in project_warehouse.list()] == ["acme", "zeta"]
 
 
+class TestProjectAddNetwork:
+    def test_returns_first_version(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        info = project_warehouse.add_network(_network(), title="Initial version")
+        assert info.version_number == 1
+        assert info.title == "Initial version"
+
+    def test_rejects_unknown_project(self, project_warehouse: FakeProjectWarehouse) -> None:
+        with pytest.raises(UnknownProjectError):
+            project_warehouse.add_network(_network(project="nonexistent"), title="Initial version")
+
+    def test_twice_raises_already_exists(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(), title="Initial version")
+        with pytest.raises(NetworkAlreadyExistsError):
+            project_warehouse.add_network(_network(), title="Second attempt")
+
+    def test_has_no_parent(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        info = project_warehouse.add_network(_network(), title="Initial version")
+        assert info.parent_version_id is None
+
+
 class TestProjectListNetworks:
     def test_lists_networks_by_project_name(
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project(name="acme"))
-        warehouse.create(_network(project="acme", name="a"), title="v1")
+        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
         assert project_warehouse.list_networks("acme") == [NetworkKey(project="acme", name="a")]
 
     def test_lists_networks_by_project_model(
@@ -607,7 +619,7 @@ class TestProjectListNetworks:
     ) -> None:
         project = _project(name="acme")
         project_warehouse.create(project)
-        warehouse.create(_network(project="acme", name="a"), title="v1")
+        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
         assert project_warehouse.list_networks(project) == [NetworkKey(project="acme", name="a")]
 
     def test_unknown_project_raises(self, project_warehouse: FakeProjectWarehouse) -> None:
@@ -624,7 +636,7 @@ class TestProjectGetNetwork:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         updated = _network()
         updated.set_components([])
         warehouse.update(updated, title="v2")
@@ -634,7 +646,7 @@ class TestProjectGetNetwork:
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = warehouse.create(_network(), title="v1")
+        first = project_warehouse.add_network(_network(), title="v1")
         warehouse.update(_network(), title="v2")
         result = project_warehouse.get_network("acme", "baseline", version_id=first.version_id)
         assert result == _network()
@@ -644,7 +656,7 @@ class TestProjectGetNetwork:
     ) -> None:
         project = _project(name="acme")
         project_warehouse.create(project)
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         assert project_warehouse.get_network(project, "baseline") == _network()
 
     def test_rejects_invalid_project_type(self, project_warehouse: FakeProjectWarehouse) -> None:
@@ -665,23 +677,23 @@ class TestProjectGetNetwork:
 
 class TestReferentialIntegrity:
     def test_network_create_requires_existing_project(
-        self, warehouse: FakeNetworkWarehouse
+        self, project_warehouse: FakeProjectWarehouse
     ) -> None:
         with pytest.raises(UnknownProjectError):
-            warehouse.create(_network(project="ghost"), title="v1")
+            project_warehouse.add_network(_network(project="ghost"), title="v1")
 
     def test_network_create_succeeds_once_project_exists(
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         assert warehouse.exists(_network().network_key)
 
     def test_project_delete_refuses_while_network_exists(
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        warehouse.create(_network(), title="v1")
+        project_warehouse.add_network(_network(), title="v1")
         with pytest.raises(ProjectHasNetworksError):
             project_warehouse.delete("acme")
 

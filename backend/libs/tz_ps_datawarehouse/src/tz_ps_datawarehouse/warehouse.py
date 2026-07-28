@@ -53,6 +53,18 @@ class ProjectWarehouse(Protocol):
         """Whether a project record currently exists for this name."""
         ...
 
+    def add_network(
+        self, network: NetworkModel, *, title: str, description: str = ""
+    ) -> VersionInfo:
+        """Create the first version of a network filed under ``network.project``.
+
+        Raises UnknownProjectError if ``network.project`` does not exist as a
+        Project record (an empty ``network.project`` will never satisfy this,
+        since "" is never a valid, created project name). Raises
+        NetworkAlreadyExistsError if ``network.network_key`` already exists.
+        """
+        ...
+
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         """All network keys filed under this project (by name or ProjectModel).
 
@@ -88,15 +100,10 @@ class ProjectWarehouse(Protocol):
 
 
 class NetworkWarehouse(Protocol):
-    def create(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
-        """Create the first version of a network record.
-
-        Raises UnknownProjectError if ``network.project`` does not exist as
-        a Project record (an empty ``network.project`` will never satisfy
-        this, since "" is never a valid, created project name). Raises
-        NetworkAlreadyExistsError if ``network.network_key`` already exists.
-        """
-        ...
+    """Manages network version history once a network exists. Creating the
+    first version is ProjectWarehouse.add_network()'s job, not this
+    Protocol's — a network cannot exist without a project, so that's where
+    the project-existence check naturally lives."""
 
     def update(
         self,
