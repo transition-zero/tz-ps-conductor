@@ -4,12 +4,14 @@ raise. Value types (NetworkModel, ProjectModel, VersionInfo, NetworkDiff, ...)
 live in tz_ps_models."""
 
 from tz_ps_datawarehouse.errors import (
+    LastVersionError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
+    VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
 
@@ -22,4 +24,6 @@ __all__ = [
     "ProjectAlreadyExistsError",
     "UnknownProjectError",
     "ProjectHasNetworksError",
+    "VersionHasDerivedVersionsError",
+    "LastVersionError",
 ]

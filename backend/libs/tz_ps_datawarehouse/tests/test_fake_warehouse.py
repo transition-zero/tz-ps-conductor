@@ -14,6 +14,7 @@ from itertools import count
 
 import pytest
 from tz_ps_datawarehouse import (
+    LastVersionError,
     NetworkAlreadyExistsError,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
@@ -22,6 +23,7 @@ from tz_ps_datawarehouse import (
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
+    VersionHasDerivedVersionsError,
 )
 from tz_ps_models import (
     ComponentModel,
@@ -175,6 +177,21 @@ class FakeNetworkWarehouse(NetworkWarehouse):
         if key not in self._records:
             raise UnknownNetworkError(key)
         del self._records[key]
+
+    def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
+        versions = self._records.get(key)
+        if versions is None:
+            raise UnknownNetworkError(key)
+        if not any(info.version_id == version_id for info, _ in versions):
+            raise UnknownVersionError(key, version_id)
+        derived = [info for info, _ in versions if info.parent_version_id == version_id]
+        if derived:
+            raise VersionHasDerivedVersionsError(key, version_id, len(derived))
+        if len(versions) == 1:
+            raise LastVersionError(key, version_id)
+        versions[:] = [
+            (info, network) for info, network in versions if info.version_id != version_id
+        ]
 
     def exists(self, key: NetworkKey) -> bool:
         return key in self._records
@@ -412,6 +429,59 @@ class TestDelete:
     def test_delete_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
         with pytest.raises(UnknownNetworkError):
             warehouse.delete(_network().network_key)
+
+
+class TestDeleteVersion:
+    def test_deletes_a_leaf_version(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = project_warehouse.add_network(_network(), title="v1")
+        second = warehouse.update(_network(), title="v2")
+        warehouse.delete_version(_network().network_key, second.version_id)
+        versions = warehouse.get_history(_network().network_key)
+        assert [v.version_id for v in versions] == [first.version_id]
+
+    def test_rejects_version_with_derived_versions(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = project_warehouse.add_network(_network(), title="v1")
+        warehouse.update(_network(), title="v2")
+        with pytest.raises(VersionHasDerivedVersionsError):
+            warehouse.delete_version(_network().network_key, first.version_id)
+
+    def test_deleting_one_branch_leaf_leaves_parent_blocked_by_the_other(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = project_warehouse.add_network(_network(), title="v1")
+        second = warehouse.update(_network(), title="v2", parent_version_id=first.version_id)
+        warehouse.update(_network(), title="v2-branch", parent_version_id=first.version_id)
+        key = _network().network_key
+        warehouse.delete_version(key, second.version_id)
+        with pytest.raises(VersionHasDerivedVersionsError):
+            warehouse.delete_version(key, first.version_id)
+
+    def test_rejects_deleting_the_last_version(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = project_warehouse.add_network(_network(), title="v1")
+        with pytest.raises(LastVersionError):
+            warehouse.delete_version(_network().network_key, first.version_id)
+
+    def test_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
+        with pytest.raises(UnknownNetworkError):
+            warehouse.delete_version(_network().network_key, VersionId("v1"))
+
+    def test_unknown_version_raises(
+        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(), title="v1")
+        with pytest.raises(UnknownVersionError):
+            warehouse.delete_version(_network().network_key, VersionId("nope"))
 
 
 class TestExists:

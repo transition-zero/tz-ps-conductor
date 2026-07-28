@@ -1,6 +1,6 @@
 """Exceptions that the NetworkWarehouse and ProjectWarehouse contracts raise:
-unknown lookups, create-time conflicts, and (for projects) a delete-time
-non-empty conflict."""
+unknown lookups, create-time conflicts, and delete-time non-empty or
+last-remaining conflicts."""
 
 from __future__ import annotations
 
@@ -64,3 +64,38 @@ class ProjectHasNetworksError(RuntimeError):
         )
         self.name = name
         self.network_count = network_count
+
+
+class VersionHasDerivedVersionsError(RuntimeError):
+    """Raised by delete_version() when other versions branch from this one.
+
+    Deliberately not a KeyError: the version is known and present — the
+    operation is refused by a state precondition (existing dependents), not
+    a missing or duplicate key.
+    """
+
+    def __init__(self, key: NetworkKey, version_id: VersionId, derived_count: int) -> None:
+        super().__init__(
+            f"version {version_id!r} for project {key.project!r}, name {key.name!r} still has "
+            f"{derived_count} derived version(s) and cannot be deleted"
+        )
+        self.key = key
+        self.version_id = version_id
+        self.derived_count = derived_count
+
+
+class LastVersionError(RuntimeError):
+    """Raised by delete_version() when it is the only remaining version for
+    a network.
+
+    Deliberately not a KeyError, for the same reason as ProjectHasNetworksError
+    above. Use NetworkWarehouse.delete() to remove the whole network instead.
+    """
+
+    def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
+        super().__init__(
+            f"version {version_id!r} is the only version for project {key.project!r}, "
+            f"name {key.name!r} and cannot be deleted; delete the network instead"
+        )
+        self.key = key
+        self.version_id = version_id

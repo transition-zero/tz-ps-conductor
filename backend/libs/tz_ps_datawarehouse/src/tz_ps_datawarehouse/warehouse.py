@@ -141,6 +141,19 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
+        """Delete a single version from a network's history.
+
+        Raises UnknownNetworkError if key is absent. Raises UnknownVersionError
+        if version_id does not exist for this network. Raises
+        VersionHasDerivedVersionsError if any other version's
+        parent_version_id references this version_id — deleting it would
+        break that lineage. Raises LastVersionError if this is the only
+        remaining version for the network; use delete() to remove the whole
+        network instead.
+        """
+        ...
+
     def exists(self, key: NetworkKey) -> bool:
         """Whether a network record currently exists for this key."""
         ...
