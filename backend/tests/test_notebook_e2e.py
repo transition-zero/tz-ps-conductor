@@ -1,4 +1,5 @@
-"""Execute test_book.ipynb end to end and sanity-check the dispatch it reports."""
+"""Execute test_book.ipynb end to end: every cell must run without error, and the
+solve must dispatch both generators to meet the network's total load."""
 
 from __future__ import annotations
 
@@ -15,11 +16,29 @@ _EXECUTE_TIMEOUT_SECONDS = 120
 _TOTAL_LOAD_MW = 2000.0  # load_1 (500) + load_2 (1500)
 
 
-def _execute(notebook_path: Path) -> nbformat.NotebookNode:
-    """Run the notebook in a fresh kernel; raises if any cell errors."""
-    notebook = nbformat.read(notebook_path, as_version=4)
-    NotebookClient(notebook, timeout=_EXECUTE_TIMEOUT_SECONDS, kernel_name=_KERNEL).execute()
+@pytest.fixture(scope="module")
+def executed_notebook() -> nbformat.NotebookNode:
+    """The notebook after running every cell once in a fresh kernel.
+
+    ``allow_errors`` keeps execution going past a failing cell so the whole
+    notebook is exercised and every error is reported at once, rather than
+    stopping at the first.
+    """
+    notebook = nbformat.read(_NOTEBOOK, as_version=4)
+    NotebookClient(
+        notebook, timeout=_EXECUTE_TIMEOUT_SECONDS, kernel_name=_KERNEL, allow_errors=True
+    ).execute()
     return notebook
+
+
+def _cell_errors(notebook: nbformat.NotebookNode) -> list[str]:
+    """One ``"<ename>: <evalue>"`` per cell output that raised."""
+    return [
+        f"cell {index}: {output['ename']}: {output['evalue']}"
+        for index, cell in enumerate(notebook.cells)
+        for output in cell.get("outputs", [])
+        if output.get("output_type") == "error"
+    ]
 
 
 def _last_result(notebook: nbformat.NotebookNode) -> object:
@@ -31,8 +50,13 @@ def _last_result(notebook: nbformat.NotebookNode) -> object:
     raise AssertionError("notebook produced no execute_result output")
 
 
-def test_notebook_runs_and_dispatch_meets_total_load() -> None:
-    dispatch = _last_result(_execute(_NOTEBOOK))
+def test_every_cell_runs_without_error(executed_notebook: nbformat.NotebookNode) -> None:
+    errors = _cell_errors(executed_notebook)
+    assert not errors, "notebook cells raised:\n" + "\n".join(errors)
+
+
+def test_dispatch_meets_total_load(executed_notebook: nbformat.NotebookNode) -> None:
+    dispatch = _last_result(executed_notebook)
     assert isinstance(dispatch, dict)
     assert set(dispatch) == {"gen_1", "gen_2"}
     assert sum(dispatch.values()) == pytest.approx(_TOTAL_LOAD_MW)
