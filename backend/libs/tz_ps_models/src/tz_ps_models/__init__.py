@@ -9,10 +9,11 @@ from tz_ps_models.job import (
     RecordResult,
     ResultRef,
 )
-from tz_ps_models.network import NetworkKey, NetworkModel
+from tz_ps_models.network import NetworkDiff, NetworkKey, NetworkModel
 from tz_ps_models.parameter import ParameterType, ValueType
 from tz_ps_models.project import ProjectModel
 from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.version import VersionId, VersionInfo
 
 __all__ = [
     "ExtendedFloat",
@@ -20,12 +21,15 @@ __all__ = [
     "Framework",
     "NetworkModel",
     "NetworkKey",
+    "NetworkDiff",
     "ProjectModel",
     "ComponentModel",
     "ComponentKey",
     "ComponentType",
     "ParameterType",
     "ValueType",
+    "VersionId",
+    "VersionInfo",
     "JobId",
     "FailureReason",
     "JobStatus",

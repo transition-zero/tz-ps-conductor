@@ -15,7 +15,6 @@ from itertools import count
 import pytest
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
-    NetworkDiff,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
@@ -23,10 +22,16 @@ from tz_ps_datawarehouse import (
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
+)
+from tz_ps_models import (
+    ComponentModel,
+    NetworkDiff,
+    NetworkKey,
+    NetworkModel,
+    ProjectModel,
     VersionId,
     VersionInfo,
 )
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
 
 
 def _project_name(project: str | ProjectModel) -> str:

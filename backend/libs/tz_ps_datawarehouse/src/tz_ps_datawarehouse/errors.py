@@ -4,9 +4,7 @@ non-empty conflict."""
 
 from __future__ import annotations
 
-from tz_ps_models import NetworkKey
-
-from tz_ps_datawarehouse.warehouse import VersionId
+from tz_ps_models import NetworkKey, VersionId
 
 
 class UnknownNetworkError(KeyError):

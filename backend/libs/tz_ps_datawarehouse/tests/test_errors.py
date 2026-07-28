@@ -9,9 +9,8 @@ from tz_ps_datawarehouse import (
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
-    VersionId,
 )
-from tz_ps_models import NetworkKey
+from tz_ps_models import NetworkKey, VersionId
 
 _KEY = NetworkKey(project="acme", name="baseline")
 

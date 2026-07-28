@@ -9,41 +9,9 @@ warehouse root is a git repository.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import NewType, Protocol
+from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
-
-VersionId = NewType("VersionId", str)
-
-
-class VersionInfo(BaseModel):
-    """Metadata for one saved version of a network: identity, a title/description
-    (like a commit message), and when it was recorded."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    version_id: VersionId
-    version_number: int
-    title: str
-    description: str = ""
-    created_at: datetime
-    parent_version_id: VersionId | None = None
-
-
-class NetworkDiff(BaseModel):
-    """Structural difference between an in-memory NetworkModel and a stored
-    version of the same network_key."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    framework_name_changed: bool
-    timesteps_changed: bool
-    added_components: tuple[ComponentModel, ...]
-    removed_components: tuple[ComponentModel, ...]
-    changed_components: tuple[tuple[ComponentModel, ComponentModel], ...]
-    """Each entry is (stored, incoming) for the same ComponentKey."""
+from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, VersionId, VersionInfo
 
 
 class ProjectWarehouse(Protocol):

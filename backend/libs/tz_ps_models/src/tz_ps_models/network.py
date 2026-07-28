@@ -5,6 +5,8 @@ from collections.abc import Mapping, Set
 from typing import Any, NamedTuple
 
 from pydantic import (
+    BaseModel,
+    ConfigDict,
     Field,
     PrivateAttr,
     computed_field,
@@ -309,3 +311,17 @@ class NetworkModel(NamedModel):
             for c in self._components.values()
             if NamedModel.normalise_name(c.component_type, "component type") == normalized_type
         ]
+
+
+class NetworkDiff(BaseModel):
+    """Structural difference between an in-memory NetworkModel and a stored
+    version of the same network_key."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    framework_name_changed: bool
+    timesteps_changed: bool
+    added_components: tuple[ComponentModel, ...]
+    removed_components: tuple[ComponentModel, ...]
+    changed_components: tuple[tuple[ComponentModel, ComponentModel], ...]
+    """Each entry is (stored, incoming) for the same ComponentKey."""

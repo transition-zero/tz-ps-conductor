@@ -1,4 +1,4 @@
-"""Tests for the NetworkWarehouse value types."""
+"""Tests for the VersionInfo value type."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_datawarehouse import VersionId, VersionInfo
+from tz_ps_models import VersionId, VersionInfo
 
 
 def _version_info(**overrides: Any) -> VersionInfo:

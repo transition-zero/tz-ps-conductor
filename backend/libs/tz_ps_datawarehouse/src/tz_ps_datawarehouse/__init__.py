@@ -1,6 +1,7 @@
 """Persistence for NetworkModels and the projects they belong to: the
-NetworkWarehouse and ProjectWarehouse contracts, their value types, and the
-exceptions they raise."""
+NetworkWarehouse and ProjectWarehouse contracts and the exceptions they
+raise. Value types (NetworkModel, ProjectModel, VersionInfo, NetworkDiff, ...)
+live in tz_ps_models."""
 
 from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
@@ -10,20 +11,11 @@ from tz_ps_datawarehouse.errors import (
     UnknownProjectError,
     UnknownVersionError,
 )
-from tz_ps_datawarehouse.warehouse import (
-    NetworkDiff,
-    NetworkWarehouse,
-    ProjectWarehouse,
-    VersionId,
-    VersionInfo,
-)
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
 
 __all__ = [
     "NetworkWarehouse",
     "ProjectWarehouse",
-    "VersionId",
-    "VersionInfo",
-    "NetworkDiff",
     "NetworkAlreadyExistsError",
     "UnknownNetworkError",
     "UnknownVersionError",
