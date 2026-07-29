@@ -51,23 +51,31 @@ class Project:
         return network
 
     def save_network(self, network: Network, *, title: str, description: str = "") -> VersionInfo:
-        if network.project_name == "":
-            network.project_name = self.name
-        elif network.project_name != self.name:
+        if network.project_name not in ("", self.name):
             raise ValueError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"
             )
 
-        if network.version is None:
-            info = warehouse.projects.add_network(
-                network._model, title=title, description=description
-            )
-        else:
-            info = warehouse.networks.update(
-                network._model,
-                title=title,
-                description=description,
-                parent_version_id=network.version,
-            )
+        was_unassigned = network.project_name == ""
+        if was_unassigned:
+            network.project_name = self.name
+
+        try:
+            if network.version is None:
+                info = warehouse.projects.add_network(
+                    network._model, title=title, description=description
+                )
+            else:
+                info = warehouse.networks.update(
+                    network._model,
+                    title=title,
+                    description=description,
+                    parent_version_id=network.version,
+                )
+        except Exception:
+            if was_unassigned:
+                network.project_name = ""
+            raise
+
         network._version = info.version_id
         return info

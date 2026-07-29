@@ -9,11 +9,14 @@ separator could otherwise escape the warehouse root.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from tz_ps_models import ProjectModel
 
 _FORBIDDEN_SEGMENTS = frozenset({"", ".", ".."})
+
+_write_lock = threading.Lock()
 
 _UNASSIGNED_PROJECT_SEGMENT = "__unassigned__"
 """The on-disk segment for the reserved "" (unassigned) project: an empty
@@ -72,8 +75,16 @@ def atomic_write(path: Path, text: str) -> None:
 
     Guards against a crash mid-write leaving a truncated/corrupt JSON file
     behind - `Path.replace` is an atomic rename on POSIX and Windows.
+
+    Thread-safe within this process: a module-level lock serializes every
+    call, so two threads writing the same path can't corrupt each other's
+    temp file (they share a fixed temp filename). Not safe across separate
+    OS processes - there's no cross-process file lock here, so two
+    processes writing the same path concurrently can still race (last
+    rename wins).
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(path.name + ".tmp")
-    tmp_path.write_text(text, encoding="utf-8")
-    tmp_path.replace(path)
+    with _write_lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = path.with_name(path.name + ".tmp")
+        tmp_path.write_text(text, encoding="utf-8")
+        tmp_path.replace(path)

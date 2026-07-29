@@ -110,3 +110,27 @@ class TestSaveNetwork:
         project.save_network(_network(name="baseline"), title="v1")
         with pytest.raises(NetworkAlreadyExistsError):
             project.save_network(_network(name="baseline"), title="v1 again")
+
+    def test_a_failed_save_does_not_leave_project_name_stamped(self) -> None:
+        # save_network must stamp network.project_name before calling the
+        # warehouse (it decides where to file the network), but if that
+        # call fails the stamp should be reverted - the caller's Network
+        # shouldn't be left mutated by a save that didn't happen.
+        project = Project.create("acme")
+        project.save_network(_network(name="baseline"), title="v1")
+
+        duplicate = _network(name="baseline", project="")
+        with pytest.raises(NetworkAlreadyExistsError):
+            project.save_network(duplicate, title="v1 again")
+        assert duplicate.project_name == ""
+
+    def test_a_failed_save_leaves_an_explicit_project_name_untouched(self) -> None:
+        # When the network already names this project explicitly (nothing
+        # to stamp), a failed save must not touch project_name at all.
+        project = Project.create("acme")
+        project.save_network(_network(name="baseline"), title="v1")
+
+        duplicate = _network(name="baseline", project="acme")
+        with pytest.raises(NetworkAlreadyExistsError):
+            project.save_network(duplicate, title="v1 again")
+        assert duplicate.project_name == "acme"
