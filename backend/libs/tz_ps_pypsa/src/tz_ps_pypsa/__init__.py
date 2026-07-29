@@ -28,8 +28,10 @@ class PyPSAFramework(Framework):
             raise ValueError("`component_type` must be a string or ComponentType")
         return create_component(data)
 
-    def parameters_by_type(self, component_type: ComponentType) -> list[ParameterType]:
-        if not self.owns_component_type(component_type):
+    def parameters_by_type(self, component_type: str | ComponentType) -> list[ParameterType]:
+        if isinstance(component_type, str):
+            component_type = self.require_component_type(component_type)
+        elif not self.owns_component_type(component_type):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return parameters_for_component_type(component_type)
 

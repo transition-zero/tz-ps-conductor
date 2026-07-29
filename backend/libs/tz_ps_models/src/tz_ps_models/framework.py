@@ -117,9 +117,6 @@ class Framework(Protocol):
             raise ValueError(f"Invalid component type {type_name} for {self.name} framework")
         return matching
 
-    def parameters_by_type_name(self, type_name: str) -> list[ParameterType]:
-        return self.parameters_by_type(self.require_component_type(type_name))
-
     @classmethod
     def component_type_matches_framework(
         cls, component_type: ComponentType, framework_name: str
@@ -139,8 +136,16 @@ class Framework(Protocol):
         """Whether component_type belongs to this framework (tidied-name comparison)."""
         return self.component_type_matches_framework(component_type, self.name)
 
-    def parameters_by_type(self, component_type: ComponentType) -> list[ParameterType]:
-        if not self.owns_component_type(component_type):
+    def parameters_by_type(self, component_type: str | ComponentType) -> list[ParameterType]:
+        """The ParameterTypes declared for ``component_type``.
+
+        ``component_type`` may be a type name (resolved via
+        ``require_component_type``) or a ``ComponentType``, which is verified
+        as belonging to this framework (tidied-name comparison).
+        """
+        if isinstance(component_type, str):
+            component_type = self.require_component_type(component_type)
+        elif not self.owns_component_type(component_type):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return list(component_type.parameter_types)
 
