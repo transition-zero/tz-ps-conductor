@@ -58,7 +58,7 @@ def test_export_builds_a_pypsa_network_mirroring_the_model() -> None:
 def test_extract_solution_folds_outputs_onto_inputs() -> None:
     model = _single_bus_network(generator_capacity=2000)
     solved = export_pypsa_network(model)
-    solved.optimize()
+    solved.optimize(infeasible_or_unbounded=False)
 
     result = extract_solution(model, solved)
 

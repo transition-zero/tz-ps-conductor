@@ -77,6 +77,11 @@ class Framework(Protocol):
         raise NotImplementedError("`name` property is not implemented")
 
     @property
+    def normalised_name(self) -> str:
+        """Returns a normalised name of the component"""
+        return self._normalise_name(self.name)
+
+    @property
     def component_types(self) -> tuple[ComponentType, ...]:
         """Gets a tuple of component types supported by this framework"""
         return ()
