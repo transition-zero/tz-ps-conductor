@@ -30,8 +30,8 @@ Encoding rules applied mechanically:
   - registry defaults (raw PyPSA strings) are interpreted: "n/a"/""/"None"
     mean unset; "inf"/"-inf"/"nan" map to the string encodings above;
     "True"/"False" to booleans; numeric text to numbers
-  - static-or-series fields are scalar here -- the series form lives at the
-    profile endpoints (noted in the description)
+  - static-or-series fields are scalar here -- a per-timestep series is set
+    separately, not in the component body (noted in the description)
 
 The output is committed, carries an ``x-content-hash`` key, and is never
 hand-edited. CI runs with ``--check`` and fails on drift.
@@ -126,7 +126,7 @@ def _description(attr: Attribute) -> str:
     if unit and unit != "n/a":
         desc = f"{desc} [{unit}]" if desc else f"[{unit}]"
     if attr.type is FieldType.STATIC_OR_SERIES:
-        desc += " Static scalar here; per-timestep series via the profile endpoints."
+        desc += " A static scalar in the component body; a per-timestep series is set separately."
     if attr.type is FieldType.GEOMETRY:
         desc += " WKT geometry string."
     return desc.strip()

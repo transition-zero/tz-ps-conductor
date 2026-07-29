@@ -6,6 +6,7 @@
 
 """Link component model (input fields only)."""
 
+from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -56,15 +57,15 @@ class Link(ComponentModel):
             "electrolyser, HVDC link)."
         ),
     )
-    efficiency: float | None = Field(
+    efficiency: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Efficiency of energy transfer from `bus0` to `bus1`. Can be "
             "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
             "Further efficiency attributes for further buses (e.g. `bus2`, `bus3`, "
             "etc.) are automatically expanded as needed (e.g. `efficiency2`, "
-            "`efficiency3`, etc.). [per unit] Static scalar here; per-timestep series "
-            "via the profile endpoints."
+            "`efficiency3`, etc.). [per unit] A static scalar, or a per-timestep "
+            "series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -115,12 +116,12 @@ class Link(ComponentModel):
         default=None,
         description="If `p_nom` is extendable in optimization, set its value. [MW]",
     )
-    p_set: float | None = Field(
+    p_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "The dispatch set point for `p0` of the link (for optimisation and power "
-            "flow). [MW] Static scalar here; per-timestep series via the profile "
-            "endpoints."
+            "flow). [MW] A static scalar, or a per-timestep series with one value per "
+            "timestep."
         ),
     )
     p_init: float | None = Field(
@@ -130,21 +131,21 @@ class Link(ComponentModel):
             "first snapshot (for optimisation) [MW]"
         ),
     )
-    p_min_pu: float | None = Field(
+    p_min_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Minimal dispatch per unit of `p_nom` for the link. Can also be negative. "
-            "[per unit of p_nom] Static scalar here; per-timestep series via the "
-            "profile endpoints."
+            "[per unit of p_nom] A static scalar, or a per-timestep series with one "
+            "value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    p_max_pu: float | None = Field(
+    p_max_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Maximal dispatch per unit of `p_nom` for the link. Can also be negative. "
-            "[per unit of p_nom] Static scalar here; per-timestep series via the "
-            "profile endpoints."
+            "[per unit of p_nom] A static scalar, or a per-timestep series with one "
+            "value per timestep."
         ),
         json_schema_extra={"registry_default": 1.0},
     )
@@ -182,31 +183,31 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost: float | None = Field(
+    marginal_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable "
             "operation and maintenance costs of an electrolyser but excluding "
-            "electricity costs). [currency/MWh] Static scalar here; per-timestep "
-            "series via the profile endpoints."
+            "electricity costs). [currency/MWh] A static scalar, or a per-timestep "
+            "series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    marginal_cost_quadratic: float | None = Field(
+    marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Quadratic marginal cost for 1 MWh of consumption from `bus0`. "
-            "[currency/MWh] Static scalar here; per-timestep series via the profile "
-            "endpoints."
+            "[currency/MWh] A static scalar, or a per-timestep series with one value "
+            "per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    stand_by_cost: float | None = Field(
+    stand_by_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Stand-by cost for operating the link. This cost is incurred whenever the "
-            "status is 1 (including when dispatch decision is zero). [currency/h] "
-            "Static scalar here; per-timestep series via the profile endpoints."
+            "status is 1 (including when dispatch decision is zero). [currency/h] A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -273,21 +274,21 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    ramp_limit_up: ExtendedFloat | None = Field(
+    ramp_limit_up: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Maximum increase from one snapshot to the next, per unit of `p_nom`. "
-            "Ignored if NaN. Does not consider snapshot weightings. [per unit] Static "
-            "scalar here; per-timestep series via the profile endpoints."
+            "Ignored if NaN. Does not consider snapshot weightings. [per unit] A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    ramp_limit_down: ExtendedFloat | None = Field(
+    ramp_limit_down: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Maximum decrease from one snapshot to the next, per unit of `p_nom`. "
-            "Ignored if NaN. Does not consider snapshot weightings. [per unit] Static "
-            "scalar here; per-timestep series via the profile endpoints."
+            "Ignored if NaN. Does not consider snapshot weightings. [per unit] A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
