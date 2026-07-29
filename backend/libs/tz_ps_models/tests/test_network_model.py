@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.framework import Framework
-from tz_ps_models.network import NetworkModel
+from tz_ps_models.network import NetworkKey, NetworkModel
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -101,6 +101,37 @@ class TestConstruction:
     def test_whitespace_framework_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="must not be empty"):
             NetworkModel(name="n", framework_name="   ")
+
+    def test_project_defaults_to_empty_string(self, framework: Framework) -> None:
+        n = _network()
+        assert n.project_name == ""
+
+    def test_project_round_trips(self, framework: Framework) -> None:
+        n = _network(project_name="acme")
+        assert n.project_name == "acme"
+
+    def test_empty_project_is_allowed(self, framework: Framework) -> None:
+        n = _network(project_name="")
+        assert n.project_name == ""
+
+    def test_whitespace_padded_project_rejected(self, framework: Framework) -> None:
+        with pytest.raises(ValidationError, match="leading/trailing whitespace"):
+            _network(project_name=" acme ")
+
+
+# ---------------------------------------------------------------------------
+# network_key property
+# ---------------------------------------------------------------------------
+
+
+class TestNetworkKey:
+    def test_key_combines_project_and_name(self, framework: Framework) -> None:
+        n = _network(project_name="acme")
+        assert n.network_key == NetworkKey(project="acme", name="n")
+
+    def test_key_uses_empty_project_by_default(self, framework: Framework) -> None:
+        n = _network()
+        assert n.network_key == NetworkKey(project="", name="n")
 
 
 # ---------------------------------------------------------------------------
@@ -368,6 +399,11 @@ class TestEquality:
         Framework.register(MockFramework("fw_b"))
         a = NetworkModel(name="n", framework_name="fw_a")
         b = NetworkModel(name="n", framework_name="fw_b")
+        assert a != b
+
+    def test_not_equal_different_project(self, framework: Framework) -> None:
+        a = _network(project_name="acme")
+        b = _network(project_name="other")
         assert a != b
 
     def test_not_equal_different_timesteps(self, framework: Framework) -> None:

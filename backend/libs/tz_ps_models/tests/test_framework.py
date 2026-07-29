@@ -47,31 +47,6 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Framework.normalise_name
-# ---------------------------------------------------------------------------
-
-
-def test_normalise_name_strips_and_lowercases() -> None:
-    assert Framework.normalise_name("  PyPSA  ") == "pypsa"
-
-
-def test_normalise_name_rejects_an_empty_name() -> None:
-    with pytest.raises(ValueError, match="must not be empty"):
-        Framework.normalise_name("")
-
-
-def test_normalise_name_rejects_a_whitespace_only_name() -> None:
-    with pytest.raises(ValueError, match="must not be empty"):
-        Framework.normalise_name("   ")
-
-
-def test_normalise_name_agrees_with_the_key_register_stores_under() -> None:
-    Framework.register(MockFramework("  PyPSA  "))
-
-    assert Framework.get(Framework.normalise_name("PYPSA")).name == "  PyPSA  "
-
-
-# ---------------------------------------------------------------------------
 # Framework.register
 # ---------------------------------------------------------------------------
 
@@ -239,13 +214,13 @@ def test_parameters_by_type_rejects_component_type_from_another_framework() -> N
 def test_parameters_by_type_with_matching_string_resolves_component_type() -> None:
     bus = _component_type("Bus", "pypsa")
     fw = Framework.register(MockFramework("pypsa", component_types=(bus,)))
-    assert fw.parameters_by_type_name("bus") == []
+    assert fw.parameters_by_type("bus") == []
 
 
 def test_parameters_by_type_string_lookup_is_case_insensitive() -> None:
     bus = _component_type("Bus", "pypsa")
     fw = Framework.register(MockFramework("pypsa", component_types=(bus,)))
-    assert fw.parameters_by_type_name("  BUS  ") == []
+    assert fw.parameters_by_type("  BUS  ") == []
 
 
 def test_parameters_by_type_unknown_string_raises() -> None:
@@ -253,7 +228,7 @@ def test_parameters_by_type_unknown_string_raises() -> None:
         MockFramework("pypsa", component_types=(_component_type("Bus", "pypsa"),))
     )
     with pytest.raises(ValueError, match="Invalid component type missing for pypsa framework"):
-        fw.parameters_by_type_name("missing")
+        fw.parameters_by_type("missing")
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +338,7 @@ def test_resolver_uses_framework_component_type_for_a_generic_fallback() -> None
 def test_resolver_matches_component_type_case_insensitively() -> None:
     # component_type differing only in case must still resolve to the framework's
     # ComponentType (the registry capability), not fall through to the class
-    # ClassVar - consistent with parameters_by_type_name's case-insensitive lookup.
+    # ClassVar - consistent with parameters_by_type's case-insensitive lookup.
     Framework.register(_FrameworkWithTypes("pypsa", (_generator_type(),)))
     bare = ComponentModel(name="solar", component_type="generator")
     assert resolve_series_fields(bare, "pypsa") == frozenset({"p_max_pu"})
@@ -371,13 +346,13 @@ def test_resolver_matches_component_type_case_insensitively() -> None:
 
 def test_parameters_by_type_returns_the_component_types_parameter_types() -> None:
     framework = _FrameworkWithTypes("pypsa", (_generator_type(),))
-    parameter_types = framework.parameters_by_type_name("Generator")
+    parameter_types = framework.parameters_by_type("Generator")
     assert [pt.name for pt in parameter_types] == ["p_max_pu"]
 
 
 def test_parameters_by_type_is_case_insensitive() -> None:
     framework = _FrameworkWithTypes("pypsa", (_generator_type(),))
-    assert [pt.name for pt in framework.parameters_by_type_name("GENERATOR")] == ["p_max_pu"]
+    assert [pt.name for pt in framework.parameters_by_type("GENERATOR")] == ["p_max_pu"]
 
 
 def test_resolver_yields_nothing_for_an_unknown_component_type() -> None:

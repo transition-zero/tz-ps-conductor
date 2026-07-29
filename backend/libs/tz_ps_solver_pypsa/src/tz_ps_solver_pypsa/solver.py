@@ -43,7 +43,7 @@ class PyPSASolver(Solver):
 
     def _optimize(self, pypsa_network: pypsa.Network) -> None:
         # TODO(#39): let params select the solver and pass its options; defaults to HiGHS.
-        status, condition = pypsa_network.optimize()
+        status, condition = pypsa_network.optimize(include_objective_constant=False)
         if status != _OPTIMAL_STATUS:
             raise SolveFailure(
                 _failure_reason(condition), detail=f"pypsa solve {status}: {condition}"

@@ -69,6 +69,13 @@ repos:
         files: ^backend/.*\.py$
         pass_filenames: false
 
+      - id: backend-mypy-notebooks
+        name: backend mypy on notebooks (strict, via nbqa)
+        entry: bash -c 'cd backend && exec uv run nbqa mypy --disable-error-code=top-level-await test_book.ipynb'
+        language: system
+        files: ^backend/.*\.ipynb$
+        pass_filenames: false
+
       - id: backend-import-linter
         name: backend import-linter (package boundaries)
         entry: bash -c 'cd backend && exec uv run lint-imports'

@@ -116,10 +116,10 @@ def test_rejects_component_type_from_another_framework() -> None:
         fw.parameters_by_type(foreign)
 
 
-def test_parameters_by_type_name_is_case_insensitive() -> None:
+def test_parameters_by_type_string_lookup_is_case_insensitive() -> None:
     fw = PyPSAFramework()
     by_type = fw.parameters_by_type(fw.require_component_type("Bus"))
-    by_name = fw.parameters_by_type_name("  BUS  ")
+    by_name = fw.parameters_by_type("  BUS  ")
     assert {p.name for p in by_name} == {p.name for p in by_type}
 
 
