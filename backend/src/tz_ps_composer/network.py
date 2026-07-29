@@ -22,16 +22,8 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     ComponentType,
-    ExtendedFloat,
     Framework,
     NetworkModel,
-)
-from tz_ps_models.parameter import (
-    Parameter,
-    ParameterKey,
-    ValueKind,
-    normalise_selectors,
-    selectors_key_of,
 )
 from tz_ps_runner import SolveJob, runner
 
@@ -275,75 +267,3 @@ class Network:
         arrives as a failed outcome on the job — awaited or not."""
         job_id = runner.solve(self._model, params or {})
         return SolveJob(job_id, runner)
-
-    # -- per-timestep series -------------------------------------------------
-
-    def _series_key(
-        self, name: str, component_type: str, attribute: str, selectors: Mapping[str, str] | None
-    ) -> ParameterKey:
-        return ParameterKey(
-            name, component_type, attribute, selectors_key_of(normalise_selectors(selectors))
-        )
-
-    def set_series(
-        self,
-        name: str,
-        component_type: str,
-        attribute: str,
-        values: Sequence[ExtendedFloat],
-        selectors: Mapping[str, str] | None = None,
-    ) -> None:
-        """Attach a per-timestep series to a component attribute.
-
-        ``selectors`` omitted selects the series with no selectors (the PyPSA case).
-        Rejects an unknown component, a non-series-capable attribute, values that
-        do not match the timesteps, or a network with no timesteps.
-        """
-        parameter = Parameter.model_validate(
-            {
-                "component_type": component_type,
-                "component_name": name,
-                "attribute": attribute,
-                "value_kind": ValueKind.TIME_SERIES,
-                "values": list(values),
-                "selectors": dict(selectors or {}),
-            }
-        )
-        self._model.set_parameter(parameter)
-
-    def get_series(
-        self,
-        name: str,
-        component_type: str,
-        attribute: str,
-        selectors: Mapping[str, str] | None = None,
-    ) -> tuple[ExtendedFloat, ...] | None:
-        """The per-timestep series for a component attribute, or None."""
-        parameter = self._model.get_parameter(
-            self._series_key(name, component_type, attribute, selectors)
-        )
-        return parameter.values if parameter is not None else None
-
-    def series_for(self, name: str, component_type: str) -> list[str]:
-        """The distinct attributes of a component that currently carry a series.
-
-        Deduplicated in insertion order: one attribute may carry several
-        selectored series, but this reports the set of series-bearing attributes.
-        """
-        key = ComponentKey(name=name, component_type=component_type)
-        return list(
-            dict.fromkeys(parameter.attribute for parameter in self._model.parameters_for(key))
-        )
-
-    def remove_series(
-        self,
-        name: str,
-        component_type: str,
-        attribute: str,
-        selectors: Mapping[str, str] | None = None,
-    ) -> tuple[ExtendedFloat, ...] | None:
-        """Remove and return a component attribute's series, or None if absent."""
-        parameter = self._model.remove_parameter(
-            self._series_key(name, component_type, attribute, selectors)
-        )
-        return parameter.values if parameter is not None else None

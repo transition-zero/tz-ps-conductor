@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
-from tz_ps_models import ComponentModel, Framework
+from tz_ps_models import ComponentModel, Framework, SeriesRemoval
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
@@ -374,7 +374,11 @@ class TestTimesteps:
 
 
 class TestSeries:
-    """The public facade for per-timestep series on a Network."""
+    """Per-timestep series are set on the component, not through the network.
+
+    The network owns only the shared ``timesteps`` axis; a component obtained from
+    it (or built before ``add``) carries and reports its own series.
+    """
 
     @staticmethod
     def _with_timesteps() -> Network:
@@ -384,29 +388,72 @@ class TestSeries:
         network.add("Generator", "solar", bus="zone_1")
         return network
 
-    def test_set_get_series_for_remove_round_trip(self) -> None:
-        network = self._with_timesteps()
-        network.set_series("solar", "Generator", "p_max_pu", [0.1, 0.5, 0.9])
-        assert network.get_series("solar", "Generator", "p_max_pu") == (0.1, 0.5, 0.9)
-        assert "p_max_pu" in network.series_for("solar", "Generator")
-        assert network.remove_series("solar", "Generator", "p_max_pu") == (0.1, 0.5, 0.9)
-        assert network.get_series("solar", "Generator", "p_max_pu") is None
+    @staticmethod
+    def _solar(network: Network) -> Generator:
+        solar = network.get("Generator", "solar")
+        assert isinstance(solar, Generator)
+        return solar
 
-    def test_get_series_absent_is_none(self) -> None:
-        assert self._with_timesteps().get_series("solar", "Generator", "p_max_pu") is None
-
-    def test_series_for_deduplicates_attributes_across_selectors(self) -> None:
+    def test_series_assigned_on_the_component_is_visible_through_the_network(self) -> None:
         network = self._with_timesteps()
-        network.set_series("solar", "Generator", "p_max_pu", [0.1, 0.5, 0.9], {"fuel": "gas"})
-        network.set_series("solar", "Generator", "p_max_pu", [0.2, 0.6, 1.0], {"fuel": "coal"})
-        assert network.series_for("solar", "Generator") == ["p_max_pu"]
+        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        assert self._solar(network).p_max_pu == (0.1, 0.5, 0.9)
 
-    def test_set_series_coerces_non_finite_to_sentinels(self) -> None:
-        network = self._with_timesteps()
-        network.set_series("solar", "Generator", "p_max_pu", [float("nan"), 0.5, float("inf")])
-        assert network.get_series("solar", "Generator", "p_max_pu") == ("NaN", 0.5, "Infinity")
+    def test_a_series_set_before_add_survives_add(self) -> None:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ["s0", "s1", "s2"]
+        network.add("Bus", "zone_1")
+        solar = Generator(name="solar", bus="zone_1")
+        solar.p_max_pu = [0.1, 0.5, 0.9]
+        network.add_component(solar)
+        assert self._solar(network).p_max_pu == (0.1, 0.5, 0.9)
 
-    def test_set_series_rejects_a_non_capable_attribute(self) -> None:
+    def test_series_bearing_attributes_are_reported_by_the_component(self) -> None:
+        solar = self._solar(self._with_timesteps())
+        solar.p_max_pu = [0.1, 0.5, 0.9]
+        assert [p.attribute for p in solar.parameters] == ["p_max_pu"]
+
+    def test_assigning_a_series_coerces_non_finite_to_sentinels(self) -> None:
         network = self._with_timesteps()
+        self._solar(network).p_max_pu = [float("nan"), 0.5, float("inf")]
+        assert self._solar(network).p_max_pu == ("NaN", 0.5, "Infinity")
+
+    def test_assigning_a_series_to_a_non_capable_attribute_is_rejected(self) -> None:
+        network = self._with_timesteps()
+        bus = network.get("Bus", "zone_1")
+        assert isinstance(bus, Bus)
         with pytest.raises(ValueError, match="series-capable"):
-            network.set_series("zone_1", "Bus", "v_nom", [1.0, 1.0, 1.0])
+            bus.v_nom = [1.0, 1.0, 1.0]  # type: ignore[assignment]
+
+    def test_series_survive_a_dump_and_reload(self) -> None:
+        # The end-to-end public path: build with a series, dump, reload.
+        network = self._with_timesteps()
+        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        reloaded = Network.load_model(network.model_dump())
+        assert self._solar(reloaded).p_max_pu == (0.1, 0.5, 0.9)
+        assert reloaded == network
+
+    def test_removing_a_series_reverts_to_the_static_scalar_or_clears(self) -> None:
+        network = self._with_timesteps()
+        self._solar(network).p_max_pu = 0.4  # a static scalar
+        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]  # a series over it
+        self._solar(network).remove_series("p_max_pu")  # default: revert to scalar
+        assert self._solar(network).p_max_pu == 0.4
+        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        self._solar(network).remove_series("p_max_pu", mode=SeriesRemoval.CLEAR)
+        assert self._solar(network).p_max_pu is None
+
+    def test_assigning_an_empty_list_clears_the_series(self) -> None:
+        network = self._with_timesteps()
+        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        self._solar(network).p_max_pu = []
+        assert self._solar(network).p_max_pu is None
+
+    def test_replacing_a_component_replaces_its_series(self) -> None:
+        # A series rides on its component: the replacement's series wins.
+        network = self._with_timesteps()
+        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        replacement = Generator(name="solar", bus="zone_1")
+        replacement.p_max_pu = [0.2, 0.6, 1.0]
+        network.add_or_replace_component(replacement)
+        assert self._solar(network).p_max_pu == (0.2, 0.6, 1.0)

@@ -1,4 +1,4 @@
-from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
+from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, SeriesRemoval
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import (
     FailureReason,
@@ -12,9 +12,7 @@ from tz_ps_models.job import (
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import (
     Parameter,
-    ParameterKey,
     ParameterType,
-    ValueKind,
     ValueType,
 )
 from tz_ps_models.types import ExtendedFloat, NamedModel
@@ -27,10 +25,9 @@ __all__ = [
     "ComponentModel",
     "ComponentKey",
     "ComponentType",
+    "SeriesRemoval",
     "Parameter",
-    "ParameterKey",
     "ParameterType",
-    "ValueKind",
     "ValueType",
     "JobId",
     "FailureReason",

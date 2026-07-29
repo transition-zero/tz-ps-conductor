@@ -1,4 +1,4 @@
-"""Tests for the in-memory Parameter store, selectors identity, and Network series API."""
+"""Tests for per-component parameters and series projection."""
 
 from __future__ import annotations
 
@@ -6,13 +6,11 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel
+from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel, SeriesRemoval
 from tz_ps_models.component import ComponentType
 from tz_ps_models.parameter import (
     Parameter,
-    ParameterKey,
     ParameterType,
-    ValueKind,
     ValueType,
 )
 
@@ -83,21 +81,15 @@ def _solar_key() -> ComponentKey:
     return ComponentKey(name="solar", component_type="Generator")
 
 
-def _param(
-    values: Any = (0.1, 0.2),
-    selectors: Any = (),
-    attribute: str = "p_max_pu",
-    component_name: str = "solar",
-    component_type: str = "Generator",
-) -> Parameter:
-    return Parameter(
-        component_type=component_type,
-        component_name=component_name,
-        attribute=attribute,
-        value_kind=ValueKind.TIME_SERIES,
-        values=values,
-        selectors=selectors,
-    )
+def _solar(network: NetworkModel) -> ComponentModel:
+    """The solar component held by ``network`` (series are set on it, not the network)."""
+    component = network.get(_solar_key())
+    assert component is not None
+    return component
+
+
+def _param(values: Any = (0.1, 0.2), attribute: str = "p_max_pu") -> Parameter:
+    return Parameter(attribute=attribute, values=values)
 
 
 def test_public_parameter_types_are_exported_from_the_package_root() -> None:
@@ -105,9 +97,7 @@ def test_public_parameter_types_are_exported_from_the_package_root() -> None:
     # ComponentType / NetworkModel.
     from tz_ps_models import (  # noqa: F401
         Parameter,
-        ParameterKey,
         ParameterType,
-        ValueKind,
         ValueType,
     )
 
@@ -116,11 +106,13 @@ class TestParameter:
     def test_values_are_held_as_a_tuple(self) -> None:
         assert _param(values=[0.1, 0.2, 0.3]).values == (0.1, 0.2, 0.3)
 
-    def test_parameter_key_orders_name_first(self) -> None:
-        assert _param().parameter_key == ParameterKey("solar", "Generator", "p_max_pu", "")
+    def test_parameter_is_identified_by_attribute_alone(self) -> None:
+        assert _param().attribute == "p_max_pu"
 
-    def test_no_selectors_key_is_empty(self) -> None:
-        assert _param().selectors_key == ""
+    def test_parameter_carries_no_component_identity(self) -> None:
+        # component_type / component_name are not fields on Parameter; identity
+        # lives on the owning component.
+        assert set(Parameter.model_fields) == {"attribute", "values"}
 
     def test_non_finite_values_use_the_extended_float_sentinels(self) -> None:
         assert _param(values=["NaN", "Infinity", -1.0]).values == ("NaN", "Infinity", -1.0)
@@ -154,31 +146,6 @@ class TestParameter:
         assert restored == p
 
 
-class TestSelectors:
-    def test_identity_is_order_independent(self) -> None:
-        a = _param(selectors={"fuel": "gas", "mode": "1"})
-        b = _param(selectors={"mode": "1", "fuel": "gas"})
-        assert a.selectors_key == b.selectors_key
-        assert a.parameter_key == b.parameter_key
-
-    def test_keys_are_lowercased_and_sorted(self) -> None:
-        assert _param(selectors={"Mode": "1", "Fuel": "gas"}).selectors == (
-            ("fuel", "gas"),
-            ("mode", "1"),
-        )
-
-    def test_case_collision_is_rejected(self) -> None:
-        with pytest.raises(ValidationError, match="collides"):
-            _param(selectors={"FUEL": "gas", "fuel": "electricity"})
-
-    def test_a_string_is_rejected_with_a_clear_message(self) -> None:
-        # a bare string is not a mapping or sequence of pairs; without an explicit
-        # guard it fails with a cryptic "not enough values to unpack" from a
-        # deserialised payload, so reject it plainly instead.
-        with pytest.raises(ValidationError, match="not a string"):
-            _param(selectors="fuel")
-
-
 class TestImmutability:
     def test_the_model_is_frozen(self) -> None:
         p = _param()
@@ -188,68 +155,111 @@ class TestImmutability:
     def test_values_are_an_immutable_tuple(self) -> None:
         assert isinstance(_param(values=[0.1, 0.2]).values, tuple)
 
-    def test_selectors_cannot_be_reassigned(self) -> None:
-        p = _param(selectors={"fuel": "gas"})
-        with pytest.raises(ValidationError):
-            p.selectors = (("fuel", "coal"),)
-
 
 class TestSerialisation:
-    def test_values_dump_as_a_list_and_selectors_as_a_dict(self) -> None:
-        dumped = _param(values=[0.1, 0.2], selectors={"fuel": "gas"}).model_dump()
+    def test_values_dump_as_a_list(self) -> None:
+        dumped = _param(values=[0.1, 0.2]).model_dump()
         assert dumped["values"] == [0.1, 0.2]
         assert isinstance(dumped["values"], list)
-        assert dumped["selectors"] == {"fuel": "gas"}
-        assert dumped["value_kind"] == "time_series"
 
     def test_round_trips_equal(self) -> None:
-        p = _param(values=[0.1, 0.2], selectors={"fuel": "gas"})
+        p = _param(values=[0.1, 0.2])
         assert Parameter.model_validate(p.model_dump()) == p
 
 
-class TestSetParameter:
-    def test_valid_timeseries_accepted(self) -> None:
-        network = _network()
-        parameter = _param(values=(0.1, 0.2))
-        assert network.set_parameter(parameter) is None
-        assert network.get_parameter(parameter.parameter_key) == parameter
-        assert parameter in network.parameters_for(_solar_key())
+class TestComponentParameters:
+    """A component owns its parameters: a series lives in the attribute's field
+    and is projected back as a Parameter."""
 
-    def test_non_capable_field_rejected(self) -> None:
-        # the component and a timestep exist, so this can only fail on capability.
-        network = _network()
+    def test_a_series_assigned_to_a_capable_field_is_stored_as_a_tuple(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator")
+        gen.p_max_pu = [0.1, 0.5, 0.9]
+        assert gen.p_max_pu == (0.1, 0.5, 0.9)  # type: ignore[attr-defined]
+
+    def test_a_series_on_a_non_capable_attribute_is_rejected_on_assignment(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator")
         with pytest.raises(ValueError, match="series-capable"):
-            network.set_parameter(_param(attribute="v_nom"))
+            gen.v_nom = [1.0, 1.0]
 
-    def test_unknown_component_rejected(self) -> None:
-        network = _network()
-        with pytest.raises(ValueError, match="no component"):
-            network.set_parameter(_param(component_name="ghost"))
+    def test_set_parameter_rejects_a_non_capable_attribute(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator")
+        with pytest.raises(ValueError, match="series-capable"):
+            gen.set_parameter(_param(attribute="v_nom"))
 
-    def test_wrong_length_rejected(self) -> None:
-        network = _network(timesteps=("s0", "s1"))
-        with pytest.raises(ValueError, match="timestep"):
-            network.set_parameter(_param(values=(0.1, 0.2, 0.3)))
+    def test_set_parameter_accepts_and_projects_a_series(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator")
+        parameter = _param(values=(0.1, 0.2))
+        assert gen.set_parameter(parameter) is None
+        assert gen.get_parameter("p_max_pu") == parameter
+        assert gen.parameters == (parameter,)
 
-    def test_no_timesteps_rejected(self) -> None:
-        network = _network(timesteps=())
-        with pytest.raises(ValueError, match="timestep"):
-            network.set_parameter(_param(values=()))
-
-    def test_replace_returns_the_displaced_parameter(self) -> None:
-        network = _network()
+    def test_set_parameter_replacing_returns_the_displaced_one(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator")
         first = _param(values=(0.1, 0.2))
         second = _param(values=(0.3, 0.4))
-        network.set_parameter(first)
-        assert network.set_parameter(second) == first
-        assert network.parameters_for(_solar_key()) == [second]
+        gen.set_parameter(first)
+        assert gen.set_parameter(second) == first
+        assert gen.parameters == (second,)
 
-    def test_remove_parameter_returns_it(self) -> None:
-        network = _network()
+    def test_remove_series_returns_it(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator")
         parameter = _param(values=(0.1, 0.2))
-        network.set_parameter(parameter)
-        assert network.remove_parameter(parameter.parameter_key) == parameter
-        assert network.get_parameter(parameter.parameter_key) is None
+        gen.set_parameter(parameter)
+        assert gen.remove_series("p_max_pu") == parameter
+        assert gen.get_parameter("p_max_pu") is None
+
+    def test_remove_reverts_to_the_static_scalar_by_default(self) -> None:
+        # A series overwrites the field's scalar; removing it reverts to that
+        # scalar rather than leaving the field unset.
+        gen = _Gen(name="solar", component_type="Generator", p_max_pu=0.9)  # type: ignore[call-arg]
+        gen.set_parameter(_param(values=(0.1, 0.2)))
+        gen.remove_series("p_max_pu")
+        assert gen.p_max_pu == 0.9  # type: ignore[attr-defined]
+
+    def test_remove_with_clear_drops_the_static_too(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator", p_max_pu=0.9)  # type: ignore[call-arg]
+        gen.set_parameter(_param(values=(0.1, 0.2)))
+        gen.remove_series("p_max_pu", mode=SeriesRemoval.CLEAR)
+        assert gen.get_parameter("p_max_pu") is None
+        assert getattr(gen, "p_max_pu", None) is None
+
+    def test_remove_reverts_to_none_when_no_static_was_set(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator")
+        gen.set_parameter(_param(values=(0.1, 0.2)))
+        gen.remove_series("p_max_pu")
+        assert getattr(gen, "p_max_pu", None) is None
+
+    def test_direct_assignment_remembers_the_static_for_revert(self) -> None:
+        # Revert-to-static works for direct assignment, not only set_parameter.
+        gen = _Gen(name="solar", component_type="Generator", p_max_pu=0.9)  # type: ignore[call-arg]
+        gen.p_max_pu = [0.1, 0.2]
+        gen.remove_series("p_max_pu")
+        assert gen.p_max_pu == 0.9  # type: ignore[attr-defined]
+
+    def test_assigning_an_empty_list_clears_the_series(self) -> None:
+        # An empty list means "no series": clear the field, discarding the scalar.
+        gen = _Gen(name="solar", component_type="Generator", p_max_pu=0.9)  # type: ignore[call-arg]
+        gen.p_max_pu = [0.1, 0.2]
+        gen.p_max_pu = []
+        assert gen.get_parameter("p_max_pu") is None
+        assert getattr(gen, "p_max_pu", None) is None
+
+    def test_setting_an_empty_series_via_set_parameter_clears(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator")
+        gen.set_parameter(_param(values=(0.1, 0.2)))
+        gen.set_parameter(_param(values=()))
+        assert gen.get_parameter("p_max_pu") is None
+
+    def test_a_series_field_is_excluded_from_metadata(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator", p_nom=100.0)  # type: ignore[call-arg]
+        gen.set_parameter(_param(values=(0.1, 0.2)))
+        assert "p_max_pu" not in gen.metadata
+        assert gen.metadata["p_nom"] == 100.0
+
+    def test_a_series_field_is_excluded_from_to_wire(self) -> None:
+        gen = _Gen(name="solar", component_type="Generator", p_nom=100.0)  # type: ignore[call-arg]
+        gen.set_parameter(_param(values=(0.1, 0.2)))
+        assert "p_max_pu" not in gen.to_wire()
 
 
 class TestEffectiveValue:
@@ -259,15 +269,10 @@ class TestEffectiveValue:
         # no series yet -> the static scalar
         assert network.effective_value(key, "p_max_pu") == 0.5
         # a series overrides the static scalar
-        network.set_parameter(_param(values=(0.1, 0.2)))
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         assert network.effective_value(key, "p_max_pu") == (0.1, 0.2)
         # neither series nor static -> None (registry default is not materialised)
         assert network.effective_value(key, "marginal_cost") is None
-
-    def test_selectors_none_selects_the_parameter_with_no_selectors(self) -> None:
-        network = _network()
-        network.set_parameter(_param(values=(0.1, 0.2)))
-        assert network.effective_value(_solar_key(), "p_max_pu", selectors=None) == (0.1, 0.2)
 
     def test_effective_value_of_unknown_component_is_none(self) -> None:
         assert _network().effective_value(ComponentKey("ghost", "Generator"), "p_max_pu") is None
@@ -280,53 +285,45 @@ class TestEffectiveValue:
         network = _network(p_max_pu="Infinity")
         assert network.effective_value(_solar_key(), "p_max_pu") == "Infinity"
 
-    def test_a_selectored_miss_does_not_fall_back_to_the_no_selectors_static(self) -> None:
-        network = _network(p_max_pu=0.5)
-        result = network.effective_value(_solar_key(), "p_max_pu", selectors={"fuel": "gas"})
-        assert result is None
-
 
 class TestEquality:
     def test_equality_includes_attached_parameters(self) -> None:
         a = _network()
         b = _network()
         assert a == b
-        a.set_parameter(_param(values=(0.1, 0.2)))
+        _solar(a).set_parameter(_param(values=(0.1, 0.2)))
         assert a != b
-        b.set_parameter(_param(values=(0.1, 0.2)))
+        _solar(b).set_parameter(_param(values=(0.1, 0.2)))
         assert a == b
 
 
 class TestTimestepLifecycle:
     def test_identical_timestep_reassignment_is_a_noop(self) -> None:
         network = _network()
-        network.set_parameter(_param(values=(0.1, 0.2)))
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         network.timesteps = ("s0", "s1")  # identical canonical tuple
         assert network.timesteps == ("s0", "s1")
         assert network.parameters_for(_solar_key())
 
-    def test_changing_labels_while_parameters_exist_is_rejected(self) -> None:
+    def test_changing_timesteps_while_parameters_exist_is_allowed(self) -> None:
+        # The alignment guard is deferred to a later network-validation step, so
+        # changing timesteps no longer raises even while series are attached.
         network = _network()
-        network.set_parameter(_param(values=(0.1, 0.2)))
-        with pytest.raises(ValueError, match="timesteps"):
-            network.timesteps = ("x", "y")
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        network.timesteps = ("x", "y", "z")
+        assert network.timesteps == ("x", "y", "z")
+        assert network.parameters_for(_solar_key())
 
-    def test_clearing_timesteps_while_parameters_exist_is_rejected(self) -> None:
+    def test_clearing_timesteps_while_parameters_exist_is_allowed(self) -> None:
         network = _network()
-        network.set_parameter(_param(values=(0.1, 0.2)))
-        with pytest.raises(ValueError, match="timesteps"):
-            network.timesteps = ()
-
-    def test_model_copy_cannot_bypass_the_timestep_guard(self) -> None:
-        network = _network()
-        network.set_parameter(_param(values=(0.1, 0.2)))
-        with pytest.raises(ValueError, match="timesteps"):
-            network.model_copy(update={"timesteps": ()})
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        network.timesteps = ()
+        assert network.timesteps == ()
 
     def test_identical_timesteps_as_a_one_shot_generator_is_a_noop(self) -> None:
         # the guard must not consume a generator before pydantic validates it.
         network = _network()
-        network.set_parameter(_param(values=(0.1, 0.2)))
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         network.timesteps = (s for s in ["s0", "s1"])  # type: ignore[assignment]
         assert network.timesteps == ("s0", "s1")
         assert network.parameters_for(_solar_key())
@@ -339,49 +336,115 @@ class TestTimestepLifecycle:
 
 
 class TestComponentLifecycle:
-    def test_removing_a_component_with_series_is_rejected(self) -> None:
+    def test_removing_a_component_takes_its_parameters_with_it(self) -> None:
+        # Orphaning is structurally impossible: a removed component carries its
+        # parameters out with it, so removal is no longer guarded.
         network = _network()
-        network.set_parameter(_param(values=(0.1, 0.2)))
-        with pytest.raises(ValueError, match="attached parameters"):
-            network.remove_if_present(_solar_key())
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        removed = network.remove_if_present(_solar_key())
+        assert removed is not None
+        assert network.parameters_for(_solar_key()) == []
+        assert network.parameters == ()
 
-    def test_set_components_dropping_a_series_holder_is_rejected(self) -> None:
+    def test_set_components_dropping_a_series_holder_drops_its_series(self) -> None:
         network = _network()
-        network.set_parameter(_param(values=(0.1, 0.2)))
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         other = _Gen(name="wind", component_type="Generator")
-        with pytest.raises(ValueError, match="attached parameters"):
-            network.set_components([other])
+        network.set_components([other])
+        assert network.parameters_for(_solar_key()) == []
+        assert network.parameters == ()
 
-    def test_replacing_a_component_revalidates_its_parameters(self) -> None:
+    def test_set_components_replacing_same_key_replaces_its_series(self) -> None:
+        # Replacing a component through set_components (same key, different object)
+        # replaces its series with the replacement's own; a bare replacement
+        # clears the slot.
         network = _network()
-        network.set_parameter(_param(values=(0.1, 0.2)))
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        replacement = _Gen(name="solar", component_type="Generator")
+        network.set_components([replacement])
+        assert network.parameters_for(_solar_key()) == []
+        assert network.effective_value(_solar_key(), "p_max_pu") is None
+
+    def test_set_components_replacement_brings_its_own_series(self) -> None:
+        network = _network()
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        replacement = _Gen(name="solar", component_type="Generator")
+        replacement.set_parameter(_param(values=(0.9, 0.8)))
+        network.set_components([replacement])
+        assert network.effective_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
+
+    def test_replacing_a_component_replaces_its_series(self) -> None:
+        # A series rides on its component: a fresh replacement carrying no series
+        # clears the slot; the displaced component's series go with it.
+        network = _network()
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        replacement = _Gen(name="solar", component_type="Generator")
+        network.add_or_replace(replacement)
+        assert replacement.parameters == ()
+        assert network.parameters_for(_solar_key()) == []
+        assert network.effective_value(_solar_key(), "p_max_pu") is None
+
+    def test_replacement_brings_its_own_series(self) -> None:
+        network = _network()
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        replacement = _Gen(name="solar", component_type="Generator")
+        replacement.set_parameter(_param(values=(0.9, 0.8)))
+        network.add_or_replace(replacement)
+        assert network.effective_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
+
+    def test_replacing_with_a_non_capable_component_is_allowed(self) -> None:
+        # No capability revalidation on replace: the old series simply go.
+        network = _network()
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
 
         class _PlainGen(ComponentModel):
-            series_fields = frozenset()  # replacement no longer supports p_max_pu
+            series_fields = frozenset()
 
-        with pytest.raises(ValueError, match="series-capable"):
-            network.add_or_replace(_PlainGen(name="solar", component_type="Generator"))
+        network.add_or_replace(_PlainGen(name="solar", component_type="Generator"))
+        assert network.parameters_for(_solar_key()) == []
 
 
 class TestRoundTrip:
-    def test_serialised_shapes_are_lists_and_dicts(self) -> None:
+    def test_serialised_shapes_are_lists(self) -> None:
         network = _registered_network()
-        network.set_parameter(_param(values=(0.1, 0.2), selectors={"fuel": "gas"}))
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         dumped = network.model_dump()
         assert isinstance(dumped["parameters"], list)
         parameter = dumped["parameters"][0]
         assert isinstance(parameter["values"], list)
-        assert parameter["selectors"] == {"fuel": "gas"}
+
+    def test_wire_parameters_carry_component_identity(self) -> None:
+        # The wire format leads each parameter entry with the owning component's
+        # identity even though Parameter no longer stores it.
+        network = _registered_network()
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        parameter = network.model_dump()["parameters"][0]
+        assert list(parameter.keys()) == [
+            "component_type",
+            "component_name",
+            "attribute",
+            "values",
+        ]
+        assert parameter["component_type"] == "Generator"
+        assert parameter["component_name"] == "solar"
+
+    def test_series_are_not_emitted_in_the_component_body(self) -> None:
+        # A series lives in the network-level parameters list, never on the
+        # component payload, so the component body stays lean.
+        network = _registered_network()
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        component_body = network.model_dump()["components"][0]
+        assert "p_max_pu" not in component_body
 
     def test_round_trips_equal_including_non_finite(self) -> None:
         network = _registered_network()
-        network.set_parameter(_param(values=("NaN", "Infinity")))
+        _solar(network).set_parameter(_param(values=("NaN", "Infinity")))
         restored = NetworkModel.model_validate(network.model_dump())
         assert restored == network
 
     def test_duplicate_serialised_parameter_keys_are_rejected(self) -> None:
         network = _registered_network()
-        network.set_parameter(_param(values=(0.1, 0.2)))
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         dumped = network.model_dump()
         dumped["parameters"].append(dict(dumped["parameters"][0]))
         with pytest.raises((ValueError, ValidationError), match="duplicate"):
@@ -402,7 +465,6 @@ class TestRoundTrip:
                     "component_type": "Generator",
                     "component_name": "solar",
                     "attribute": "p_max_pu",
-                    "value_kind": "time_series",
                     "values": [0.1, 0.2],
                 }
             ],
@@ -411,13 +473,64 @@ class TestRoundTrip:
         key = ComponentKey("solar", "Generator")
         assert network.effective_value(key, "p_max_pu") == (0.1, 0.2)
 
+    def test_restore_rejects_a_non_list_parameters_field(self) -> None:
+        payload = {
+            "name": "n",
+            "framework_name": "unregistered",
+            "timesteps": ["a"],
+            "components": [],
+            "parameters": 123,
+        }
+        with pytest.raises((ValueError, ValidationError), match="list or tuple"):
+            NetworkModel.model_validate(payload)
+
+    def test_restore_rejects_a_non_mapping_parameter_entry(self) -> None:
+        payload = {
+            "name": "n",
+            "framework_name": "unregistered",
+            "timesteps": ["a"],
+            "components": [],
+            "parameters": [123],
+        }
+        with pytest.raises((ValueError, ValidationError), match="must be a mapping"):
+            NetworkModel.model_validate(payload)
+
+    def test_restore_rejects_a_parameter_missing_its_component_identity(self) -> None:
+        # A malformed entry must surface as a ValidationError, not a raw KeyError.
+        payload = {
+            "name": "n",
+            "framework_name": "unregistered",
+            "timesteps": ["a", "b"],
+            "components": [{"name": "solar", "component_type": "Generator"}],
+            "parameters": [{"attribute": "p_max_pu", "values": [0.1, 0.2]}],
+        }
+        with pytest.raises((ValueError, ValidationError), match="component_name"):
+            NetworkModel.model_validate(payload)
+
+    def test_restore_rejects_a_parameter_for_an_unknown_component(self) -> None:
+        payload = {
+            "name": "n",
+            "framework_name": "unregistered",
+            "timesteps": ["a", "b"],
+            "components": [],
+            "parameters": [
+                {
+                    "component_type": "Generator",
+                    "component_name": "ghost",
+                    "attribute": "p_max_pu",
+                    "values": [0.1, 0.2],
+                }
+            ],
+        }
+        with pytest.raises((ValueError, ValidationError), match="no component"):
+            NetworkModel.model_validate(payload)
+
     def test_series_survives_dump_reload_under_unregistered_framework(self) -> None:
-        # Length and component existence are still enforced on restore (data
-        # consistency), only the capability check is skipped. The component class
-        # is not preserved by the generic factory, so full-network equality is a
-        # separate, pre-existing matter; here we assert the series round-trips.
+        # The component class is not preserved by the generic factory, so
+        # full-network equality is a separate, pre-existing matter; here we assert
+        # the series round-trips.
         network = _network()  # framework "test" is not registered
-        network.set_parameter(_param(values=(0.1, 0.2)))
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         restored = NetworkModel.model_validate(network.model_dump())  # must not raise
         assert restored.parameters == network.parameters
         assert restored.effective_value(_solar_key(), "p_max_pu") == (0.1, 0.2)

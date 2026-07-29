@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Set
-from typing import Any, cast
+from typing import Any
 
 from pydantic import (
     Field,
@@ -10,42 +10,32 @@ from pydantic import (
     computed_field,
     field_serializer,
     field_validator,
+    model_serializer,
     model_validator,
 )
-from pydantic_core.core_schema import ValidatorFunctionWrapHandler
+from pydantic_core.core_schema import (
+    SerializerFunctionWrapHandler,
+    ValidatorFunctionWrapHandler,
+)
 
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.framework import Framework
-from tz_ps_models.parameter import (
-    Parameter,
-    ParameterKey,
-    normalise_selectors,
-    selectors_key_of,
-)
+from tz_ps_models.parameter import Parameter
 from tz_ps_models.types import ExtendedFloat, NamedModel
-
-_EXTENDED_FLOAT_SENTINELS = ("Infinity", "-Infinity", "NaN")
-
-
-def _as_extended_float(value: object) -> ExtendedFloat | None:
-    """Coerce a component's static attribute to an ExtendedFloat, or None.
-
-    ``effective_value`` may be asked for any attribute, but only a numeric value
-    (or one of the ExtendedFloat sentinel strings) is a value in force. Anything
-    else (a string, a bool, ``component_type``) is not, so it becomes ``None``
-    rather than leaking a non-numeric value past the return type.
-    """
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str) and value in _EXTENDED_FLOAT_SENTINELS:
-        return cast(ExtendedFloat, value)
-    return None
 
 
 class NetworkModel(NamedModel):
-    """A named collection of components, unique per (component_type, name)."""
+    """A named collection of components, unique per (component_type, name).
+
+    The network owns the components and the shared ``timesteps`` axis. A
+    per-timestep series is owned by the component it belongs to and is set there
+    (``component.set_parameter`` or ``component.attribute = [...]``); the network
+    only projects those series into the wire ``parameters`` list and offers
+    read-only views (``parameters_for``, ``effective_value``). A series must have
+    one value per timestep, but because a series is set on a component that does
+    not know the timesteps, that length check is deferred to a future validation
+    step at the network boundary rather than enforced on assignment.
+    """
 
     framework_name: str = Field(description="Name of the framework the network is built upon.")
 
@@ -174,7 +164,6 @@ class NetworkModel(NamedModel):
         return list(data)
 
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
-    _parameters: dict[ParameterKey, Parameter] = PrivateAttr(default_factory=dict)
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, NetworkModel):
@@ -184,10 +173,10 @@ class NetworkModel(NamedModel):
                 return False
             if self.timesteps != other.timesteps:
                 return False
-            if self._parameters != other._parameters:
-                return False
             if len(self._components) != len(other._components):
                 return False
+            # Components carry their own parameters, so comparing components
+            # covers parameter equality.
             for k, v in self._components.items():
                 if k not in other._components or v != other._components[k]:
                     return False
@@ -195,33 +184,20 @@ class NetworkModel(NamedModel):
         return False
 
     def __setattr__(self, name: str, value: Any) -> None:
-        # Series are aligned to timestep *values*, not positions, so timesteps
-        # cannot be cleared or changed while parameters exist; reassigning the
-        # identical canonical tuple is an allowed no-op. Canonicalise once (the
-        # raw value may be a one-shot iterable) and hand the tuple to pydantic.
+        # Canonicalise once (the raw value may be a one-shot iterable) and hand
+        # the tuple to pydantic. A series aligns to timestep values, so changing
+        # the timesteps while series are attached can misalign them; that
+        # alignment is validated at the network boundary (a later step), not
+        # guarded here.
         if name == "timesteps":
-            canonical = self._canonicalise_timesteps(value)
-            if getattr(self, "_parameters", None) and canonical != self.timesteps:
-                raise ValueError(
-                    "cannot change timesteps while parameters exist; remove them first "
-                    "(reassigning the identical timesteps is allowed)"
-                )
-            value = canonical
+            value = self._canonicalise_timesteps(value)
         super().__setattr__(name, value)
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         # model_copy(update=...) bypasses __setattr__ and does not validate the
-        # update, so canonicalise the timesteps update to the declared tuple and
-        # re-apply the guard (changing timesteps while parameters exist would
-        # misalign the copied series to different timesteps).
+        # update, so canonicalise the timesteps update to the declared tuple.
         if update is not None and "timesteps" in update:
-            canonical = self._canonicalise_timesteps(update["timesteps"])
-            if getattr(self, "_parameters", None) and canonical != self.timesteps:
-                raise ValueError(
-                    "cannot change timesteps while parameters exist; remove them first "
-                    "(reassigning the identical timesteps is allowed)"
-                )
-            update = {**update, "timesteps": canonical}
+            update = {**update, "timesteps": self._canonicalise_timesteps(update["timesteps"])}
         return super().model_copy(update=update, deep=deep)
 
     @model_validator(mode="wrap")
@@ -263,8 +239,8 @@ class NetworkModel(NamedModel):
                 raise TypeError(f"components entries must be dict or ComponentModel, got {type(c)}")
 
         result.set_components(components)
-        # Restore series last, once components and timesteps exist, and through
-        # set_parameter so serialized data cannot bypass the store's invariants.
+        # Restore series last, once the components they attach to exist, routing
+        # each onto its owning component.
         result._restore_parameters(raw_parameters)
 
         return result
@@ -274,14 +250,35 @@ class NetworkModel(NamedModel):
         # as a ValidationError to a caller wrapping ``model_validate``.
         if not isinstance(raw_parameters, (list, tuple)):
             raise ValueError("parameters must be a list or tuple")
-        seen: set[ParameterKey] = set()
+        identity_keys = ("component_type", "component_name")
         for raw in raw_parameters:
-            parameter = raw if isinstance(raw, Parameter) else Parameter.model_validate(raw)
-            if parameter.parameter_key in seen:
-                raise ValueError(f"duplicate parameter key {parameter.parameter_key}")
-            seen.add(parameter.parameter_key)
-            # Restore trusts write-time capability validation; see set_parameter.
-            self.set_parameter(parameter, check_capability=False)
+            if not isinstance(raw, dict):
+                raise ValueError(
+                    "each serialized parameter must be a mapping carrying its "
+                    "component_type and component_name"
+                )
+            try:
+                component_key = ComponentKey(
+                    name=raw["component_name"], component_type=raw["component_type"]
+                )
+            except KeyError as exc:
+                # A ValueError so a malformed entry surfaces as a ValidationError,
+                # not a raw KeyError, to a caller wrapping model_validate.
+                raise ValueError(
+                    f"serialized parameter is missing {exc.args[0]!r}; each entry must "
+                    "carry its component_type and component_name"
+                ) from exc
+            component = self._components.get(component_key)
+            if component is None:
+                raise ValueError(
+                    f"no component {component_key.name!r} of type "
+                    f"{component_key.component_type!r} to attach a parameter to"
+                )
+            # The network owns only the identity; strip it and let the component
+            # rebuild the parameter from the rest. Duplicate detection, capability
+            # trust and (deferred) length live on the component's attach_from_wire.
+            body = {k: v for k, v in raw.items() if k not in identity_keys}
+            component.attach_from_wire(body)
 
     @computed_field  # type: ignore
     @property
@@ -306,173 +303,99 @@ class NetworkModel(NamedModel):
             )
             raise ValueError(error_prefix + duplicates_str)
 
-        # Never orphan or invalidate an attached parameter: a dropped component
-        # that still has series is rejected, and a retained-but-replaced component
-        # has its parameters revalidated against the replacement's capability.
-        for key, component in self._components.items():
-            if not self._parameters:
-                break
-            if key not in new_components:
-                self._reject_if_has_parameters(key, "drop")
-            elif new_components[key] is not component:
-                self._revalidate_parameters_for(key, new_components[key])
-
+        # Parameters ride on their component: dropping a component takes its
+        # parameters with it, and replacing a component (same key, different
+        # object) replaces its parameters with the replacement's own. Orphaning
+        # is structurally impossible.
         self._components = new_components
 
     @field_serializer("components")
     def _serialize_components(self, data: tuple[ComponentModel, ...]) -> list[dict[str, Any]]:
-        return [c.model_dump(exclude_none=True) for c in data]
+        # Each component serializes its own body (series excluded); the network
+        # only collects them.
+        return [c.wire_body() for c in data]
 
-    @computed_field  # type: ignore
     @property
     def parameters(self) -> tuple[Parameter, ...]:
-        """All attached parameters (per-timestep series), in insertion order."""
-        return tuple(self._parameters.values())
+        """Every attached parameter, assembled across components (a read view).
 
-    @field_serializer("parameters")
-    def _serialize_parameters(self, data: tuple[Parameter, ...]) -> list[dict[str, Any]]:
-        return [parameter.model_dump() for parameter in data]
+        Deterministic order: component insertion order, then each component's own
+        attribute order. The parameters carry no component identity; the wire form
+        adds that (see ``_serialize_model``)."""
+        return tuple(
+            parameter
+            for component in self._components.values()
+            for parameter in component.parameters
+        )
+
+    @model_serializer(mode="wrap")
+    def _serialize_model(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # ``parameters`` is a plain read view, not a serialized field, so the wire
+        # list is assembled here, once per dump, each entry led by its owning
+        # component_type / component_name. Doing it here rather than via a computed
+        # field plus a field serializer avoids building every component's
+        # parameters twice on each dump.
+        data: dict[str, Any] = handler(self)
+        data["parameters"] = [
+            {"component_type": key.component_type, "component_name": key.name, **body}
+            for key, component in self._components.items()
+            for body in component.parameter_wire_bodies()
+        ]
+        return data
 
     def get(self, key: ComponentKey) -> ComponentModel | None:
         """Gets a component by its component key."""
         return self._components.get(key)
 
     def add_or_replace(self, component: ComponentModel) -> ComponentModel | None:
-        """Add or replace an existing component.
+        """Add a component, or replace an existing one under the same key.
 
-        If there was an existing component, it will be replaced with the
-        new one. The old component (or None) will be returned. Replacing a
-        component revalidates its attached parameters against the replacement's
-        capability and is rejected if any would become invalid."""
+        Returns the replaced component, or None. A series rides on its component,
+        so replacing a component replaces its series with the replacement's own:
+        the replacement brings whatever series it carries, and the displaced
+        component's series go with it.
+        """
         key = component.component_key
         result = self._components.get(key)
-        if result is not None:
-            self._revalidate_parameters_for(key, component)
         self._components[key] = component
         return result
 
-    def _reject_if_has_parameters(self, key: ComponentKey, action: str) -> None:
-        if self.parameters_for(key):
-            raise ValueError(
-                f"cannot {action} component {key.name!r} of type {key.component_type!r} "
-                "while it has attached parameters; remove them first"
-            )
-
-    def _revalidate_parameters_for(self, key: ComponentKey, component: ComponentModel) -> None:
-        from tz_ps_models.framework import resolve_series_fields
-
-        attached = self.parameters_for(key)
-        if not attached:
-            return
-        capable = resolve_series_fields(component, self.framework_name)
-        for parameter in attached:
-            if parameter.attribute not in capable:
-                raise ValueError(
-                    f"cannot replace component {key.name!r}: its attached parameter for "
-                    f"{parameter.attribute!r} is not series-capable on the replacement"
-                )
-
     # -- parameters (per-timestep series) -----------------------------------
 
-    def set_parameter(
-        self, parameter: Parameter, *, check_capability: bool = True
-    ) -> Parameter | None:
-        """Attach a parameter, replacing any existing one under the same key.
-
-        Revalidates length and capability first, then replaces: exactly one
-        entry remains for the key and the displaced parameter (or None) is
-        returned. Rejects a parameter whose component is unknown, whose
-        attribute is not series-capable, or whose length does not match the
-        timesteps, and rejects any parameter while there are no timesteps.
-
-        ``check_capability`` is only lowered by ``_restore_parameters``:
-        deserialisation reconstructs data that was already capability-checked
-        when it was written, and the framework whose ``ComponentType`` carries
-        that capability may not be registered in the reading process. Component
-        existence, timesteps and length are always enforced.
-        """
-        from tz_ps_models.framework import resolve_series_fields
-
-        component = self._components.get(
-            ComponentKey(name=parameter.component_name, component_type=parameter.component_type)
-        )
-        if component is None:
-            raise ValueError(
-                f"no component {parameter.component_name!r} of type "
-                f"{parameter.component_type!r} to attach a parameter to"
-            )
-        if not self.timesteps:
-            raise ValueError("cannot set a parameter before the network has timesteps")
-        if check_capability and parameter.attribute not in resolve_series_fields(
-            component, self.framework_name
-        ):
-            raise ValueError(
-                f"attribute {parameter.attribute!r} is not series-capable for component "
-                f"type {parameter.component_type!r}"
-            )
-        if len(parameter.values) != len(self.timesteps):
-            raise ValueError(
-                f"parameter has {len(parameter.values)} values but the network has "
-                f"{len(self.timesteps)} timesteps"
-            )
-        parameter_key = parameter.parameter_key
-        displaced = self._parameters.get(parameter_key)
-        self._parameters[parameter_key] = parameter
-        return displaced
-
-    def get_parameter(self, key: ParameterKey) -> Parameter | None:
-        """The parameter stored under this key, or None."""
-        return self._parameters.get(key)
-
     def parameters_for(self, key: ComponentKey) -> list[Parameter]:
-        """All parameters attached to a component, in insertion order."""
-        return [
-            parameter
-            for parameter in self._parameters.values()
-            if parameter.component_name == key.name
-            and parameter.component_type == key.component_type
-        ]
+        """All parameters attached to a component, in attribute order.
 
-    def remove_parameter(self, key: ParameterKey) -> Parameter | None:
-        """Remove and return the parameter under this key, or None if absent."""
-        return self._parameters.pop(key, None)
+        A read-only view; a series is attached and removed on the component
+        itself (``component.set_parameter`` / ``component.attribute = [...]``),
+        not through the network.
+        """
+        component = self._components.get(key)
+        if component is None:
+            return []
+        return list(component.parameters)
 
     def effective_value(
         self,
         key: ComponentKey,
         attribute: str,
-        selectors: Mapping[str, str] | None = None,
     ) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
-        """The value in force for an attribute: series if present, else static.
+        """The value in force for a component attribute: series if present, else static.
 
-        Returns the parameter's series when one is attached (``selectors=None``
-        selecting the parameter with no selectors, the PyPSA case), else the
-        component's static scalar, else ``None``. The registry default is not
-        materialised: a missing static value stays ``None``.
+        Returns ``None`` when the component is not present; otherwise delegates to
+        the component (its series if attached, else its static scalar, else None).
         """
-        selectors_key = selectors_key_of(normalise_selectors(selectors))
-        parameter = self._parameters.get(
-            ParameterKey(key.name, key.component_type, attribute, selectors_key)
-        )
-        if parameter is not None:
-            return parameter.values
-        if selectors_key:
-            # A selectored query that missed: the no-selectors static scalar is
-            # not the value in force, so do not fall back to it.
-            return None
         component = self._components.get(key)
         if component is None:
             return None
-        return _as_extended_float(getattr(component, attribute, None))
+        return component.effective_value(attribute)
 
     def remove_if_present(self, key: ComponentKey) -> ComponentModel | None:
         """Remove an attached component from the network if present.
 
-        Returns None if the component is not present otherwise returns
-        the removed component. Rejected if the component has attached
-        parameters; remove the series first.
+        Returns None if the component is not present, otherwise the removed
+        component. Any parameters attached to it are removed with it - they ride
+        on the component, so orphaning is structurally impossible.
         """
-        self._reject_if_has_parameters(key, "remove")
         return self._components.pop(key, None)
 
     def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]:
