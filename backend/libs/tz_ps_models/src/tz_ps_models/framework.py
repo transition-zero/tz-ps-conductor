@@ -78,7 +78,7 @@ class Framework(Protocol):
 
     @property
     def normalised_name(self) -> str:
-        """Returns a normalised name of the component"""
+        """Returns a normalised name of the framework"""
         return self._normalise_name(self.name)
 
     @property

@@ -81,7 +81,8 @@ class ComposerWarehouse:
 
     @property
     def projects(self) -> JsonProjectWarehouse:
-        return JsonProjectWarehouse(_resolve_root(), self.networks)
+        root = _resolve_root()
+        return JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
 
 
 warehouse = ComposerWarehouse()
