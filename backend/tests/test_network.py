@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
-from tz_ps_models import ComponentModel, Framework
+from tz_ps_models import ComponentModel, Framework, NamedModel
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
@@ -241,7 +241,9 @@ class TestFramework:
 
     def test_framework_name_getter(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        assert n.framework_name == Framework.normalise_name(tz_ps_pypsa.FRAMEWORK_NAME)
+        assert n.framework_name == NamedModel.normalise_name(
+            tz_ps_pypsa.FRAMEWORK_NAME, "framework name"
+        )
 
     def test_framework_name_setter(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)

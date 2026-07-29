@@ -21,12 +21,8 @@ class Framework(Protocol):
     """
 
     @classmethod
-    def normalise_name(cls, framework_name: str) -> str:
-        """
-        Tidy a framework model name (strip surrounding whitespace and lowercase).
-        :param framework_name: raw framework name
-        :return: tidy framework name
-        """
+    def _normalise_name(cls, framework_name: str) -> str:
+        """Tidy a framework model name (strip surrounding whitespace and lowercase)."""
         return NamedModel.normalise_name(framework_name, "framework name")
 
     @classmethod
@@ -39,7 +35,7 @@ class Framework(Protocol):
         if not isinstance(framework, Framework):
             raise TypeError(f"Expected framework to be a Framework, not {type(framework)}")
 
-        tidied_name = cls.normalise_name(framework.name)
+        tidied_name = cls._normalise_name(framework.name)
         if tidied_name in _frameworks:
             return _frameworks[tidied_name]
 
@@ -58,7 +54,7 @@ class Framework(Protocol):
         :param framework_name:
         :return:
         """
-        tidied_name = cls.normalise_name(framework_name)
+        tidied_name = cls._normalise_name(framework_name)
         try:
             return _frameworks[tidied_name]
         except KeyError:
@@ -72,7 +68,7 @@ class Framework(Protocol):
     @classmethod
     def is_registered(cls, framework_name: str) -> bool:
         """Check if a framework is registered."""
-        tidied_name = cls.normalise_name(framework_name)
+        tidied_name = cls._normalise_name(framework_name)
         return tidied_name in _frameworks
 
     @property
@@ -130,7 +126,7 @@ class Framework(Protocol):
         uses this to check a ComponentType against a network's framework_name
         string, which may not correspond to any currently-registered framework.
         """
-        return cls.normalise_name(component_type.framework_name) == cls.normalise_name(
+        return cls._normalise_name(component_type.framework_name) == cls._normalise_name(
             framework_name
         )
 
@@ -168,7 +164,7 @@ class ComponentModelFramework(Framework):
 
 
 def get_framework_or_fallback(framework_name: str) -> Framework:
-    tidied_name = Framework.normalise_name(framework_name)
+    tidied_name = NamedModel.normalise_name(framework_name, "framework name")
     if tidied_name in _frameworks:
         return _frameworks[tidied_name]
     else:

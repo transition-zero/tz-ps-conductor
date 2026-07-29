@@ -40,7 +40,7 @@ class NetworkModel(NamedModel):
     @field_validator("framework_name")
     @classmethod
     def _validate_framework(cls, framework: str) -> str:
-        return Framework.normalise_name(framework)
+        return NamedModel.normalise_name(framework, "framework name")
 
     project: str = Field(default="", description="Name of the project this network belongs to.")
 

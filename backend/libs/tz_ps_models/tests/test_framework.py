@@ -47,31 +47,6 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Framework.normalise_name
-# ---------------------------------------------------------------------------
-
-
-def test_normalise_name_strips_and_lowercases() -> None:
-    assert Framework.normalise_name("  PyPSA  ") == "pypsa"
-
-
-def test_normalise_name_rejects_an_empty_name() -> None:
-    with pytest.raises(ValueError, match="must not be empty"):
-        Framework.normalise_name("")
-
-
-def test_normalise_name_rejects_a_whitespace_only_name() -> None:
-    with pytest.raises(ValueError, match="must not be empty"):
-        Framework.normalise_name("   ")
-
-
-def test_normalise_name_agrees_with_the_key_register_stores_under() -> None:
-    Framework.register(MockFramework("  PyPSA  "))
-
-    assert Framework.get(Framework.normalise_name("PYPSA")).name == "  PyPSA  "
-
-
-# ---------------------------------------------------------------------------
 # Framework.register
 # ---------------------------------------------------------------------------
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib.metadata
 import logging
 
-from tz_ps_models import Framework
+from tz_ps_models import NamedModel
 from tz_ps_ports import Solver
 
 from tz_ps_runner.errors import UnknownSolverError
@@ -31,7 +31,7 @@ class SolverRegistry:
         framework = getattr(solver, "framework", None)
         if not isinstance(framework, str) or not framework:
             raise TypeError(f"{type(solver).__name__} must declare a non-empty 'framework'")
-        key = Framework.normalise_name(framework)
+        key = NamedModel.normalise_name(framework, "framework name")
         incumbent = self._by_framework.setdefault(key, solver)
         if incumbent is not solver:
             logger.debug(
@@ -44,7 +44,7 @@ class SolverRegistry:
     def get(self, framework: str) -> Solver:
         """The solver for a framework, discovering installed ones first."""
         self.discover()
-        key = Framework.normalise_name(framework)
+        key = NamedModel.normalise_name(framework, "framework name")
         try:
             return self._by_framework[key]
         except KeyError:
