@@ -104,19 +104,19 @@ class TestConstruction:
 
     def test_project_defaults_to_empty_string(self, framework: Framework) -> None:
         n = _network()
-        assert n.project == ""
+        assert n.project_name == ""
 
     def test_project_round_trips(self, framework: Framework) -> None:
-        n = _network(project="acme")
-        assert n.project == "acme"
+        n = _network(project_name="acme")
+        assert n.project_name == "acme"
 
     def test_empty_project_is_allowed(self, framework: Framework) -> None:
-        n = _network(project="")
-        assert n.project == ""
+        n = _network(project_name="")
+        assert n.project_name == ""
 
     def test_whitespace_padded_project_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="leading/trailing whitespace"):
-            _network(project=" acme ")
+            _network(project_name=" acme ")
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +126,7 @@ class TestConstruction:
 
 class TestNetworkKey:
     def test_key_combines_project_and_name(self, framework: Framework) -> None:
-        n = _network(project="acme")
+        n = _network(project_name="acme")
         assert n.network_key == NetworkKey(project="acme", name="n")
 
     def test_key_uses_empty_project_by_default(self, framework: Framework) -> None:
@@ -402,8 +402,8 @@ class TestEquality:
         assert a != b
 
     def test_not_equal_different_project(self, framework: Framework) -> None:
-        a = _network(project="acme")
-        b = _network(project="other")
+        a = _network(project_name="acme")
+        b = _network(project_name="other")
         assert a != b
 
     def test_not_equal_different_timesteps(self, framework: Framework) -> None:

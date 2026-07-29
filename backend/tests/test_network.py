@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
-from tz_ps_models import ComponentModel, Framework
+from tz_ps_datawarehouse import UnknownProjectError
+from tz_ps_models import ComponentModel, Framework, NamedModel
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
+from tz_ps_composer.project import Project
 
 
 def _example_1() -> Network:
@@ -241,7 +246,9 @@ class TestFramework:
 
     def test_framework_name_getter(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        assert n.framework_name == Framework.normalise_name(tz_ps_pypsa.FRAMEWORK_NAME)
+        assert n.framework_name == NamedModel.normalise_name(
+            tz_ps_pypsa.FRAMEWORK_NAME, "framework name"
+        )
 
     def test_framework_name_setter(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
@@ -371,3 +378,84 @@ class TestTimesteps:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.timesteps = [1, 2, 3]
         assert n.timesteps == ("1", "2", "3")
+
+
+class TestProject:
+    def test_defaults_to_empty_string(self) -> None:
+        n = Network(name="n", framework="acme-fw")
+        assert n.project_name == ""
+
+    def test_setter_and_getter_round_trip(self) -> None:
+        n = Network(name="n", framework="acme-fw")
+        n.project_name = "acme"
+        assert n.project_name == "acme"
+
+
+class TestSave:
+    def test_raises_when_project_does_not_exist(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG",
+            json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
+        )
+        n = Network(name="n", framework="acme-fw")
+        n.project_name = "ghost"
+        with pytest.raises(UnknownProjectError):
+            n.save(title="v1")
+
+    def test_saves_by_default_with_no_project_assigned(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # project_name defaults to "" - the reserved, always-existing
+        # "unassigned" project - so a brand-new Network needs no project
+        # setup at all before its first save().
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG",
+            json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
+        )
+        n = Network(name="baseline", framework="acme-fw")
+        assert n.project_name == ""
+        info = n.save(title="Initial version")
+        assert info.version_number == 1
+        assert n.version == info.version_id
+
+    def test_second_save_with_no_project_assigned_updates(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG",
+            json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
+        )
+        n = Network(name="baseline", framework="acme-fw")
+        n.save(title="v1")
+        info = n.save(title="v2")
+        assert info.version_number == 2
+
+    def test_first_save_creates_the_network(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG",
+            json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
+        )
+        Project.create("acme")
+        n = Network(name="baseline", framework="acme-fw")
+        n.project_name = "acme"
+        info = n.save(title="Initial version")
+        assert info.version_number == 1
+        assert n.version == info.version_id
+
+    def test_second_save_updates_the_existing_network(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG",
+            json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
+        )
+        Project.create("acme")
+        n = Network(name="baseline", framework="acme-fw")
+        n.project_name = "acme"
+        n.save(title="v1")
+        info = n.save(title="v2")
+        assert info.version_number == 2

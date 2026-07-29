@@ -21,12 +21,8 @@ class Framework(Protocol):
     """
 
     @classmethod
-    def normalise_name(cls, framework_name: str) -> str:
-        """
-        Tidy a framework model name (strip surrounding whitespace and lowercase).
-        :param framework_name: raw framework name
-        :return: tidy framework name
-        """
+    def _normalise_name(cls, framework_name: str) -> str:
+        """Tidy a framework model name (strip surrounding whitespace and lowercase)."""
         return NamedModel.normalise_name(framework_name, "framework name")
 
     @classmethod
@@ -39,7 +35,7 @@ class Framework(Protocol):
         if not isinstance(framework, Framework):
             raise TypeError(f"Expected framework to be a Framework, not {type(framework)}")
 
-        tidied_name = cls.normalise_name(framework.name)
+        tidied_name = cls._normalise_name(framework.name)
         if tidied_name in _frameworks:
             return _frameworks[tidied_name]
 
@@ -58,7 +54,7 @@ class Framework(Protocol):
         :param framework_name:
         :return:
         """
-        tidied_name = cls.normalise_name(framework_name)
+        tidied_name = cls._normalise_name(framework_name)
         try:
             return _frameworks[tidied_name]
         except KeyError:
@@ -72,13 +68,18 @@ class Framework(Protocol):
     @classmethod
     def is_registered(cls, framework_name: str) -> bool:
         """Check if a framework is registered."""
-        tidied_name = cls.normalise_name(framework_name)
+        tidied_name = cls._normalise_name(framework_name)
         return tidied_name in _frameworks
 
     @property
     @abstractmethod
     def name(self) -> str:
         raise NotImplementedError("`name` property is not implemented")
+
+    @property
+    def normalised_name(self) -> str:
+        """Returns a normalised name of the framework"""
+        return self._normalise_name(self.name)
 
     @property
     def component_types(self) -> tuple[ComponentType, ...]:
@@ -116,9 +117,6 @@ class Framework(Protocol):
             raise ValueError(f"Invalid component type {type_name} for {self.name} framework")
         return matching
 
-    def parameters_by_type_name(self, type_name: str) -> list[ParameterType]:
-        return self.parameters_by_type(self.require_component_type(type_name))
-
     @classmethod
     def component_type_matches_framework(
         cls, component_type: ComponentType, framework_name: str
@@ -130,7 +128,7 @@ class Framework(Protocol):
         uses this to check a ComponentType against a network's framework_name
         string, which may not correspond to any currently-registered framework.
         """
-        return cls.normalise_name(component_type.framework_name) == cls.normalise_name(
+        return cls._normalise_name(component_type.framework_name) == cls._normalise_name(
             framework_name
         )
 
@@ -138,8 +136,16 @@ class Framework(Protocol):
         """Whether component_type belongs to this framework (tidied-name comparison)."""
         return self.component_type_matches_framework(component_type, self.name)
 
-    def parameters_by_type(self, component_type: ComponentType) -> list[ParameterType]:
-        if not self.owns_component_type(component_type):
+    def parameters_by_type(self, component_type: str | ComponentType) -> list[ParameterType]:
+        """The ParameterTypes declared for ``component_type``.
+
+        ``component_type`` may be a type name (resolved via
+        ``require_component_type``) or a ``ComponentType``, which is verified
+        as belonging to this framework (tidied-name comparison).
+        """
+        if isinstance(component_type, str):
+            component_type = self.require_component_type(component_type)
+        elif not self.owns_component_type(component_type):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return list(component_type.parameter_types)
 
@@ -168,7 +174,7 @@ class ComponentModelFramework(Framework):
 
 
 def get_framework_or_fallback(framework_name: str) -> Framework:
-    tidied_name = Framework.normalise_name(framework_name)
+    tidied_name = NamedModel.normalise_name(framework_name, "framework name")
     if tidied_name in _frameworks:
         return _frameworks[tidied_name]
     else:

@@ -3,8 +3,8 @@ in-memory fakes.
 
 FakeNetworkWarehouse and FakeProjectWarehouse are test-only scaffolding to
 prove the Protocols' method signatures and semantics are actually usable
-end-to-end; they are not real adapters (the JSON/git-backed one lands in a
-later iteration).
+end-to-end; they are not real adapters. See test_json_warehouse.py for the
+real (JSON-file, no version history yet) adapter's own contract tests.
 """
 
 from __future__ import annotations
@@ -86,8 +86,8 @@ class FakeProjectWarehouse(ProjectWarehouse):
     def add_network(
         self, network: NetworkModel, *, title: str, description: str = ""
     ) -> VersionInfo:
-        if not self.exists(network.project):
-            raise UnknownProjectError(network.project)
+        if not self.exists(network.project_name):
+            raise UnknownProjectError(network.project_name)
         assert self.networks is not None
         return self.networks._insert(network, title=title, description=description)
 
@@ -230,7 +230,7 @@ class FakeNetworkWarehouse(NetworkWarehouse):
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
-    return NetworkModel(project=project, name=name, framework_name="pypsa")
+    return NetworkModel(project_name=project, name=name, framework_name="pypsa")
 
 
 def _project(name: str = "acme", description: str = "") -> ProjectModel:
@@ -384,7 +384,7 @@ class TestDiff:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
         incoming = NetworkModel(
-            project="acme", name="baseline", framework_name="pypsa", timesteps=("t1",)
+            project_name="acme", name="baseline", framework_name="pypsa", timesteps=("t1",)
         )
         result = warehouse.diff(incoming)
         assert result.timesteps_changed is True

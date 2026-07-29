@@ -37,9 +37,13 @@ class TestProjectModel:
         with pytest.raises(ValidationError):
             ProjectModel()  # type: ignore[call-arg]
 
-    def test_rejects_empty_name(self) -> None:
+    def test_allows_empty_name_as_the_reserved_unassigned_project(self) -> None:
+        project = _project(name="")
+        assert project.name == ""
+
+    def test_rejects_whitespace_only_name(self) -> None:
         with pytest.raises(ValidationError, match="name must be non-empty"):
-            _project(name="")
+            _project(name="   ")
 
     def test_rejects_name_with_leading_or_trailing_whitespace(self) -> None:
         with pytest.raises(ValidationError, match="leading/trailing whitespace"):

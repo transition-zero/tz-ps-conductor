@@ -3,8 +3,9 @@ NetworkModels, keyed by (project, name) with a version history recorded as a
 title + description on every save, and for the projects networks are filed
 under, kept as plain metadata with no version history of its own.
 
-Adapters: a JSON-file backend (planned), with git-backed history when the
-warehouse root is a git repository.
+Adapters: a JSON-file backend with no version history of its own (see
+JsonNetworkWarehouse/JsonProjectWarehouse), with git-backed history planned
+for when the warehouse root is a git repository.
 """
 
 from __future__ import annotations
