@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
+from tz_ps_datawarehouse import JsonNetworkWarehouse, JsonProjectWarehouse
 
 _ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
 
@@ -60,3 +61,27 @@ def _resolve_root() -> Path:
         return Path.home() / "tz_ps_composer"
     config = _parse_config(raw)
     return Path(config.root_path).expanduser()
+
+
+class ComposerWarehouse:
+    """Config-driven access to the warehouse backing tz_ps_composer.
+
+    Deliberately uncached: every property access re-resolves
+    TZ_PS_COMPOSER_CONFIG and builds a fresh adapter instance. Safe because
+    JsonNetworkWarehouse/JsonProjectWarehouse carry no in-memory state - every
+    call reads/writes the filesystem directly - so two independently
+    constructed instances pointed at the same root behave identically. The
+    upside: no reset() is needed, and a test that monkeypatches the env var
+    mid-test is picked up on the very next access.
+    """
+
+    @property
+    def networks(self) -> JsonNetworkWarehouse:
+        return JsonNetworkWarehouse(_resolve_root())
+
+    @property
+    def projects(self) -> JsonProjectWarehouse:
+        return JsonProjectWarehouse(_resolve_root(), self.networks)
+
+
+warehouse = ComposerWarehouse()

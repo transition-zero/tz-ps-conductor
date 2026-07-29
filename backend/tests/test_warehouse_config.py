@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 
 import pytest
+from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
-from tz_ps_composer.warehouse import InvalidWarehouseConfigError, _resolve_root
+from tz_ps_composer.warehouse import InvalidWarehouseConfigError, _resolve_root, warehouse
 
 _ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
 
@@ -78,3 +79,45 @@ class TestResolveRoot:
         )
         with pytest.raises(InvalidWarehouseConfigError):
             _resolve_root()
+
+
+class TestComposerWarehouse:
+    def test_networks_is_rooted_at_the_resolved_path(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(_ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}))
+        assert warehouse.networks.list() == []
+
+    def test_projects_is_rooted_at_the_resolved_path(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(_ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}))
+        assert warehouse.projects.list() == []
+
+    def test_projects_and_networks_share_the_same_root(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # A project created via warehouse.projects must be visible to
+        # warehouse.networks, proving both properties resolve to the same
+        # root rather than two independent ones.
+        monkeypatch.setenv(_ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}))
+        warehouse.projects.create(ProjectModel(name="acme"))
+        warehouse.projects.add_network(
+            NetworkModel(project="acme", name="baseline", framework_name="acme-fw"),
+            title="v1",
+        )
+        assert warehouse.networks.exists(NetworkKey(project="acme", name="baseline"))
+
+    def test_reflects_env_var_changes_immediately(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        first_root = tmp_path / "first"
+        second_root = tmp_path / "second"
+        monkeypatch.setenv(
+            _ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(first_root)})
+        )
+        warehouse.projects.create(ProjectModel(name="acme"))
+        monkeypatch.setenv(
+            _ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(second_root)})
+        )
+        assert warehouse.projects.list() == []
