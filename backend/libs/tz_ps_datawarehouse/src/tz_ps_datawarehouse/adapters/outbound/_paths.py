@@ -16,7 +16,8 @@ from tz_ps_models import ProjectModel
 
 _FORBIDDEN_SEGMENTS = frozenset({"", ".", ".."})
 
-_write_lock = threading.Lock()
+_locks_guard = threading.Lock()
+_write_locks: dict[Path, threading.Lock] = {}
 
 _UNASSIGNED_PROJECT_SEGMENT = "__unassigned__"
 """The on-disk segment for the reserved "" (unassigned) project: an empty
@@ -70,20 +71,36 @@ def project_name_from_segment(segment: str) -> str:
     return segment
 
 
+def _lock_for(path: Path) -> threading.Lock:
+    """The lock guarding writes to ``path``, creating one on first use.
+
+    Keyed by the resolved (absolute, symlink-free) path, so two different
+    string/relative spellings of the same file share one lock.
+    """
+    resolved = path.resolve()
+    with _locks_guard:
+        lock = _write_locks.get(resolved)
+        if lock is None:
+            lock = threading.Lock()
+            _write_locks[resolved] = lock
+        return lock
+
+
 def atomic_write(path: Path, text: str) -> None:
     """Write ``text`` to ``path`` atomically: a sibling temp file, then a rename.
 
     Guards against a crash mid-write leaving a truncated/corrupt JSON file
     behind - `Path.replace` is an atomic rename on POSIX and Windows.
 
-    Thread-safe within this process: a module-level lock serializes every
-    call, so two threads writing the same path can't corrupt each other's
-    temp file (they share a fixed temp filename). Not safe across separate
-    OS processes - there's no cross-process file lock here, so two
+    Thread-safe within this process: a per-path lock serializes writes to
+    the same path (they share a fixed temp filename, so two threads writing
+    it concurrently could otherwise corrupt each other's temp file) while
+    writes to different paths proceed independently. Not safe across
+    separate OS processes - there's no cross-process file lock here, so two
     processes writing the same path concurrently can still race (last
     rename wins).
     """
-    with _write_lock:
+    with _lock_for(path):
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = path.with_name(path.name + ".tmp")
         tmp_path.write_text(text, encoding="utf-8")

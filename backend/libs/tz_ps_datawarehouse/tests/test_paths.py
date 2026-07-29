@@ -39,13 +39,14 @@ class TestValidatePathSegment:
 
 
 class TestAtomicWrite:
-    def test_serializes_concurrent_writers_via_a_lock(
+    def test_serializes_writers_to_the_same_path(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         # Force a deterministic interleaving instead of hoping a real race
         # reproduces on timing alone: block the first writer mid-write and
-        # confirm the module lock is held for the duration, so a second
-        # writer genuinely can't touch the same temp file concurrently.
+        # confirm that path's lock is held for the duration, so a second
+        # writer to the SAME path genuinely can't touch the same temp file
+        # concurrently.
         path = tmp_path / "target.json"
         entered_write = threading.Event()
         release_write = threading.Event()
@@ -62,9 +63,41 @@ class TestAtomicWrite:
         writer.start()
         assert entered_write.wait(timeout=2), "writer never reached the write"
 
-        assert _paths._write_lock.locked()
+        assert _paths._lock_for(path).locked()
 
         release_write.set()
         writer.join(timeout=2)
         assert not writer.is_alive()
         assert path.read_text() == "first"
+
+    def test_writers_to_different_paths_do_not_block_each_other(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        path_a = tmp_path / "a.json"
+        path_b = tmp_path / "b.json"
+        entered_write = threading.Event()
+        release_write = threading.Event()
+        real_write_text = Path.write_text
+
+        def blocking_write_text(self: Path, data: str, *args: object, **kwargs: object) -> int:
+            if self.name == "a.json.tmp":
+                entered_write.set()
+                release_write.wait(timeout=2)
+            return real_write_text(self, data, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Path, "write_text", blocking_write_text)
+
+        writer_a = threading.Thread(target=atomic_write, args=(path_a, "A"))
+        writer_a.start()
+        assert entered_write.wait(timeout=2), "writer_a never reached the write"
+
+        writer_b = threading.Thread(target=atomic_write, args=(path_b, "B"))
+        writer_b.start()
+        writer_b.join(timeout=1)
+        assert not writer_b.is_alive(), "writing a different path blocked on path_a's lock"
+        assert path_b.read_text() == "B"
+
+        release_write.set()
+        writer_a.join(timeout=2)
+        assert not writer_a.is_alive()
+        assert path_a.read_text() == "A"
