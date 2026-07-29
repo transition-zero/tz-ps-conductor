@@ -25,6 +25,7 @@ from tz_ps_models import (
     Framework,
     NetworkModel,
     VersionId,
+    VersionInfo,
 )
 from tz_ps_runner import SolveJob, runner
 
@@ -67,6 +68,21 @@ class Network:
     def model_dump(self) -> dict[str, Any]:
         """Dump this Network model into a dictionary."""
         return self._model.model_dump()
+
+    def save(self, *, title: str, description: str = "") -> VersionInfo:
+        """Save this network via its project (Project.get(self.project)).
+
+        A network never persisted (version is None) is created; one already
+        persisted is updated at its currently-held version. Raises
+        UnknownProjectError if self.project doesn't name an existing,
+        created project.
+        """
+        from tz_ps_composer.project import Project  # local import: project.py
+        # imports Network at module level, so importing Project here (rather
+        # than at the top of this file) avoids a circular import.
+
+        project = Project.get(self.project)
+        return project.save_network(self, title=title, description=description)
 
     @property
     def version(self) -> VersionId | None:

@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
+from tz_ps_datawarehouse import UnknownProjectError
 from tz_ps_models import ComponentModel, Framework, NamedModel
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
+from tz_ps_composer.project import Project
 
 
 def _example_1() -> Network:
@@ -384,3 +389,45 @@ class TestProject:
         n = Network(name="n", framework="acme-fw")
         n.project = "acme"
         assert n.project == "acme"
+
+
+class TestSave:
+    def test_raises_when_project_does_not_exist(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG",
+            json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
+        )
+        n = Network(name="n", framework="acme-fw")
+        n.project = "ghost"
+        with pytest.raises(UnknownProjectError):
+            n.save(title="v1")
+
+    def test_first_save_creates_the_network(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG",
+            json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
+        )
+        Project.create("acme")
+        n = Network(name="baseline", framework="acme-fw")
+        n.project = "acme"
+        info = n.save(title="Initial version")
+        assert info.version_number == 1
+        assert n.version == info.version_id
+
+    def test_second_save_updates_the_existing_network(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG",
+            json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
+        )
+        Project.create("acme")
+        n = Network(name="baseline", framework="acme-fw")
+        n.project = "acme"
+        n.save(title="v1")
+        info = n.save(title="v2")
+        assert info.version_number == 2
