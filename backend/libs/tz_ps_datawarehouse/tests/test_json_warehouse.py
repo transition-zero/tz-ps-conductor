@@ -25,7 +25,7 @@ from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel,
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
-    return NetworkModel(project=project, name=name, framework_name="pypsa")
+    return NetworkModel(project_name=project, name=name, framework_name="pypsa")
 
 
 def _project(name: str = "acme", description: str = "") -> ProjectModel:

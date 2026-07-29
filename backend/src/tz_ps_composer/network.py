@@ -92,11 +92,11 @@ class Network:
     @property
     def project(self) -> str:
         """The project this network belongs to (empty string if not yet assigned)."""
-        return self._model.project
+        return self._model.project_name
 
     @project.setter
     def project(self, project: str) -> None:
-        self._model.project = project
+        self._model.project_name = project
 
     @property
     def name(self) -> str:

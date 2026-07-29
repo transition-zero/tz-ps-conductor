@@ -72,8 +72,8 @@ class JsonProjectWarehouse:
     def add_network(
         self, network: NetworkModel, *, title: str, description: str = ""
     ) -> VersionInfo:
-        if not self.exists(network.project):
-            raise UnknownProjectError(network.project)
+        if not self.exists(network.project_name):
+            raise UnknownProjectError(network.project_name)
         return self._networks._insert(network, title=title, description=description)
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:

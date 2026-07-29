@@ -103,7 +103,7 @@ class TestComposerWarehouse:
         monkeypatch.setenv(_ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}))
         warehouse.projects.create(ProjectModel(name="acme"))
         warehouse.projects.add_network(
-            NetworkModel(project="acme", name="baseline", framework_name="acme-fw"),
+            NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"),
             title="v1",
         )
         assert warehouse.networks.exists(NetworkKey(project="acme", name="baseline"))

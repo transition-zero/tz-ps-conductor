@@ -104,15 +104,15 @@ class TestConstruction:
 
     def test_project_defaults_to_empty_string(self, framework: Framework) -> None:
         n = _network()
-        assert n.project == ""
+        assert n.project_name == ""
 
     def test_project_round_trips(self, framework: Framework) -> None:
         n = _network(project="acme")
-        assert n.project == "acme"
+        assert n.project_name == "acme"
 
     def test_empty_project_is_allowed(self, framework: Framework) -> None:
         n = _network(project="")
-        assert n.project == ""
+        assert n.project_name == ""
 
     def test_whitespace_padded_project_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="leading/trailing whitespace"):
