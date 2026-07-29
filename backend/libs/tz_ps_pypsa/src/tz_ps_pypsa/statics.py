@@ -126,7 +126,7 @@ def _collect_referenced_type_names(network_components: Any) -> dict[str, set[str
     {"LineType": {...}, "TransformerType": {...}}.
 
     Purely defensive: this runs BEFORE the main loop's validation, so it must
-    never raise on a malformed group — it just contributes no names.
+    never raise on a malformed group - it just contributes no names.
     """
     referenced: dict[str, set[str]] = {t: set() for t in _TYPE_REF_SOURCES.values()}
     for components in network_components:
@@ -254,5 +254,12 @@ class PyPSAMethods:
                 )
 
             _add_statics(base_model, statics, defaults, component_type, names_to_keep)
+
+        # Attach per-timestep series after the statics exist (a parameter is
+        # rejected unless its component is already present). Imported lazily to
+        # keep dynamics.py's import of this module one-directional.
+        from tz_ps_pypsa.dynamics import import_dynamics
+
+        import_dynamics(base_model, pypsa_network, network_components)
 
         return base_model
