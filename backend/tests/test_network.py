@@ -404,6 +404,34 @@ class TestSave:
         with pytest.raises(UnknownProjectError):
             n.save(title="v1")
 
+    def test_saves_by_default_with_no_project_assigned(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # project_name defaults to "" - the reserved, always-existing
+        # "unassigned" project - so a brand-new Network needs no project
+        # setup at all before its first save().
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG",
+            json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
+        )
+        n = Network(name="baseline", framework="acme-fw")
+        assert n.project_name == ""
+        info = n.save(title="Initial version")
+        assert info.version_number == 1
+        assert n.version == info.version_id
+
+    def test_second_save_with_no_project_assigned_updates(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            "TZ_PS_COMPOSER_CONFIG",
+            json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
+        )
+        n = Network(name="baseline", framework="acme-fw")
+        n.save(title="v1")
+        info = n.save(title="v2")
+        assert info.version_number == 2
+
     def test_first_save_creates_the_network(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

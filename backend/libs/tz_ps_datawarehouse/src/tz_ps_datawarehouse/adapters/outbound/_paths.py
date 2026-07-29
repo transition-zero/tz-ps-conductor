@@ -15,6 +15,11 @@ from tz_ps_models import ProjectModel
 
 _FORBIDDEN_SEGMENTS = frozenset({"", ".", ".."})
 
+_UNASSIGNED_PROJECT_SEGMENT = "__unassigned__"
+"""The on-disk segment for the reserved "" (unassigned) project: an empty
+string can't be a real path component, so this fixed name stands in for it.
+"""
+
 
 def project_name(project: str | ProjectModel) -> str:
     """The project name, whether given as a str or a ProjectModel."""
@@ -34,6 +39,32 @@ def validate_path_segment(value: str, label: str) -> str:
     if value in _FORBIDDEN_SEGMENTS or "/" in value or "\\" in value or "\x00" in value:
         raise ValueError(f"{label} {value!r} is not a valid path segment")
     return value
+
+
+def project_segment(name: str) -> str:
+    """The on-disk path segment for a project name.
+
+    "" is the reserved "unassigned" project - always a valid segment,
+    mapped to a fixed internal name. Every other name goes through the
+    normal path-safety check, and the reserved segment itself is refused
+    as a real project name to avoid an on-disk collision with it.
+    """
+    if name == "":
+        return _UNASSIGNED_PROJECT_SEGMENT
+    if name == _UNASSIGNED_PROJECT_SEGMENT:
+        raise ValueError(f"project name {name!r} is reserved")
+    return validate_path_segment(name, "project")
+
+
+def project_name_from_segment(segment: str) -> str:
+    """The reverse of ``project_segment``: an on-disk directory/file name
+    back to its logical project name. The reserved segment maps back to
+    "" - a directory name read straight off disk must never leak the
+    reserved segment into a NetworkKey/ProjectModel-facing name.
+    """
+    if segment == _UNASSIGNED_PROJECT_SEGMENT:
+        return ""
+    return segment
 
 
 def atomic_write(path: Path, text: str) -> None:

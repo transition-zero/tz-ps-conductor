@@ -81,6 +81,18 @@ class TestProjectCreate:
         with pytest.raises(ValueError, match="not a valid path segment"):
             project_warehouse.create(ProjectModel(name="../escape"))
 
+    def test_allows_creating_the_unassigned_project_explicitly(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="", description="catch-all"))
+        assert project_warehouse.get("").description == "catch-all"
+
+    def test_rejects_the_reserved_segment_name_as_a_real_project(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        with pytest.raises(ValueError, match="reserved"):
+            project_warehouse.create(_project(name="__unassigned__"))
+
 
 class TestProjectUpdate:
     def test_update_changes_description(self, project_warehouse: JsonProjectWarehouse) -> None:
@@ -107,6 +119,20 @@ class TestProjectGet:
     ) -> None:
         with pytest.raises(ValueError, match="not a valid path segment"):
             project_warehouse.get("../../etc/passwd")
+
+    def test_auto_creates_the_unassigned_project_on_first_get(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # "" is never explicitly created, yet get() succeeds and materializes it.
+        project = project_warehouse.get("")
+        assert project.name == ""
+        assert project.description == ""
+
+    def test_auto_created_unassigned_project_persists(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.get("")
+        assert project_warehouse.get("").name == ""
 
 
 class TestProjectDelete:
@@ -151,6 +177,13 @@ class TestProjectExists:
         # named record and fail loudly on a malformed identifier instead.
         assert not project_warehouse.exists("../../etc/passwd")
 
+    def test_true_for_the_unassigned_project_even_before_any_get_or_create(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # "" always exists by definition, regardless of whether it has been
+        # materialized on disk yet.
+        assert project_warehouse.exists("")
+
 
 class TestProjectListing:
     def test_list_returns_all_known_projects(self, project_warehouse: JsonProjectWarehouse) -> None:
@@ -180,12 +213,13 @@ class TestProjectAddNetwork:
         with pytest.raises(UnknownProjectError):
             project_warehouse.add_network(_network(project="nonexistent"), title="Initial version")
 
-    def test_rejects_the_default_empty_project(
+    def test_succeeds_for_the_default_empty_project(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        # NetworkModel.project defaults to "" - never a valid, created project name.
-        with pytest.raises(UnknownProjectError):
-            project_warehouse.add_network(_network(project=""), title="v1")
+        # NetworkModel.project_name defaults to "" - the reserved, always-
+        # existing "unassigned" project, auto-created on demand.
+        info = project_warehouse.add_network(_network(project=""), title="v1")
+        assert info.version_number == 1
 
     def test_twice_raises_already_exists(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project())
@@ -225,6 +259,12 @@ class TestProjectListNetworks:
     def test_rejects_invalid_project_type(self, project_warehouse: JsonProjectWarehouse) -> None:
         with pytest.raises(TypeError):
             project_warehouse.list_networks(123)  # type: ignore[arg-type]
+
+    def test_lists_networks_under_the_unassigned_project(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.add_network(_network(project="", name="a"), title="v1")
+        assert project_warehouse.list_networks("") == [NetworkKey(project="", name="a")]
 
 
 class TestUpdate:
@@ -418,6 +458,12 @@ class TestExists:
     def test_false_for_a_path_traversal_key(self, network_warehouse: JsonNetworkWarehouse) -> None:
         assert not network_warehouse.exists(NetworkKey(project="..", name="baseline"))
 
+    def test_true_for_a_network_under_the_unassigned_project(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        project_warehouse.add_network(_network(project="", name="baseline"), title="v1")
+        assert network_warehouse.exists(NetworkKey(project="", name="baseline"))
+
 
 class TestGetHistory:
     def test_returns_a_single_entry_for_the_current_version(
@@ -492,6 +538,21 @@ class TestListing:
         self, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         assert network_warehouse.list("../../etc") == []
+
+    def test_list_scoped_to_the_unassigned_project(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.add_network(_network(project="", name="a"), title="v1")
+        assert network_warehouse.list("") == [NetworkKey(project="", name="a")]
+
+    def test_unfiltered_list_reports_the_unassigned_project_as_empty_string(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # The on-disk segment for "" is an internal implementation detail
+        # (see _paths.project_segment) - it must never leak into a returned
+        # NetworkKey.
+        project_warehouse.add_network(_network(project="", name="a"), title="v1")
+        assert network_warehouse.list() == [NetworkKey(project="", name="a")]
 
 
 class TestPersistsAcrossInstances:

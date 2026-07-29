@@ -17,7 +17,7 @@ from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionInfo
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     project_name,
-    validate_path_segment,
+    project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.errors import (
@@ -33,7 +33,7 @@ class JsonProjectWarehouse:
         self._networks = networks
 
     def _path_for(self, name: str) -> Path:
-        return self._root / f"{validate_path_segment(name, 'name')}.json"
+        return self._root / f"{project_segment(name)}.json"
 
     def create(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
@@ -50,6 +50,12 @@ class JsonProjectWarehouse:
     def get(self, name: str) -> ProjectModel:
         path = self._path_for(name)
         if not path.exists():
+            if name == "":
+                # "" is the reserved, always-existing "unassigned" project:
+                # materialize it lazily rather than raising.
+                model = ProjectModel(name="")
+                atomic_write(path, model.model_dump_json(indent=2) + "\n")
+                return model
             raise UnknownProjectError(name)
         return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
 
@@ -63,6 +69,10 @@ class JsonProjectWarehouse:
         path.unlink()
 
     def exists(self, name: str) -> bool:
+        if name == "":
+            # The reserved "unassigned" project always exists by definition,
+            # whether or not it has been materialized on disk yet.
+            return True
         try:
             path = self._path_for(name)
         except ValueError:

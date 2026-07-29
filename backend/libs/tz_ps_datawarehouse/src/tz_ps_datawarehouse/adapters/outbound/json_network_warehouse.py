@@ -25,6 +25,8 @@ from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, Ve
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     project_name,
+    project_name_from_segment,
+    project_segment,
     validate_path_segment,
 )
 from tz_ps_datawarehouse.errors import (
@@ -40,7 +42,7 @@ class JsonNetworkWarehouse:
         self._root = root / "networks"
 
     def _path_for(self, key: NetworkKey) -> Path:
-        project = validate_path_segment(key.project, "project")
+        project = project_segment(key.project)
         name = validate_path_segment(key.name, "name")
         return self._root / project / f"{name}.json"
 
@@ -174,13 +176,13 @@ class JsonNetworkWarehouse:
             if not self._root.is_dir():
                 return []
             return [
-                NetworkKey(project=project_dir.name, name=file.stem)
+                NetworkKey(project=project_name_from_segment(project_dir.name), name=file.stem)
                 for project_dir in sorted(p for p in self._root.iterdir() if p.is_dir())
                 for file in sorted(project_dir.glob("*.json"))
             ]
         name = project_name(project)
         try:
-            project_dir = self._root / validate_path_segment(name, "project")
+            project_dir = self._root / project_segment(name)
         except ValueError:
             return []
         if not project_dir.is_dir():
