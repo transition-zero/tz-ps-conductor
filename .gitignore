@@ -322,3 +322,5 @@ coverage/
 
 # Generated reports
 maintainability_report.md
+
+/docs/superpowers
