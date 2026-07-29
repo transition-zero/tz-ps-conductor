@@ -373,3 +373,14 @@ class TestTimesteps:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.timesteps = [1, 2, 3]
         assert n.timesteps == ("1", "2", "3")
+
+
+class TestProject:
+    def test_defaults_to_empty_string(self) -> None:
+        n = Network(name="n", framework="acme-fw")
+        assert n.project == ""
+
+    def test_setter_and_getter_round_trip(self) -> None:
+        n = Network(name="n", framework="acme-fw")
+        n.project = "acme"
+        assert n.project == "acme"
