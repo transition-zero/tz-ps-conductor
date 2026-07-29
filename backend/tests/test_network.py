@@ -383,12 +383,12 @@ class TestTimesteps:
 class TestProject:
     def test_defaults_to_empty_string(self) -> None:
         n = Network(name="n", framework="acme-fw")
-        assert n.project == ""
+        assert n.project_name == ""
 
     def test_setter_and_getter_round_trip(self) -> None:
         n = Network(name="n", framework="acme-fw")
-        n.project = "acme"
-        assert n.project == "acme"
+        n.project_name = "acme"
+        assert n.project_name == "acme"
 
 
 class TestSave:
@@ -400,7 +400,7 @@ class TestSave:
             json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}),
         )
         n = Network(name="n", framework="acme-fw")
-        n.project = "ghost"
+        n.project_name = "ghost"
         with pytest.raises(UnknownProjectError):
             n.save(title="v1")
 
@@ -413,7 +413,7 @@ class TestSave:
         )
         Project.create("acme")
         n = Network(name="baseline", framework="acme-fw")
-        n.project = "acme"
+        n.project_name = "acme"
         info = n.save(title="Initial version")
         assert info.version_number == 1
         assert n.version == info.version_id
@@ -427,7 +427,7 @@ class TestSave:
         )
         Project.create("acme")
         n = Network(name="baseline", framework="acme-fw")
-        n.project = "acme"
+        n.project_name = "acme"
         n.save(title="v1")
         info = n.save(title="v2")
         assert info.version_number == 2

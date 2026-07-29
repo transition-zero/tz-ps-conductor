@@ -22,7 +22,7 @@ def _use_tmp_warehouse(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 def _network(name: str = "baseline", project: str = "") -> Network:
     network = Network(name=name, framework="acme-fw")
-    network.project = project
+    network.project_name = project
     return network
 
 
@@ -61,7 +61,7 @@ class TestLoadNetwork:
         loaded = project.load_network("baseline")
         assert loaded == network
         assert loaded.version == info.version_id
-        assert loaded.project == "acme"
+        assert loaded.project_name == "acme"
 
     def test_loads_a_specific_version(self) -> None:
         project = Project.create("acme")
@@ -96,7 +96,7 @@ class TestSaveNetwork:
         project = Project.create("acme")
         network = _network(name="baseline", project="")
         project.save_network(network, title="v1")
-        assert network.project == "acme"
+        assert network.project_name == "acme"
 
     def test_saving_a_network_belonging_to_a_different_project_raises(self) -> None:
         Project.create("acme")

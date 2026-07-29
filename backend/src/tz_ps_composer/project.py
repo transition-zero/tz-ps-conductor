@@ -46,15 +46,17 @@ class Project:
             else warehouse.networks.get_history(key)[-1].version_id
         )
         network = Network.load_model(model)
-        network.project = self.name
+        network.project_name = self.name
         network._version = resolved_id
         return network
 
     def save_network(self, network: Network, *, title: str, description: str = "") -> VersionInfo:
-        if network.project == "":
-            network.project = self.name
-        elif network.project != self.name:
-            raise ValueError(f"network belongs to project {network.project!r}, not {self.name!r}")
+        if network.project_name == "":
+            network.project_name = self.name
+        elif network.project_name != self.name:
+            raise ValueError(
+                f"network belongs to project {network.project_name!r}, not {self.name!r}"
+            )
 
         if network.version is None:
             info = warehouse.projects.add_network(

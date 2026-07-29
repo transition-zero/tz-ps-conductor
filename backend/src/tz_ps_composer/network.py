@@ -16,7 +16,7 @@ failed job rather than raising.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tz_ps_models import (
     ComponentKey,
@@ -28,6 +28,9 @@ from tz_ps_models import (
     VersionInfo,
 )
 from tz_ps_runner import SolveJob, runner
+
+if TYPE_CHECKING:
+    from tz_ps_composer.project import Project
 
 
 class Network:
@@ -70,18 +73,14 @@ class Network:
         return self._model.model_dump()
 
     def save(self, *, title: str, description: str = "") -> VersionInfo:
-        """Save this network via its project (Project.get(self.project)).
+        """Save this network via its project.
 
         A network never persisted (version is None) is created; one already
         persisted is updated at its currently-held version. Raises
         UnknownProjectError if self.project doesn't name an existing,
         created project.
         """
-        from tz_ps_composer.project import Project  # local import: project.py
-        # imports Network at module level, so importing Project here (rather
-        # than at the top of this file) avoids a circular import.
-
-        project = Project.get(self.project)
+        project = self.project
         return project.save_network(self, title=title, description=description)
 
     @property
@@ -90,13 +89,26 @@ class Network:
         return self._version
 
     @property
-    def project(self) -> str:
+    def project_name(self) -> str:
         """The project this network belongs to (empty string if not yet assigned)."""
         return self._model.project_name
 
-    @project.setter
-    def project(self, project: str) -> None:
+    @project_name.setter
+    def project_name(self, project: str) -> None:
         self._model.project_name = project
+
+    @property
+    def project(self) -> Project:
+        """The project this network belongs to."""
+        from tz_ps_composer.project import Project  # local import: project.py
+
+        # imports Network at module level, so importing Project here (rather
+        # than at the top of this file) avoids a circular import.
+        return Project.get(self.project_name)
+
+    @project.setter
+    def project(self, project: Project) -> None:
+        self._model.project_name = project.name
 
     @property
     def name(self) -> str:
