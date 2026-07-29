@@ -1,0 +1,48 @@
+"""Filesystem-path helpers shared by the JSON warehouse adapters.
+
+Project and network names become path segments, so a raw string passed
+straight to a Protocol method (``get``, ``exists``, ...) - one that never
+went through a NamedModel's own validation - must be checked before it
+reaches the filesystem: a name of ``".."`` or one embedding a path
+separator could otherwise escape the warehouse root.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from tz_ps_models import ProjectModel
+
+_FORBIDDEN_SEGMENTS = frozenset({"", ".", ".."})
+
+
+def project_name(project: str | ProjectModel) -> str:
+    """The project name, whether given as a str or a ProjectModel."""
+    if isinstance(project, str):
+        return project
+    if isinstance(project, ProjectModel):
+        return project.name
+    raise TypeError(f"project must be a str or ProjectModel, not {type(project)}")
+
+
+def validate_path_segment(value: str, label: str) -> str:
+    """Reject a name that isn't safe to use as a single path segment.
+
+    Raises ValueError for anything that could traverse or escape the
+    warehouse root: empty, ``.``/``..``, or containing a path separator.
+    """
+    if value in _FORBIDDEN_SEGMENTS or "/" in value or "\\" in value or "\x00" in value:
+        raise ValueError(f"{label} {value!r} is not a valid path segment")
+    return value
+
+
+def atomic_write(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` atomically: a sibling temp file, then a rename.
+
+    Guards against a crash mid-write leaving a truncated/corrupt JSON file
+    behind - `Path.replace` is an atomic rename on POSIX and Windows.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(path.name + ".tmp")
+    tmp_path.write_text(text, encoding="utf-8")
+    tmp_path.replace(path)

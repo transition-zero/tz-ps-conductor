@@ -3,8 +3,8 @@ in-memory fakes.
 
 FakeNetworkWarehouse and FakeProjectWarehouse are test-only scaffolding to
 prove the Protocols' method signatures and semantics are actually usable
-end-to-end; they are not real adapters (the JSON/git-backed one lands in a
-later iteration).
+end-to-end; they are not real adapters. See test_json_warehouse.py for the
+real (JSON-file, no version history yet) adapter's own contract tests.
 """
 
 from __future__ import annotations
