@@ -1,0 +1,160 @@
+"""Tests for the low-level git plumbing helpers shared by the git-backed
+warehouse adapters.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
+
+
+@pytest.fixture()
+def repo(tmp_path: Path) -> Path:
+    _git.ensure_repo(tmp_path)
+    return tmp_path
+
+
+class TestAssertGitInstalled:
+    def test_passes_when_git_is_on_path(self) -> None:
+        _git.assert_git_installed()
+
+    def test_raises_when_git_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "tz_ps_datawarehouse.adapters.outbound._git.shutil.which", lambda _name: None
+        )
+        with pytest.raises(GitNotInstalledError):
+            _git.assert_git_installed()
+
+
+class TestEnsureRepo:
+    def test_initializes_a_missing_repo(self, tmp_path: Path) -> None:
+        assert _git.ensure_repo(tmp_path) is True
+        assert (tmp_path / ".git").exists()
+
+    def test_returns_false_for_an_existing_repo(self, repo: Path) -> None:
+        assert _git.ensure_repo(repo) is False
+
+    def test_creates_missing_parent_directories(self, tmp_path: Path) -> None:
+        nested = tmp_path / "a" / "b"
+        _git.ensure_repo(nested)
+        assert (nested / ".git").exists()
+
+
+class TestRunGit:
+    def test_returns_stdout_on_success(self, repo: Path) -> None:
+        output = _git.run_git(["rev-parse", "--is-bare-repository"], cwd=repo)
+        assert output.strip() == b"false"
+
+    def test_raises_git_command_error_on_failure(self, repo: Path) -> None:
+        with pytest.raises(GitCommandError) as excinfo:
+            _git.run_git(["cat-file", "-p", "0" * 40], cwd=repo)
+        assert excinfo.value.returncode != 0
+        assert "cat-file" in str(excinfo.value)
+
+
+class TestResolveCommitIdentity:
+    def test_uses_configured_name_and_email_when_both_set(self, repo: Path) -> None:
+        _git.run_git(["config", "user.name", "Ada Lovelace"], cwd=repo)
+        _git.run_git(["config", "user.email", "ada@example.com"], cwd=repo)
+        identity = _git.resolve_commit_identity(repo)
+        assert identity.name == "Ada Lovelace"
+        assert identity.email == "ada@example.com"
+
+    def test_falls_back_to_bot_identity_when_name_is_unset(self, repo: Path) -> None:
+        _git.run_git(["config", "user.email", "ada@example.com"], cwd=repo)
+        identity = _git.resolve_commit_identity(repo)
+        assert identity.name == "TZ PS Composer"
+        assert identity.email == "warehouse@transitionzero.org"
+
+    def test_falls_back_to_bot_identity_when_both_are_unset(self, repo: Path) -> None:
+        identity = _git.resolve_commit_identity(repo)
+        assert identity.name == "TZ PS Composer"
+        assert identity.email == "warehouse@transitionzero.org"
+
+
+class TestTreeAndCommitPlumbing:
+    def test_round_trips_content_through_a_commit(self, repo: Path) -> None:
+        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+        blob_sha = _git.hash_object(repo, b'{"name": "baseline"}')
+        tree_sha = _git.write_single_entry_tree(repo, "baseline.json", blob_sha)
+        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "first version", 1, identity)
+        assert _git.read_blob_at_path(repo, commit_sha, "baseline.json") == b'{"name": "baseline"}'
+
+    def test_commit_metadata_round_trips(self, repo: Path) -> None:
+        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+        blob_sha = _git.hash_object(repo, b"{}")
+        tree_sha = _git.write_single_entry_tree(repo, "x.json", blob_sha)
+        parent_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity)
+        child_sha = _git.commit_tree(repo, tree_sha, parent_sha, "v2", "second", 2, identity)
+
+        parent_meta = _git.read_commit_metadata(repo, parent_sha)
+        assert parent_meta.title == "v1"
+        assert parent_meta.description == ""
+        assert parent_meta.version_number == 1
+        assert parent_meta.parent_sha is None
+
+        child_meta = _git.read_commit_metadata(repo, child_sha)
+        assert child_meta.title == "v2"
+        assert child_meta.description == "second"
+        assert child_meta.version_number == 2
+        assert child_meta.parent_sha == parent_sha
+
+    def test_author_date_is_honoured_when_given(self, repo: Path) -> None:
+        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+        blob_sha = _git.hash_object(repo, b"{}")
+        tree_sha = _git.write_single_entry_tree(repo, "x.json", blob_sha)
+        stamp = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
+        commit_sha = _git.commit_tree(
+            repo, tree_sha, None, "v1", "", 1, identity, author_date=stamp
+        )
+        meta = _git.read_commit_metadata(repo, commit_sha)
+        assert meta.created_at == stamp
+
+
+class TestRefs:
+    def test_update_resolve_and_delete_ref(self, repo: Path) -> None:
+        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+        blob_sha = _git.hash_object(repo, b"{}")
+        tree_sha = _git.write_single_entry_tree(repo, "x.json", blob_sha)
+        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity)
+
+        ref = _git.network_current_ref("acme", "baseline")
+        assert _git.resolve_ref(repo, ref) is None
+        _git.update_ref(repo, ref, commit_sha)
+        assert _git.resolve_ref(repo, ref) == commit_sha
+        _git.delete_ref(repo, ref)
+        assert _git.resolve_ref(repo, ref) is None
+
+    def test_list_refs_returns_matching_refs_and_shas(self, repo: Path) -> None:
+        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+        blob_sha = _git.hash_object(repo, b"{}")
+        tree_sha = _git.write_single_entry_tree(repo, "x.json", blob_sha)
+        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity)
+        ref = _git.network_version_ref("acme", "baseline", commit_sha)
+        _git.update_ref(repo, ref, commit_sha)
+
+        refs = _git.list_refs(repo, _git.network_versions_prefix("acme", "baseline"))
+        assert refs == [(ref, commit_sha)]
+
+
+class TestRefPathBuilders:
+    def test_network_refs_are_namespaced_by_project_and_name(self) -> None:
+        assert (
+            _git.network_current_ref("acme", "baseline")
+            == "refs/tz-ps-warehouse/networks/acme/baseline/current"
+        )
+        assert (
+            _git.network_version_ref("acme", "baseline", "abc123")
+            == "refs/tz-ps-warehouse/networks/acme/baseline/versions/abc123"
+        )
+        assert (
+            _git.network_versions_prefix("acme", "baseline")
+            == "refs/tz-ps-warehouse/networks/acme/baseline/versions/"
+        )
+
+    def test_project_refs_are_namespaced_by_name(self) -> None:
+        assert _git.project_current_ref("acme") == "refs/tz-ps-warehouse/projects/acme/current"
