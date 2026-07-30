@@ -131,6 +131,12 @@ class ComponentModel(NamedModel):
                 self._clear_field(name)
                 return
             self._remember_displaced_static(name)
+        elif _is_series_value(getattr(self, name, None)):
+            # Assigning a scalar directly over a live series makes the scalar
+            # remembered behind that series obsolete: the new scalar is now the
+            # field's static value, so a later remove_series must not revert to
+            # the old one. Drop the stale remembered scalar.
+            self._static_behind_series.pop(name, None)
         super().__setattr__(name, value)
 
     @model_validator(mode="after")

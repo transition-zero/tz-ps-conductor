@@ -236,6 +236,17 @@ class TestComponentParameters:
         gen.remove_series("p_max_pu")
         assert gen.p_max_pu == 0.9  # type: ignore[attr-defined]
 
+    def test_scalar_assigned_over_a_series_updates_the_remembered_static(self) -> None:
+        # A scalar written directly over a live series is the field's new static
+        # value, so if the series is later removed, we revert to the new value,
+        # not the scalar the first series displaced.
+        gen = _Gen(name="solar", component_type="Generator", p_max_pu=5.0)  # type: ignore[call-arg]
+        gen.p_max_pu = [1.0, 2.0]  # series displaces the 5.0
+        gen.p_max_pu = 10.0  # scalar over the series: 10.0 is the new static
+        gen.set_parameter(_param(values=(4.0, 5.0)))
+        gen.remove_series("p_max_pu")
+        assert gen.p_max_pu == 10.0  # type: ignore[attr-defined]
+
     def test_assigning_an_empty_list_clears_the_series(self) -> None:
         # An empty list means "no series": clear the field, discarding the scalar.
         gen = _Gen(name="solar", component_type="Generator", p_max_pu=0.9)  # type: ignore[call-arg]
