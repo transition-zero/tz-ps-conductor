@@ -197,7 +197,7 @@ class GitJSONNetworkWarehouse:
         infos = [
             _to_version_info(sha, _git.read_commit_metadata(self._root, sha)) for _, sha in refs
         ]
-        infos.sort(key=lambda info: (info.created_at, info.version_number))
+        infos.sort(key=lambda info: (info.created_at, info.version_number, str(info.version_id)))
         logger.debug(
             "read history for network %r (project %r): %d version(s)",
             key.name,
