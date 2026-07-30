@@ -143,85 +143,95 @@ class TestNetworkErrorLogging:
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         network_warehouse._insert(_network(), title="v1")
-        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER):
-            with pytest.raises(NetworkAlreadyExistsError):
-                network_warehouse._insert(_network(), title="v1")
+        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER), pytest.raises(
+            NetworkAlreadyExistsError
+        ):
+            network_warehouse._insert(_network(), title="v1")
         _assert_warning_logged(caplog)
 
     def test_update_unknown_network_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER):
-            with pytest.raises(UnknownNetworkError):
-                network_warehouse.update(_network(), title="v2")
+        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER), pytest.raises(
+            UnknownNetworkError
+        ):
+            network_warehouse.update(_network(), title="v2")
         _assert_warning_logged(caplog)
 
     def test_update_unknown_parent_version_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         network_warehouse._insert(_network(), title="v1")
-        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER):
-            with pytest.raises(UnknownVersionError):
-                network_warehouse.update(
-                    _network(), title="v2", parent_version_id=VersionId("nope")
-                )
+        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER), pytest.raises(
+            UnknownVersionError
+        ):
+            network_warehouse.update(
+                _network(), title="v2", parent_version_id=VersionId("nope")
+            )
         _assert_warning_logged(caplog)
 
     def test_get_unknown_network_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER):
-            with pytest.raises(UnknownNetworkError):
-                network_warehouse.get(_network().network_key)
+        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER), pytest.raises(
+            UnknownNetworkError
+        ):
+            network_warehouse.get(_network().network_key)
         _assert_warning_logged(caplog)
 
     def test_get_unknown_version_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         network_warehouse._insert(_network(), title="v1")
-        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER):
-            with pytest.raises(UnknownVersionError):
-                network_warehouse.get(_network().network_key, version_id=VersionId("nope"))
+        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER), pytest.raises(
+            UnknownVersionError
+        ):
+            network_warehouse.get(_network().network_key, version_id=VersionId("nope"))
         _assert_warning_logged(caplog)
 
     def test_delete_unknown_network_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER):
-            with pytest.raises(UnknownNetworkError):
-                network_warehouse.delete(_network().network_key)
+        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER), pytest.raises(
+            UnknownNetworkError
+        ):
+            network_warehouse.delete(_network().network_key)
         _assert_warning_logged(caplog)
 
     def test_delete_version_unknown_network_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER):
-            with pytest.raises(UnknownNetworkError):
-                network_warehouse.delete_version(_network().network_key, VersionId("nope"))
+        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER), pytest.raises(
+            UnknownNetworkError
+        ):
+            network_warehouse.delete_version(_network().network_key, VersionId("nope"))
         _assert_warning_logged(caplog)
 
     def test_delete_version_unknown_version_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         network_warehouse._insert(_network(), title="v1")
-        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER):
-            with pytest.raises(UnknownVersionError):
-                network_warehouse.delete_version(_network().network_key, VersionId("nope"))
+        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER), pytest.raises(
+            UnknownVersionError
+        ):
+            network_warehouse.delete_version(_network().network_key, VersionId("nope"))
         _assert_warning_logged(caplog)
 
     def test_delete_version_last_version_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         info = network_warehouse._insert(_network(), title="v1")
-        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER):
-            with pytest.raises(LastVersionError):
-                network_warehouse.delete_version(_network().network_key, info.version_id)
+        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER), pytest.raises(
+            LastVersionError
+        ):
+            network_warehouse.delete_version(_network().network_key, info.version_id)
         _assert_warning_logged(caplog)
 
     def test_get_history_unknown_network_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER):
-            with pytest.raises(UnknownNetworkError):
-                network_warehouse.get_history(_network().network_key)
+        with caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER), pytest.raises(
+            UnknownNetworkError
+        ):
+            network_warehouse.get_history(_network().network_key)
         _assert_warning_logged(caplog)
