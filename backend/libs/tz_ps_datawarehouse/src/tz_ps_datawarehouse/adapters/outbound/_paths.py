@@ -122,4 +122,4 @@ def atomic_write(path: Path, text: str) -> None:
         tmp_path = path.with_name(path.name + ".tmp")
         tmp_path.write_text(text, encoding="utf-8")
         tmp_path.replace(path)
-        logger.debug("wrote %s (%d bytes)", path, len(text))
+        logger.debug("wrote %s (%d bytes)", path, len(text.encode("utf-8")))
