@@ -2,22 +2,13 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pytest
 from tz_ps_datawarehouse import NetworkAlreadyExistsError, UnknownProjectError
 from tz_ps_models import NetworkKey
 
+from tz_ps_composer.errors import ProjectMismatchError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
-
-_ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
-
-
-@pytest.fixture(autouse=True)
-def _use_tmp_warehouse(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv(_ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}))
 
 
 def _network(name: str = "baseline", project: str = "") -> Network:
@@ -102,7 +93,7 @@ class TestSaveNetwork:
         Project.create("acme")
         other = Project.create("other")
         network = _network(name="baseline", project="acme")
-        with pytest.raises(ValueError, match="not 'other'"):
+        with pytest.raises(ProjectMismatchError, match="not 'other'"):
             other.save_network(network, title="v1")
 
     def test_saving_a_duplicate_new_network_raises(self) -> None:

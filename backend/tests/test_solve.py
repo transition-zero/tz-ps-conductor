@@ -5,16 +5,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import tz_ps_pypsa
-from tz_ps_models import NetworkModel
+from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import (
     FailureReason,
     InProcessExecutor,
     JobId,
     JobStatus,
     SolveFailure,
-    runner,
 )
 
+from tz_ps_composer import get_runner
 from tz_ps_composer.network import Network
 
 
@@ -27,10 +27,10 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
-        return {"objective": 1.23, "network": model.name}
+        return SolveResult(network=model, objective=1.23)
 
 
 class _RaisingExecutor:
@@ -45,6 +45,7 @@ def _network() -> Network:
 def _wire_inline_solver(behaviour: str = "ok") -> None:
     # Register a fake solver and run it synchronously so the job is terminal
     # by the time solve() returns.
+    runner = get_runner()
     runner.solvers.register(_Solver(behaviour))
     runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
 
@@ -52,6 +53,7 @@ def _wire_inline_solver(behaviour: str = "ok") -> None:
 def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception() -> None:
     # No solver is wired for osemosys, so this exercises resolution failure. Run
     # it inline so the job is terminal by the time solve() returns.
+    runner = get_runner()
     runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
 
     job = Network(name="n", framework="osemosys").solve()
@@ -68,7 +70,7 @@ def test_successful_solve_reads_back_results_through_the_job() -> None:
     job = _network().solve()
 
     assert job.status() is JobStatus.SUCCEEDED
-    assert job.result() == {"objective": 1.23, "network": "n"}
+    assert job.result() == SolveResult(network=_network().model, objective=1.23)
 
 
 def test_job_failure_is_a_failed_job_not_an_exception() -> None:
@@ -85,7 +87,7 @@ def test_job_failure_is_a_failed_job_not_an_exception() -> None:
 def test_dispatch_failure_records_a_failed_job() -> None:
     # The executor cannot even accept the work; solve() records DISPATCH_ERROR
     # and returns rather than propagating.
-    runner.executor = _RaisingExecutor()
+    get_runner().executor = _RaisingExecutor()
 
     job = _network().solve()
 

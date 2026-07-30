@@ -1,30 +1,37 @@
-"""Project: the primary entry point for creating/loading networks through
-the config-driven composer warehouse (see warehouse.py)."""
+"""``Project.create``/``get`` use the shared warehouse. A caller with its own goes
+through ``Project.using(warehouse)``."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from tz_ps_models import NetworkKey, ProjectModel, VersionId, VersionInfo
 
+from tz_ps_composer.dependencies import ComposerWarehouse, get_warehouse
+from tz_ps_composer.errors import ProjectMismatchError
 from tz_ps_composer.network import Network
-from tz_ps_composer.warehouse import warehouse
 
 
 class Project:
     _model: ProjectModel
+    _warehouse: ComposerWarehouse
 
-    def __init__(self, model: ProjectModel) -> None:
+    def __init__(self, model: ProjectModel, warehouse: ComposerWarehouse) -> None:
         """Internal - use Project.create() or Project.get()."""
         self._model = model
+        self._warehouse = warehouse
+
+    @classmethod
+    def using(cls, warehouse: ComposerWarehouse) -> ProjectFactory:
+        return ProjectFactory(warehouse)
 
     @classmethod
     def create(cls, name: str, description: str = "") -> Project:
-        model = ProjectModel(name=name, description=description)
-        warehouse.projects.create(model)
-        return cls(model)
+        return ProjectFactory(get_warehouse()).create(name, description)
 
     @classmethod
     def get(cls, name: str) -> Project:
-        return cls(warehouse.projects.get(name))
+        return ProjectFactory(get_warehouse()).get(name)
 
     @property
     def name(self) -> str:
@@ -35,24 +42,25 @@ class Project:
         return self._model.description
 
     def list_networks(self) -> list[NetworkKey]:
-        return warehouse.projects.list_networks(self.name)
+        return self._warehouse.projects.list_networks(self.name)
 
     def load_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
-        model = warehouse.networks.get(key, version_id=version_id)
+        networks = self._warehouse.networks
+        model = networks.get(key, version_id=version_id)
         resolved_id = (
-            version_id
-            if version_id is not None
-            else warehouse.networks.get_history(key)[-1].version_id
+            version_id if version_id is not None else networks.get_history(key)[-1].version_id
         )
         network = Network.load_model(model)
         network.project_name = self.name
-        network._version = resolved_id
+        network._record_saved_version(resolved_id)
+        # So network.save() writes back through the warehouse it was loaded from.
+        network._bind_warehouse(self._warehouse)
         return network
 
     def save_network(self, network: Network, *, title: str, description: str = "") -> VersionInfo:
         if network.project_name not in ("", self.name):
-            raise ValueError(
+            raise ProjectMismatchError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"
             )
 
@@ -61,21 +69,39 @@ class Project:
             network.project_name = self.name
 
         try:
-            if network.version is None:
-                info = warehouse.projects.add_network(
-                    network._model, title=title, description=description
-                )
-            else:
-                info = warehouse.networks.update(
-                    network._model,
-                    title=title,
-                    description=description,
-                    parent_version_id=network.version,
-                )
+            info = self._write(network, title=title, description=description)
         except Exception:
             if was_unassigned:
                 network.project_name = ""
             raise
 
-        network._version = info.version_id
+        network._record_saved_version(info.version_id)
+        network._bind_warehouse(self._warehouse)
         return info
+
+    def _write(self, network: Network, *, title: str, description: str) -> VersionInfo:
+        if network.version is None:
+            return self._warehouse.projects.add_network(
+                network.model, title=title, description=description
+            )
+        return self._warehouse.networks.update(
+            network.model,
+            title=title,
+            description=description,
+            parent_version_id=network.version,
+        )
+
+
+@dataclass(frozen=True)
+class ProjectFactory:
+    """Builds Projects against one warehouse, so no method has to resolve one."""
+
+    warehouse: ComposerWarehouse
+
+    def create(self, name: str, description: str = "") -> Project:
+        model = ProjectModel(name=name, description=description)
+        self.warehouse.projects.create(model)
+        return Project(model, self.warehouse)
+
+    def get(self, name: str) -> Project:
+        return Project(self.warehouse.projects.get(name), self.warehouse)
