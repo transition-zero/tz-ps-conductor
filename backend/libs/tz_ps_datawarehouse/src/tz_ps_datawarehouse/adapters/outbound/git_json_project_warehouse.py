@@ -39,12 +39,11 @@ logger = logging.getLogger(__name__)
 class GitJSONProjectWarehouse:
     def __init__(self, root: Path, networks: GitJSONNetworkWarehouse) -> None:
         _git.assert_git_installed()
-        newly_initialized = _git.ensure_repo(root)
+        _git.ensure_repo(root)
         self._root = root
         self._mirror_root = root / "projects"
         self._networks = networks
-        if newly_initialized:
-            migrate_if_needed(root)
+        migrate_if_needed(root)
 
     def _mirror_path_for(self, name: str) -> Path:
         return self._mirror_root / f"{project_segment(name)}.json"

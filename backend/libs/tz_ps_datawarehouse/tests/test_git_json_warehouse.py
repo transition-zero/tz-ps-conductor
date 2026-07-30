@@ -293,8 +293,8 @@ class TestProjectConstruction:
         # Unlike the `project_warehouse` fixture (which shares tmp_path with
         # an already-constructed `warehouse`), this constructs
         # GitJSONProjectWarehouse as the *first* thing to touch tmp_path -
-        # exercising its own newly_initialized/migrate_if_needed branch,
-        # not just GitJSONNetworkWarehouse's.
+        # exercising its own migrate_if_needed() call, not just
+        # GitJSONNetworkWarehouse's.
         project_path = tmp_path / "projects" / "acme.json"
         project_path.parent.mkdir(parents=True)
         project_path.write_text(

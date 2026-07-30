@@ -57,11 +57,10 @@ def _to_version_info(commit_sha: str, meta: _git.CommitMetadata) -> VersionInfo:
 class GitJSONNetworkWarehouse:
     def __init__(self, root: Path) -> None:
         _git.assert_git_installed()
-        newly_initialized = _git.ensure_repo(root)
+        _git.ensure_repo(root)
         self._root = root
         self._mirror_root = root / "networks"
-        if newly_initialized:
-            migrate_if_needed(root)
+        migrate_if_needed(root)
 
     def _mirror_path_for(self, project: str, name: str) -> Path:
         return self._mirror_root / project / f"{name}.json"

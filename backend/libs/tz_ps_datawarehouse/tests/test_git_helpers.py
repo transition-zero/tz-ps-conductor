@@ -4,6 +4,7 @@ warehouse adapters.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -54,6 +55,42 @@ class TestRunGit:
             _git.run_git(["cat-file", "-p", "0" * 40], cwd=repo)
         assert excinfo.value.returncode != 0
         assert "cat-file" in str(excinfo.value)
+
+
+class TestNoRaiseHelpersLogAtDebug:
+    """_config_value() and resolve_ref() bypass run_git()'s
+    raise-on-nonzero-exit behaviour (a missing config key / missing ref is
+    a normal outcome for them, not an error), but they should still emit
+    the same pair of DEBUG lines run_git() emits around every other git
+    invocation in this module."""
+
+    def test_config_value_logs_around_the_subprocess_call(
+        self, repo: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger=_git.__name__):
+            _git._config_value(repo, "user.name")
+        assert any(
+            record.levelno == logging.DEBUG and "running git config" in record.message
+            for record in caplog.records
+        )
+        assert any(
+            record.levelno == logging.DEBUG and "git config exited" in record.message
+            for record in caplog.records
+        )
+
+    def test_resolve_ref_logs_around_the_subprocess_call(
+        self, repo: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger=_git.__name__):
+            _git.resolve_ref(repo, "refs/tz-ps-warehouse/networks/acme/baseline/current")
+        assert any(
+            record.levelno == logging.DEBUG and "running git rev-parse" in record.message
+            for record in caplog.records
+        )
+        assert any(
+            record.levelno == logging.DEBUG and "git rev-parse exited" in record.message
+            for record in caplog.records
+        )
 
 
 class TestResolveCommitIdentity:

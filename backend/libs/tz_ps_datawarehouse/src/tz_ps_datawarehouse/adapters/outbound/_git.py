@@ -111,8 +111,12 @@ def resolve_commit_identity(root: Path) -> CommitIdentity:
 def _config_value(root: Path, key: str) -> str | None:
     """A single git config value, or None if unset - a missing key is a
     normal outcome here, not a failure, so this bypasses run_git()'s
-    raise-on-nonzero-exit behaviour."""
-    result = subprocess.run(["git", "config", "--get", key], cwd=root, capture_output=True)
+    raise-on-nonzero-exit behaviour. Still logs at DEBUG around the
+    subprocess call like every other git invocation in this module."""
+    args = ["config", "--get", key]
+    logger.debug("running git %s (cwd=%s)", " ".join(args), root)
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True)
+    logger.debug("git %s exited %d", args[0], result.returncode)
     if result.returncode != 0:
         return None
     value = result.stdout.decode("utf-8").strip()
@@ -239,10 +243,13 @@ def delete_ref(root: Path, ref: str) -> None:
 def resolve_ref(root: Path, ref: str) -> str | None:
     """The SHA `ref` points at, or None if it doesn't exist - a missing
     ref is a normal outcome, so this bypasses run_git()'s
-    raise-on-nonzero-exit behaviour, like _config_value()."""
-    result = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", ref], cwd=root, capture_output=True
-    )
+    raise-on-nonzero-exit behaviour, like _config_value(). Still logs at
+    DEBUG around the subprocess call like every other git invocation in
+    this module."""
+    args = ["rev-parse", "--verify", "--quiet", ref]
+    logger.debug("running git %s (cwd=%s)", " ".join(args), root)
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True)
+    logger.debug("git %s exited %d", args[0], result.returncode)
     if result.returncode != 0:
         return None
     return result.stdout.decode("utf-8").strip()
