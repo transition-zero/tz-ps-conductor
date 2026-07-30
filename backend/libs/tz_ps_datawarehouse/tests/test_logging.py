@@ -366,6 +366,16 @@ class TestProjectErrorLogging:
             project_warehouse.delete("acme")
         _assert_warning_logged(caplog)
 
+    def test_get_unknown_project_logs_warning(
+        self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        with (
+            caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
+            pytest.raises(UnknownProjectError),
+        ):
+            project_warehouse.get("ghost")
+        _assert_warning_logged(caplog)
+
     def test_delete_with_networks_logs_warning(
         self,
         caplog: pytest.LogCaptureFixture,
