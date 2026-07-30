@@ -112,9 +112,7 @@ def _config_value(root: Path, key: str) -> str | None:
     """A single git config value, or None if unset - a missing key is a
     normal outcome here, not a failure, so this bypasses run_git()'s
     raise-on-nonzero-exit behaviour."""
-    result = subprocess.run(
-        ["git", "config", "--local", "--get", key], cwd=root, capture_output=True
-    )
+    result = subprocess.run(["git", "config", "--get", key], cwd=root, capture_output=True)
     if result.returncode != 0:
         return None
     value = result.stdout.decode("utf-8").strip()

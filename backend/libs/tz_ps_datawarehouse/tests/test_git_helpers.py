@@ -64,16 +64,49 @@ class TestResolveCommitIdentity:
         assert identity.name == "Ada Lovelace"
         assert identity.email == "ada@example.com"
 
-    def test_falls_back_to_bot_identity_when_name_is_unset(self, repo: Path) -> None:
+    def test_falls_back_to_bot_identity_when_name_is_unset(
+        self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Isolate from machine's global config by pointing to an empty one
+        empty_config = tmp_path / "empty-gitconfig"
+        empty_config.write_text("")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
+
         _git.run_git(["config", "user.email", "ada@example.com"], cwd=repo)
         identity = _git.resolve_commit_identity(repo)
         assert identity.name == "TZ PS Composer"
         assert identity.email == "warehouse@transitionzero.org"
 
-    def test_falls_back_to_bot_identity_when_both_are_unset(self, repo: Path) -> None:
+    def test_falls_back_to_bot_identity_when_both_are_unset(
+        self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Isolate from machine's global config by pointing to an empty one
+        empty_config = tmp_path / "empty-gitconfig"
+        empty_config.write_text("")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
+
         identity = _git.resolve_commit_identity(repo)
         assert identity.name == "TZ PS Composer"
         assert identity.email == "warehouse@transitionzero.org"
+
+    def test_uses_global_config_when_no_local_config(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Create a global config file in tmp_path
+        global_config = tmp_path / "global-gitconfig"
+        global_config.write_text("[user]\n    name = Global User\n    email = global@example.com\n")
+
+        # Create a repo in a different temp directory (no local config)
+        repo = tmp_path / "repo"
+        _git.ensure_repo(repo)
+
+        # Point GIT_CONFIG_GLOBAL to our temp config
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
+
+        # Verify that resolve_commit_identity picks up the global values
+        identity = _git.resolve_commit_identity(repo)
+        assert identity.name == "Global User"
+        assert identity.email == "global@example.com"
 
 
 class TestTreeAndCommitPlumbing:
