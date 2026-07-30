@@ -212,7 +212,7 @@ class JsonNetworkWarehouse:
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
 
-    def _list_all(self) -> list[NetworkKey]:  # type: ignore[name-defined]
+    def _list_all(self) -> list[NetworkKey]:  # type: ignore[valid-type]
         if not self._root.is_dir():
             return []
         return [
@@ -221,7 +221,7 @@ class JsonNetworkWarehouse:
             for file in sorted(project_dir.glob("*.json"))
         ]
 
-    def _list_for_project(self, name: str) -> list[NetworkKey]:  # type: ignore[name-defined]
+    def _list_for_project(self, name: str) -> list[NetworkKey]:  # type: ignore[valid-type]
         try:
             project_dir = self._root / project_segment(name)
         except ValueError:

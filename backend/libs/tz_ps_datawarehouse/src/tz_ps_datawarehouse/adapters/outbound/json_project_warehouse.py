@@ -10,12 +10,14 @@ construction-order problem to route around.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionInfo
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
+    log_and_raise,
     project_name,
     project_segment,
 )
@@ -25,6 +27,8 @@ from tz_ps_datawarehouse.errors import (
     ProjectHasNetworksError,
     UnknownProjectError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class JsonProjectWarehouse:
@@ -38,14 +42,16 @@ class JsonProjectWarehouse:
     def create(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
         if path.exists():
-            raise ProjectAlreadyExistsError(project.name)
+            log_and_raise(logger, ProjectAlreadyExistsError(project.name))
         atomic_write(path, project.model_dump_json(indent=2) + "\n")
+        logger.info("created project %r", project.name)
 
     def update(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
         if not path.exists():
-            raise UnknownProjectError(project.name)
+            log_and_raise(logger, UnknownProjectError(project.name))
         atomic_write(path, project.model_dump_json(indent=2) + "\n")
+        logger.info("updated project %r", project.name)
 
     def get(self, name: str) -> ProjectModel:
         path = self._path_for(name)
@@ -55,18 +61,21 @@ class JsonProjectWarehouse:
                 # materialize it lazily rather than raising.
                 model = ProjectModel(name="")
                 atomic_write(path, model.model_dump_json(indent=2) + "\n")
+                logger.info("materialized the reserved unassigned project")
                 return model
-            raise UnknownProjectError(name)
+            log_and_raise(logger, UnknownProjectError(name))
+        logger.debug("read project %r", name)
         return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
 
     def delete(self, name: str) -> None:
         path = self._path_for(name)
         if not path.exists():
-            raise UnknownProjectError(name)
+            log_and_raise(logger, UnknownProjectError(name))
         remaining = self._networks.list(name)
         if remaining:
-            raise ProjectHasNetworksError(name, len(remaining))
+            log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
         path.unlink()
+        logger.info("deleted project %r", name)
 
     def exists(self, name: str) -> bool:
         if name == "":
@@ -77,26 +86,33 @@ class JsonProjectWarehouse:
             path = self._path_for(name)
         except ValueError:
             return False
-        return path.exists()
+        found = path.exists()
+        logger.debug("exists check for project %r: %s", name, found)
+        return found
 
     def add_network(
         self, network: NetworkModel, *, title: str, description: str = ""
     ) -> VersionInfo:
         if not self.exists(network.project_name):
-            raise UnknownProjectError(network.project_name)
+            log_and_raise(logger, UnknownProjectError(network.project_name))
         return self._networks._insert(network, title=title, description=description)
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         name = project_name(project)
         if not self.exists(name):
-            raise UnknownProjectError(name)
-        return self._networks.list(name)
+            log_and_raise(logger, UnknownProjectError(name))
+        keys = self._networks.list(name)
+        logger.debug("listed networks for project %r: %d found", name, len(keys))
+        return keys
 
     def list(self) -> list[ProjectModel]:
         if not self._root.is_dir():
+            logger.debug("listed projects: 0 found (no root dir)")
             return []
         projects = [
             ProjectModel.model_validate_json(file.read_text(encoding="utf-8"))
             for file in self._root.glob("*.json")
         ]
-        return sorted(projects, key=lambda project: project.name)
+        sorted_projects = sorted(projects, key=lambda project: project.name)
+        logger.debug("listed projects: %d found", len(sorted_projects))
+        return sorted_projects
