@@ -5,6 +5,10 @@ data lives under ~/tz_ps_composer; set, its value is either a JSON object
 directly or a path to a JSON file containing one. Only the JSON backend is
 supported today - a future git-backed backend is an additive change to
 _WarehouseConfig.warehouse's Literal, not a breaking one.
+
+The same config also carries an optional ``logging`` key (see
+logging_config.py) so console/file logging for the warehouse is set up
+from one place.
 """
 
 from __future__ import annotations
@@ -16,6 +20,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 from tz_ps_datawarehouse import JsonNetworkWarehouse, JsonProjectWarehouse
+
+from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 
 _ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
 
@@ -29,6 +35,7 @@ class _WarehouseConfig(BaseModel):
 
     warehouse: Literal["JSON"]
     root_path: str
+    logging: LoggingConfig | None = None
 
 
 def _parse_config(raw: str) -> _WarehouseConfig:
@@ -55,11 +62,19 @@ def _parse_config(raw: str) -> _WarehouseConfig:
         raise InvalidWarehouseConfigError(f"invalid {_ENV_VAR}: {exc}") from exc
 
 
-def _resolve_root() -> Path:
+def _resolve_config() -> _WarehouseConfig | None:
+    """The parsed config, or None if TZ_PS_COMPOSER_CONFIG is unset."""
     raw = os.environ.get(_ENV_VAR)
     if raw is None:
+        return None
+    return _parse_config(raw)
+
+
+def _resolve_root() -> Path:
+    config = _resolve_config()
+    configure_logging(config.logging if config is not None else None)
+    if config is None:
         return Path.home() / "tz_ps_composer"
-    config = _parse_config(raw)
     return Path(config.root_path).expanduser()
 
 

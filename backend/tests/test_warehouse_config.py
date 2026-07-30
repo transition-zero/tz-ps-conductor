@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import logging.handlers
 from pathlib import Path
 
 import pytest
@@ -121,3 +123,114 @@ class TestComposerWarehouse:
             _ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(second_root)})
         )
         assert warehouse.projects.list() == []
+
+
+class TestLoggingConfig:
+    def test_defaults_to_warning_console_only(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(_ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}))
+        _resolve_root()
+        handler = logging.getLogger("tz_ps_datawarehouse").handlers[0]
+        assert handler.level == logging.WARNING
+
+    def test_console_level_is_overridable(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            _ENV_VAR,
+            json.dumps(
+                {
+                    "warehouse": "JSON",
+                    "root_path": str(tmp_path),
+                    "logging": {"console_level": "INFO"},
+                }
+            ),
+        )
+        _resolve_root()
+        handler = logging.getLogger("tz_ps_datawarehouse").handlers[0]
+        assert handler.level == logging.INFO
+
+    def test_file_logging_defaults_to_info(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        log_path = tmp_path / "logs" / "warehouse.log"
+        monkeypatch.setenv(
+            _ENV_VAR,
+            json.dumps(
+                {
+                    "warehouse": "JSON",
+                    "root_path": str(tmp_path),
+                    "logging": {"file": {"path": str(log_path)}},
+                }
+            ),
+        )
+        _resolve_root()
+        file_handlers = [
+            h
+            for h in logging.getLogger("tz_ps_datawarehouse").handlers
+            if isinstance(h, logging.handlers.TimedRotatingFileHandler)
+        ]
+        assert len(file_handlers) == 1
+        assert file_handlers[0].level == logging.INFO
+        assert log_path.parent.is_dir()
+
+    def test_rejects_an_invalid_level(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            _ENV_VAR,
+            json.dumps(
+                {
+                    "warehouse": "JSON",
+                    "root_path": str(tmp_path),
+                    "logging": {"console_level": "LOUD"},
+                }
+            ),
+        )
+        with pytest.raises(InvalidWarehouseConfigError):
+            _resolve_root()
+
+    def test_rejects_an_unknown_extra_key_under_logging(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            _ENV_VAR,
+            json.dumps(
+                {"warehouse": "JSON", "root_path": str(tmp_path), "logging": {"extra": "nope"}}
+            ),
+        )
+        with pytest.raises(InvalidWarehouseConfigError):
+            _resolve_root()
+
+    def test_reconfigures_when_the_config_changes(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(_ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}))
+        _resolve_root()
+        first_handler = logging.getLogger("tz_ps_datawarehouse").handlers[0]
+
+        monkeypatch.setenv(
+            _ENV_VAR,
+            json.dumps(
+                {
+                    "warehouse": "JSON",
+                    "root_path": str(tmp_path),
+                    "logging": {"console_level": "DEBUG"},
+                }
+            ),
+        )
+        _resolve_root()
+        handlers = logging.getLogger("tz_ps_datawarehouse").handlers
+        assert len(handlers) == 1
+        assert handlers[0] is not first_handler
+        assert handlers[0].level == logging.DEBUG
+
+    def test_repeated_access_with_unchanged_config_does_not_duplicate_handlers(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(_ENV_VAR, json.dumps({"warehouse": "JSON", "root_path": str(tmp_path)}))
+        _ = warehouse.networks
+        _ = warehouse.projects
+        _ = warehouse.networks
+        assert len(logging.getLogger("tz_ps_datawarehouse").handlers) == 1
