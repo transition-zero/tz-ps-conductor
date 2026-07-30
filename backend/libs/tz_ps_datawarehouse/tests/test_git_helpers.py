@@ -148,6 +148,19 @@ class TestTreeAndCommitPlumbing:
         assert meta.created_at == stamp
 
 
+class TestParseMessage:
+    """_build_message() always emits at least a title line and a blank
+    separator before the Version-Number trailer, so read_commit_metadata()
+    never sees a message with no body lines in practice via the normal
+    commit_tree() path. _parse_message() guards against one anyway (a
+    message that is nothing but the trailer) - test that defensively,
+    directly against the private parser, rather than only through
+    commit_tree()'s narrower range of inputs."""
+
+    def test_returns_empty_title_and_description_for_a_trailer_only_message(self) -> None:
+        assert _git._parse_message("Version-Number: 5\n") == ("", "", 5)
+
+
 class TestRefs:
     def test_update_resolve_and_delete_ref(self, repo: Path) -> None:
         identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
@@ -172,6 +185,20 @@ class TestRefs:
 
         refs = _git.list_refs(repo, _git.network_versions_prefix("acme", "baseline"))
         assert refs == [(ref, commit_sha)]
+
+    def test_list_refs_skips_blank_lines_in_git_output(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # for-each-ref's real output never contains a blank line, but
+        # list_refs() guards against one defensively - exercise that guard
+        # directly rather than relying on git to produce one.
+        monkeypatch.setattr(
+            _git,
+            "run_git",
+            lambda *args, **kwargs: b"refs/tz-ps-warehouse/x abc\n\nrefs/tz-ps-warehouse/y def\n",
+        )
+        refs = _git.list_refs(repo, "refs/tz-ps-warehouse/")
+        assert refs == [("refs/tz-ps-warehouse/x", "abc"), ("refs/tz-ps-warehouse/y", "def")]
 
 
 class TestRefPathBuilders:

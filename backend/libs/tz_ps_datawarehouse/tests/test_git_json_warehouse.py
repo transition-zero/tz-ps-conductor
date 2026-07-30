@@ -225,6 +225,10 @@ class TestDeleteVersion:
         with pytest.raises(UnknownVersionError):
             warehouse.delete_version(_network().network_key, VersionId("nope"))
 
+    def test_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        with pytest.raises(UnknownNetworkError):
+            warehouse.delete_version(_network().network_key, VersionId("nope"))
+
 
 class TestDelete:
     def test_delete_removes_the_network_and_its_mirror_file(
@@ -247,6 +251,9 @@ class TestExists:
         warehouse._insert(_network(), title="v1")
         assert warehouse.exists(key)
 
+    def test_false_for_a_path_traversal_key(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        assert not warehouse.exists(NetworkKey(project="..", name="baseline"))
+
 
 class TestListing:
     def test_list_all_across_projects(self, warehouse: GitJSONNetworkWarehouse) -> None:
@@ -264,6 +271,11 @@ class TestListing:
         warehouse._insert(_network(project="other", name="c"), title="v1")
         assert warehouse.list("acme") == [NetworkKey(project="acme", name="a")]
 
+    def test_list_filtered_by_invalid_project_returns_empty(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        assert warehouse.list("../../etc") == []
+
 
 def _project(name: str = "acme", description: str = "") -> ProjectModel:
     return ProjectModel(name=name, description=description)
@@ -274,6 +286,25 @@ def project_warehouse(
     tmp_path: Path, warehouse: GitJSONNetworkWarehouse
 ) -> GitJSONProjectWarehouse:
     return GitJSONProjectWarehouse(tmp_path, warehouse)
+
+
+class TestProjectConstruction:
+    def test_migrates_existing_projects_when_constructed_first(self, tmp_path: Path) -> None:
+        # Unlike the `project_warehouse` fixture (which shares tmp_path with
+        # an already-constructed `warehouse`), this constructs
+        # GitJSONProjectWarehouse as the *first* thing to touch tmp_path -
+        # exercising its own newly_initialized/migrate_if_needed branch,
+        # not just GitJSONNetworkWarehouse's.
+        project_path = tmp_path / "projects" / "acme.json"
+        project_path.parent.mkdir(parents=True)
+        project_path.write_text(
+            json.dumps({"name": "acme", "description": "Acme's networks"}), encoding="utf-8"
+        )
+
+        networks = GitJSONNetworkWarehouse(tmp_path / "elsewhere")
+        project_warehouse = GitJSONProjectWarehouse(tmp_path, networks)
+
+        assert project_warehouse.get("acme").description == "Acme's networks"
 
 
 class TestProjectCreate:
@@ -360,6 +391,11 @@ class TestProjectExists:
         project_warehouse.create(_project())
         assert project_warehouse.exists("acme")
 
+    def test_false_for_a_path_traversal_name(
+        self, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        assert not project_warehouse.exists("../../etc/passwd")
+
 
 class TestProjectAddNetwork:
     def test_add_network_creates_the_first_version(
@@ -397,3 +433,20 @@ class TestProjectListing:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="alpha"))
         assert [p.name for p in project_warehouse.list()] == ["alpha", "zeta"]
+
+    def test_list_skips_non_current_refs_under_the_projects_prefix(
+        self, tmp_path: Path, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        # Projects have no version-history ref namespace today (unlike
+        # networks' versions/<id> refs), but list() defensively skips any
+        # non-"/current" ref under refs/tz-ps-warehouse/projects/ rather
+        # than assuming every matching ref is a project's current pointer.
+        project_warehouse.create(_project(name="acme"))
+        identity = _git.resolve_commit_identity(tmp_path)
+        blob_sha = _git.hash_object(tmp_path, b"{}")
+        tree_sha = _git.write_single_entry_tree(tmp_path, "stray.json", blob_sha)
+        commit_sha = _git.commit_tree(tmp_path, tree_sha, None, "stray", "", 1, identity)
+        stray_ref = f"{_git.project_ref_glob_prefix()}stray/not-current"
+        _git.update_ref(tmp_path, stray_ref, commit_sha)
+
+        assert [p.name for p in project_warehouse.list()] == ["acme"]
