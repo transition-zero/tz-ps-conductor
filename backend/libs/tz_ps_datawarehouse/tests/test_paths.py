@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from pathlib import Path
 
@@ -101,3 +102,15 @@ class TestAtomicWrite:
         writer_a.join(timeout=2)
         assert not writer_a.is_alive()
         assert path_a.read_text() == "A"
+
+
+class TestAtomicWriteLogging:
+    def test_logs_debug_records_for_lock_and_write(
+        self, caplog: pytest.LogCaptureFixture, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "target.json"
+        with caplog.at_level(logging.DEBUG, logger="tz_ps_datawarehouse.adapters.outbound._paths"):
+            atomic_write(path, "hello")
+        messages = [record.message for record in caplog.records]
+        assert any("acquired write lock" in m for m in messages)
+        assert any("wrote" in m and str(path) in m for m in messages)
