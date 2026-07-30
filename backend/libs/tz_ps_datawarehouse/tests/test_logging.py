@@ -315,8 +315,12 @@ class TestProjectActivityLogging:
     def test_list_networks_logs_debug(
         self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
     ) -> None:
+        # list_networks() delegates to JsonNetworkWarehouse.list(), which does the
+        # DEBUG logging (see TestNetworkActivityLogging.test_list_logs_debug) - no
+        # separate log call in JsonProjectWarehouse itself, so this asserts on the
+        # delegated network logger rather than _PROJECT_LOGGER.
         project_warehouse.create(_project())
-        with caplog.at_level(logging.DEBUG, logger=_PROJECT_LOGGER):
+        with caplog.at_level(logging.DEBUG, logger=_NETWORK_LOGGER):
             project_warehouse.list_networks("acme")
         assert any(
             record.levelno == logging.DEBUG and "listed networks" in record.message

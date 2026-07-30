@@ -101,9 +101,7 @@ class JsonProjectWarehouse:
         name = project_name(project)
         if not self.exists(name):
             log_and_raise(logger, UnknownProjectError(name))
-        keys = self._networks.list(name)
-        logger.debug("listed networks for project %r: %d found", name, len(keys))
-        return keys
+        return self._networks.list(name)
 
     def list(self) -> list[ProjectModel]:
         if not self._root.is_dir():
