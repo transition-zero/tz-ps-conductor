@@ -410,3 +410,9 @@ class TestProjectErrorLogging:
         ):
             project_warehouse.list_networks("ghost")
         _assert_warning_logged(caplog)
+
+
+class TestPackageLogger:
+    def test_has_a_null_handler_by_default(self) -> None:
+        handlers = logging.getLogger("tz_ps_datawarehouse").handlers
+        assert any(isinstance(handler, logging.NullHandler) for handler in handlers)
