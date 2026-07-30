@@ -86,7 +86,9 @@ def configure_logging(config: LoggingConfig | None) -> None:
     if effective.file is not None:
         file_path = Path(effective.file.path).expanduser()
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        file_handler = logging.handlers.TimedRotatingFileHandler(file_path, when="midnight", encoding="utf-8")
+        file_handler = logging.handlers.TimedRotatingFileHandler(
+            file_path, when="midnight", encoding="utf-8"
+        )
         file_handler.setLevel(effective.file.level)
         file_handler.setFormatter(formatter)
         logger.addHandler(file_handler)
