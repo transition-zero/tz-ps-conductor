@@ -11,7 +11,12 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
+from tz_ps_composer.logging_config import (
+    FileLoggingConfig,
+    LoggingConfig,
+    configure_logging,
+    reset_for_tests,
+)
 
 _LOGGER_NAME = "tz_ps_datawarehouse"
 
@@ -84,3 +89,47 @@ class TestConfigureLogging:
     def test_disables_propagation(self) -> None:
         configure_logging(None)
         assert logging.getLogger(_LOGGER_NAME).propagate is False
+
+    def test_closes_file_handler_when_reconfiguring_away_from_file_logging(
+        self, tmp_path: Path
+    ) -> None:
+        log_path = tmp_path / "warehouse.log"
+        configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
+        file_handlers = [
+            h
+            for h in logging.getLogger(_LOGGER_NAME).handlers
+            if isinstance(h, logging.handlers.TimedRotatingFileHandler)
+        ]
+        old_file_handler = file_handlers[0]
+        assert old_file_handler.stream is not None
+        assert not old_file_handler.stream.closed
+
+        # Reconfigure away from file logging
+        configure_logging(LoggingConfig(console_level="INFO"))
+
+        # Old file handler's stream should be closed or None
+        if old_file_handler.stream is not None:
+            assert old_file_handler.stream.closed
+        # else: stream was set to None by handler.close()
+
+    def test_closes_handlers_during_reset_for_tests(self, tmp_path: Path) -> None:
+        log_path = tmp_path / "warehouse.log"
+        configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
+        file_handlers = [
+            h
+            for h in logging.getLogger(_LOGGER_NAME).handlers
+            if isinstance(h, logging.handlers.TimedRotatingFileHandler)
+        ]
+        old_file_handler = file_handlers[0]
+        stream_before = old_file_handler.stream
+        assert stream_before is not None
+        assert not stream_before.closed
+
+        # Reset for tests
+        reset_for_tests()
+
+        # Old file handler's stream should be closed or None
+        stream_after = old_file_handler.stream
+        if stream_after is not None:
+            assert stream_after.closed
+        # else: stream was set to None by handler.close()

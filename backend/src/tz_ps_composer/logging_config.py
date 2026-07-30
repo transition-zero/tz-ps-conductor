@@ -72,6 +72,7 @@ def configure_logging(config: LoggingConfig | None) -> None:
     logger = logging.getLogger(_LOGGER_NAME)
     for handler in list(logger.handlers):
         logger.removeHandler(handler)
+        handler.close()
     logger.propagate = False
     logger.setLevel(logging.DEBUG)
 
@@ -105,5 +106,6 @@ def reset_for_tests() -> None:
     logger = logging.getLogger(_LOGGER_NAME)
     for handler in list(logger.handlers):
         logger.removeHandler(handler)
+        handler.close()
     logger.propagate = True
     logger.setLevel(logging.NOTSET)
