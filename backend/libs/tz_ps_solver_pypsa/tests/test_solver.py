@@ -55,6 +55,26 @@ def test_export_builds_a_pypsa_network_mirroring_the_model() -> None:
 
 
 @requires_pypsa
+def test_export_rejects_a_network_carrying_a_per_timestep_series() -> None:
+    # The export emits only static metadata and the solution reader handles one
+    # snapshot, so a time-varying network must fail loudly rather than solve incorrectly.
+    model = _single_bus_network(generator_capacity=2000)
+    generator = model.get(ComponentKey(name="gen_1", component_type="Generator"))
+    assert generator is not None
+    generator.p_max_pu = (0.5, 0.6)  # attach a per-timestep series
+    with pytest.raises(ValueError, match="per-timestep series"):
+        export_pypsa_network(model)
+
+
+@requires_pypsa
+def test_export_rejects_a_network_with_multiple_timesteps() -> None:
+    model = _single_bus_network(generator_capacity=2000)
+    model.timesteps = ("2024-01-01", "2024-01-02")
+    with pytest.raises(ValueError, match="multiple timesteps"):
+        export_pypsa_network(model)
+
+
+@requires_pypsa
 def test_extract_solution_folds_outputs_onto_inputs() -> None:
     model = _single_bus_network(generator_capacity=2000)
     solved = export_pypsa_network(model)

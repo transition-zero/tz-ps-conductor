@@ -16,12 +16,29 @@ from tz_ps_models.component import MetadataValue
 
 def export_pypsa_network(model: NetworkModel) -> pypsa.Network:
     """Build a pypsa.Network from the canonical NetworkModel (the inverse of import)."""
+    _reject_time_varying(model)
     network = pypsa.Network()
     network.name = model.name
     for component in model.components:
         # metadata is a dynamic attribute bag; pypsa.add types each field individually.
         network.add(component.component_type, component.name, **component.metadata)  # type: ignore[arg-type]
     return network
+
+
+def _reject_time_varying(model: NetworkModel) -> None:
+    """Refuse a network this solver cannot yet represent, rather than solving it wrong.
+
+    The export builds a single-snapshot static problem: it emits only each
+    component's static metadata (per-timestep series are deliberately not part of
+    that), and the solution reader handles exactly one snapshot. So a network that
+    carries per-timestep series or more than one timestep would silently collapse
+    to a static single-period solve and return a wrong result. Fail loudly until
+    a time-resolved solve is implemented.
+    """
+    if model.parameters:
+        raise ValueError("solving a network with per-timestep series is not yet supported")
+    if len(model.timesteps) > 1:
+        raise ValueError("solving a network with multiple timesteps is not yet supported")
 
 
 def extract_solution(model: NetworkModel, solved: pypsa.Network) -> NetworkModel:
