@@ -1,0 +1,146 @@
+"""Git-backed ProjectWarehouse adapter: one git repository per warehouse
+root (shared with a GitJSONNetworkWarehouse passed in at construction),
+one ref per project (refs/tz-ps-warehouse/projects/<name>/current).
+
+Projects have no version-history Protocol surface (matching the JSON
+adapter), but every write is still committed for an audit trail. Git is
+the sole source of truth for content; the on-disk mirror
+(projects/<name>.json, written via atomic_write after each successful
+commit) is a write-only convenience, never read back.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionInfo
+
+from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound._migration import migrate_if_needed
+from tz_ps_datawarehouse.adapters.outbound._paths import (
+    atomic_write,
+    log_and_raise,
+    project_name,
+    project_segment,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+    GitJSONNetworkWarehouse,
+)
+from tz_ps_datawarehouse.errors import (
+    ProjectAlreadyExistsError,
+    ProjectHasNetworksError,
+    UnknownProjectError,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class GitJSONProjectWarehouse:
+    def __init__(self, root: Path, networks: GitJSONNetworkWarehouse) -> None:
+        _git.assert_git_installed()
+        newly_initialized = _git.ensure_repo(root)
+        self._root = root
+        self._mirror_root = root / "projects"
+        self._networks = networks
+        if newly_initialized:
+            migrate_if_needed(root)
+
+    def _mirror_path_for(self, name: str) -> Path:
+        return self._mirror_root / f"{project_segment(name)}.json"
+
+    def _commit_project(self, project: ProjectModel, *, title: str) -> None:
+        segment = project_segment(project.name)
+        content = project.model_dump_json(indent=2) + "\n"
+        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
+        tree_sha = _git.write_single_entry_tree(self._root, f"{segment}.json", blob_sha)
+        ref = _git.project_current_ref(segment)
+        parent_sha = _git.resolve_ref(self._root, ref)
+        version_number = 1
+        if parent_sha is not None:
+            version_number = _git.read_commit_metadata(self._root, parent_sha).version_number + 1
+        identity = _git.resolve_commit_identity(self._root)
+        commit_sha = _git.commit_tree(
+            self._root, tree_sha, parent_sha, title, "", version_number, identity
+        )
+        _git.update_ref(self._root, ref, commit_sha)
+        atomic_write(self._mirror_path_for(project.name), content)
+
+    def create(self, project: ProjectModel) -> None:
+        ref = _git.project_current_ref(project_segment(project.name))
+        if _git.resolve_ref(self._root, ref) is not None:
+            log_and_raise(logger, ProjectAlreadyExistsError(project.name))
+        self._commit_project(project, title="Create project")
+        logger.info("created project %r", project.name)
+
+    def update(self, project: ProjectModel) -> None:
+        ref = _git.project_current_ref(project_segment(project.name))
+        if _git.resolve_ref(self._root, ref) is None:
+            log_and_raise(logger, UnknownProjectError(project.name))
+        self._commit_project(project, title="Update project")
+        logger.info("updated project %r", project.name)
+
+    def get(self, name: str) -> ProjectModel:
+        segment = project_segment(name)
+        current_sha = _git.resolve_ref(self._root, _git.project_current_ref(segment))
+        if current_sha is None:
+            if name == "":
+                model = ProjectModel(name="")
+                self._commit_project(model, title="Materialize unassigned project")
+                logger.info("materialized the reserved unassigned project")
+                return model
+            log_and_raise(logger, UnknownProjectError(name))
+        content = _git.read_blob_at_path(self._root, current_sha, f"{segment}.json")
+        logger.debug("read project %r", name)
+        return ProjectModel.model_validate_json(content)
+
+    def delete(self, name: str) -> None:
+        segment = project_segment(name)
+        ref = _git.project_current_ref(segment)
+        if _git.resolve_ref(self._root, ref) is None:
+            log_and_raise(logger, UnknownProjectError(name))
+        remaining = self._networks.list(name)
+        if remaining:
+            log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
+        _git.delete_ref(self._root, ref)
+        self._mirror_path_for(name).unlink(missing_ok=True)
+        logger.info("deleted project %r", name)
+
+    def exists(self, name: str) -> bool:
+        if name == "":
+            return True
+        try:
+            segment = project_segment(name)
+        except ValueError:
+            return False
+        found = _git.resolve_ref(self._root, _git.project_current_ref(segment)) is not None
+        logger.debug("exists check for project %r: %s", name, found)
+        return found
+
+    def add_network(
+        self, network: NetworkModel, *, title: str, description: str = ""
+    ) -> VersionInfo:
+        if not self.exists(network.project_name):
+            log_and_raise(logger, UnknownProjectError(network.project_name))
+        return self._networks._insert(network, title=title, description=description)
+
+    def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
+        name = project_name(project)
+        if not self.exists(name):
+            log_and_raise(logger, UnknownProjectError(name))
+        keys = self._networks.list(name)
+        logger.debug("listed networks for project %r: %d found", name, len(keys))
+        return keys
+
+    def list(self) -> list[ProjectModel]:
+        refs = _git.list_refs(self._root, _git.project_ref_glob_prefix())
+        projects = []
+        for ref, sha in refs:
+            if not ref.endswith("/current"):
+                continue
+            segment = ref.split("/")[-2]
+            content = _git.read_blob_at_path(self._root, sha, f"{segment}.json")
+            projects.append(ProjectModel.model_validate_json(content))
+        sorted_projects = sorted(projects, key=lambda project: project.name)
+        logger.debug("listed projects: %d found", len(sorted_projects))
+        return sorted_projects

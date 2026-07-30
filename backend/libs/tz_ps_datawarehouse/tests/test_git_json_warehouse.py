@@ -12,15 +12,19 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import (
     GitJSONNetworkWarehouse,
+    GitJSONProjectWarehouse,
     GitNotInstalledError,
     LastVersionError,
     NetworkAlreadyExistsError,
+    ProjectAlreadyExistsError,
+    ProjectHasNetworksError,
     UnknownNetworkError,
+    UnknownProjectError,
     UnknownVersionError,
     VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_models import NetworkKey, NetworkModel, VersionId
+from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionId
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -259,3 +263,137 @@ class TestListing:
         warehouse._insert(_network(project="acme", name="a"), title="v1")
         warehouse._insert(_network(project="other", name="c"), title="v1")
         assert warehouse.list("acme") == [NetworkKey(project="acme", name="a")]
+
+
+def _project(name: str = "acme", description: str = "") -> ProjectModel:
+    return ProjectModel(name=name, description=description)
+
+
+@pytest.fixture()
+def project_warehouse(
+    tmp_path: Path, warehouse: GitJSONNetworkWarehouse
+) -> GitJSONProjectWarehouse:
+    return GitJSONProjectWarehouse(tmp_path, warehouse)
+
+
+class TestProjectCreate:
+    def test_create_stores_the_project(self, project_warehouse: GitJSONProjectWarehouse) -> None:
+        project_warehouse.create(_project(description="Acme's networks"))
+        assert project_warehouse.get("acme").description == "Acme's networks"
+
+    def test_create_writes_a_disk_mirror(
+        self, tmp_path: Path, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        assert (tmp_path / "projects" / "acme.json").is_file()
+
+    def test_create_twice_raises_already_exists(
+        self, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        with pytest.raises(ProjectAlreadyExistsError):
+            project_warehouse.create(_project())
+
+    def test_allows_creating_the_unassigned_project_explicitly(
+        self, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="", description="catch-all"))
+        assert project_warehouse.get("").description == "catch-all"
+
+
+class TestProjectUpdate:
+    def test_update_changes_description(self, project_warehouse: GitJSONProjectWarehouse) -> None:
+        project_warehouse.create(_project(description="Original"))
+        project_warehouse.update(_project(description="Updated"))
+        assert project_warehouse.get("acme").description == "Updated"
+
+    def test_update_unknown_project_raises(
+        self, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        with pytest.raises(UnknownProjectError):
+            project_warehouse.update(_project())
+
+
+class TestProjectGet:
+    def test_get_unknown_project_raises(self, project_warehouse: GitJSONProjectWarehouse) -> None:
+        with pytest.raises(UnknownProjectError):
+            project_warehouse.get("acme")
+
+    def test_get_materializes_the_unassigned_project(
+        self, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        assert project_warehouse.get("").name == ""
+
+
+class TestProjectDelete:
+    def test_delete_removes_the_project_and_its_mirror_file(
+        self, tmp_path: Path, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.delete("acme")
+        assert not project_warehouse.exists("acme")
+        assert not (tmp_path / "projects" / "acme.json").exists()
+
+    def test_delete_unknown_project_raises(
+        self, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        with pytest.raises(UnknownProjectError):
+            project_warehouse.delete("acme")
+
+    def test_delete_with_networks_raises(
+        self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(), title="v1")
+        with pytest.raises(ProjectHasNetworksError):
+            project_warehouse.delete("acme")
+
+
+class TestProjectExists:
+    def test_unassigned_project_always_exists(
+        self, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        assert project_warehouse.exists("")
+
+    def test_exists_reflects_creation(self, project_warehouse: GitJSONProjectWarehouse) -> None:
+        assert not project_warehouse.exists("acme")
+        project_warehouse.create(_project())
+        assert project_warehouse.exists("acme")
+
+
+class TestProjectAddNetwork:
+    def test_add_network_creates_the_first_version(
+        self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        info = project_warehouse.add_network(_network(), title="v1")
+        assert info.version_number == 1
+        assert warehouse.exists(_network().network_key)
+
+    def test_add_network_unknown_project_raises(
+        self, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        with pytest.raises(UnknownProjectError):
+            project_warehouse.add_network(_network(project="ghost"), title="v1")
+
+
+class TestProjectListNetworks:
+    def test_list_networks_for_a_project(self, project_warehouse: GitJSONProjectWarehouse) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(), title="v1")
+        assert project_warehouse.list_networks("acme") == [_network().network_key]
+
+    def test_list_networks_unknown_project_raises(
+        self, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        with pytest.raises(UnknownProjectError):
+            project_warehouse.list_networks("ghost")
+
+
+class TestProjectListing:
+    def test_list_returns_created_projects_sorted_by_name(
+        self, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="zeta"))
+        project_warehouse.create(_project(name="alpha"))
+        assert [p.name for p in project_warehouse.list()] == ["alpha", "zeta"]
