@@ -95,11 +95,16 @@ def configure_logging(config: LoggingConfig | None) -> None:
 
 
 def reset_for_tests() -> None:
-    """Clear cached state and detach handlers.
+    """Clear cached state and restore the logger to its pre-configure_logging
+    default: a single NullHandler, propagation on, level unset.
 
     Test-only: the autouse fixture in tests/conftest.py calls this before
     and after every test so configure_logging's module-level cache and the
-    "tz_ps_datawarehouse" logger's handlers never leak between tests.
+    "tz_ps_datawarehouse" logger's handlers never leak between tests. It must
+    restore the NullHandler (rather than leaving the logger bare) because
+    tz_ps_datawarehouse/__init__.py only attaches one once, at import time -
+    the whole test suite (composer and datawarehouse tests alike) shares that
+    same logger instance for the life of the process.
     """
     global _last_applied
     _last_applied = None
@@ -109,3 +114,4 @@ def reset_for_tests() -> None:
         handler.close()
     logger.propagate = True
     logger.setLevel(logging.NOTSET)
+    logger.addHandler(logging.NullHandler())
