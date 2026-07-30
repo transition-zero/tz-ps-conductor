@@ -99,3 +99,24 @@ class LastVersionError(RuntimeError):
         )
         self.key = key
         self.version_id = version_id
+
+
+class GitNotInstalledError(RuntimeError):
+    """Raised at warehouse construction when the `git` binary isn't found."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "git is not installed or not on PATH; the GIT warehouse backend requires it"
+        )
+
+
+class GitCommandError(RuntimeError):
+    """Raised when a git subprocess invocation exits non-zero unexpectedly -
+    i.e. not one of the specific, anticipated failure modes that map to a
+    domain error (UnknownNetworkError, etc.) instead."""
+
+    def __init__(self, args_: list[str], returncode: int, stderr: str) -> None:
+        super().__init__(f"git command {args_!r} exited {returncode}: {stderr}")
+        self.args_ = args_
+        self.returncode = returncode
+        self.stderr = stderr

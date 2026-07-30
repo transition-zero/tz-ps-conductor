@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from tz_ps_datawarehouse import (
+    GitCommandError,
+    GitNotInstalledError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
@@ -101,3 +103,21 @@ class TestProjectHasNetworksError:
 
     def test_is_a_runtime_error(self) -> None:
         assert isinstance(ProjectHasNetworksError("acme", 3), RuntimeError)
+
+
+class TestGitNotInstalledError:
+    def test_message_mentions_git(self) -> None:
+        error = GitNotInstalledError()
+        assert "git" in str(error).lower()
+
+
+class TestGitCommandError:
+    def test_message_includes_args_and_returncode(self) -> None:
+        error = GitCommandError(
+            ["git", "cat-file", "-p", "abc123"], 128, "fatal: not a valid object"
+        )
+        assert "cat-file" in str(error)
+        assert "128" in str(error)
+        assert error.args_ == ["git", "cat-file", "-p", "abc123"]
+        assert error.returncode == 128
+        assert error.stderr == "fatal: not a valid object"

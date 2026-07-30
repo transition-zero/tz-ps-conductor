@@ -9,6 +9,8 @@ from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNet
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import WarehouseConfig
 from tz_ps_datawarehouse.errors import (
+    GitCommandError,
+    GitNotInstalledError,
     LastVersionError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
@@ -36,4 +38,6 @@ __all__ = [
     "ProjectHasNetworksError",
     "VersionHasDerivedVersionsError",
     "LastVersionError",
+    "GitNotInstalledError",
+    "GitCommandError",
 ]
