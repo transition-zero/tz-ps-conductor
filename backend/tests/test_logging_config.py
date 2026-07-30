@@ -1,0 +1,86 @@
+"""Tests for tz_ps_composer.logging_config: the pydantic config models and
+configure_logging()'s handler setup.
+"""
+
+from __future__ import annotations
+
+import logging
+import logging.handlers
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
+
+_LOGGER_NAME = "tz_ps_datawarehouse"
+
+
+class TestLevelValidation:
+    def test_accepts_a_lowercase_level(self) -> None:
+        assert LoggingConfig(console_level="info").console_level == "INFO"
+
+    def test_rejects_an_unknown_level(self) -> None:
+        with pytest.raises(ValidationError):
+            LoggingConfig(console_level="LOUD")
+
+    def test_file_level_defaults_to_info(self) -> None:
+        assert FileLoggingConfig(path="warehouse.log").level == "INFO"
+
+    def test_rejects_an_unknown_file_level(self) -> None:
+        with pytest.raises(ValidationError):
+            FileLoggingConfig(path="warehouse.log", level="LOUD")
+
+    def test_rejects_an_unknown_extra_key(self) -> None:
+        with pytest.raises(ValidationError):
+            LoggingConfig.model_validate({"console_level": "INFO", "extra": "nope"})
+
+
+class TestConfigureLogging:
+    def test_none_defaults_to_warning_console_only(self) -> None:
+        configure_logging(None)
+        handlers = logging.getLogger(_LOGGER_NAME).handlers
+        assert len(handlers) == 1
+        assert isinstance(handlers[0], logging.StreamHandler)
+        assert handlers[0].level == logging.WARNING
+
+    def test_sets_the_console_handler_level(self) -> None:
+        configure_logging(LoggingConfig(console_level="DEBUG"))
+        handler = logging.getLogger(_LOGGER_NAME).handlers[0]
+        assert handler.level == logging.DEBUG
+
+    def test_attaches_a_timed_rotating_file_handler_when_configured(self, tmp_path: Path) -> None:
+        log_path = tmp_path / "logs" / "warehouse.log"
+        configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
+        handlers = logging.getLogger(_LOGGER_NAME).handlers
+        file_handlers = [
+            h for h in handlers if isinstance(h, logging.handlers.TimedRotatingFileHandler)
+        ]
+        assert len(file_handlers) == 1
+        assert file_handlers[0].level == logging.INFO
+        assert log_path.parent.is_dir()
+
+    def test_creates_missing_parent_directories(self, tmp_path: Path) -> None:
+        log_path = tmp_path / "a" / "b" / "c" / "warehouse.log"
+        configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
+        assert log_path.parent.is_dir()
+
+    def test_is_a_no_op_when_the_config_is_unchanged(self) -> None:
+        configure_logging(LoggingConfig(console_level="INFO"))
+        handler_before = logging.getLogger(_LOGGER_NAME).handlers[0]
+        configure_logging(LoggingConfig(console_level="INFO"))
+        handler_after = logging.getLogger(_LOGGER_NAME).handlers[0]
+        assert handler_before is handler_after
+
+    def test_replaces_handlers_when_the_config_changes(self) -> None:
+        configure_logging(LoggingConfig(console_level="INFO"))
+        handler_before = logging.getLogger(_LOGGER_NAME).handlers[0]
+        configure_logging(LoggingConfig(console_level="DEBUG"))
+        handlers_after = logging.getLogger(_LOGGER_NAME).handlers
+        assert len(handlers_after) == 1
+        assert handlers_after[0] is not handler_before
+        assert handlers_after[0].level == logging.DEBUG
+
+    def test_disables_propagation(self) -> None:
+        configure_logging(None)
+        assert logging.getLogger(_LOGGER_NAME).propagate is False
