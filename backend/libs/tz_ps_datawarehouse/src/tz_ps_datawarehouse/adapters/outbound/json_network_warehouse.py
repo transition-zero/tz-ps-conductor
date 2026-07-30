@@ -16,6 +16,7 @@ either the version given doesn't exist, or it does and it's the only one
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,6 +25,7 @@ from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, Ve
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
+    log_and_raise,
     project_name,
     project_name_from_segment,
     project_segment,
@@ -35,6 +37,8 @@ from tz_ps_datawarehouse.errors import (
     UnknownNetworkError,
     UnknownVersionError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class JsonNetworkWarehouse:
@@ -86,9 +90,15 @@ class JsonNetworkWarehouse:
         """
         path = self._path_for(network.network_key)
         if path.exists():
-            raise NetworkAlreadyExistsError(network.network_key)
+            log_and_raise(logger, NetworkAlreadyExistsError(network.network_key))
         info = self._new_version(1, title, description, parent_version_id=None)
         self._write(path, info, network)
+        logger.info(
+            "created network %r (project %r) version %d",
+            network.network_key.name,
+            network.network_key.project,
+            info.version_number,
+        )
         return info
 
     def update(
@@ -102,25 +112,34 @@ class JsonNetworkWarehouse:
         key = network.network_key
         path = self._path_for(key)
         if not path.exists():
-            raise UnknownNetworkError(key)
+            log_and_raise(logger, UnknownNetworkError(key))
         current, _ = self._read(path)
         if parent_version_id is None:
             parent_version_id = current.version_id
         elif parent_version_id != current.version_id:
-            raise UnknownVersionError(key, parent_version_id)
+            log_and_raise(logger, UnknownVersionError(key, parent_version_id))
         info = self._new_version(
             current.version_number + 1, title, description, parent_version_id=parent_version_id
         )
         self._write(path, info, network)
+        logger.info(
+            "updated network %r (project %r) to version %d",
+            key.name,
+            key.project,
+            info.version_number,
+        )
         return info
 
     def get(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkModel:
         path = self._path_for(key)
         if not path.exists():
-            raise UnknownNetworkError(key)
+            log_and_raise(logger, UnknownNetworkError(key))
         info, network = self._read(path)
         if version_id is not None and version_id != info.version_id:
-            raise UnknownVersionError(key, version_id)
+            log_and_raise(logger, UnknownVersionError(key, version_id))
+        logger.debug(
+            "read network %r (project %r) version %d", key.name, key.project, info.version_number
+        )
         return network
 
     def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
@@ -134,6 +153,14 @@ class JsonNetworkWarehouse:
             for key in old_components
             if key in new_components and old_components[key] != new_components[key]
         )
+        logger.debug(
+            "diffed network %r (project %r): %d added, %d removed, %d changed",
+            network.network_key.name,
+            network.network_key.project,
+            len(added),
+            len(removed),
+            len(changed),
+        )
         return NetworkDiff(
             framework_name_changed=stored.framework_name != network.framework_name,
             timesteps_changed=stored.timesteps != network.timesteps,
@@ -145,42 +172,56 @@ class JsonNetworkWarehouse:
     def delete(self, key: NetworkKey) -> None:
         path = self._path_for(key)
         if not path.exists():
-            raise UnknownNetworkError(key)
+            log_and_raise(logger, UnknownNetworkError(key))
         path.unlink()
+        logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         path = self._path_for(key)
         if not path.exists():
-            raise UnknownNetworkError(key)
+            log_and_raise(logger, UnknownNetworkError(key))
         info, _ = self._read(path)
         if version_id != info.version_id:
-            raise UnknownVersionError(key, version_id)
-        raise LastVersionError(key, version_id)
+            log_and_raise(logger, UnknownVersionError(key, version_id))
+        log_and_raise(logger, LastVersionError(key, version_id))
 
     def exists(self, key: NetworkKey) -> bool:
         try:
             path = self._path_for(key)
         except ValueError:
             return False
-        return path.exists()
+        found = path.exists()
+        logger.debug("exists check for network %r (project %r): %s", key.name, key.project, found)
+        return found
 
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         path = self._path_for(key)
         if not path.exists():
-            raise UnknownNetworkError(key)
+            log_and_raise(logger, UnknownNetworkError(key))
         info, _ = self._read(path)
+        logger.debug("read history for network %r (project %r): 1 version", key.name, key.project)
         return [info]
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         if project is None:
-            if not self._root.is_dir():
-                return []
-            return [
-                NetworkKey(project=project_name_from_segment(project_dir.name), name=file.stem)
-                for project_dir in sorted(p for p in self._root.iterdir() if p.is_dir())
-                for file in sorted(project_dir.glob("*.json"))
-            ]
+            keys = self._list_all()
+            logger.debug("listed networks across all projects: %d found", len(keys))
+            return keys
         name = project_name(project)
+        keys = self._list_for_project(name)
+        logger.debug("listed networks for project %r: %d found", name, len(keys))
+        return keys
+
+    def _list_all(self) -> list[NetworkKey]:  # type: ignore[name-defined]
+        if not self._root.is_dir():
+            return []
+        return [
+            NetworkKey(project=project_name_from_segment(project_dir.name), name=file.stem)
+            for project_dir in sorted(p for p in self._root.iterdir() if p.is_dir())
+            for file in sorted(project_dir.glob("*.json"))
+        ]
+
+    def _list_for_project(self, name: str) -> list[NetworkKey]:  # type: ignore[name-defined]
         try:
             project_dir = self._root / project_segment(name)
         except ValueError:
