@@ -5,6 +5,9 @@ live in tz_ps_models."""
 
 import logging
 
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+    GitJSONNetworkWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import WarehouseConfig
@@ -29,6 +32,7 @@ __all__ = [
     "NetworkWarehouse",
     "ProjectWarehouse",
     "JsonNetworkWarehouse",
+    "GitJSONNetworkWarehouse",
     "JsonProjectWarehouse",
     "NetworkAlreadyExistsError",
     "UnknownNetworkError",

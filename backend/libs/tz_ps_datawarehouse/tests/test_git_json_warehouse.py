@@ -1,0 +1,261 @@
+"""Contract tests for GitJSONNetworkWarehouse: create/update/get/diff/
+delete/delete_version/exists/get_history/list, plus the git-specific
+branching behaviour the JSON adapter can't have (deriving a new version
+from a non-tip ancestor, and history surviving that).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from tz_ps_datawarehouse import (
+    GitJSONNetworkWarehouse,
+    GitNotInstalledError,
+    LastVersionError,
+    NetworkAlreadyExistsError,
+    UnknownNetworkError,
+    UnknownVersionError,
+    VersionHasDerivedVersionsError,
+)
+from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_models import NetworkKey, NetworkModel, VersionId
+
+
+def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
+    return NetworkModel(project_name=project, name=name, framework_name="pypsa")
+
+
+@pytest.fixture(autouse=True)
+def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
+
+
+@pytest.fixture()
+def warehouse(tmp_path: Path) -> GitJSONNetworkWarehouse:
+    return GitJSONNetworkWarehouse(tmp_path)
+
+
+class TestConstruction:
+    def test_raises_when_git_is_not_installed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_git.shutil, "which", lambda _name: None)  # type: ignore[attr-defined]
+        with pytest.raises(GitNotInstalledError):
+            GitJSONNetworkWarehouse(tmp_path)
+
+    def test_migrates_an_existing_json_warehouse_directory_on_construction(
+        self, tmp_path: Path
+    ) -> None:
+        network_path = tmp_path / "networks" / "acme" / "baseline.json"
+        network_path.parent.mkdir(parents=True)
+        network_path.write_text(
+            json.dumps(
+                {
+                    "version": {
+                        "version_id": "old-id",
+                        "version_number": 1,
+                        "title": "v1",
+                        "description": "",
+                        "created_at": "2024-05-01T12:00:00+00:00",
+                        "parent_version_id": None,
+                    },
+                    "network": {
+                        "name": "baseline",
+                        "project_name": "acme",
+                        "framework_name": "pypsa",
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        warehouse = GitJSONNetworkWarehouse(tmp_path)
+
+        assert warehouse.exists(NetworkKey(project="acme", name="baseline"))
+        history = warehouse.get_history(NetworkKey(project="acme", name="baseline"))
+        assert len(history) == 1
+        assert history[0].title == "v1"
+
+
+class TestInsert:
+    def test_insert_stores_the_first_version(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        info = warehouse._insert(_network(), title="v1")
+        assert info.version_number == 1
+        assert info.parent_version_id is None
+        assert warehouse.get(_network().network_key) == _network()
+
+    def test_insert_writes_a_disk_mirror(
+        self, tmp_path: Path, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        warehouse._insert(_network(), title="v1")
+        assert (tmp_path / "networks" / "acme" / "baseline.json").is_file()
+
+    def test_insert_twice_raises_already_exists(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        warehouse._insert(_network(), title="v1")
+        with pytest.raises(NetworkAlreadyExistsError):
+            warehouse._insert(_network(), title="v1")
+
+
+class TestUpdate:
+    def test_update_creates_a_new_version_from_the_tip(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        first = warehouse._insert(_network(), title="v1")
+        second = warehouse.update(_network(), title="v2")
+        assert second.version_number == 2
+        assert second.parent_version_id == first.version_id
+
+    def test_update_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        with pytest.raises(UnknownNetworkError):
+            warehouse.update(_network(), title="v1")
+
+    def test_update_with_unknown_parent_version_raises(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        warehouse._insert(_network(), title="v1")
+        with pytest.raises(UnknownVersionError):
+            warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
+
+    def test_update_can_branch_from_a_non_tip_version(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        v1 = warehouse._insert(_network(), title="v1")
+        warehouse.update(_network(), title="v2")  # becomes the tip
+        v3 = warehouse.update(_network(), title="v3 (from v1)", parent_version_id=v1.version_id)
+        assert v3.parent_version_id == v1.version_id
+        assert v3.version_number == 2  # 1 + v1's version_number, not 1 + tip's
+
+
+class TestGet:
+    def test_get_returns_the_current_version_by_default(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        warehouse._insert(_network(), title="v1")
+        assert warehouse.get(_network().network_key) == _network()
+
+    def test_get_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        with pytest.raises(UnknownNetworkError):
+            warehouse.get(_network().network_key)
+
+    def test_get_a_specific_version_id(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        v1 = warehouse._insert(_network(), title="v1")
+        warehouse.update(_network(), title="v2")
+        assert warehouse.get(_network().network_key, version_id=v1.version_id) == _network()
+
+    def test_get_unknown_version_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        warehouse._insert(_network(), title="v1")
+        with pytest.raises(UnknownVersionError):
+            warehouse.get(_network().network_key, version_id=VersionId("nope"))
+
+
+class TestDiff:
+    def test_diff_reports_no_changes_for_identical_content(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        warehouse._insert(_network(), title="v1")
+        diff = warehouse.diff(_network())
+        assert diff.added_components == ()
+        assert diff.removed_components == ()
+        assert diff.changed_components == ()
+
+
+class TestGetHistory:
+    def test_get_history_lists_versions_oldest_first(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        v1 = warehouse._insert(_network(), title="v1")
+        v2 = warehouse.update(_network(), title="v2")
+        history = warehouse.get_history(_network().network_key)
+        assert [v.version_id for v in history] == [v1.version_id, v2.version_id]
+
+    def test_get_history_includes_an_abandoned_branch(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        v1 = warehouse._insert(_network(), title="v1")
+        v2 = warehouse.update(_network(), title="v2")  # superseded below
+        v3 = warehouse.update(_network(), title="v3 (from v1)", parent_version_id=v1.version_id)
+        history_ids = {v.version_id for v in warehouse.get_history(_network().network_key)}
+        assert history_ids == {v1.version_id, v2.version_id, v3.version_id}
+
+    def test_get_history_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        with pytest.raises(UnknownNetworkError):
+            warehouse.get_history(_network().network_key)
+
+
+class TestDeleteVersion:
+    def test_deletes_an_abandoned_leaf(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        v1 = warehouse._insert(_network(), title="v1")
+        v2 = warehouse.update(_network(), title="v2")
+        warehouse.update(_network(), title="v3 (from v1)", parent_version_id=v1.version_id)
+        warehouse.delete_version(_network().network_key, v2.version_id)
+        remaining = {v.version_id for v in warehouse.get_history(_network().network_key)}
+        assert v2.version_id not in remaining
+
+    def test_raises_last_version_error_for_the_only_version(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        v1 = warehouse._insert(_network(), title="v1")
+        with pytest.raises(LastVersionError):
+            warehouse.delete_version(_network().network_key, v1.version_id)
+
+    def test_raises_when_another_version_derives_from_it(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        v1 = warehouse._insert(_network(), title="v1")
+        warehouse.update(_network(), title="v2")
+        with pytest.raises(VersionHasDerivedVersionsError):
+            warehouse.delete_version(_network().network_key, v1.version_id)
+
+    def test_raises_when_deleting_the_current_version(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        warehouse._insert(_network(), title="v1")
+        v2 = warehouse.update(_network(), title="v2")
+        with pytest.raises(VersionHasDerivedVersionsError):
+            warehouse.delete_version(_network().network_key, v2.version_id)
+
+    def test_unknown_version_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        warehouse._insert(_network(), title="v1")
+        with pytest.raises(UnknownVersionError):
+            warehouse.delete_version(_network().network_key, VersionId("nope"))
+
+
+class TestDelete:
+    def test_delete_removes_the_network_and_its_mirror_file(
+        self, tmp_path: Path, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        warehouse._insert(_network(), title="v1")
+        warehouse.delete(_network().network_key)
+        assert not warehouse.exists(_network().network_key)
+        assert not (tmp_path / "networks" / "acme" / "baseline.json").exists()
+
+    def test_delete_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        with pytest.raises(UnknownNetworkError):
+            warehouse.delete(_network().network_key)
+
+
+class TestExists:
+    def test_exists_reflects_creation(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        key = _network().network_key
+        assert not warehouse.exists(key)
+        warehouse._insert(_network(), title="v1")
+        assert warehouse.exists(key)
+
+
+class TestListing:
+    def test_list_all_across_projects(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        warehouse._insert(_network(project="acme", name="a"), title="v1")
+        warehouse._insert(_network(project="acme", name="b"), title="v1")
+        warehouse._insert(_network(project="other", name="c"), title="v1")
+        assert warehouse.list() == [
+            NetworkKey(project="acme", name="a"),
+            NetworkKey(project="acme", name="b"),
+            NetworkKey(project="other", name="c"),
+        ]
+
+    def test_list_filtered_by_project(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        warehouse._insert(_network(project="acme", name="a"), title="v1")
+        warehouse._insert(_network(project="other", name="c"), title="v1")
+        assert warehouse.list("acme") == [NetworkKey(project="acme", name="a")]
