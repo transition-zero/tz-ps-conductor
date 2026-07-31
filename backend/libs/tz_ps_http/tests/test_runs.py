@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from fastapi.testclient import TestClient
+from httpx import Response
 from tz_ps_models import FailureReason, JobId, NetworkModel, SolveResult
 from tz_ps_ports import SolveFailure
 from tz_ps_runner import InProcessExecutor, Runner, SolverRegistry
@@ -63,6 +64,13 @@ def _store_network(
 def _submit(client: TestClient) -> str:
     run_id: str = client.post(f"/projects/{_PROJECT}/networks/{_NETWORK}/runs").json()["id"]
     return run_id
+
+
+def _submit_with_key(client: TestClient, key: str) -> Response:
+    response: Response = client.post(
+        f"/projects/{_PROJECT}/networks/{_NETWORK}/runs", headers={"Idempotency-Key": key}
+    )
+    return response
 
 
 def test_submit_returns_202_with_a_location_header(
@@ -254,3 +262,71 @@ def test_unknown_run_results_is_404(make_client: MakeClient) -> None:
     client = make_client(_noop_runner())
 
     assert client.get("/runs/does-not-exist/results").status_code == 404
+
+
+def test_a_replayed_idempotency_key_returns_the_original_run(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    # The body is the run's *current* state, not the first response replayed: `status`
+    # moves on as the run progresses. Only its identity is promised to be stable.
+    client = make_client(_noop_runner())
+    _store_network(warehouse)
+
+    first = _submit_with_key(client, "retry-me")
+    second = _submit_with_key(client, "retry-me")
+
+    assert second.status_code == 202
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["network"] == first.json()["network"]
+    assert second.headers["location"] == first.headers["location"]
+
+
+def test_a_replayed_idempotency_key_does_not_queue_a_second_run(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+
+    _submit_with_key(client, "retry-me")
+    _submit_with_key(client, "retry-me")
+
+    assert len(client.get("/runs").json()) == 1
+
+
+def test_submissions_without_an_idempotency_key_are_never_deduplicated(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+
+    _submit(client)
+    _submit(client)
+
+    assert len(client.get("/runs").json()) == 2
+
+
+def test_an_idempotency_key_reused_for_another_network_is_409(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+    owner = Project.using(warehouse).get(_PROJECT)
+    owner.save_network(Network(name="expansion", framework=_FRAMEWORK), title="v1")
+
+    _submit_with_key(client, "retry-me")
+    response = client.post(
+        f"/projects/{_PROJECT}/networks/expansion/runs", headers={"Idempotency-Key": "retry-me"}
+    )
+
+    assert response.status_code == 409
+    assert response.headers["content-type"].startswith("application/problem+json")
+
+
+def test_a_blank_idempotency_key_is_rejected(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+
+    # Silently treating it as absent would leave the client believing a retry is safe.
+    assert _submit_with_key(client, "").status_code == 422

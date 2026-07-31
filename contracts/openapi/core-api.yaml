@@ -74,6 +74,17 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: Name of the network within its project.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: {type: string, minLength: 1}
+      description: |
+        Client-chosen token that makes a retried submission safe. Replaying it
+        returns the original run instead of queueing a second one. A blank value
+        is rejected rather than read as absent, and reusing a key for a different
+        network is a 409. Deduplication is per process, so it does not survive a
+        redeploy and does not span replicas.
     ComponentType:
       name: type
       in: path
@@ -363,6 +374,13 @@ paths:
         Queues an optimisation run for the network and returns
         immediately with a job reference. Poll GET /runs/{id} until the
         status is terminal, then retrieve GET /runs/{id}/results.
+
+        Send an Idempotency-Key to make a retry safe: a replay returns 202 and
+        the original run rather than queueing a second one. The body carries
+        that run's current status, so a replay is not a byte-for-byte repeat of
+        the first response.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: false
         content:
@@ -382,8 +400,15 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The Idempotency-Key was already used for a different network.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: The network is not runnable (e.g. no components).
+          description: |
+            The network is not runnable (e.g. no components), or the
+            Idempotency-Key was blank.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

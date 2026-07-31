@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Header, Response, status
 from tz_ps_models import Job, JobId, JobStatus, Outcome, SolveResult
 from tz_ps_runner import Runner
 
@@ -21,6 +21,12 @@ def warehouse_dependency() -> ComposerWarehouse:
 RunnerDep = Annotated[Runner, Depends(runner_dependency)]
 WarehouseDep = Annotated[ComposerWarehouse, Depends(warehouse_dependency)]
 
+# A header, not the RunCreate body slot: that is the REST convention (Stripe, Square,
+# draft-ietf-httpapi-idempotency-key-header), while a body token is the AWS RPC style.
+# min_length rejects a blank value rather than reading it as absent, which would leave a
+# client believing its retries are deduplicated when they are not.
+IdempotencyKey = Annotated[str | None, Header(min_length=1)]
+
 router = APIRouter()
 
 
@@ -31,10 +37,15 @@ router = APIRouter()
     description="Submit a run for the stored network's latest version.",
 )
 def create_run(
-    project: str, name: str, response: Response, runner: RunnerDep, warehouse: WarehouseDep
+    project: str,
+    name: str,
+    response: Response,
+    runner: RunnerDep,
+    warehouse: WarehouseDep,
+    idempotency_key: IdempotencyKey = None,
 ) -> Run:
     network = Project.using(warehouse).get(project).load_network(name)
-    job = network.solve(runner=runner)
+    job = network.solve(runner=runner, idempotency_key=idempotency_key)
     response.headers["Location"] = f"/runs/{job.job_id}"
     return _to_run(runner.get_job(job.job_id))
 

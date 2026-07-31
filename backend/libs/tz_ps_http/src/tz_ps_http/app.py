@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from tz_ps_ports import UnknownJobError
+from tz_ps_ports import IdempotencyConflictError, UnknownJobError
 from tz_ps_runner import JobNotFinishedError
 
 from tz_ps_composer import (
@@ -25,6 +25,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], tuple[int, str]] = {
     UnknownComponentError: (404, "Component not found"),
     DuplicateComponentError: (409, "Component already exists"),
     ProjectMismatchError: (409, "Network belongs to another project"),
+    IdempotencyConflictError: (409, "Idempotency key already used"),
     InvalidComponentAttributesError: (422, "Invalid component attributes"),
 }
 

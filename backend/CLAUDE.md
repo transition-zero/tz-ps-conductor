@@ -90,6 +90,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   a different network raises `IdempotencyConflictError` rather than silently running
   something other than what was asked for. Deduplication is per process: the key map
   lives in the `JobStore`, so it does not survive a restart and does not span replicas.
+  Over HTTP the key arrives as an `Idempotency-Key` request header (the REST
+  convention, not a body token). A replay returns 202 and the original run at its
+  *current* status, not the first response replayed: freezing the body would need a
+  per-transport store that no redeploy, replica, or transport swap preserves, while the
+  claim itself is domain-level and survives all three. The conflict maps to 409, and a
+  blank header value is rejected by a declared `min_length=1` rather than read as absent.
 
 ## Coding practices
 
