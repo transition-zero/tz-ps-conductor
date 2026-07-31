@@ -1,16 +1,6 @@
-"""The Network container model.
-
-Provides the API for working with a generalised power system network.
-
-A Network has a name and is associated with a framework.
-
-If a framework, has been registered then its make_component will be
-used to build ComponentModel instances. If however the framework is
-unregistered, then ComponentModels will be built without validation.
-
-Solving the network needs a solver registered for its framework, which is
-a separate registry from the one above; solve() reports its absence as a
-failed job rather than raising.
+"""Components are validated by the framework when one is registered; when it is not,
+they are built without validation. Solving needs a solver registered for the framework,
+a separate registry; solve() reports its absence as a failed job rather than raising.
 """
 
 from __future__ import annotations
@@ -27,7 +17,14 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
-from tz_ps_runner import SolveJob, runner
+from tz_ps_runner import Runner, SolveJob
+
+from tz_ps_composer.dependencies import ComposerWarehouse, get_runner, get_warehouse
+from tz_ps_composer.errors import (
+    DuplicateComponentError,
+    InvalidComponentAttributesError,
+    UnknownComponentError,
+)
 
 if TYPE_CHECKING:
     from tz_ps_composer.project import Project
@@ -38,11 +35,15 @@ class Network:
 
     _version: VersionId | None
 
+    # None for a network built in memory, which falls back to the shared warehouse.
+    _warehouse: ComposerWarehouse | None
+
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         framework = framework if isinstance(framework, str) else framework.name
         new_self = super().__new__(cls)
         new_self._model = NetworkModel(name=name, framework_name=framework)
         new_self._version = None
+        new_self._warehouse = None
         return new_self
 
     def __eq__(self, other: object) -> bool:
@@ -89,6 +90,16 @@ class Network:
         return self._version
 
     @property
+    def model(self) -> NetworkModel:
+        return self._model
+
+    def _record_saved_version(self, version_id: VersionId) -> None:
+        self._version = version_id
+
+    def _bind_warehouse(self, warehouse: ComposerWarehouse) -> None:
+        self._warehouse = warehouse
+
+    @property
     def project_name(self) -> str:
         """The project this network belongs to (empty string if not yet assigned)."""
         return self._model.project_name
@@ -104,7 +115,7 @@ class Network:
 
         # imports Network at module level, so importing Project here (rather
         # than at the top of this file) avoids a circular import.
-        return Project.get(self.project_name)
+        return Project.using(self._warehouse or get_warehouse()).get(self.project_name)
 
     @project.setter
     def project(self, project: Project) -> None:
@@ -157,7 +168,7 @@ class Network:
 
             if len(non_none_attributes) != len(meta):
                 list_keys = ", ".join(k for k in non_none_attributes if k not in meta)
-                raise ValueError("Invalid component attributes: " + list_keys)
+                raise InvalidComponentAttributesError("Invalid component attributes: " + list_keys)
 
             component = ComponentModel(component_type=component_type, name=name, **meta)
         return component
@@ -210,7 +221,7 @@ class Network:
             ComponentKey(component_type=component.component_type, name=component.name)
         )
         if existing is not None:
-            raise ValueError(
+            raise DuplicateComponentError(
                 f"duplicate component {component.name!r} of type {component.component_type!r}"
             )
         self._model.add_or_replace(component)
@@ -246,7 +257,7 @@ class Network:
         """
         result = self.remove_if_present(component_type, name)
         if result is None:
-            raise ValueError(f"no component {name!r} of type {component_type!r}")
+            raise UnknownComponentError(f"no component {name!r} of type {component_type!r}")
         return result
 
     def remove_if_present(self, component_type: str, name: str) -> ComponentModel | None:
@@ -267,7 +278,7 @@ class Network:
         """
         result = self.remove_component_if_present(component)
         if result is None:
-            raise ValueError(
+            raise UnknownComponentError(
                 f"no component {component.name!r} of type {component.component_type!r}"
             )
         return result
@@ -306,10 +317,17 @@ class Network:
         """
         self._model.timesteps = timesteps  # type: ignore[assignment]
 
-    def solve(self, *, params: Mapping[str, object] | None = None) -> SolveJob:
+    def solve(
+        self,
+        *,
+        params: Mapping[str, object] | None = None,
+        runner: Runner | None = None,
+    ) -> SolveJob:
         """Trigger a solve and return a SolveJob without waiting; awaiting the job
         suspends until the completion callback records a terminal outcome. Never
         raises: every failure (no solver, unprovisioned runtime, infeasible model)
-        arrives as a failed outcome on the job — awaited or not."""
-        job_id = runner.solve(self._model, params or {})
-        return SolveJob(job_id, runner)
+        arrives as a failed outcome on the job — awaited or not. Omit ``runner`` to use
+        the shared one."""
+        resolved = runner or get_runner()
+        job_id = resolved.solve(self._model, params or {})
+        return SolveJob(job_id, resolved)

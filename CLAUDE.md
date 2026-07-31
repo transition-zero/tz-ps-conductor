@@ -87,6 +87,47 @@ config via `--config`.
   keep stack-specific changes inside `backend/` or `frontend/`.
 - Branch off `main`; open PRs against `main`.
 
+## Comments
+
+**Default to none.** Not "keep them short" — write nothing, then add one back only if it
+passes the test below. A file with no comments is the normal case, not a gap.
+
+The test: **would a reader plausibly break this, or lose time, without the sentence?**
+That admits four kinds and no others.
+
+- A trap: the tempting change that breaks something. `RLock` not `Lock` because this
+  re-enters. `model_copy` not a fresh instance because a rebuild drops fields.
+- A magic value: what `5000.0` is.
+- A constraint the code cannot state. An unclaimed config key is silently ignored. This
+  test redirects `HOME` so the default file cannot exist.
+- A port or Protocol contract: what an implementer must guarantee.
+
+Never write, and delete on sight:
+
+- A docstring that paraphrases the name above it. `SolveResult`, `get_runner`,
+  `DuplicateComponentError`, `test_submit_returns_202` already say it. This is the most
+  common failure; assume any docstring you are about to write is one of these.
+- A module docstring that restates the filename.
+- Justification aimed at a reviewer: "which is why the discriminator earns its place",
+  "without this the transport could only blanket-map ValueError". That is PR
+  description material.
+- History: "the previous `-> object` let each solver invent its own shape".
+
+When something moves or is renamed, grep the comments for its old name. A comment that
+points at a deleted file is worse than no comment.
+
+## Decisions
+
+- When work requires choosing a convention rather than applying an existing one —
+  how config is read, which error types are raised, how a dependency is reached,
+  how an object is constructed — **ask before implementing**. Present the options
+  with their consequences; do not pick one and proceed. This applies even when one
+  option looks obviously better: the point is that the choice is recorded and owned,
+  not that it is optimal.
+- Once a convention is chosen, write it down here (or in the subproject's
+  `CLAUDE.md` if it is stack-specific) so the next change applies it instead of
+  re-deciding.
+
 ## Git workflow
 
 - Once tests/lint pass for a completed piece of work, stage the relevant files,

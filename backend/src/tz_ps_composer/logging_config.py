@@ -1,7 +1,5 @@
-"""Logging setup for the warehouse backends, driven by the ``logging`` key
-of TZ_PS_COMPOSER_CONFIG (see warehouse.py). Owns handler attachment for
-the "tz_ps_datawarehouse" logger: the library itself only ever calls
-logging.getLogger(__name__), never basicConfig()/addHandler().
+"""Owns handler attachment for the "tz_ps_datawarehouse" logger: the library itself only
+ever calls logging.getLogger(__name__), never basicConfig()/addHandler().
 """
 
 from __future__ import annotations
@@ -9,8 +7,10 @@ from __future__ import annotations
 import logging
 import logging.handlers
 from pathlib import Path
+from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, field_validator
+from tz_ps_models import Config
 
 _LOGGER_NAME = "tz_ps_datawarehouse"
 _FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
@@ -38,9 +38,8 @@ class FileLoggingConfig(BaseModel):
         return _normalise_level(value)
 
 
-class LoggingConfig(BaseModel):
-    """The ``logging`` key of the warehouse config: console level plus an
-    optional file handler."""
+class LoggingConfig(Config):
+    key: ClassVar[str] = "logging"
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -56,16 +55,10 @@ class LoggingConfig(BaseModel):
 _last_applied: LoggingConfig | None = None
 
 
-def configure_logging(config: LoggingConfig | None) -> None:
-    """Apply ``config`` (or its defaults, if None) to the warehouse logger.
-
-    Idempotent: a call whose effective config matches the last-applied one
-    is a no-op, so repeatedly resolving TZ_PS_COMPOSER_CONFIG (as
-    ComposerWarehouse does on every property access) doesn't reopen the log
-    file or rebuild handlers unless the config actually changed.
-    """
+def configure_logging(config: LoggingConfig) -> None:
+    """Idempotent: re-applying the same config does not reopen the log file."""
     global _last_applied
-    effective = config if config is not None else LoggingConfig()
+    effective = config
     if effective == _last_applied:
         return
 
