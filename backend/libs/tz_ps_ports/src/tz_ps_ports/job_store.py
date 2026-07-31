@@ -8,15 +8,21 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from tz_ps_models import Job, JobId, JobStatus, Outcome, RecordResult
+from tz_ps_models import Job, JobId, JobStatus, NetworkRef, Outcome, RecordResult
 
 
 class JobStore(Protocol):
-    def create(self) -> JobId:
-        """Create a job in the SUBMITTED state and return its id."""
+    def create(self, network: NetworkRef | None = None) -> JobId:
+        """Create a job in the SUBMITTED state and return its id.
+
+        ``network`` records which stored network and version the run is for; None when
+        the run came from a model that was never saved.
+        """
         ...
 
     def get(self, job_id: JobId) -> Job | None: ...
+
+    def list_jobs(self) -> list[Job]: ...
 
     def mark_running(self, job_id: JobId) -> JobStatus:
         """Advance a job to RUNNING and return its status after the call.

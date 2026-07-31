@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+import pytest
 from tz_ps_models import NetworkModel
 from tz_ps_runner import (
     FailureReason,
@@ -12,6 +13,7 @@ from tz_ps_runner import (
     Outcome,
     ResultRef,
     Runner,
+    UnknownJobError,
 )
 
 
@@ -31,6 +33,26 @@ def test_solve_creates_a_job_and_delegates_to_the_executor() -> None:
 
     assert executor.calls == [job_id]
     assert r.jobs.get(job_id) is not None
+
+
+def test_get_job_returns_the_tracked_job() -> None:
+    r = Runner()
+    job_id = r.jobs.create()
+
+    assert r.get_job(job_id).job_id == job_id
+
+
+def test_get_job_raises_for_an_unknown_job() -> None:
+    with pytest.raises(UnknownJobError):
+        Runner().get_job(JobId("nope"))
+
+
+def test_list_jobs_returns_every_tracked_job() -> None:
+    r = Runner()
+    first = r.jobs.create()
+    second = r.jobs.create()
+
+    assert {job.job_id for job in r.list_jobs()} == {first, second}
 
 
 def test_update_job_status_records_the_outcome() -> None:

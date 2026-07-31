@@ -10,6 +10,7 @@ from tz_ps_runner import (
     InMemoryJobStore,
     JobId,
     JobStatus,
+    NetworkRef,
     Outcome,
     RecordResult,
     ResultRef,
@@ -39,6 +40,31 @@ def test_mark_running_advances_a_live_job() -> None:
 
 def test_get_is_none_for_an_unknown_job() -> None:
     assert InMemoryJobStore().get(JobId("nope")) is None
+
+
+def test_list_jobs_is_empty_for_a_fresh_store() -> None:
+    assert InMemoryJobStore().list_jobs() == []
+
+
+def test_list_jobs_returns_every_created_job() -> None:
+    store = InMemoryJobStore()
+    first = store.create()
+    second = store.create()
+
+    assert {job.job_id for job in store.list_jobs()} == {first, second}
+
+
+def test_a_status_transition_keeps_the_network_reference() -> None:
+    store = InMemoryJobStore()
+    network = NetworkRef(project="acme", name="baseline")
+    job_id = store.create(network)
+
+    store.mark_running(job_id)
+    store.record_outcome(job_id, Outcome.success(ResultRef(key="k")))
+
+    job = store.get(job_id)
+    assert job is not None
+    assert job.network == network
 
 
 def test_mark_running_on_an_unknown_job_raises() -> None:

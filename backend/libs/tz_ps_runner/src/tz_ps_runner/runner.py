@@ -13,6 +13,7 @@ from tz_ps_models import (
     JobId,
     JobStatus,
     NetworkModel,
+    NetworkRef,
     Outcome,
     RecordResult,
 )
@@ -48,12 +49,19 @@ class Runner:
         self.worker = LocalSolveWorker(self.solvers, self.results, self)
         self.executor: Executor = executor or InProcessExecutor(self.worker)
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> JobId:
+    def solve(
+        self,
+        model: NetworkModel,
+        params: Mapping[str, object],
+        *,
+        network: NetworkRef | None = None,
+    ) -> JobId:
         """Create a job, hand it to the executor, and return its id.
 
         Callers read the job back by calling status/outcome/result on this runner, so
-        the stores stay hidden inside it."""
-        job_id = self.jobs.create()
+        the stores stay hidden inside it. ``network`` records which stored network the
+        run is for, and is None for a model that was never saved."""
+        job_id = self.jobs.create(network)
         try:
             self.executor.solve(job_id, model, params)
         except Exception as exc:
@@ -66,6 +74,12 @@ class Runner:
                 ),
             )
         return job_id
+
+    def get_job(self, job_id: JobId) -> Job:
+        return self._require_job(job_id)
+
+    def list_jobs(self) -> list[Job]:
+        return self.jobs.list_jobs()
 
     def status(self, job_id: JobId) -> JobStatus:
         """The current lifecycle status of a job."""

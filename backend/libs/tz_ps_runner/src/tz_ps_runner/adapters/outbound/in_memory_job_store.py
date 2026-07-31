@@ -6,7 +6,7 @@ import logging
 import threading
 import uuid
 
-from tz_ps_models import Job, JobId, JobStatus, Outcome, RecordResult
+from tz_ps_models import Job, JobId, JobStatus, NetworkRef, Outcome, RecordResult
 from tz_ps_ports import JobStore, UnknownJobError
 
 logger = logging.getLogger(__name__)
@@ -19,15 +19,19 @@ class InMemoryJobStore(JobStore):
         self._jobs: dict[JobId, Job] = {}
         self._lock = threading.Lock()
 
-    def create(self) -> JobId:
+    def create(self, network: NetworkRef | None = None) -> JobId:
         job_id = JobId(uuid.uuid4().hex)
         with self._lock:
-            self._jobs[job_id] = Job(job_id=job_id, status=JobStatus.SUBMITTED)
+            self._jobs[job_id] = Job(job_id=job_id, status=JobStatus.SUBMITTED, network=network)
         return job_id
 
     def get(self, job_id: JobId) -> Job | None:
         with self._lock:
             return self._jobs.get(job_id)
+
+    def list_jobs(self) -> list[Job]:
+        with self._lock:
+            return list(self._jobs.values())
 
     def mark_running(self, job_id: JobId) -> JobStatus:
         with self._lock:
@@ -41,7 +45,9 @@ class InMemoryJobStore(JobStore):
                 # carries no conflicting data, so we absorb it and report the terminal
                 # status back — the caller sees RUNNING wasn't persisted without a raise.
                 return job.status
-            self._jobs[job_id] = Job(job_id=job.job_id, status=JobStatus.RUNNING)
+            # model_copy, not a fresh Job: rebuilding field-by-field silently drops
+            # any field this method does not name (it dropped `network` once already).
+            self._jobs[job_id] = job.model_copy(update={"status": JobStatus.RUNNING})
             return JobStatus.RUNNING
 
     def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
@@ -64,5 +70,7 @@ class InMemoryJobStore(JobStore):
                     outcome.status.value,
                 )
                 return RecordResult.CONFLICT
-            self._jobs[job_id] = Job(job_id=job.job_id, status=outcome.status, outcome=outcome)
+            self._jobs[job_id] = job.model_copy(
+                update={"status": outcome.status, "outcome": outcome}
+            )
             return RecordResult.APPLIED

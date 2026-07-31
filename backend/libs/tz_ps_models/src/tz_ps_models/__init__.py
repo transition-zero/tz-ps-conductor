@@ -6,6 +6,7 @@ from tz_ps_models.job import (
     Job,
     JobId,
     JobStatus,
+    NetworkRef,
     Outcome,
     RecordResult,
     ResultRef,
@@ -41,4 +42,5 @@ __all__ = [
     "SolveResult",
     "Outcome",
     "Job",
+    "NetworkRef",
 ]

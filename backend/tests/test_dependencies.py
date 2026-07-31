@@ -206,11 +206,11 @@ class TestGetRunner:
         assert get_runner() is get_runner()
 
     def test_reset_clears_tracked_jobs(self) -> None:
-        job_id = get_runner().jobs.create()
+        get_runner().jobs.create()
 
         reset_dependencies()
 
-        assert get_runner().jobs.get(job_id) is None
+        assert get_runner().list_jobs() == []
 
 
 def _slow_build_runner() -> Runner:

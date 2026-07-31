@@ -14,6 +14,7 @@ from tz_ps_models import (
     ComponentType,
     Framework,
     NetworkModel,
+    NetworkRef,
     VersionId,
     VersionInfo,
 )
@@ -329,5 +330,10 @@ class Network:
         arrives as a failed outcome on the job — awaited or not. Omit ``runner`` to use
         the shared one."""
         resolved = runner or get_runner()
-        job_id = resolved.solve(self._model, params or {})
+        job_id = resolved.solve(self._model, params or {}, network=self._network_ref())
         return SolveJob(job_id, resolved)
+
+    def _network_ref(self) -> NetworkRef | None:
+        if self._version is None:
+            return None
+        return NetworkRef(project=self.project_name, name=self.name, version_id=self._version)

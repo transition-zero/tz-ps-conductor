@@ -8,8 +8,18 @@ from typing import NewType
 
 from pydantic import BaseModel, ConfigDict
 
+from tz_ps_models.version import VersionId
+
 # Opaque correlation id linking a submission to its later completion.
 JobId = NewType("JobId", str)
+
+
+class NetworkRef(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    name: str
+    version_id: VersionId | None = None
 
 
 class FailureReason(Enum):
@@ -82,10 +92,11 @@ class Outcome(BaseModel):
 
 
 class Job(BaseModel):
-    """The stored record of a run: its id, current status, and outcome once done."""
+    """``network`` is None for a run from a model that was never saved."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     job_id: JobId
     status: JobStatus
     outcome: Outcome | None = None
+    network: NetworkRef | None = None
