@@ -24,10 +24,28 @@ defaults:
 # skipping the tests that assert the un-provisioned path.
 
 jobs:
+  # backend/pyproject.toml's requires-python is the only place that names a
+  # Python version: bumping it moves the lint job and the test matrix together.
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      all: ${{ steps.resolve.outputs.all }}
+      latest: ${{ steps.resolve.outputs.latest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Resolve supported Python versions
+        id: resolve
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
   # Lint results don't vary by interpreter, so this runs once on the newest
   # supported Python. It stays on Linux because `make lint` drives pre-commit,
   # whose hooks are all bash.
   lint:
+    needs: versions
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,8 +56,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Set up Python 3.13
-        run: uv python install 3.13
+      - name: Set up Python ${{ needs.versions.outputs.latest }}
+        run: uv python install ${{ needs.versions.outputs.latest }}
 
       - name: Sync dependencies
         run: uv sync --locked --all-groups --no-group registry
@@ -48,12 +66,13 @@ jobs:
         run: make lint
 
   test:
+    needs: versions
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ${{ fromJSON(needs.versions.outputs.all) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -75,6 +94,7 @@ jobs:
         run: uv run pytest --cov
 
   maintainability:
+    needs: versions
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -88,8 +108,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Set up Python 3.11
-        run: uv python install 3.11
+      - name: Set up Python ${{ needs.versions.outputs.latest }}
+        run: uv python install ${{ needs.versions.outputs.latest }}
 
       - name: Sync dependencies
         run: uv sync --locked --all-groups --no-group registry

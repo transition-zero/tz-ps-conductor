@@ -41,9 +41,17 @@ bumps the SHAs and their comments.
 
 Lint runs once, on the newest supported Python and on Ubuntu only: `make lint`
 drives pre-commit, whose hooks are all bash. Tests run the full cross-product of
-`ubuntu-latest` / `windows-latest` / `macos-latest` (Apple Silicon) × Python
-3.11 / 3.12 / 3.13. The test job calls `uv run pytest --cov` rather than
+`ubuntu-latest` / `windows-latest` / `macos-latest` (Apple Silicon) × every
+supported Python. The test job calls `uv run pytest --cov` rather than
 `make coverage` because GNU make is not on PATH on the Windows runner image.
+
+No workflow names a Python version. A `versions` job runs
+`backend/ci_scripts/python_versions.py`, which derives the matrix and the
+newest version from `backend/pyproject.toml`'s `requires-python` and writes
+them to `$GITHUB_OUTPUT`; the other jobs take them via `needs`. Bumping
+`requires-python` is the whole edit — a new 3.x joins the matrix on its own.
+The script understands only `>=3.x` and `<3.x` and raises on anything else
+rather than guessing.
 
 Every job syncs with `uv sync --locked`, so a `uv.lock` that has drifted from
 `pyproject.toml` fails the build instead of being silently re-resolved.
