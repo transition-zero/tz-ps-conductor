@@ -23,6 +23,8 @@ class InMemoryJobStore(JobStore):
     def create(
         self, network: NetworkRef | None = None, *, idempotency_key: str | None = None
     ) -> CreateResult:
+        if idempotency_key == "":
+            raise ValueError("idempotency_key must be non-empty; pass None for no deduplication")
         with self._lock:
             if idempotency_key is None:
                 return CreateResult(job_id=self._insert(network), is_new=True)

@@ -212,6 +212,15 @@ def test_an_idempotency_key_replayed_for_another_network_raises() -> None:
         store.create(NetworkRef(project="acme", name="expansion"), idempotency_key="retry-me")
 
 
+def test_an_empty_idempotency_key_is_refused() -> None:
+    store = InMemoryJobStore()
+
+    # "" is what a defaulted or unset config value looks like. Claiming it would
+    # collapse unrelated submissions onto one job instead of creating each.
+    with pytest.raises(ValueError):
+        store.create(NetworkRef(project="acme", name="baseline"), idempotency_key="")
+
+
 def test_concurrent_claims_on_one_idempotency_key_create_one_job() -> None:
     store = InMemoryJobStore()
     network = NetworkRef(project="acme", name="baseline")

@@ -25,6 +25,9 @@ class JobStore(Protocol):
 
         - key None — always a fresh job, ``is_new`` True, and nothing recorded against
           any key.
+        - key "" — raises ValueError. That is what an unset or defaulted config value
+          looks like, and claiming it would collapse unrelated submissions onto one job.
+          A caller wanting no deduplication passes None.
         - key unseen — a fresh job, ``is_new`` True, with the key recorded *in the same
           atomic step* as the job. Two concurrent claims on one key must not both create.
         - key seen, same ``network`` — the existing job id, ``is_new`` False.
