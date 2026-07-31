@@ -46,15 +46,22 @@ def supported_versions(requires_python: str) -> list[str]:
 
 def _bounds(requires_python: str) -> tuple[int, int]:
     """The inclusive lower and exclusive upper 3.x minor."""
-    minors = {}
+    minors: dict[str, int] = {}
     for clause in requires_python.split(","):
-        match = _CLAUSE.fullmatch(clause.strip())
-        if match is None:
-            raise ValueError(f"unsupported requires-python clause {clause.strip()!r}")
-        minors[match["operator"]] = int(match["minor"])
+        operator, minor = _parse_clause(clause.strip())
+        if operator in minors:
+            raise ValueError(f"requires-python {requires_python!r} repeats {operator!r}")
+        minors[operator] = minor
     if minors.keys() != {">=", "<"}:
         raise ValueError(f"requires-python {requires_python!r} needs a '>=' and a '<' clause")
     return minors[">="], minors["<"]
+
+
+def _parse_clause(clause: str) -> tuple[str, int]:
+    match = _CLAUSE.fullmatch(clause)
+    if match is None:
+        raise ValueError(f"unsupported requires-python clause {clause!r}")
+    return match["operator"], int(match["minor"])
 
 
 if __name__ == "__main__":

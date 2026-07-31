@@ -15,7 +15,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_name_from_segment,
     project_segment,
 )
-from tz_ps_datawarehouse.errors import UnstorableNameError
+from tz_ps_datawarehouse.errors import UndecodableSegmentError, UnstorableNameError
 
 _HELD_WRITE_SECONDS = 30.0
 """Upper bound on how long a deliberately blocked writer stays inside write_text."""
@@ -95,14 +95,25 @@ class TestEncodeSegment:
         assert len({encode_segment(name) for name in names}) == len(names)
 
     def test_a_name_too_long_to_store_raises(self) -> None:
-        with pytest.raises(UnstorableNameError, match="over the 250 allowed"):
+        with pytest.raises(UnstorableNameError, match="over the 246 allowed"):
             encode_segment("\u9879" * 100)
 
     def test_the_length_limit_counts_the_encoded_form(self) -> None:
-        # 250 plain characters fit; the same count of 3-byte characters does not.
-        assert len(encode_segment("a" * 250)) == 250
+        # A 3-byte character encodes to 9 characters, so far fewer of them fit.
+        assert len(encode_segment("a" * 246)) == 246
         with pytest.raises(UnstorableNameError):
-            encode_segment("a" * 251)
+            encode_segment("a" * 247)
+        assert len(encode_segment("\u9879" * 27)) == 243
+        with pytest.raises(UnstorableNameError):
+            encode_segment("\u9879" * 28)
+
+    def test_the_longest_accepted_name_survives_a_real_write(self, tmp_path: Path) -> None:
+        # The temp file atomic_write goes through is "<segment>.json.tmp", which
+        # is longer than the final name \u2014 so encode_segment's limit has to leave
+        # room for the temp suffix, not just ".json".
+        longest = encode_segment("a" * 246)
+        atomic_write(tmp_path / f"{longest}.json", "{}")
+        assert (tmp_path / f"{longest}.json").read_text() == "{}"
 
 
 class TestDecodeSegment:
@@ -134,6 +145,29 @@ class TestDecodeSegment:
     def test_round_trips_characters_outside_the_basic_plane(self) -> None:
         for name in ["\U0001f600", "\u9879\u76ee", "\u0416", "\u05d0", "a\U0001f600b"]:
             assert decode_segment(encode_segment(name)) == name
+
+    @pytest.mark.parametrize(
+        "segment",
+        [
+            "100% clean",  # a legacy name; int(" c", 16) would silently give \x0c
+            "trailing%",
+            "%-1",
+            "%zz",
+            "%3A",  # uppercase hex: the encoder only ever emits lowercase
+            "!",
+            "!1",
+            "!A",
+        ],
+    )
+    def test_a_segment_this_encoder_could_not_have_written_raises(self, segment: str) -> None:
+        # Decoding is the exact inverse of encoding, so a foreign or
+        # pre-encoding filename is an error rather than something to guess at.
+        with pytest.raises(UndecodableSegmentError, match="malformed escape"):
+            decode_segment(segment)
+
+    def test_every_encoded_segment_decodes(self) -> None:
+        for code in range(1, 0x300):
+            decode_segment(encode_segment(f"a{chr(code)}b"))
 
 
 class TestAtomicWrite:

@@ -13,6 +13,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    UndecodableSegmentError,
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
@@ -38,4 +39,5 @@ __all__ = [
     "VersionHasDerivedVersionsError",
     "LastVersionError",
     "UnstorableNameError",
+    "UndecodableSegmentError",
 ]

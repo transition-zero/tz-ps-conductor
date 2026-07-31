@@ -46,6 +46,16 @@ class TestSupportedVersions:
         with pytest.raises(ValueError):
             versions.supported_versions(requires_python)
 
+    @pytest.mark.parametrize(
+        "requires_python", [">=3.11,>=3.12,<3.14", ">=3.11,<3.13,<3.14", ">=3.11,>=3.11,<3.14"]
+    )
+    def test_a_repeated_bound_raises_rather_than_taking_the_last(
+        self, requires_python: str
+    ) -> None:
+        # Left unchecked, the later clause silently wins and the matrix shrinks.
+        with pytest.raises(ValueError, match="repeats"):
+            versions.supported_versions(requires_python)
+
     @pytest.mark.parametrize("requires_python", [">=3.11,<=3.13", "~=3.11", ">=3.11,<4.0"])
     def test_an_unevaluatable_specifier_raises_rather_than_guessing(
         self, requires_python: str
@@ -56,4 +66,6 @@ class TestSupportedVersions:
 
 class TestReadRequiresPython:
     def test_reads_the_projects_own_specifier(self) -> None:
-        assert versions.supported_versions(versions.read_requires_python())[0] == "3.11"
+        # No literal version here: bumping requires-python must be the whole
+        # edit, so this asserts the specifier parses, not what it currently says.
+        assert versions.supported_versions(versions.read_requires_python())

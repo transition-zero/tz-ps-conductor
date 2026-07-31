@@ -68,6 +68,22 @@ class UnstorableNameError(ValueError):
         self.limit = limit
 
 
+class UndecodableSegmentError(ValueError):
+    """Raised when a file or directory in the warehouse was not written by this
+    adapter, so its name is not a valid encoded segment.
+
+    Decoding is the exact inverse of encoding, so a name the encoder could not
+    have produced is a foreign or pre-encoding file rather than something to
+    guess at: guessing would return a silently corrupted project or network
+    name instead.
+    """
+
+    def __init__(self, segment: str, index: int) -> None:
+        super().__init__(f"segment {segment!r} has a malformed escape at position {index}")
+        self.segment = segment
+        self.index = index
+
+
 class ProjectHasNetworksError(RuntimeError):
     """Raised by delete() when a project still has network records.
 

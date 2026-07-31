@@ -22,11 +22,15 @@ from typing import NoReturn
 
 from tz_ps_models import ProjectModel
 
-from tz_ps_datawarehouse.errors import UnstorableNameError
+from tz_ps_datawarehouse.errors import UndecodableSegmentError, UnstorableNameError
 
 logger = logging.getLogger(__name__)
 
-_LITERAL_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-_. ")
+_LOWERCASE_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyz")
+
+_HEX_DIGITS = frozenset("0123456789abcdef")
+
+_LITERAL_CHARACTERS = _LOWERCASE_LETTERS | frozenset("0123456789-_. ")
 """Kept as-is by the encoder; everything else becomes an escape."""
 
 _BYTE_ESCAPE = "%"
@@ -42,8 +46,15 @@ _RESERVED_DEVICE_NAMES = frozenset(
 _TRAILING_ESCAPES = (".", " ")
 """Windows strips these from the end of a name, so "foo." would open "foo"."""
 
-_MAX_SEGMENT_LENGTH = 250
-"""A filesystem caps one path component at 255; ".json" takes the other five."""
+_NAME_MAX = 255
+"""ext4, APFS and NTFS alike cap a single path component here."""
+
+_LONGEST_SUFFIX = ".json.tmp"
+"""The adapters append ".json"; atomic_write appends ".tmp" on top of that, so
+the temp file — not the final one — is what has to fit.
+"""
+
+_MAX_SEGMENT_LENGTH = _NAME_MAX - len(_LONGEST_SUFFIX)
 
 _locks_guard = threading.Lock()
 _write_locks: dict[Path, threading.Lock] = {}
@@ -130,10 +141,26 @@ def _unescape_at(segment: str, index: int) -> tuple[int, bytes]:
     """How many characters the escape at ``index`` spans, and what it means."""
     character = segment[index]
     if character == _BYTE_ESCAPE:
-        return 3, bytes([int(segment[index + 1 : index + 3], 16)])
+        return 3, _escaped_byte(segment, index)
     if character == _UPPERCASE_ESCAPE:
-        return 2, segment[index + 1].upper().encode("utf-8")
+        return 2, _escaped_uppercase(segment, index)
     return 1, character.encode("utf-8")
+
+
+def _escaped_byte(segment: str, index: int) -> bytes:
+    # int(x, 16) would accept " c" and "-1", turning a foreign filename into a
+    # silently corrupted name rather than an error.
+    digits = segment[index + 1 : index + 3]
+    if len(digits) != 2 or not _HEX_DIGITS.issuperset(digits):
+        raise UndecodableSegmentError(segment, index)
+    return bytes([int(digits, 16)])
+
+
+def _escaped_uppercase(segment: str, index: int) -> bytes:
+    letter = segment[index + 1 : index + 2]
+    if letter not in _LOWERCASE_LETTERS:
+        raise UndecodableSegmentError(segment, index)
+    return letter.upper().encode("utf-8")
 
 
 def project_segment(name: str) -> str:
