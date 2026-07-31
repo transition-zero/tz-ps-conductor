@@ -1,10 +1,16 @@
 """Filesystem-path helpers shared by the JSON warehouse adapters.
 
-Project and network names become path segments, so a raw string passed
-straight to a Protocol method (``get``, ``exists``, ...) - one that never
-went through a NamedModel's own validation - must be checked before it
-reaches the filesystem: a name of ``".."`` or one embedding a path
-separator could otherwise escape the warehouse root.
+Project and network names become path segments, so every name is escaped on
+the way to disk and unescaped on the way back rather than being refused: the
+warehouse Protocol accepts any name a NamedModel accepts, and it is this
+adapter's job to store it, whatever the filesystem underneath allows.
+
+The escaping is deliberately total, not best-effort. Nothing outside
+``[a-z0-9._ -]`` survives literally, which buys four things at once: no path
+separator or ``..`` can traverse, no Windows-reserved character or device name
+can appear, no uppercase letter can reach a case-insensitive filesystem and
+collide with a differently-cased sibling, and no non-ASCII byte can be
+re-normalised by APFS behind our back.
 """
 
 from __future__ import annotations
@@ -16,28 +22,37 @@ from typing import NoReturn
 
 from tz_ps_models import ProjectModel
 
+from tz_ps_datawarehouse.errors import UnstorableNameError
+
 logger = logging.getLogger(__name__)
 
-_FORBIDDEN_SEGMENTS = frozenset({"", ".", ".."})
+_LITERAL_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-_. ")
+"""Kept as-is by the encoder; everything else becomes an escape."""
 
-_FORBIDDEN_CHARACTERS = frozenset('/\\:<>"|?*') | frozenset(chr(code) for code in range(32))
-
-_FORBIDDEN_SUFFIXES = (".", " ")
-"""Windows silently strips these, so "foo." and "foo" would be the same file."""
+_BYTE_ESCAPE = "%"
+_UPPERCASE_ESCAPE = "!"
 
 _RESERVED_DEVICE_NAMES = frozenset(
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{digit}" for digit in "123456789"}
-    | {f"LPT{digit}" for digit in "123456789"}
+    {"con", "prn", "aux", "nul"}
+    | {f"com{digit}" for digit in "123456789"}
+    | {f"lpt{digit}" for digit in "123456789"}
 )
 """Windows resolves these to devices rather than files, whatever the extension."""
+
+_TRAILING_ESCAPES = (".", " ")
+"""Windows strips these from the end of a name, so "foo." would open "foo"."""
+
+_MAX_SEGMENT_LENGTH = 250
+"""A filesystem caps one path component at 255; ".json" takes the other five."""
 
 _locks_guard = threading.Lock()
 _write_locks: dict[Path, threading.Lock] = {}
 
-_UNASSIGNED_PROJECT_SEGMENT = "__unassigned__"
-"""The on-disk segment for the reserved "" (unassigned) project: an empty
-string can't be a real path component, so this fixed name stands in for it.
+_UNASSIGNED_PROJECT_SEGMENT = "!-unassigned"
+"""The on-disk segment for the "" (unassigned) project.
+
+Unreachable by the encoder, so no real project name can collide with it:
+``!`` is only ever emitted followed by a lowercase letter.
 """
 
 
@@ -62,90 +77,83 @@ def project_name(project: str | ProjectModel) -> str:
     raise TypeError(f"project must be a str or ProjectModel, not {type(project)}")
 
 
-def validate_path_segment(value: str, label: str) -> str:
-    """Reject a name that isn't safe to use as a single path segment.
+def encode_segment(name: str) -> str:
+    """``name`` as one path segment, escaped so any filesystem can hold it.
 
-    Raises ValueError for anything that could traverse or escape the
-    warehouse root (empty, ``.``/``..``, or containing a path separator) and
-    for anything Windows would resolve to a different file or to a device.
-    The Windows rules apply on every platform, so a name accepted by one
-    warehouse is accepted by all of them.
+    Raises UnstorableNameError if the escaped form is too long to be a path
+    component; every other name encodes.
     """
-    if _is_unsafe_segment(value):
-        raise ValueError(f"{label} {value!r} is not a valid path segment")
-    return value
+    encoded = _escape_trailing(_escape_device_name("".join(_escape(c) for c in name)))
+    if len(encoded) > _MAX_SEGMENT_LENGTH:
+        raise UnstorableNameError(name, len(encoded), _MAX_SEGMENT_LENGTH)
+    return encoded
 
 
-def _is_unsafe_segment(value: str) -> bool:
-    return (
-        value in _FORBIDDEN_SEGMENTS
-        or bool(_FORBIDDEN_CHARACTERS.intersection(value))
-        or value.endswith(_FORBIDDEN_SUFFIXES)
-        or value.split(".")[0].upper() in _RESERVED_DEVICE_NAMES
-    )
+def decode_segment(segment: str) -> str:
+    """The name ``encode_segment`` produced ``segment`` from."""
+    raw = bytearray()
+    index = 0
+    while index < len(segment):
+        width, decoded = _unescape_at(segment, index)
+        raw.extend(decoded)
+        index += width
+    return raw.decode("utf-8")
 
 
-def exists_with_exact_case(path: Path, *, below: Path) -> bool:
-    """``path.exists()``, but case-sensitive for every segment below ``below``.
-
-    A case-insensitive filesystem (NTFS, APFS) resolves ``acme.json`` to a
-    stored ``Acme.json``, which would make every lookup behave differently
-    from Linux.
-    """
-    if not path.exists():
-        return False
-    return all(_is_stored_under_its_own_name(part) for part in _parts_below(path, below))
+def _escape(character: str) -> str:
+    if character in _LITERAL_CHARACTERS:
+        return character
+    if "A" <= character <= "Z":
+        return _UPPERCASE_ESCAPE + character.lower()
+    return _as_bytes(character)
 
 
-def has_case_insensitive_clash(path: Path) -> bool:
-    """Whether a sibling of ``path`` already exists differing only in case.
-
-    Names are case-sensitive, but a case-insensitive filesystem cannot hold
-    both spellings, so creating the second one would overwrite the first.
-    """
-    if not path.parent.is_dir():
-        return False
-    lowered = path.name.lower()
-    return any(
-        sibling.name != path.name and sibling.name.lower() == lowered
-        for sibling in path.parent.iterdir()
-    )
+def _escape_device_name(encoded: str) -> str:
+    """Escape the first character of a name Windows would open as a device."""
+    if encoded.split(".")[0] not in _RESERVED_DEVICE_NAMES:
+        return encoded
+    return _as_bytes(encoded[0]) + encoded[1:]
 
 
-def _parts_below(path: Path, below: Path) -> list[Path]:
-    """``path`` and each of its ancestors down to (excluding) ``below``."""
-    parts = path.relative_to(below).parts
-    return [below.joinpath(*parts[: depth + 1]) for depth in range(len(parts))]
+def _escape_trailing(encoded: str) -> str:
+    """Escape a trailing "." or " ", which also defuses "." and ".."."""
+    if not encoded.endswith(_TRAILING_ESCAPES):
+        return encoded
+    return encoded[:-1] + _as_bytes(encoded[-1])
 
 
-def _is_stored_under_its_own_name(path: Path) -> bool:
-    return any(sibling.name == path.name for sibling in path.parent.iterdir())
+def _as_bytes(character: str) -> str:
+    return "".join(f"{_BYTE_ESCAPE}{byte:02x}" for byte in character.encode("utf-8"))
+
+
+def _unescape_at(segment: str, index: int) -> tuple[int, bytes]:
+    """How many characters the escape at ``index`` spans, and what it means."""
+    character = segment[index]
+    if character == _BYTE_ESCAPE:
+        return 3, bytes([int(segment[index + 1 : index + 3], 16)])
+    if character == _UPPERCASE_ESCAPE:
+        return 2, segment[index + 1].upper().encode("utf-8")
+    return 1, character.encode("utf-8")
 
 
 def project_segment(name: str) -> str:
     """The on-disk path segment for a project name.
 
-    "" is the reserved "unassigned" project - always a valid segment,
-    mapped to a fixed internal name. Every other name goes through the
-    normal path-safety check, and the reserved segment itself is refused
-    as a real project name to avoid an on-disk collision with it.
+    "" is the reserved "unassigned" project, which has no encodable segment
+    of its own, so a fixed unreachable one stands in for it.
     """
     if name == "":
         return _UNASSIGNED_PROJECT_SEGMENT
-    if name == _UNASSIGNED_PROJECT_SEGMENT:
-        raise ValueError(f"project name {name!r} is reserved")
-    return validate_path_segment(name, "project")
+    return encode_segment(name)
 
 
 def project_name_from_segment(segment: str) -> str:
-    """The reverse of ``project_segment``: an on-disk directory/file name
-    back to its logical project name. The reserved segment maps back to
-    "" - a directory name read straight off disk must never leak the
-    reserved segment into a NetworkKey/ProjectModel-facing name.
+    """The reverse of ``project_segment``: an on-disk directory or file name
+    back to its logical project name.
     """
     if segment == _UNASSIGNED_PROJECT_SEGMENT:
         return ""
-    return segment
+    return decode_segment(segment)
 
 
 def _lock_for(path: Path) -> threading.Lock:

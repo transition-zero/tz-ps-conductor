@@ -17,8 +17,6 @@ from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionInfo
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
-    exists_with_exact_case,
-    has_case_insensitive_clash,
     log_and_raise,
     project_name,
     project_segment,
@@ -28,6 +26,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     UnknownProjectError,
+    UnstorableNameError,
 )
 
 logger = logging.getLogger(__name__)
@@ -41,26 +40,23 @@ class JsonProjectWarehouse:
     def _path_for(self, name: str) -> Path:
         return self._root / f"{project_segment(name)}.json"
 
-    def _exists(self, path: Path) -> bool:
-        return exists_with_exact_case(path, below=self._root)
-
     def create(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
-        if self._exists(path) or has_case_insensitive_clash(path):
+        if path.exists():
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))
         atomic_write(path, project.model_dump_json(indent=2) + "\n")
         logger.info("created project %r", project.name)
 
     def update(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
-        if not self._exists(path):
+        if not path.exists():
             log_and_raise(logger, UnknownProjectError(project.name))
         atomic_write(path, project.model_dump_json(indent=2) + "\n")
         logger.info("updated project %r", project.name)
 
     def get(self, name: str) -> ProjectModel:
         path = self._path_for(name)
-        if not self._exists(path):
+        if not path.exists():
             if name == "":
                 # "" is the reserved, always-existing "unassigned" project:
                 # materialize it lazily rather than raising.
@@ -74,7 +70,7 @@ class JsonProjectWarehouse:
 
     def delete(self, name: str) -> None:
         path = self._path_for(name)
-        if not self._exists(path):
+        if not path.exists():
             log_and_raise(logger, UnknownProjectError(name))
         remaining = self._networks.list(name)
         if remaining:
@@ -89,9 +85,9 @@ class JsonProjectWarehouse:
             return True
         try:
             path = self._path_for(name)
-        except ValueError:
+        except UnstorableNameError:
             return False
-        found = self._exists(path)
+        found = path.exists()
         logger.debug("exists check for project %r: %s", name, found)
         return found
 

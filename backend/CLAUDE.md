@@ -78,6 +78,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   arguments and keeps it, so a test never has to mutate process state.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
+- **Warehouse names:** an adapter stores every name a `NamedModel` accepts, verbatim,
+  and never normalises, case-folds, or refuses one for resembling something its backing
+  store finds awkward — so the same names are legal whichever adapter is in use. The
+  JSON adapter escapes on the way to disk (`_paths.encode_segment`) rather than
+  validating; only `UnstorableNameError` (a name too long to be a path component) is a
+  real refusal. Ports stay fixed, adapters conform.
 
 ## Coding practices
 

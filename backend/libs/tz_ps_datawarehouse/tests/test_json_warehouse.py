@@ -77,9 +77,13 @@ class TestProjectCreate:
         project_warehouse.create(_project())
         assert (tmp_path / "projects" / "acme.json").is_file()
 
-    def test_rejects_a_path_traversal_name(self, project_warehouse: JsonProjectWarehouse) -> None:
-        with pytest.raises(ValueError, match="not a valid path segment"):
-            project_warehouse.create(ProjectModel(name="../escape"))
+    def test_a_path_traversal_name_is_stored_inside_the_root(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(ProjectModel(name="../escape"))
+        written = list((tmp_path / "projects").iterdir())
+        assert [file.parent for file in written] == [tmp_path / "projects"]
+        assert project_warehouse.get("../escape").name == "../escape"
 
     def test_allows_creating_the_unassigned_project_explicitly(
         self, project_warehouse: JsonProjectWarehouse
@@ -87,24 +91,28 @@ class TestProjectCreate:
         project_warehouse.create(_project(name="", description="catch-all"))
         assert project_warehouse.get("").description == "catch-all"
 
-    def test_rejects_the_reserved_segment_name_as_a_real_project(
+    def test_a_name_resembling_the_reserved_segment_is_an_ordinary_project(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        with pytest.raises(ValueError, match="reserved"):
-            project_warehouse.create(_project(name="__unassigned__"))
+        # No name can encode to the reserved segment, so this needs no special case.
+        project_warehouse.create(_project(name="__unassigned__", description="a real project"))
+        assert project_warehouse.get("__unassigned__").description == "a real project"
+        assert project_warehouse.get("").description == ""
 
 
 class TestCaseSensitivity:
-    """Names are case-sensitive, and answer the same way on a case-insensitive
-    filesystem (NTFS, APFS) as on a case-sensitive one.
+    """Names are case-sensitive, and behave the same on a case-insensitive
+    filesystem (NTFS, APFS) as on a case-sensitive one: the encoder emits no
+    uppercase, so two spellings never contend for one file.
     """
 
-    def test_a_case_only_project_variant_cannot_be_created(
+    def test_case_only_variants_are_separate_projects(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        project_warehouse.create(_project(name="acme"))
-        with pytest.raises(ProjectAlreadyExistsError):
-            project_warehouse.create(_project(name="Acme"))
+        project_warehouse.create(_project(name="acme", description="lower"))
+        project_warehouse.create(_project(name="Acme", description="upper"))
+        assert project_warehouse.get("acme").description == "lower"
+        assert project_warehouse.get("Acme").description == "upper"
 
     def test_a_project_is_not_found_under_a_different_case(
         self, project_warehouse: JsonProjectWarehouse
@@ -114,13 +122,13 @@ class TestCaseSensitivity:
         with pytest.raises(UnknownProjectError):
             project_warehouse.get("Acme")
 
-    def test_a_case_only_network_variant_cannot_be_added(
-        self, project_warehouse: JsonProjectWarehouse
+    def test_case_only_network_variants_are_separate_networks(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(name="baseline"), title="v1")
-        with pytest.raises(NetworkAlreadyExistsError):
-            project_warehouse.add_network(_network(name="Baseline"), title="v1")
+        project_warehouse.add_network(_network(name="Baseline"), title="v1")
+        assert {key.name for key in network_warehouse.list("acme")} == {"baseline", "Baseline"}
 
     def test_a_network_is_not_found_under_a_different_case(
         self,
@@ -155,10 +163,10 @@ class TestProjectGet:
         with pytest.raises(UnknownProjectError):
             project_warehouse.get("acme")
 
-    def test_get_rejects_a_path_traversal_name(
+    def test_get_treats_a_path_traversal_name_as_an_ordinary_missing_project(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        with pytest.raises(ValueError, match="not a valid path segment"):
+        with pytest.raises(UnknownProjectError):
             project_warehouse.get("../../etc/passwd")
 
     def test_auto_creates_the_unassigned_project_on_first_get(
