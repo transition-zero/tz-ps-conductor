@@ -49,10 +49,11 @@ jobs:
         run: make lint
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,7 +71,7 @@ jobs:
         run: uv sync --all-groups --no-group registry
 
       - name: Test with coverage
-        run: make coverage
+        run: uv run pytest --cov
 
   maintainability:
     runs-on: ubuntu-latest
