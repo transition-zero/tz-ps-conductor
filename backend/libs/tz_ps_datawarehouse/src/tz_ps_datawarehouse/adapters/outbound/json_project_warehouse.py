@@ -1,5 +1,5 @@
 """JSON-file ProjectWarehouse adapter: one JSON file per project, at
-``<root>/projects/<name>.json``.
+``<root>/projects/<name-slug>.json``.
 
 Shares its ``root`` with a JsonNetworkWarehouse passed in at construction
 (``<root>/networks/...`` - see that module) - mirrors FakeProjectWarehouse's

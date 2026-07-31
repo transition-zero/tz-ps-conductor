@@ -9,11 +9,10 @@ for when the warehouse root is a git repository.
 
 Names: an adapter accepts every name a NamedModel accepts, stores it
 verbatim, and returns it unchanged — never normalised, case-folded, or
-refused for resembling something the backing store finds awkward — so the
-same names are legal whichever adapter is in use. The one exception an
-adapter may raise is UnstorableNameError, for a name it cannot represent at
-all; the JSON adapter escapes everything else, but a filesystem still caps
-how long a single path component may be.
+refused — so the same names are legal whichever adapter is in use. No
+adapter raises for a name. The JSON adapter's filenames are a lossy,
+human-readable slug; the authoritative name lives in the file body, which
+is where listing reads it from.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """JSON-file NetworkWarehouse adapter: one JSON file per network, at
-``<root>/networks/<project>/<name>.json``, holding the current NetworkModel
-plus its (single) VersionInfo.
+``<root>/networks/<project-segment>/<name-slug>.json``, holding the current
+NetworkModel plus its (single) VersionInfo.
 
 No version history: ``update()`` overwrites the stored version in place
 rather than appending to a log. A later, git-backed adapter is where real
