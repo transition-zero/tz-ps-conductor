@@ -25,11 +25,9 @@ from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, Ve
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
-    decode_segment,
     encode_segment,
     log_and_raise,
     project_name,
-    project_name_from_segment,
     project_segment,
 )
 from tz_ps_datawarehouse.errors import (
@@ -37,7 +35,6 @@ from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
     UnknownNetworkError,
     UnknownVersionError,
-    UnstorableNameError,
 )
 
 logger = logging.getLogger(__name__)
@@ -56,6 +53,13 @@ class JsonNetworkWarehouse:
             VersionInfo.model_validate(raw["version"]),
             NetworkModel.model_validate(raw["network"]),
         )
+
+    def _key_in(self, path: Path) -> NetworkKey:
+        """The stored network's key, read from the body: the filename is a
+        lossy slug and cannot be turned back into a name.
+        """
+        network = json.loads(path.read_text(encoding="utf-8"))["network"]
+        return NetworkKey(project=network["project_name"], name=network["name"])
 
     def _write(self, path: Path, info: VersionInfo, network: NetworkModel) -> None:
         payload = {
@@ -186,11 +190,7 @@ class JsonNetworkWarehouse:
         log_and_raise(logger, LastVersionError(key, version_id))
 
     def exists(self, key: NetworkKey) -> bool:
-        try:
-            path = self._path_for(key)
-        except UnstorableNameError:
-            return False
-        found = path.exists()
+        found = self._path_for(key).exists()
         logger.debug("exists check for network %r (project %r): %s", key.name, key.project, found)
         return found
 
@@ -205,25 +205,18 @@ class JsonNetworkWarehouse:
     def _list_all(self) -> list[NetworkKey]:
         if not self._root.is_dir():
             return []
-        return [
-            NetworkKey(
-                project=project_name_from_segment(project_dir.name), name=decode_segment(file.stem)
-            )
-            for project_dir in sorted(p for p in self._root.iterdir() if p.is_dir())
-            for file in sorted(project_dir.glob("*.json"))
-        ]
+        return sorted(
+            self._key_in(file)
+            for project_dir in self._root.iterdir()
+            if project_dir.is_dir()
+            for file in project_dir.glob("*.json")
+        )
 
     def _list_for_project(self, name: str) -> list[NetworkKey]:
-        try:
-            project_dir = self._root / project_segment(name)
-        except UnstorableNameError:
-            return []
+        project_dir = self._root / project_segment(name)
         if not project_dir.is_dir():
             return []
-        return [
-            NetworkKey(project=name, name=decode_segment(file.stem))
-            for file in sorted(project_dir.glob("*.json"))
-        ]
+        return sorted(self._key_in(file) for file in project_dir.glob("*.json"))
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         if project is None:

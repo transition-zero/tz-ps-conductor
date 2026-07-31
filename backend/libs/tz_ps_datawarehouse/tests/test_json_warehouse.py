@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     UnknownProjectError,
     UnknownVersionError,
 )
+from tz_ps_datawarehouse.adapters.outbound._paths import encode_segment
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, VersionId
 
 
@@ -75,7 +76,7 @@ class TestProjectCreate:
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        assert (tmp_path / "projects" / "acme.json").is_file()
+        assert (tmp_path / "projects" / f"{encode_segment('acme')}.json").is_file()
 
     def test_a_path_traversal_name_is_stored_inside_the_root(
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
@@ -141,6 +142,17 @@ class TestCaseSensitivity:
         assert not network_warehouse.exists(key)
         with pytest.raises(UnknownNetworkError):
             network_warehouse.get(key)
+
+    def test_list_reports_the_exact_stored_names_not_the_slugs(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        # The filename is a lossy slug, so these names can only come from the
+        # file bodies: "a:b" and "a_b" share a slug, and "Baseline" is lowercased.
+        project_warehouse.create(_project(name="acme"))
+        for name in ["a:b", "a_b", "Baseline"]:
+            project_warehouse.add_network(_network(name=name), title="v1")
+        assert {key.name for key in network_warehouse.list("acme")} == {"a:b", "a_b", "Baseline"}
+        assert {key.name for key in network_warehouse.list()} == {"a:b", "a_b", "Baseline"}
 
 
 class TestProjectUpdate:
@@ -286,7 +298,10 @@ class TestProjectAddNetwork:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        assert (tmp_path / "networks" / "acme" / "baseline.json").is_file()
+        network_path = (
+            tmp_path / "networks" / encode_segment("acme") / f"{encode_segment('baseline')}.json"
+        )
+        assert network_path.is_file()
 
 
 class TestProjectListNetworks:

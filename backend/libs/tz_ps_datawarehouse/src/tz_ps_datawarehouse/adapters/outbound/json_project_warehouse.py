@@ -26,7 +26,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     UnknownProjectError,
-    UnstorableNameError,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,11 +82,7 @@ class JsonProjectWarehouse:
             # The reserved "unassigned" project always exists by definition,
             # whether or not it has been materialized on disk yet.
             return True
-        try:
-            path = self._path_for(name)
-        except UnstorableNameError:
-            return False
-        found = path.exists()
+        found = self._path_for(name).exists()
         logger.debug("exists check for project %r: %s", name, found)
         return found
 

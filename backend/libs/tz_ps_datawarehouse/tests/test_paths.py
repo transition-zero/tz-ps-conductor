@@ -10,12 +10,9 @@ import pytest
 from tz_ps_datawarehouse.adapters.outbound import _paths
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
-    decode_segment,
     encode_segment,
-    project_name_from_segment,
     project_segment,
 )
-from tz_ps_datawarehouse.errors import UndecodableSegmentError, UnstorableNameError
 
 _HELD_WRITE_SECONDS = 30.0
 """Upper bound on how long a deliberately blocked writer stays inside write_text."""
@@ -29,18 +26,7 @@ two far apart rather than raising this to survive a slow runner.
 
 class TestProjectSegment:
     def test_empty_string_maps_to_the_reserved_segment(self) -> None:
-        assert project_segment("") == "!-unassigned"
-
-    def test_a_lowercase_name_passes_through_unchanged(self) -> None:
-        assert project_segment("acme") == "acme"
-
-    def test_a_traversal_name_is_escaped_rather_than_refused(self) -> None:
-        segment = project_segment("../escape")
-        # A leading ".." is only traversal when it is the whole component, and
-        # the separator is escaped, so this stays one filename under the root.
-        assert "/" not in segment and "\\" not in segment
-        assert segment not in {".", ".."}
-        assert project_name_from_segment(segment) == "../escape"
+        assert project_segment("") == "_unassigned"
 
     @pytest.mark.parametrize("name", [".", "..", "../..", "/", "//"])
     def test_no_traversal_name_encodes_to_a_traversal_segment(self, name: str) -> None:
@@ -48,126 +34,74 @@ class TestProjectSegment:
         assert segment not in {".", ".."}
         assert "/" not in segment and "\\" not in segment
 
+    def test_a_traversal_name_is_slugged_rather_than_refused(self) -> None:
+        segment = project_segment("../escape")
+        assert "/" not in segment and "\\" not in segment
+        assert segment not in {".", ".."}
+
     def test_the_reserved_segment_is_unreachable_from_a_real_name(self) -> None:
-        # Nothing encodes to "!-unassigned" ("!" is only ever followed by a
-        # lowercase letter), so no project name can collide with it.
-        assert project_segment("!-unassigned") != "!-unassigned"
-        assert project_name_from_segment(project_segment("!-unassigned")) == "!-unassigned"
+        # Every encoded segment ends "-<12 hex>", which "_unassigned" does not.
+        assert project_segment("_unassigned") != "_unassigned"
 
 
 class TestEncodeSegment:
-    """The codec is total: every name a NamedModel accepts encodes, so the
-    adapter never refuses a name the warehouse Protocol allows.
+    """Total and one-way: every name encodes, and the digest keeps distinct
+    names apart even when their slugs are identical.
     """
 
-    @pytest.mark.parametrize("name", ["acme", "my_project", "baseline-2024", "a.b", "acme corp"])
-    def test_an_already_safe_name_is_left_alone(self, name: str) -> None:
-        assert encode_segment(name) == name
-
     @pytest.mark.parametrize(
-        ("name", "expected"),
+        ("name", "slug"),
         [
-            ("Acme", "!acme"),
-            ("ACME", "!a!c!m!e"),
-            ("2026-07-31T10:00", "2026-07-31!t10%3a00"),
-            ("a/b", "a%2fb"),
-            ("..", ".%2e"),
-            (".", "%2e"),
-            ("con", "%63on"),
-            ("con.baseline", "%63on.baseline"),
-            ("v1.", "v1%2e"),
-            ("100%", "100%25"),
-            ("a!b", "a%21b"),
-            ("na\u00efve", "na%c3%afve"),
+            ("acme", "acme"),
+            ("Acme", "acme"),
+            ("ACME", "acme"),
+            ("my_project", "my_project"),
+            ("baseline-2024", "baseline-2024"),
+            ("2026-07-31T10:00", "2026-07-31t10_00"),
+            ("a/b", "a_b"),
+            ("a:b", "a_b"),
+            ("con", "con"),
+            ("acme corp", "acme_corp"),
+            ("na\u00efve", "na_ve"),
+            ("..", ".."),
         ],
     )
-    def test_escapes_what_a_filesystem_would_mangle(self, name: str, expected: str) -> None:
-        assert encode_segment(name) == expected
+    def test_slugs_the_name_and_appends_a_digest(self, name: str, slug: str) -> None:
+        segment = encode_segment(name)
+        assert segment.startswith(f"{slug}-")
+        assert len(segment) == len(slug) + 13
+
+    def test_names_sharing_a_slug_still_get_separate_segments(self) -> None:
+        assert encode_segment("a:b") != encode_segment("a_b") != encode_segment("a/b")
+
+    def test_the_same_name_always_encodes_the_same_way(self) -> None:
+        assert encode_segment("acme") == encode_segment("acme")
 
     def test_never_emits_an_uppercase_character(self) -> None:
-        # This is what lets "Acme" and "acme" coexist on NTFS/APFS, and why the
-        # adapter can use a plain path.exists() rather than a case-exact check.
+        # Lets "Acme" and "acme" coexist on NTFS/APFS: same slug, different digest.
         encoded = "".join(encode_segment(chr(code)) for code in range(1, 0x300))
         assert not any(character.isupper() for character in encoded)
 
     def test_distinct_names_encode_distinctly(self) -> None:
-        names = [chr(code) for code in range(1, 0x300)] + ["Acme", "acme", "aCme", "con", "CON"]
+        names = [chr(code) for code in range(1, 0x300)] + ["Acme", "acme", "con", "CON"]
         assert len({encode_segment(name) for name in names}) == len(names)
 
-    def test_a_name_too_long_to_store_raises(self) -> None:
-        with pytest.raises(UnstorableNameError, match="over the 246 allowed"):
-            encode_segment("\u9879" * 100)
+    @pytest.mark.parametrize("name", [".", "..", "con", "aux", "com1", "v1.", "trailing "])
+    def test_the_digest_defuses_every_filesystem_special_case(self, name: str) -> None:
+        # The segment always ends "-<hex>", so it is never "."/".." , never ends
+        # in a dot or space, and never matches a Windows device name.
+        segment = encode_segment(name)
+        assert segment not in {".", ".."}
+        assert not segment.endswith((".", " "))
+        assert segment.split(".")[0] not in {"con", "aux", "com1", "prn", "nul"}
 
-    def test_the_length_limit_counts_the_encoded_form(self) -> None:
-        # A 3-byte character encodes to 9 characters, so far fewer of them fit.
-        assert len(encode_segment("a" * 246)) == 246
-        with pytest.raises(UnstorableNameError):
-            encode_segment("a" * 247)
-        assert len(encode_segment("\u9879" * 27)) == 243
-        with pytest.raises(UnstorableNameError):
-            encode_segment("\u9879" * 28)
+    def test_no_name_is_refused(self) -> None:
+        for name in ["\u9879" * 500, "\x00", "?" * 300, "a" * 1000]:
+            assert encode_segment(name)
 
-    def test_the_longest_accepted_name_survives_a_real_write(self, tmp_path: Path) -> None:
-        # The temp file atomic_write goes through is "<segment>.json.tmp", which
-        # is longer than the final name \u2014 so encode_segment's limit has to leave
-        # room for the temp suffix, not just ".json".
-        longest = encode_segment("a" * 246)
-        atomic_write(tmp_path / f"{longest}.json", "{}")
-        assert (tmp_path / f"{longest}.json").read_text() == "{}"
-
-
-class TestDecodeSegment:
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "acme",
-            "Acme",
-            "ACME",
-            "..",
-            ".",
-            "con",
-            "100%",
-            "a!b",
-            "na\u00efve",
-            "\u9879\u76ee",
-            "a/b",
-            "v1.",
-        ],
-    )
-    def test_round_trips_a_representative_name(self, name: str) -> None:
-        assert decode_segment(encode_segment(name)) == name
-
-    def test_round_trips_every_character_below_the_bmp_boundary(self) -> None:
-        for code in range(1, 0x300):
-            name = f"a{chr(code)}b"
-            assert decode_segment(encode_segment(name)) == name, f"failed at U+{code:04X}"
-
-    def test_round_trips_characters_outside_the_basic_plane(self) -> None:
-        for name in ["\U0001f600", "\u9879\u76ee", "\u0416", "\u05d0", "a\U0001f600b"]:
-            assert decode_segment(encode_segment(name)) == name
-
-    @pytest.mark.parametrize(
-        "segment",
-        [
-            "100% clean",  # a legacy name; int(" c", 16) would silently give \x0c
-            "trailing%",
-            "%-1",
-            "%zz",
-            "%3A",  # uppercase hex: the encoder only ever emits lowercase
-            "!",
-            "!1",
-            "!A",
-        ],
-    )
-    def test_a_segment_this_encoder_could_not_have_written_raises(self, segment: str) -> None:
-        # Decoding is the exact inverse of encoding, so a foreign or
-        # pre-encoding filename is an error rather than something to guess at.
-        with pytest.raises(UndecodableSegmentError, match="malformed escape"):
-            decode_segment(segment)
-
-    def test_every_encoded_segment_decodes(self) -> None:
-        for code in range(1, 0x300):
-            decode_segment(encode_segment(f"a{chr(code)}b"))
+    def test_a_long_name_stays_within_the_component_limit(self) -> None:
+        # ".json.tmp" is the longest suffix any caller adds; 255 is NAME_MAX.
+        assert len(encode_segment("a" * 1000)) + len(".json.tmp") <= 255
 
 
 class TestAtomicWrite:

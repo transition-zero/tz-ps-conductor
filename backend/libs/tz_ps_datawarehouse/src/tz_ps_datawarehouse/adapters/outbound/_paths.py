@@ -1,20 +1,15 @@
 """Filesystem-path helpers shared by the JSON warehouse adapters.
 
-Project and network names become path segments, so every name is escaped on
-the way to disk and unescaped on the way back rather than being refused: the
-warehouse Protocol accepts any name a NamedModel accepts, and it is this
-adapter's job to store it, whatever the filesystem underneath allows.
-
-The escaping is deliberately total, not best-effort. Nothing outside
-``[a-z0-9._ -]`` survives literally, which buys four things at once: no path
-separator or ``..`` can traverse, no Windows-reserved character or device name
-can appear, no uppercase letter can reach a case-insensitive filesystem and
-collide with a differently-cased sibling, and no non-ASCII byte can be
-re-normalised by APFS behind our back.
+Names become filenames through a lossy slug, so a filename cannot be turned
+back into a name — ``list()`` reads names out of each file's body instead.
+The digest appended to every slug is what makes the mapping injective, and
+it is also why no name needs refusing: nothing is reserved, too long, or
+illegal once a segment always ends in "-" followed by hex.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 from pathlib import Path
@@ -22,29 +17,16 @@ from typing import NoReturn
 
 from tz_ps_models import ProjectModel
 
-from tz_ps_datawarehouse.errors import UndecodableSegmentError, UnstorableNameError
-
 logger = logging.getLogger(__name__)
 
-_LOWERCASE_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyz")
+_SLUG_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-_")
+"""Kept as-is in a slug; every other character becomes an underscore."""
 
-_HEX_DIGITS = frozenset("0123456789abcdef")
-
-_LITERAL_CHARACTERS = _LOWERCASE_LETTERS | frozenset("0123456789-_. ")
-"""Kept as-is by the encoder; everything else becomes an escape."""
-
-_BYTE_ESCAPE = "%"
-_UPPERCASE_ESCAPE = "!"
-
-_RESERVED_DEVICE_NAMES = frozenset(
-    {"con", "prn", "aux", "nul"}
-    | {f"com{digit}" for digit in "123456789"}
-    | {f"lpt{digit}" for digit in "123456789"}
-)
-"""Windows resolves these to devices rather than files, whatever the extension."""
-
-_TRAILING_ESCAPES = (".", " ")
-"""Windows strips these from the end of a name, so "foo." would open "foo"."""
+_HASH_LENGTH = 12
+"""Hex characters of the name digest. 48 bits — and a collision would surface
+as a spurious "already exists" (create still checks the path), never as one
+record silently overwriting another.
+"""
 
 _NAME_MAX = 255
 """ext4, APFS and NTFS alike cap a single path component here."""
@@ -54,16 +36,16 @@ _LONGEST_SUFFIX = ".json.tmp"
 the temp file — not the final one — is what has to fit.
 """
 
-_MAX_SEGMENT_LENGTH = _NAME_MAX - len(_LONGEST_SUFFIX)
+_MAX_SLUG_LENGTH = _NAME_MAX - len(_LONGEST_SUFFIX) - _HASH_LENGTH - 1
 
 _locks_guard = threading.Lock()
 _write_locks: dict[Path, threading.Lock] = {}
 
-_UNASSIGNED_PROJECT_SEGMENT = "!-unassigned"
+_UNASSIGNED_PROJECT_SEGMENT = "_unassigned"
 """The on-disk segment for the "" (unassigned) project.
 
-Unreachable by the encoder, so no real project name can collide with it:
-``!`` is only ever emitted followed by a lowercase letter.
+Unreachable by the encoder, which always ends a segment with "-" followed by
+_HASH_LENGTH hex characters.
 """
 
 
@@ -89,98 +71,34 @@ def project_name(project: str | ProjectModel) -> str:
 
 
 def encode_segment(name: str) -> str:
-    """``name`` as one path segment, escaped so any filesystem can hold it.
+    """``name`` as one path segment: a readable lowercase slug, plus a digest
+    of the exact name so two names sharing a slug never share a file.
 
-    Raises UnstorableNameError if the escaped form is too long to be a path
-    component; every other name encodes.
+    One-way. The digest is also why the segment can never be "." or "..", end
+    in a dot or space, or match a Windows device name.
     """
-    encoded = _escape_trailing(_escape_device_name("".join(_escape(c) for c in name)))
-    if len(encoded) > _MAX_SEGMENT_LENGTH:
-        raise UnstorableNameError(name, len(encoded), _MAX_SEGMENT_LENGTH)
-    return encoded
+    slug = "".join(_slug_character(character) for character in name)
+    return f"{slug[:_MAX_SLUG_LENGTH]}-{_digest(name)}"
 
 
-def decode_segment(segment: str) -> str:
-    """The name ``encode_segment`` produced ``segment`` from."""
-    raw = bytearray()
-    index = 0
-    while index < len(segment):
-        width, decoded = _unescape_at(segment, index)
-        raw.extend(decoded)
-        index += width
-    return raw.decode("utf-8")
+def _slug_character(character: str) -> str:
+    lowered = character.lower()
+    return lowered if lowered in _SLUG_CHARACTERS else "_"
 
 
-def _escape(character: str) -> str:
-    if character in _LITERAL_CHARACTERS:
-        return character
-    if "A" <= character <= "Z":
-        return _UPPERCASE_ESCAPE + character.lower()
-    return _as_bytes(character)
-
-
-def _escape_device_name(encoded: str) -> str:
-    """Escape the first character of a name Windows would open as a device."""
-    if encoded.split(".")[0] not in _RESERVED_DEVICE_NAMES:
-        return encoded
-    return _as_bytes(encoded[0]) + encoded[1:]
-
-
-def _escape_trailing(encoded: str) -> str:
-    """Escape a trailing "." or " ", which also defuses "." and ".."."""
-    if not encoded.endswith(_TRAILING_ESCAPES):
-        return encoded
-    return encoded[:-1] + _as_bytes(encoded[-1])
-
-
-def _as_bytes(character: str) -> str:
-    return "".join(f"{_BYTE_ESCAPE}{byte:02x}" for byte in character.encode("utf-8"))
-
-
-def _unescape_at(segment: str, index: int) -> tuple[int, bytes]:
-    """How many characters the escape at ``index`` spans, and what it means."""
-    character = segment[index]
-    if character == _BYTE_ESCAPE:
-        return 3, _escaped_byte(segment, index)
-    if character == _UPPERCASE_ESCAPE:
-        return 2, _escaped_uppercase(segment, index)
-    return 1, character.encode("utf-8")
-
-
-def _escaped_byte(segment: str, index: int) -> bytes:
-    # int(x, 16) would accept " c" and "-1", turning a foreign filename into a
-    # silently corrupted name rather than an error.
-    digits = segment[index + 1 : index + 3]
-    if len(digits) != 2 or not _HEX_DIGITS.issuperset(digits):
-        raise UndecodableSegmentError(segment, index)
-    return bytes([int(digits, 16)])
-
-
-def _escaped_uppercase(segment: str, index: int) -> bytes:
-    letter = segment[index + 1 : index + 2]
-    if letter not in _LOWERCASE_LETTERS:
-        raise UndecodableSegmentError(segment, index)
-    return letter.upper().encode("utf-8")
+def _digest(name: str) -> str:
+    return hashlib.sha256(name.encode("utf-8")).hexdigest()[:_HASH_LENGTH]
 
 
 def project_segment(name: str) -> str:
     """The on-disk path segment for a project name.
 
-    "" is the reserved "unassigned" project, which has no encodable segment
-    of its own, so a fixed unreachable one stands in for it.
+    "" is the reserved "unassigned" project, which has no slug of its own, so
+    a fixed unreachable segment stands in for it.
     """
     if name == "":
         return _UNASSIGNED_PROJECT_SEGMENT
     return encode_segment(name)
-
-
-def project_name_from_segment(segment: str) -> str:
-    """The reverse of ``project_segment``: an on-disk directory or file name
-    back to its logical project name.
-    """
-    if segment == _UNASSIGNED_PROJECT_SEGMENT:
-        return ""
-    return decode_segment(segment)
 
 
 def _lock_for(path: Path) -> threading.Lock:
