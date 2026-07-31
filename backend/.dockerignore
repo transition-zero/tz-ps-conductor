@@ -1,0 +1,14 @@
+# The build context is backend/, so without this a host .venv lands in the COPY layer:
+# ~1.3GB of image that `uv sync` then rebuilds anyway.
+**/.venv
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.coverage
+**/.coverage.*
+**/htmlcov/
+**/*.egg-info/
+**/.DS_Store
+maintainability_report.md

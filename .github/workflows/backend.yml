@@ -18,10 +18,9 @@ defaults:
   run:
     working-directory: backend
 
-# Jobs sync with `--all-groups --no-group registry`. The `registry` group only
-# pins the PyPSA version generate_registry.py reads; nothing here imports the
-# pypsa runtime. Installing it makes the solver look provisioned, silently
-# skipping the tests that assert the un-provisioned path.
+# `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
+# of CI: installing it makes the solver look provisioned, silently skipping the tests that
+# assert the un-provisioned path.
 
 jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
@@ -60,7 +59,7 @@ jobs:
         run: uv python install ${{ needs.versions.outputs.latest }}
 
       - name: Sync dependencies
-        run: uv sync --locked --all-groups --no-group registry
+        run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
 
       - name: Lint
         run: make lint
@@ -86,7 +85,7 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Sync dependencies
-        run: uv sync --locked --all-groups --no-group registry
+        run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
 
       - name: Test with coverage
         # GNU make is not on PATH on the Windows runner image, so call pytest
@@ -112,7 +111,7 @@ jobs:
         run: uv python install ${{ needs.versions.outputs.latest }}
 
       - name: Sync dependencies
-        run: uv sync --locked --all-groups --no-group registry
+        run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
 
       - name: Build maintainability report
         run: make maintainability

@@ -62,6 +62,18 @@ components:
       required: true
       schema: {type: string, format: uuid}
       description: UUID v7 of a network.
+    ProjectName:
+      name: project
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: Name of the project the network belongs to.
+    NetworkName:
+      name: name
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: Name of the network within its project.
     ComponentType:
       name: type
       in: path
@@ -76,8 +88,8 @@ components:
       name: id
       in: path
       required: true
-      schema: {type: string, format: uuid}
-      description: UUID v7 of a run.
+      schema: {type: string, minLength: 1}
+      description: Opaque id of a run, as returned by create_run.
   schemas:
 
     Error:
@@ -146,21 +158,31 @@ components:
       properties:
         description: {type: string}
 
+    RunNetwork:
+      type: object
+      description: The stored network, at the version, a run was submitted for.
+      required: [project, name]
+      properties:
+        project: {type: string}
+        name: {type: string}
+        version_id: {type: [string, 'null']}
+
     Run:
       type: object
-      required: [id, network_id, status, created_at]
+      required: [id, status]
       properties:
-        id: {type: string, format: uuid}
-        network_id: {type: string, format: uuid}
+        id: {type: string}
         status:
           type: string
           enum: [queued, running, succeeded, failed, cancelled]
-        created_at: {type: string, format: date-time}
-        finished_at: {type: string, format: date-time, nullable: true}
         error:
-          type: string
-          nullable: true
+          type: [string, 'null']
           description: Failure detail (set when status is `failed`).
+        network:
+          oneOf:
+            - $ref: '#/components/schemas/RunNetwork'
+            - type: 'null'
+          description: Null for a run submitted from a network that was never saved.
 
     RunResults:
       type: object
@@ -171,7 +193,7 @@ components:
         series is aligned to the `snapshots` array.
       required: [run_id, objective, snapshots, outputs]
       properties:
-        run_id: {type: string, format: uuid}
+        run_id: {type: string}
         objective:
           type: number
           description: Objective value of the optimisation.
@@ -326,9 +348,13 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ComponentTypesResponse'}
 
-  /networks/{id}/runs:
+  # Project-qualified: the warehouse keys a network on (project, name). The
+  # /networks/{id} paths above are not implemented yet and still carry the skeleton's
+  # uuid id; whoever builds them settles the public network identity then.
+  /projects/{project}/networks/{name}/runs:
     parameters:
-      - $ref: '#/components/parameters/NetworkId'
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
     post:
       tags: [runs]
       operationId: create_run
@@ -361,6 +387,20 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+
+  /runs:
+    get:
+      tags: [runs]
+      operationId: list_runs
+      summary: List every run this deployment is tracking.
+      responses:
+        '200':
+          description: The runs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Run'}
 
   /runs/{id}:
     parameters:

@@ -1,0 +1,37 @@
+[project]
+name = "tz-ps-http"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+# FastAPI/uvicorn live only here, so the composer stays usable without a web dependency.
+dependencies = [
+    "tz-ps-composer-backend",
+    "tz-ps-models",
+    "tz-ps-ports",
+    "tz-ps-runner",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
+
+# The deployment surface: `uv sync --package tz-ps-http --extra pypsa`.
+[project.optional-dependencies]
+pypsa = ["tz-ps-composer-backend[pypsa]"]
+
+[project.scripts]
+tz-ps-http = "tz_ps_http.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_http"]
+
+[tool.uv.sources]
+tz-ps-composer-backend = { workspace = true }
+tz-ps-models = { workspace = true }
+tz-ps-ports = { workspace = true }
+tz-ps-runner = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
