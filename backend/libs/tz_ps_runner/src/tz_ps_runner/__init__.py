@@ -14,6 +14,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import (
     Executor,
+    IdempotencyConflictError,
     JobStore,
     ResultStore,
     SolveFailure,
@@ -42,6 +43,7 @@ __all__ = [
     "ResultRef",
     "SolveFailure",
     "JobNotFinishedError",
+    "IdempotencyConflictError",
     "UnknownJobError",
     "UnknownResultError",
     "UnknownSolverError",

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from tz_ps_runner import (
     FailureReason,
+    IdempotencyConflictError,
     InMemoryJobStore,
     JobId,
     JobStatus,
@@ -21,7 +24,7 @@ from tz_ps_runner import (
 def test_a_new_job_starts_submitted() -> None:
     store = InMemoryJobStore()
 
-    job = store.get(store.create())
+    job = store.get(store.create().job_id)
 
     assert job is not None
     assert job.status is JobStatus.SUBMITTED
@@ -29,7 +32,7 @@ def test_a_new_job_starts_submitted() -> None:
 
 def test_mark_running_advances_a_live_job() -> None:
     store = InMemoryJobStore()
-    job_id = store.create()
+    job_id = store.create().job_id
 
     store.mark_running(job_id)
 
@@ -48,8 +51,8 @@ def test_list_jobs_is_empty_for_a_fresh_store() -> None:
 
 def test_list_jobs_returns_every_created_job() -> None:
     store = InMemoryJobStore()
-    first = store.create()
-    second = store.create()
+    first = store.create().job_id
+    second = store.create().job_id
 
     assert {job.job_id for job in store.list_jobs()} == {first, second}
 
@@ -57,7 +60,7 @@ def test_list_jobs_returns_every_created_job() -> None:
 def test_a_status_transition_keeps_the_network_reference() -> None:
     store = InMemoryJobStore()
     network = NetworkRef(project="acme", name="baseline")
-    job_id = store.create(network)
+    job_id = store.create(network).job_id
 
     store.mark_running(job_id)
     store.record_outcome(job_id, Outcome.success(ResultRef(key="k")))
@@ -79,7 +82,7 @@ def test_record_outcome_on_an_unknown_job_raises() -> None:
 
 def test_a_late_mark_running_does_not_resurrect_a_succeeded_job() -> None:
     store = InMemoryJobStore()
-    job_id = store.create()
+    job_id = store.create().job_id
     store.record_outcome(job_id, Outcome.success(ResultRef(key="results-1")))
 
     # A redelivered 'started' arriving after completion: absorbed, not applied. The
@@ -96,14 +99,14 @@ def test_a_late_mark_running_does_not_resurrect_a_succeeded_job() -> None:
 
 def test_mark_running_returns_running_when_applied() -> None:
     store = InMemoryJobStore()
-    job_id = store.create()
+    job_id = store.create().job_id
 
     assert store.mark_running(job_id) is JobStatus.RUNNING
 
 
 def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write() -> None:
     store = InMemoryJobStore()
-    job_id = store.create()
+    job_id = store.create().job_id
     store.record_outcome(job_id, Outcome.success(ResultRef(key="results-1")))
 
     store.mark_running(job_id)
@@ -121,7 +124,7 @@ def test_a_conflicting_terminal_write_is_refused_and_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     store = InMemoryJobStore()
-    job_id = store.create()
+    job_id = store.create().job_id
 
     store.record_outcome(job_id, Outcome.success(ResultRef(key="first")))
     with caplog.at_level(logging.ERROR):
@@ -142,7 +145,7 @@ def test_a_conflicting_terminal_write_is_refused_and_logged(
 
 def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate() -> None:
     store = InMemoryJobStore()
-    job_id = store.create()
+    job_id = store.create().job_id
 
     assert (
         store.record_outcome(job_id, Outcome.success(ResultRef(key="first")))
@@ -157,3 +160,69 @@ def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate() -> Non
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
     assert job.outcome.result_ref == ResultRef(key="first")
+
+
+def test_a_replayed_idempotency_key_returns_the_first_job() -> None:
+    store = InMemoryJobStore()
+    network = NetworkRef(project="acme", name="baseline")
+
+    first = store.create(network, idempotency_key="retry-me")
+    second = store.create(network, idempotency_key="retry-me")
+
+    assert second.job_id == first.job_id
+
+
+def test_a_replayed_idempotency_key_does_not_create_a_second_job() -> None:
+    store = InMemoryJobStore()
+    network = NetworkRef(project="acme", name="baseline")
+
+    store.create(network, idempotency_key="retry-me")
+    store.create(network, idempotency_key="retry-me")
+
+    assert len(store.list_jobs()) == 1
+
+
+def test_a_first_claim_on_an_idempotency_key_is_new() -> None:
+    store = InMemoryJobStore()
+
+    assert store.create(idempotency_key="fresh").is_new is True
+
+
+def test_a_replayed_claim_on_an_idempotency_key_is_not_new() -> None:
+    store = InMemoryJobStore()
+    store.create(idempotency_key="retry-me")
+
+    assert store.create(idempotency_key="retry-me").is_new is False
+
+
+def test_creating_without_an_idempotency_key_never_dedups() -> None:
+    store = InMemoryJobStore()
+
+    first = store.create()
+    second = store.create()
+
+    assert first.job_id != second.job_id
+
+
+def test_an_idempotency_key_replayed_for_another_network_raises() -> None:
+    store = InMemoryJobStore()
+    store.create(NetworkRef(project="acme", name="baseline"), idempotency_key="retry-me")
+
+    with pytest.raises(IdempotencyConflictError):
+        store.create(NetworkRef(project="acme", name="expansion"), idempotency_key="retry-me")
+
+
+def test_concurrent_claims_on_one_idempotency_key_create_one_job() -> None:
+    store = InMemoryJobStore()
+    network = NetworkRef(project="acme", name="baseline")
+    start = threading.Barrier(8)
+
+    def claim() -> JobId:
+        start.wait()
+        return store.create(network, idempotency_key="retry-me").job_id
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        job_ids = {future.result() for future in [pool.submit(claim) for _ in range(8)]}
+
+    assert len(job_ids) == 1
+    assert len(store.list_jobs()) == 1

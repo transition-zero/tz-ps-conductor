@@ -2,6 +2,7 @@ from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.config import Config
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import (
+    CreateResult,
     FailureReason,
     Job,
     JobId,
@@ -38,6 +39,7 @@ __all__ = [
     "FailureReason",
     "JobStatus",
     "RecordResult",
+    "CreateResult",
     "ResultRef",
     "SolveResult",
     "Outcome",

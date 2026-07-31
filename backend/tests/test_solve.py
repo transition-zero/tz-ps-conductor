@@ -101,6 +101,17 @@ def test_dispatch_failure_records_a_failed_job() -> None:
     assert outcome.failure_reason is FailureReason.DISPATCH_ERROR
 
 
+def test_a_replayed_idempotency_key_solves_once() -> None:
+    runner = _inline_runner()
+    network = _network()
+
+    first = network.solve(runner=runner, idempotency_key="retry-me")
+    second = network.solve(runner=runner, idempotency_key="retry-me")
+
+    assert second.job_id == first.job_id
+    assert len(runner.list_jobs()) == 1
+
+
 def test_solve_does_not_mutate_the_network() -> None:
     n = _network()
     before = n.model_dump()

@@ -55,13 +55,19 @@ class Runner:
         params: Mapping[str, object],
         *,
         network: NetworkRef | None = None,
+        idempotency_key: str | None = None,
     ) -> JobId:
         """Create a job, hand it to the executor, and return its id.
 
         Callers read the job back by calling status/outcome/result on this runner, so
         the stores stay hidden inside it. ``network`` records which stored network the
-        run is for, and is None for a model that was never saved."""
-        job_id = self.jobs.create(network)
+        run is for, and is None for a model that was never saved. ``idempotency_key``
+        makes a retried submission return the first job instead of queueing a second;
+        it raises IdempotencyConflictError if the key was used for another network."""
+        claim = self.jobs.create(network, idempotency_key=idempotency_key)
+        if not claim.is_new:
+            return claim.job_id
+        job_id = claim.job_id
         try:
             self.executor.solve(job_id, model, params)
         except Exception as exc:

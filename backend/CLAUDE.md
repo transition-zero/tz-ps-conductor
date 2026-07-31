@@ -83,6 +83,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   filename is a lossy lowercase slug plus a digest of the exact name
   (`_paths.encode_segment`); the authoritative name is in the file body, so listing
   reads bodies rather than filenames. Ports stay fixed, adapters conform.
+- **Idempotent submission:** a caller passes an optional `idempotency_key` to
+  `Network.solve` / `Runner.solve`. The claim happens inside `JobStore.create`, in the
+  same atomic step as the job record, so concurrent retries cannot both create;
+  `CreateResult.is_new` is what stops `Runner.solve` dispatching twice. A key reused for
+  a different network raises `IdempotencyConflictError` rather than silently running
+  something other than what was asked for. Deduplication is per process: the key map
+  lives in the `JobStore`, so it does not survive a restart and does not span replicas.
 
 ## Coding practices
 

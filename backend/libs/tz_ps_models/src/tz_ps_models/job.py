@@ -57,6 +57,19 @@ class RecordResult(Enum):
     CONFLICT = "conflict"  # a *different* terminal status was refused
 
 
+class CreateResult(BaseModel):
+    """The disposition of a ``create`` call.
+
+    ``is_new`` is False only when an idempotency key replayed an existing job, and is
+    what tells a caller not to dispatch the work a second time.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    job_id: JobId
+    is_new: bool
+
+
 class ResultRef(BaseModel):
     """An opaque results locator; v1 keys the in-memory store, later a blob/parquet object."""
 

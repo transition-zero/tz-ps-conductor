@@ -6,8 +6,8 @@ import logging
 import threading
 import uuid
 
-from tz_ps_models import Job, JobId, JobStatus, NetworkRef, Outcome, RecordResult
-from tz_ps_ports import JobStore, UnknownJobError
+from tz_ps_models import CreateResult, Job, JobId, JobStatus, NetworkRef, Outcome, RecordResult
+from tz_ps_ports import IdempotencyConflictError, JobStore, UnknownJobError
 
 logger = logging.getLogger(__name__)
 
@@ -17,12 +17,27 @@ _TERMINAL = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED})
 class InMemoryJobStore(JobStore):
     def __init__(self) -> None:
         self._jobs: dict[JobId, Job] = {}
+        self._job_ids_by_key: dict[str, JobId] = {}
         self._lock = threading.Lock()
 
-    def create(self, network: NetworkRef | None = None) -> JobId:
-        job_id = JobId(uuid.uuid4().hex)
+    def create(
+        self, network: NetworkRef | None = None, *, idempotency_key: str | None = None
+    ) -> CreateResult:
         with self._lock:
-            self._jobs[job_id] = Job(job_id=job_id, status=JobStatus.SUBMITTED, network=network)
+            if idempotency_key is None:
+                return CreateResult(job_id=self._insert(network), is_new=True)
+            claimed = self._job_ids_by_key.get(idempotency_key)
+            if claimed is not None:
+                if self._jobs[claimed].network != network:
+                    raise IdempotencyConflictError(idempotency_key)
+                return CreateResult(job_id=claimed, is_new=False)
+            job_id = self._insert(network)
+            self._job_ids_by_key[idempotency_key] = job_id
+            return CreateResult(job_id=job_id, is_new=True)
+
+    def _insert(self, network: NetworkRef | None) -> JobId:
+        job_id = JobId(uuid.uuid4().hex)
+        self._jobs[job_id] = Job(job_id=job_id, status=JobStatus.SUBMITTED, network=network)
         return job_id
 
     def get(self, job_id: JobId) -> Job | None:
