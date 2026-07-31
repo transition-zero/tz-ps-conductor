@@ -50,40 +50,6 @@ class ProjectAlreadyExistsError(KeyError):
         self.name = name
 
 
-class UnstorableNameError(ValueError):
-    """Raised when a name is valid but too long for the adapter to store.
-
-    The JSON adapter escapes every other awkward name (see _paths.py), so
-    length is the one limit it cannot encode its way around: a filesystem
-    caps a single path component, and escaping inflates a name by up to 3x.
-    """
-
-    def __init__(self, name: str, encoded_length: int, limit: int) -> None:
-        super().__init__(
-            f"name {name!r} encodes to {encoded_length} characters, over the {limit} allowed "
-            f"for one path component"
-        )
-        self.name = name
-        self.encoded_length = encoded_length
-        self.limit = limit
-
-
-class UndecodableSegmentError(ValueError):
-    """Raised when a file or directory in the warehouse was not written by this
-    adapter, so its name is not a valid encoded segment.
-
-    Decoding is the exact inverse of encoding, so a name the encoder could not
-    have produced is a foreign or pre-encoding file rather than something to
-    guess at: guessing would return a silently corrupted project or network
-    name instead.
-    """
-
-    def __init__(self, segment: str, index: int) -> None:
-        super().__init__(f"segment {segment!r} has a malformed escape at position {index}")
-        self.segment = segment
-        self.index = index
-
-
 class ProjectHasNetworksError(RuntimeError):
     """Raised by delete() when a project still has network records.
 
