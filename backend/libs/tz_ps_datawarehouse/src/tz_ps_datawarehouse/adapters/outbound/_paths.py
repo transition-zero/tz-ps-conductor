@@ -19,8 +19,12 @@ from tz_ps_models import ProjectModel
 
 logger = logging.getLogger(__name__)
 
-_SLUG_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-_")
-"""Kept as-is in a slug; every other character becomes an underscore."""
+_SLUG_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-_")
+"""Kept as-is in a slug; every other character becomes an underscore.
+
+No "." — Win32 resolves a device name from the text before the FIRST dot, so a
+slug free of dots is what keeps "con.baseline" from opening the console.
+"""
 
 _HASH_LENGTH = 12
 """Hex characters of the name digest. 48 bits — and a collision would surface

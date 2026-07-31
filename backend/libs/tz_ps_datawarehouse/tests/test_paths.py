@@ -63,7 +63,8 @@ class TestEncodeSegment:
             ("con", "con"),
             ("acme corp", "acme_corp"),
             ("na\u00efve", "na_ve"),
-            ("..", ".."),
+            ("..", "__"),
+            ("con.baseline", "con_baseline"),
         ],
     )
     def test_slugs_the_name_and_appends_a_digest(self, name: str, slug: str) -> None:
@@ -86,14 +87,30 @@ class TestEncodeSegment:
         names = [chr(code) for code in range(1, 0x300)] + ["Acme", "acme", "con", "CON"]
         assert len({encode_segment(name) for name in names}) == len(names)
 
-    @pytest.mark.parametrize("name", [".", "..", "con", "aux", "com1", "v1.", "trailing "])
+    @pytest.mark.parametrize(
+        "name",
+        [
+            ".",
+            "..",
+            "con",
+            "aux",
+            "com1",
+            "v1.",
+            "trailing ",
+            "con.baseline",
+            "nul.x",
+            "com1.a",
+        ],
+    )
     def test_the_digest_defuses_every_filesystem_special_case(self, name: str) -> None:
         # The segment always ends "-<hex>", so it is never "."/".." , never ends
         # in a dot or space, and never matches a Windows device name.
         segment = encode_segment(name)
         assert segment not in {".", ".."}
         assert not segment.endswith((".", " "))
-        assert segment.split(".")[0] not in {"con", "aux", "com1", "prn", "nul"}
+        # Win32 resolves a device from the text before the FIRST dot of the
+        # whole filename, so the ".json" the callers add has to be included.
+        assert f"{segment}.json".split(".")[0] not in {"con", "aux", "com1", "prn", "nul"}
 
     def test_no_name_is_refused(self) -> None:
         for name in ["\u9879" * 500, "\x00", "?" * 300, "a" * 1000]:
@@ -102,6 +119,13 @@ class TestEncodeSegment:
     def test_a_long_name_stays_within_the_component_limit(self) -> None:
         # ".json.tmp" is the longest suffix any caller adds; 255 is NAME_MAX.
         assert len(encode_segment("a" * 1000)) + len(".json.tmp") <= 255
+
+    def test_the_longest_accepted_name_survives_a_real_write(self, tmp_path: Path) -> None:
+        # atomic_write goes through "<segment>.json.tmp", which is longer than
+        # the final name \u2014 the limit has to leave room for the temp suffix.
+        longest = encode_segment("a" * 1000)
+        atomic_write(tmp_path / f"{longest}.json", "{}")
+        assert (tmp_path / f"{longest}.json").read_text() == "{}"
 
 
 class TestAtomicWrite:
