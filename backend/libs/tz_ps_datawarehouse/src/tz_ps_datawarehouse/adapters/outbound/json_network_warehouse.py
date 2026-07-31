@@ -20,6 +20,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, VersionId, VersionInfo
 
@@ -31,6 +32,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_segment,
 )
 from tz_ps_datawarehouse.errors import (
+    CorruptRecordError,
     LastVersionError,
     NetworkAlreadyExistsError,
     UnknownNetworkError,
@@ -47,19 +49,30 @@ class JsonNetworkWarehouse:
     def _path_for(self, key: NetworkKey) -> Path:
         return self._root / project_segment(key.project) / f"{encode_segment(key.name)}.json"
 
+    def _load(self, path: Path) -> Any:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise CorruptRecordError(path) from exc
+
     def _read(self, path: Path) -> tuple[VersionInfo, NetworkModel]:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        return (
-            VersionInfo.model_validate(raw["version"]),
-            NetworkModel.model_validate(raw["network"]),
-        )
+        raw = self._load(path)
+        try:
+            return (
+                VersionInfo.model_validate(raw["version"]),
+                NetworkModel.model_validate(raw["network"]),
+            )
+        except (KeyError, TypeError) as exc:
+            raise CorruptRecordError(path) from exc
 
     def _key_in(self, path: Path) -> NetworkKey:
-        """The stored network's key, read from the body: the filename is a
-        lossy slug and cannot be turned back into a name.
-        """
-        network = json.loads(path.read_text(encoding="utf-8"))["network"]
-        return NetworkKey(project=network["project_name"], name=network["name"])
+        """The filename is a lossy slug and cannot be turned back into a name."""
+        raw = self._load(path)
+        try:
+            network = raw["network"]
+            return NetworkKey(project=network["project_name"], name=network["name"])
+        except (KeyError, TypeError) as exc:
+            raise CorruptRecordError(path) from exc
 
     def _write(self, path: Path, info: VersionInfo, network: NetworkModel) -> None:
         payload = {

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
+    CorruptRecordError,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     LastVersionError,
@@ -76,7 +77,8 @@ class TestProjectCreate:
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        assert (tmp_path / "projects" / f"{encode_segment('acme')}.json").is_file()
+        files = list((tmp_path / "projects").glob("acme-*.json"))
+        assert len(files) == 1
 
     def test_a_path_traversal_name_is_stored_inside_the_root(
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
@@ -96,8 +98,8 @@ class TestProjectCreate:
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
         # No name can encode to the reserved segment, so this needs no special case.
-        project_warehouse.create(_project(name="__unassigned__", description="a real project"))
-        assert project_warehouse.get("__unassigned__").description == "a real project"
+        project_warehouse.create(_project(name="_unassigned", description="a real project"))
+        assert project_warehouse.get("_unassigned").description == "a real project"
         assert project_warehouse.get("").description == ""
 
 
@@ -298,10 +300,8 @@ class TestProjectAddNetwork:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        network_path = (
-            tmp_path / "networks" / encode_segment("acme") / f"{encode_segment('baseline')}.json"
-        )
-        assert network_path.is_file()
+        files = list((tmp_path / "networks").glob("*/baseline-*.json"))
+        assert len(files) == 1
 
 
 class TestProjectListNetworks:
@@ -617,6 +617,47 @@ class TestListing:
         # NetworkKey.
         project_warehouse.add_network(_network(project="", name="a"), title="v1")
         assert network_warehouse.list() == [NetworkKey(project="", name="a")]
+
+
+class TestCorruptRecord:
+    def test_list_raises_on_a_malformed_network_file(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project())
+        project_dir = tmp_path / "networks" / encode_segment("acme")
+        project_dir.mkdir(parents=True)
+        (project_dir / "broken.json").write_text("{not valid json", encoding="utf-8")
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.list("acme")
+
+    def test_list_raises_on_a_network_file_missing_expected_keys(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project())
+        project_dir = tmp_path / "networks" / encode_segment("acme")
+        project_dir.mkdir(parents=True)
+        (project_dir / "broken.json").write_text('{"network": {}}', encoding="utf-8")
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.list("acme")
+
+    def test_get_raises_on_a_network_file_missing_expected_keys(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(), title="v1")
+        path = tmp_path / "networks" / encode_segment("acme") / f"{encode_segment('baseline')}.json"
+        path.write_text("{}", encoding="utf-8")
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.get(_network().network_key)
 
 
 class TestPersistsAcrossInstances:

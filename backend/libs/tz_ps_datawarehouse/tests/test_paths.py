@@ -45,8 +45,9 @@ class TestProjectSegment:
 
 
 class TestEncodeSegment:
-    """Total and one-way: every name encodes, and the digest keeps distinct
-    names apart even when their slugs are identical.
+    """Total and one-way: every name encodes, and the digest is
+    collision-resistant, keeping distinct names apart even when their slugs
+    are identical.
     """
 
     @pytest.mark.parametrize(
@@ -73,7 +74,7 @@ class TestEncodeSegment:
         assert len(segment) == len(slug) + 13
 
     def test_names_sharing_a_slug_still_get_separate_segments(self) -> None:
-        assert encode_segment("a:b") != encode_segment("a_b") != encode_segment("a/b")
+        assert len({encode_segment(name) for name in ("a:b", "a_b", "a/b")}) == 3
 
     def test_the_same_name_always_encodes_the_same_way(self) -> None:
         assert encode_segment("acme") == encode_segment("acme")
@@ -112,7 +113,7 @@ class TestEncodeSegment:
         # whole filename, so the ".json" the callers add has to be included.
         assert f"{segment}.json".split(".")[0] not in {"con", "aux", "com1", "prn", "nul"}
 
-    def test_no_name_is_refused(self) -> None:
+    def test_every_name_a_model_can_serialize_is_accepted(self) -> None:
         for name in ["\u9879" * 500, "\x00", "?" * 300, "a" * 1000]:
             assert encode_segment(name)
 

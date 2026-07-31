@@ -2,9 +2,10 @@
 
 Names become filenames through a lossy slug, so a filename cannot be turned
 back into a name — ``list()`` reads names out of each file's body instead.
-The digest appended to every slug is what makes the mapping injective, and
-it is also why no name needs refusing: nothing is reserved, too long, or
-illegal once a segment always ends in "-" followed by hex.
+The digest appended to every slug makes a collision between two names
+collision-resistant rather than impossible, and it is also why no name needs
+refusing: nothing is reserved, too long, or illegal once a segment always
+ends in "-" followed by hex.
 """
 
 from __future__ import annotations
@@ -27,9 +28,10 @@ slug free of dots is what keeps "con.baseline" from opening the console.
 """
 
 _HASH_LENGTH = 12
-"""Hex characters of the name digest. 48 bits — and a collision would surface
-as a spurious "already exists" (create still checks the path), never as one
-record silently overwriting another.
+"""Hex characters of the name digest. 48 bits: collision-resistant, not
+injective. ``create``/``_insert`` check the path first, so a colliding create
+raises AlreadyExists; ``update``/``get``/``delete`` do not, and would silently
+act on the other colliding name.
 """
 
 _NAME_MAX = 255
@@ -76,7 +78,8 @@ def project_name(project: str | ProjectModel) -> str:
 
 def encode_segment(name: str) -> str:
     """``name`` as one path segment: a readable lowercase slug, plus a digest
-    of the exact name so two names sharing a slug never share a file.
+    of the exact name so two names sharing a slug are collision-resistant
+    against sharing a file, though not immune to it.
 
     One-way. The digest is also why the segment can never be "." or "..", end
     in a dot or space, or match a Windows device name.
