@@ -133,6 +133,8 @@ def hash_object(root: Path, data: bytes) -> str:
 def write_single_entry_tree(root: Path, entry_name: str, blob_sha: str) -> str:
     """A fresh tree containing just one blob at `entry_name` - independent
     of whatever tree any other commit uses."""
+    if any(ch in entry_name for ch in ("\n", "\r", "\t")):
+        raise ValueError(f"entry_name {entry_name!r} is not a valid git tree entry name")
     line = f"100644 blob {blob_sha}\t{entry_name}\n"
     return run_git(["mktree"], cwd=root, input_bytes=line.encode("utf-8")).decode().strip()
 
