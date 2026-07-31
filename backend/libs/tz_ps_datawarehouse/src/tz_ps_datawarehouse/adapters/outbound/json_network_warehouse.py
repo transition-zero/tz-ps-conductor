@@ -53,11 +53,6 @@ class JsonNetworkWarehouse:
         return self._root / project / f"{name}.json"
 
     def _exists(self, path: Path) -> bool:
-        """Whether ``path`` is stored, spelled exactly as asked for.
-
-        Names are case-sensitive, so a case-insensitive filesystem must not
-        answer a lookup for "grid" with a stored "Grid".
-        """
         return exists_with_exact_case(path, below=self._root)
 
     def _read(self, path: Path) -> tuple[VersionInfo, NetworkModel]:
@@ -99,9 +94,6 @@ class JsonNetworkWarehouse:
         which validates the project exists before delegating here.
         """
         path = self._path_for(network.network_key)
-        # A case-only clash is refused on every platform: a case-insensitive
-        # filesystem can't hold both spellings, so the second would overwrite
-        # the first.
         if self._exists(path) or has_case_insensitive_clash(path):
             log_and_raise(logger, NetworkAlreadyExistsError(network.network_key))
         info = self._new_version(1, title, description, parent_version_id=None)

@@ -42,18 +42,10 @@ class JsonProjectWarehouse:
         return self._root / f"{project_segment(name)}.json"
 
     def _exists(self, path: Path) -> bool:
-        """Whether ``path`` is stored, spelled exactly as asked for.
-
-        Names are case-sensitive, so a case-insensitive filesystem must not
-        answer a lookup for "acme" with a stored "Acme".
-        """
         return exists_with_exact_case(path, below=self._root)
 
     def create(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
-        # A case-only clash is refused on every platform: a case-insensitive
-        # filesystem can't hold both spellings, so the second would overwrite
-        # the first.
         if self._exists(path) or has_case_insensitive_clash(path):
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))
         atomic_write(path, project.model_dump_json(indent=2) + "\n")
