@@ -84,6 +84,25 @@ class VersionHasDerivedVersionsError(RuntimeError):
         self.derived_count = derived_count
 
 
+class CurrentVersionCannotBeDeletedError(RuntimeError):
+    """Raised by delete_version() when version_id is the network's current
+    version.
+
+    Deliberately distinct from VersionHasDerivedVersionsError: the current
+    version may have zero derived versions and still be refused, because it
+    is the target of the network's current ref, not because another version
+    depends on it.
+    """
+
+    def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
+        super().__init__(
+            f"version {version_id!r} for project {key.project!r}, name {key.name!r} is the "
+            "current version and cannot be deleted; update() to a new version first"
+        )
+        self.key = key
+        self.version_id = version_id
+
+
 class LastVersionError(RuntimeError):
     """Raised by delete_version() when it is the only remaining version for
     a network.

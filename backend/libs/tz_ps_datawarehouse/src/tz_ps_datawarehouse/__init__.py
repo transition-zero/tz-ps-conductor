@@ -15,6 +15,7 @@ from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNet
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import WarehouseConfig
 from tz_ps_datawarehouse.errors import (
+    CurrentVersionCannotBeDeletedError,
     GitCommandError,
     GitNotInstalledError,
     LastVersionError,
@@ -45,6 +46,7 @@ __all__ = [
     "UnknownProjectError",
     "ProjectHasNetworksError",
     "VersionHasDerivedVersionsError",
+    "CurrentVersionCannotBeDeletedError",
     "LastVersionError",
     "GitNotInstalledError",
     "GitCommandError",

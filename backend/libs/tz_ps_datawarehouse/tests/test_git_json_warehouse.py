@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
+    CurrentVersionCannotBeDeletedError,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
     GitNotInstalledError,
@@ -217,7 +218,7 @@ class TestDeleteVersion:
     ) -> None:
         warehouse._insert(_network(), title="v1")
         v2 = warehouse.update(_network(), title="v2")
-        with pytest.raises(VersionHasDerivedVersionsError):
+        with pytest.raises(CurrentVersionCannotBeDeletedError):
             warehouse.delete_version(_network().network_key, v2.version_id)
 
     def test_unknown_version_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:

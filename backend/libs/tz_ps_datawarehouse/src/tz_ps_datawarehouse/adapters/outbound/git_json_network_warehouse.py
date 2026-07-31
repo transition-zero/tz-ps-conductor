@@ -33,6 +33,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     validate_path_segment,
 )
 from tz_ps_datawarehouse.errors import (
+    CurrentVersionCannotBeDeletedError,
     LastVersionError,
     NetworkAlreadyExistsError,
     UnknownNetworkError,
@@ -221,7 +222,7 @@ class GitJSONNetworkWarehouse:
         if len(refs) == 1:
             log_and_raise(logger, LastVersionError(key, version_id))
         if current_sha == target_sha:
-            log_and_raise(logger, VersionHasDerivedVersionsError(key, version_id, 1))
+            log_and_raise(logger, CurrentVersionCannotBeDeletedError(key, version_id))
         derived_count = sum(
             1
             for _, sha in refs

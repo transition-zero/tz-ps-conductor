@@ -1,9 +1,12 @@
 """Low-level git plumbing shared by the git-backed warehouse adapters.
 
-Uses only git plumbing commands (hash-object, mktree, commit-tree,
-update-ref, for-each-ref, rev-parse, cat-file) against the object store
-and refs directly - never a working tree or porcelain commands like
-`git commit`/`git checkout`. Every function takes the warehouse root as
+Uses git plumbing commands (hash-object, mktree, commit-tree, update-ref,
+for-each-ref, rev-parse, cat-file) against the object store and refs
+directly - never a working tree or content-mutating porcelain commands
+like `git commit`/`git checkout`. Two narrow exceptions read/write
+repository setup rather than content: `git init` (ensure_repo, to create
+the repository) and `git config --get` (_config_value, to read the
+machine's committer identity). Every function takes the warehouse root as
 `root`/`cwd`; every git invocation here is scoped to that repository.
 
 Git is the sole source of truth for content: callers never read a file
