@@ -17,7 +17,9 @@ class Solver(Protocol):
         ...
 
     def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
-        """Raise ``SolveFailure(reason, detail)`` for a domain failure. ``detail`` is
+        """Compute and return results.
+
+        Raise ``SolveFailure(reason, detail)`` for a domain failure. ``detail`` is
         optional except for ``FailureReason.UNKNOWN``, which requires one.
         """
         ...

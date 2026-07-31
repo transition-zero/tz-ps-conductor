@@ -71,9 +71,8 @@ def reset_dependencies() -> None:
     global _sections, _runner, _warehouse
     with _lock:
         _sections = None
+        _runner = None
         _warehouse = None
-    if _runner is not None:
-        _runner.reset()
 
 
 def build_runner() -> Runner:

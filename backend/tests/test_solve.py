@@ -11,10 +11,11 @@ from tz_ps_runner import (
     InProcessExecutor,
     JobId,
     JobStatus,
+    Runner,
     SolveFailure,
+    SolverRegistry,
 )
 
-from tz_ps_composer import get_runner
 from tz_ps_composer.network import Network
 
 
@@ -42,21 +43,27 @@ def _network() -> Network:
     return Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
 
 
-def _wire_inline_solver(behaviour: str = "ok") -> None:
-    # Register a fake solver and run it synchronously so the job is terminal
-    # by the time solve() returns.
-    runner = get_runner()
-    runner.solvers.register(_Solver(behaviour))
+def _inline_runner(behaviour: str = "ok") -> Runner:
+    # Its own registry: SolverRegistry is first-registration-wins, so a stub added to
+    # the shared runner would lose to the discovered PyPSA solver.
+    solvers = SolverRegistry()
+    solvers.register(_Solver(behaviour))
+    runner = Runner(solvers=solvers)
     runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
+    return runner
+
+
+def _bare_runner() -> Runner:
+    """No solvers registered, so framework resolution fails."""
+    runner = Runner()
+    runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
+    return runner
 
 
 def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception() -> None:
     # No solver is wired for osemosys, so this exercises resolution failure. Run
     # it inline so the job is terminal by the time solve() returns.
-    runner = get_runner()
-    runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
-
-    job = Network(name="n", framework="osemosys").solve()
+    job = Network(name="n", framework="osemosys").solve(runner=_bare_runner())
 
     assert job.status() is JobStatus.FAILED
     outcome = job.outcome()
@@ -65,18 +72,14 @@ def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception() -> N
 
 
 def test_successful_solve_reads_back_results_through_the_job() -> None:
-    _wire_inline_solver()
-
-    job = _network().solve()
+    job = _network().solve(runner=_inline_runner())
 
     assert job.status() is JobStatus.SUCCEEDED
     assert job.result() == SolveResult(network=_network().model, objective=1.23)
 
 
 def test_job_failure_is_a_failed_job_not_an_exception() -> None:
-    _wire_inline_solver("infeasible")
-
-    job = _network().solve()
+    job = _network().solve(runner=_inline_runner("infeasible"))
 
     assert job.status() is JobStatus.FAILED
     outcome = job.outcome()
@@ -87,9 +90,10 @@ def test_job_failure_is_a_failed_job_not_an_exception() -> None:
 def test_dispatch_failure_records_a_failed_job() -> None:
     # The executor cannot even accept the work; solve() records DISPATCH_ERROR
     # and returns rather than propagating.
-    get_runner().executor = _RaisingExecutor()
+    runner = Runner()
+    runner.executor = _RaisingExecutor()
 
-    job = _network().solve()
+    job = _network().solve(runner=runner)
 
     assert job.status() is JobStatus.FAILED
     outcome = job.outcome()
@@ -98,10 +102,9 @@ def test_dispatch_failure_records_a_failed_job() -> None:
 
 
 def test_solve_does_not_mutate_the_network() -> None:
-    _wire_inline_solver()
     n = _network()
     before = n.model_dump()
 
-    n.solve()
+    n.solve(runner=_inline_runner())
 
     assert n.model_dump() == before

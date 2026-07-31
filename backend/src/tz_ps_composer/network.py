@@ -91,7 +91,6 @@ class Network:
 
     @property
     def model(self) -> NetworkModel:
-        """Read-only: change the network through its own API."""
         return self._model
 
     def _record_saved_version(self, version_id: VersionId) -> None:
