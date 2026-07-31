@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Protocol
 
-from tz_ps_models import NetworkModel
+from tz_ps_models import NetworkModel, SolveResult
 
 
 class Solver(Protocol):
@@ -16,7 +16,7 @@ class Solver(Protocol):
         """Whether the solver runtime is ready. Must be side-effect free."""
         ...
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
         """Compute and return results.
 
         Raise ``SolveFailure(reason, detail)`` for a domain failure. ``detail`` is

@@ -135,7 +135,3 @@ class Runner:
         # Rebuild the worker: it captured the previous stores by reference.
         self.worker = LocalSolveWorker(self.solvers, self.results, self)
         self.executor = InProcessExecutor(self.worker)
-
-
-# The ambient default; the inbound seam (webhooks) and default executor target it.
-runner = Runner()

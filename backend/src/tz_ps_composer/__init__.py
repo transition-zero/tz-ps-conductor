@@ -12,21 +12,44 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework
 
+from tz_ps_composer.dependencies import (
+    ComposerWarehouse,
+    get_config,
+    get_runner,
+    get_warehouse,
+)
+from tz_ps_composer.errors import (
+    ComposerError,
+    DuplicateComponentError,
+    InvalidComponentAttributesError,
+    InvalidConfigError,
+    ProjectMismatchError,
+    UnknownComponentError,
+)
 from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
-from tz_ps_composer.warehouse import InvalidWarehouseConfigError, warehouse
+from tz_ps_composer.project import Project, ProjectFactory
 
 __version__ = "0.1.0"
 
+# reset_dependencies is absent on purpose: it wipes the process job store.
 __all__ = [
-    "Framework",
-    "ComponentModel",
-    "ComponentType",
-    "ComponentKey",
     "Network",
     "Project",
-    "warehouse",
-    "InvalidWarehouseConfigError",
+    "ProjectFactory",
+    "get_runner",
+    "get_warehouse",
+    "get_config",
+    "ComposerWarehouse",
+    "ComponentKey",
+    "ComponentModel",
+    "ComponentType",
+    "Framework",
+    "ComposerError",
+    "DuplicateComponentError",
+    "InvalidComponentAttributesError",
+    "InvalidConfigError",
+    "ProjectMismatchError",
+    "UnknownComponentError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
     "ProjectAlreadyExistsError",

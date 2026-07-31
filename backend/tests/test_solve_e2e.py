@@ -9,7 +9,7 @@ from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import ComponentKey, NetworkModel
+from tz_ps_models import ComponentKey, SolveResult
 from tz_ps_runner import JobStatus, SolveJob
 
 from tz_ps_composer.network import Network
@@ -46,10 +46,12 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = _SOLVE_TIMEOUT_S
 
 
 def _assert_gen_1_dispatches_500(result: object) -> None:
-    assert isinstance(result, NetworkModel)
-    generator = result.get(ComponentKey(name="gen_1", component_type="Generator"))
+    assert isinstance(result, SolveResult)
+    generator = result.network.get(ComponentKey(name="gen_1", component_type="Generator"))
     assert generator is not None
     assert generator.metadata["p"] == pytest.approx(500.0)
+    # 500 MW at a marginal cost of 10.
+    assert result.objective == pytest.approx(5000.0)
 
 
 def test_unawaited_solve_is_a_passive_job_polled_to_completion(dispatch_network: Network) -> None:

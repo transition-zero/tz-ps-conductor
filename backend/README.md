@@ -32,6 +32,29 @@ Common tasks are exposed via the `Makefile`:
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
 
+## Configuration
+
+One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
+file, falling back to `~/tz_ps_composer/config.json`, then to each package's defaults.
+Each top-level key belongs to one package, which owns its schema and ignores the rest;
+a key no package claims is ignored.
+
+```json
+{
+  "warehouse": {"kind": "JSON", "root_path": "~/tz_ps_composer"}
+}
+```
+
+A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
+`key` it is read from, and asking for it by type:
+
+```python
+from tz_ps_composer import get_config
+from tz_ps_datawarehouse import WarehouseConfig
+
+root = get_config(WarehouseConfig).resolved_root_path()
+```
+
 ## Layout
 
 ```

@@ -6,7 +6,7 @@ import importlib.metadata
 from collections.abc import Callable, Mapping
 
 import pytest
-from tz_ps_models import NetworkModel
+from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import SolverRegistry, UnknownSolverError
 from tz_ps_runner.registry import ENTRY_POINT_GROUP
 
@@ -18,8 +18,8 @@ class _Stub:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
-        return None
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+        return SolveResult(network=model, objective=0.0)
 
 
 def test_register_then_get_round_trips() -> None:

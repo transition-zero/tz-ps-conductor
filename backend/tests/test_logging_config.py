@@ -42,8 +42,8 @@ class TestLevelValidation:
 
 
 class TestConfigureLogging:
-    def test_none_defaults_to_warning_console_only(self) -> None:
-        configure_logging(None)
+    def test_defaults_to_warning_console_only(self) -> None:
+        configure_logging(LoggingConfig())
         handlers = logging.getLogger(_LOGGER_NAME).handlers
         assert len(handlers) == 1
         assert isinstance(handlers[0], logging.StreamHandler)
@@ -87,7 +87,7 @@ class TestConfigureLogging:
         assert handlers_after[0].level == logging.DEBUG
 
     def test_disables_propagation(self) -> None:
-        configure_logging(None)
+        configure_logging(LoggingConfig())
         assert logging.getLogger(_LOGGER_NAME).propagate is False
 
     def test_closes_file_handler_when_reconfiguring_away_from_file_logging(

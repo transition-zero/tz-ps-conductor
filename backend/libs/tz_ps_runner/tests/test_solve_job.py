@@ -6,10 +6,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 
-from tz_ps_models import JobId, JobStatus, NetworkModel, Outcome
+from tz_ps_models import JobId, JobStatus, NetworkModel, Outcome, SolveResult
 from tz_ps_runner import InMemoryJobStore, InMemoryResultStore, Runner, SolveJob
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
+
+
+def _solved(name: str) -> SolveResult:
+    return SolveResult(network=NetworkModel(name=name, framework_name="acme-fw"), objective=1.0)
 
 
 class _Solver:
@@ -18,8 +22,8 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
-        return {"solved": model.name}
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+        return _solved(model.name)
 
 
 class _RemoteQueueExecutor:
@@ -49,7 +53,7 @@ def test_await_wakes_on_the_completion_event_without_polling() -> None:
     job = asyncio.run(solve_and_await())
 
     assert job.status() is JobStatus.SUCCEEDED
-    assert job.result() == {"solved": "n"}
+    assert job.result() == _solved("n")
 
 
 def test_await_survives_the_completion_landing_on_another_replica() -> None:
@@ -66,11 +70,11 @@ def test_await_survives_the_completion_landing_on_another_replica() -> None:
         waiting = asyncio.ensure_future(_awaited(job))
         await asyncio.sleep(0.05)
         assert not waiting.done()  # nothing has completed yet
-        notified.update_job_status(job.job_id, Outcome.success(results.put({"solved": "n"})))
+        notified.update_job_status(job.job_id, Outcome.success(results.put(_solved("n"))))
         return await asyncio.wait_for(waiting, timeout=_AWAIT_TIMEOUT_SECONDS)
 
     job = asyncio.run(await_while_the_other_replica_is_notified())
 
     assert job.status() is JobStatus.SUCCEEDED
-    assert job.result() == {"solved": "n"}
+    assert job.result() == _solved("n")
     assert not submitting._waiters  # the poll fallback left no waiter behind
