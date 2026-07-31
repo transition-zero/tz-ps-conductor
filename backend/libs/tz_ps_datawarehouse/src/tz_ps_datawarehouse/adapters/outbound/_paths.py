@@ -9,10 +9,14 @@ separator could otherwise escape the warehouse root.
 
 from __future__ import annotations
 
+import logging
 import threading
 from pathlib import Path
+from typing import NoReturn
 
 from tz_ps_models import ProjectModel
+
+logger = logging.getLogger(__name__)
 
 _FORBIDDEN_SEGMENTS = frozenset({"", ".", ".."})
 
@@ -23,6 +27,18 @@ _UNASSIGNED_PROJECT_SEGMENT = "__unassigned__"
 """The on-disk segment for the reserved "" (unassigned) project: an empty
 string can't be a real path component, so this fixed name stands in for it.
 """
+
+
+def log_and_raise(target_logger: logging.Logger, exc: Exception) -> NoReturn:
+    """Log ``exc`` at WARNING on ``target_logger``, then raise it.
+
+    Every domain error the JSON adapters raise goes through this, so
+    warehouse "activity" logging can't drift out of sync with what
+    actually raises - a new raise site must route through here to get its
+    log record for free.
+    """
+    target_logger.warning("%s", exc)
+    raise exc
 
 
 def project_name(project: str | ProjectModel) -> str:
@@ -101,7 +117,9 @@ def atomic_write(path: Path, text: str) -> None:
     rename wins).
     """
     with _lock_for(path):
+        logger.debug("acquired write lock for %s", path)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = path.with_name(path.name + ".tmp")
         tmp_path.write_text(text, encoding="utf-8")
         tmp_path.replace(path)
+        logger.debug("wrote %s (%d bytes)", path, len(text.encode("utf-8")))

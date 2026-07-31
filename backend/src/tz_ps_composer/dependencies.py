@@ -25,6 +25,7 @@ from tz_ps_models import Config
 from tz_ps_runner import Runner, SolverRegistry
 
 from tz_ps_composer.errors import InvalidConfigError
+from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 
 ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
 DEFAULT_CONFIG_DIRECTORY = "~/tz_ps_composer"
@@ -82,6 +83,7 @@ def build_runner() -> Runner:
 
 
 def build_warehouse() -> ComposerWarehouse:
+    configure_logging(get_config(LoggingConfig))
     root = get_config(WarehouseConfig).resolved_root_path()
     networks = JsonNetworkWarehouse(root)
     return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))

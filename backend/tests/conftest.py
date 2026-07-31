@@ -5,11 +5,12 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 import pytest
 
+from tz_ps_composer import logging_config
 from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies
 
 
@@ -33,6 +34,14 @@ def isolated_dependencies(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pa
     monkeypatch.setenv(ENV_VAR, str(config_file))
     reset_dependencies()
     return root
+
+
+@pytest.fixture(autouse=True)
+def reset_warehouse_logging() -> Generator[None, None, None]:
+    """Fresh logging_config state and "tz_ps_datawarehouse" handlers per test."""
+    logging_config.reset_for_tests()
+    yield
+    logging_config.reset_for_tests()
 
 
 def _make_registry_row(**overrides: str) -> dict[str, str]:
