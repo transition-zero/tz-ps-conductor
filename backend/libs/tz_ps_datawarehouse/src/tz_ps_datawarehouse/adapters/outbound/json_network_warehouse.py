@@ -25,6 +25,8 @@ from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, Ve
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
+    exists_with_exact_case,
+    has_case_insensitive_clash,
     log_and_raise,
     project_name,
     project_name_from_segment,
@@ -49,6 +51,14 @@ class JsonNetworkWarehouse:
         project = project_segment(key.project)
         name = validate_path_segment(key.name, "name")
         return self._root / project / f"{name}.json"
+
+    def _exists(self, path: Path) -> bool:
+        """Whether ``path`` is stored, spelled exactly as asked for.
+
+        Names are case-sensitive, so a case-insensitive filesystem must not
+        answer a lookup for "grid" with a stored "Grid".
+        """
+        return exists_with_exact_case(path, below=self._root)
 
     def _read(self, path: Path) -> tuple[VersionInfo, NetworkModel]:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -89,7 +99,10 @@ class JsonNetworkWarehouse:
         which validates the project exists before delegating here.
         """
         path = self._path_for(network.network_key)
-        if path.exists():
+        # A case-only clash is refused on every platform: a case-insensitive
+        # filesystem can't hold both spellings, so the second would overwrite
+        # the first.
+        if self._exists(path) or has_case_insensitive_clash(path):
             log_and_raise(logger, NetworkAlreadyExistsError(network.network_key))
         info = self._new_version(1, title, description, parent_version_id=None)
         self._write(path, info, network)
@@ -111,7 +124,7 @@ class JsonNetworkWarehouse:
     ) -> VersionInfo:
         key = network.network_key
         path = self._path_for(key)
-        if not path.exists():
+        if not self._exists(path):
             log_and_raise(logger, UnknownNetworkError(key))
         current, _ = self._read(path)
         if parent_version_id is None:
@@ -132,7 +145,7 @@ class JsonNetworkWarehouse:
 
     def get(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkModel:
         path = self._path_for(key)
-        if not path.exists():
+        if not self._exists(path):
             log_and_raise(logger, UnknownNetworkError(key))
         info, network = self._read(path)
         if version_id is not None and version_id != info.version_id:
@@ -171,14 +184,14 @@ class JsonNetworkWarehouse:
 
     def delete(self, key: NetworkKey) -> None:
         path = self._path_for(key)
-        if not path.exists():
+        if not self._exists(path):
             log_and_raise(logger, UnknownNetworkError(key))
         path.unlink()
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         path = self._path_for(key)
-        if not path.exists():
+        if not self._exists(path):
             log_and_raise(logger, UnknownNetworkError(key))
         info, _ = self._read(path)
         if version_id != info.version_id:
@@ -190,13 +203,13 @@ class JsonNetworkWarehouse:
             path = self._path_for(key)
         except ValueError:
             return False
-        found = path.exists()
+        found = self._exists(path)
         logger.debug("exists check for network %r (project %r): %s", key.name, key.project, found)
         return found
 
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         path = self._path_for(key)
-        if not path.exists():
+        if not self._exists(path):
             log_and_raise(logger, UnknownNetworkError(key))
         info, _ = self._read(path)
         logger.debug("read history for network %r (project %r): 1 version", key.name, key.project)

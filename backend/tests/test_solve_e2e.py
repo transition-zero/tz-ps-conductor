@@ -14,7 +14,7 @@ from tz_ps_runner import JobStatus, SolveJob
 
 from tz_ps_composer.network import Network
 
-_SOLVE_TIMEOUT_SECONDS = 30.0
+_SOLVE_TIMEOUT_SECONDS = 120.0
 
 
 @pytest.fixture

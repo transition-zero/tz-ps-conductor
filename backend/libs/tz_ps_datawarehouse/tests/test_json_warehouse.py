@@ -94,6 +94,47 @@ class TestProjectCreate:
             project_warehouse.create(_project(name="__unassigned__"))
 
 
+class TestCaseSensitivity:
+    """Names are case-sensitive, and answer the same way on a case-insensitive
+    filesystem (NTFS, APFS) as on a case-sensitive one.
+    """
+
+    def test_a_case_only_project_variant_cannot_be_created(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="acme"))
+        with pytest.raises(ProjectAlreadyExistsError):
+            project_warehouse.create(_project(name="Acme"))
+
+    def test_a_project_is_not_found_under_a_different_case(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="acme"))
+        assert not project_warehouse.exists("Acme")
+        with pytest.raises(UnknownProjectError):
+            project_warehouse.get("Acme")
+
+    def test_a_case_only_network_variant_cannot_be_added(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(name="baseline"), title="v1")
+        with pytest.raises(NetworkAlreadyExistsError):
+            project_warehouse.add_network(_network(name="Baseline"), title="v1")
+
+    def test_a_network_is_not_found_under_a_different_case(
+        self,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(name="baseline"), title="v1")
+        key = NetworkKey(project="acme", name="Baseline")
+        assert not network_warehouse.exists(key)
+        with pytest.raises(UnknownNetworkError):
+            network_warehouse.get(key)
+
+
 class TestProjectUpdate:
     def test_update_changes_description(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Original"))

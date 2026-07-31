@@ -17,6 +17,8 @@ from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionInfo
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
+    exists_with_exact_case,
+    has_case_insensitive_clash,
     log_and_raise,
     project_name,
     project_segment,
@@ -39,23 +41,34 @@ class JsonProjectWarehouse:
     def _path_for(self, name: str) -> Path:
         return self._root / f"{project_segment(name)}.json"
 
+    def _exists(self, path: Path) -> bool:
+        """Whether ``path`` is stored, spelled exactly as asked for.
+
+        Names are case-sensitive, so a case-insensitive filesystem must not
+        answer a lookup for "acme" with a stored "Acme".
+        """
+        return exists_with_exact_case(path, below=self._root)
+
     def create(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
-        if path.exists():
+        # A case-only clash is refused on every platform: a case-insensitive
+        # filesystem can't hold both spellings, so the second would overwrite
+        # the first.
+        if self._exists(path) or has_case_insensitive_clash(path):
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))
         atomic_write(path, project.model_dump_json(indent=2) + "\n")
         logger.info("created project %r", project.name)
 
     def update(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
-        if not path.exists():
+        if not self._exists(path):
             log_and_raise(logger, UnknownProjectError(project.name))
         atomic_write(path, project.model_dump_json(indent=2) + "\n")
         logger.info("updated project %r", project.name)
 
     def get(self, name: str) -> ProjectModel:
         path = self._path_for(name)
-        if not path.exists():
+        if not self._exists(path):
             if name == "":
                 # "" is the reserved, always-existing "unassigned" project:
                 # materialize it lazily rather than raising.
@@ -69,7 +82,7 @@ class JsonProjectWarehouse:
 
     def delete(self, name: str) -> None:
         path = self._path_for(name)
-        if not path.exists():
+        if not self._exists(path):
             log_and_raise(logger, UnknownProjectError(name))
         remaining = self._networks.list(name)
         if remaining:
@@ -86,7 +99,7 @@ class JsonProjectWarehouse:
             path = self._path_for(name)
         except ValueError:
             return False
-        found = path.exists()
+        found = self._exists(path)
         logger.debug("exists check for project %r: %s", name, found)
         return found
 
