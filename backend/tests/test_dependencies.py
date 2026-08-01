@@ -1,13 +1,20 @@
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import WarehouseConfig
+from tz_ps_datawarehouse import (
+    GitJSONNetworkWarehouse,
+    GitJSONProjectWarehouse,
+    JsonNetworkWarehouse,
+    JsonProjectWarehouse,
+    WarehouseConfig,
+)
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_models import Config, NetworkKey, NetworkModel, ProjectModel
 from tz_ps_runner import Runner
@@ -55,7 +62,7 @@ class TestGetConfig:
 
         config = get_config(WarehouseConfig)
 
-        assert (config.kind, config.root_path) == ("JSON", DEFAULT_ROOT_PATH)
+        assert (config.kind, config.root_path) == (None, DEFAULT_ROOT_PATH)
 
     def test_reads_the_values_under_its_key(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -82,7 +89,7 @@ class TestGetConfig:
         # Deliberate: no package sees the whole file, so nothing can police its keys.
         _use_config(monkeypatch, write_config, tmp_path, {"solver": {"kind": "highs"}})
 
-        assert get_config(WarehouseConfig).kind == "JSON"
+        assert get_config(WarehouseConfig).kind is None
 
     def test_reads_the_default_path_when_the_env_var_is_unset(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -122,6 +129,32 @@ class TestGetConfig:
         _use_inline(monkeypatch, {"warehouse": {"root_path": "/inline"}})
 
         assert get_config(WarehouseConfig).root_path == "/inline"
+
+
+class TestResolvedKind:
+    def test_honours_an_explicit_kind_even_when_git_is_available(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/git")
+        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"kind": "JSON"}})
+
+        assert get_config(WarehouseConfig).resolved_kind() == "JSON"
+
+    def test_defaults_to_git_when_unspecified_and_git_is_available(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/git")
+        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"root_path": "/data"}})
+
+        assert get_config(WarehouseConfig).resolved_kind() == "GIT"
+
+    def test_defaults_to_json_when_unspecified_and_git_is_unavailable(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        monkeypatch.setattr(shutil, "which", lambda _name: None)
+        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"root_path": "/data"}})
+
+        assert get_config(WarehouseConfig).resolved_kind() == "JSON"
 
 
 class TestInvalidConfig:
@@ -170,7 +203,7 @@ class TestInvalidConfig:
     def test_rejects_an_unknown_warehouse_kind(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"kind": "GIT"}})
+        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"kind": "SQL"}})
 
         with pytest.raises(InvalidConfigError):
             get_config(WarehouseConfig)
@@ -178,7 +211,7 @@ class TestInvalidConfig:
     def test_an_invalid_config_error_is_still_a_value_error(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"kind": "GIT"}})
+        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"kind": "SQL"}})
 
         with pytest.raises(ValueError):
             get_config(WarehouseConfig)
@@ -258,3 +291,33 @@ class TestGetWarehouse:
         )
 
         assert get_warehouse().projects.list() == []
+
+    def test_selects_the_git_backed_adapters_when_kind_is_git(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        _use_config(
+            monkeypatch,
+            write_config,
+            tmp_path,
+            {"warehouse": {"kind": "GIT", "root_path": str(tmp_path / "data")}},
+        )
+
+        warehouse = get_warehouse()
+
+        assert isinstance(warehouse.networks, GitJSONNetworkWarehouse)
+        assert isinstance(warehouse.projects, GitJSONProjectWarehouse)
+
+    def test_selects_the_json_backed_adapters_when_kind_is_json(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        _use_config(
+            monkeypatch,
+            write_config,
+            tmp_path,
+            {"warehouse": {"kind": "JSON", "root_path": str(tmp_path / "data")}},
+        )
+
+        warehouse = get_warehouse()
+
+        assert isinstance(warehouse.networks, JsonNetworkWarehouse)
+        assert isinstance(warehouse.projects, JsonProjectWarehouse)

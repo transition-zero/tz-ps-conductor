@@ -15,6 +15,8 @@ from typing import TypeVar
 
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
+    GitJSONNetworkWarehouse,
+    GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkWarehouse,
@@ -83,7 +85,13 @@ def build_runner() -> Runner:
 
 def build_warehouse() -> ComposerWarehouse:
     configure_logging(get_config(LoggingConfig))
-    root = get_config(WarehouseConfig).resolved_root_path()
+    config = get_config(WarehouseConfig)
+    root = config.resolved_root_path()
+    if config.resolved_kind() == "GIT":
+        git_networks = GitJSONNetworkWarehouse(root)
+        return ComposerWarehouse(
+            networks=git_networks, projects=GitJSONProjectWarehouse(root, git_networks)
+        )
     networks = JsonNetworkWarehouse(root)
     return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
 
