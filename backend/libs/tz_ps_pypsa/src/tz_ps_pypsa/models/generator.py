@@ -6,6 +6,7 @@
 
 """Generator component model (input fields only)."""
 
+from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -89,32 +90,33 @@ class Generator(ComponentModel):
         default=None,
         description="If `p_nom` is extendable in optimization, set its value. [MW]",
     )
-    p_min_pu: float | None = Field(
+    p_min_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "The minimum output for each snapshot per unit of `p_nom` for the "
             "optimization (e.g. a minimal dispatch level for conventional power "
             "plants). Note that if `committable=False` and `p_min_pu>0`, this "
-            "represents a must-run condition. [per unit] Static scalar here; "
-            "per-timestep series via the profile endpoints."
+            "represents a must-run condition. [per unit] A static scalar, or a "
+            "per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    p_max_pu: float | None = Field(
+    p_max_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "The maximum output for each snapshot per unit of `p_nom` for the "
             "optimization (e.g. changing availability of renewable generators due to "
             "weather conditions or a de-rating of conventional power plants). [per "
-            "unit] Static scalar here; per-timestep series via the profile endpoints."
+            "unit] A static scalar, or a per-timestep series with one value per "
+            "timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
-    p_set: float | None = Field(
+    p_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Active power set point (for optimisation and power flow) [MW] Static "
-            "scalar here; per-timestep series via the profile endpoints."
+            "Active power set point (for optimisation and power flow) [MW] A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
     )
     p_init: float | None = Field(
@@ -138,11 +140,11 @@ class Generator(ComponentModel):
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )
-    q_set: float | None = Field(
+    q_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Reactive power set point (for power flow) [MVar] Static scalar here; "
-            "per-timestep series via the profile endpoints."
+            "Reactive power set point (for power flow) [MVar] A static scalar, or a "
+            "per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -161,19 +163,19 @@ class Generator(ComponentModel):
             "global constraints on primary energy in optimisation"
         ),
     )
-    marginal_cost: float | None = Field(
+    marginal_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Marginal cost of production of 1 MWh. [currency/MWh] Static scalar here; "
-            "per-timestep series via the profile endpoints."
+            "Marginal cost of production of 1 MWh. [currency/MWh] A static scalar, or "
+            "a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    marginal_cost_quadratic: float | None = Field(
+    marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Quadratic marginal cost of production of 1 MWh. [currency/MWh] Static "
-            "scalar here; per-timestep series via the profile endpoints."
+            "Quadratic marginal cost of production of 1 MWh. [currency/MWh] A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -226,13 +228,13 @@ class Generator(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    efficiency: float | None = Field(
+    efficiency: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Ratio output and primary energy carrier input (e.g. 0.4 "
             "MWh~elec~/MWh~fuel~). This is required for global constraints on primary "
-            "energy in optimization. [per unit] Static scalar here; per-timestep "
-            "series via the profile endpoints."
+            "energy in optimization. [per unit] A static scalar, or a per-timestep "
+            "series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -253,13 +255,13 @@ class Generator(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    stand_by_cost: float | None = Field(
+    stand_by_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Stand-by cost for running the generator. This cost is incurred whenever "
             "the status is 1 (including when the dispatch decision is zero). "
-            "[currency/h] Static scalar here; per-timestep series via the profile "
-            "endpoints."
+            "[currency/h] A static scalar, or a per-timestep series with one value "
+            "per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -297,23 +299,23 @@ class Generator(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    ramp_limit_up: ExtendedFloat | None = Field(
+    ramp_limit_up: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Maximum active power increase from one snapshot to the next, per unit of "
             "the nominal power. Ignored if NaN. Does not consider snapshot "
-            "weightings. [per unit] Static scalar here; per-timestep series via the "
-            "profile endpoints."
+            "weightings. [per unit] A static scalar, or a per-timestep series with "
+            "one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    ramp_limit_down: ExtendedFloat | None = Field(
+    ramp_limit_down: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Maximum active power decrease from one snapshot to the next, per unit of "
             "the nominal power. Ignored if NaN. Does not consider snapshot "
-            "weightings. [per unit] Static scalar here; per-timestep series via the "
-            "profile endpoints."
+            "weightings. [per unit] A static scalar, or a per-timestep series with "
+            "one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )

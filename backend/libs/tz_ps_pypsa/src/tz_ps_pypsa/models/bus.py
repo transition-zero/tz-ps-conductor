@@ -6,6 +6,7 @@
 
 """Bus component model (input fields only)."""
 
+from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -66,11 +67,11 @@ class Bus(ComponentModel):
             "be used for aggregation with `n.statistics`."
         ),
     )
-    v_mag_pu_set: float | None = Field(
+    v_mag_pu_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Voltage magnitude set point, per unit of `v_nom`. [per unit] Static "
-            "scalar here; per-timestep series via the profile endpoints."
+            "Voltage magnitude set point, per unit of `v_nom`. [per unit] A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )

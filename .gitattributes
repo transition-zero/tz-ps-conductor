@@ -1,0 +1,3 @@
+# The Windows runner checks out with core.autocrlf=true, so without this every
+# text file would land as CRLF in the working tree.
+* text=auto eol=lf

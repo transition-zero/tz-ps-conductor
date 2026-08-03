@@ -6,6 +6,7 @@
 
 """Process component model (input fields only)."""
 
+from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -56,25 +57,25 @@ class Process(ComponentModel):
             "electrolyser, HVDC process)."
         ),
     )
-    rate0: float | None = Field(
+    rate0: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Rate of energy transfer at `bus0` relative to internal power `p`. Can be "
             "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
             "`Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically "
-            "expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] Static "
-            "scalar here; per-timestep series via the profile endpoints."
+            "expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": -1},
     )
-    rate1: float | None = Field(
+    rate1: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Rate of energy transfer at `bus1` relative to internal power `p`. Can be "
             "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
             "`Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically "
-            "expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] Static "
-            "scalar here; per-timestep series via the profile endpoints."
+            "expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -127,12 +128,12 @@ class Process(ComponentModel):
         default=None,
         description="If `p_nom` is extendable in optimization, set its value. [MW]",
     )
-    p_set: float | None = Field(
+    p_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "The dispatch set point for `p0` of the process (for optimisation and "
-            "power flow). [MW] Static scalar here; per-timestep series via the "
-            "profile endpoints."
+            "power flow). [MW] A static scalar, or a per-timestep series with one "
+            "value per timestep."
         ),
     )
     p_init: float | None = Field(
@@ -142,21 +143,21 @@ class Process(ComponentModel):
             "first snapshot (for optimisation) [MW]"
         ),
     )
-    p_min_pu: float | None = Field(
+    p_min_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Minimal dispatch per unit of `p_nom` for the process. Can also be "
-            "negative. [per unit of p_nom] Static scalar here; per-timestep series "
-            "via the profile endpoints."
+            "negative. [per unit of p_nom] A static scalar, or a per-timestep series "
+            "with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    p_max_pu: float | None = Field(
+    p_max_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Maximal dispatch per unit of `p_nom` for the process. Can also be "
-            "negative. [per unit of p_nom] Static scalar here; per-timestep series "
-            "via the profile endpoints."
+            "negative. [per unit of p_nom] A static scalar, or a per-timestep series "
+            "with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1.0},
     )
@@ -195,31 +196,31 @@ class Process(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost: float | None = Field(
+    marginal_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Marginal cost of 1 MWh of internal power `p` (e.g. including variable "
             "operation and maintenance costs of an electrolyser but excluding "
             "electricity costs). Equals the cost per MWh at `bus0` when `rate0=-1`. "
-            "[currency/MWh] Static scalar here; per-timestep series via the profile "
-            "endpoints."
+            "[currency/MWh] A static scalar, or a per-timestep series with one value "
+            "per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    marginal_cost_quadratic: float | None = Field(
+    marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Quadratic marginal cost for 1 MWh of internal power `p`. [currency/MWh] "
-            "Static scalar here; per-timestep series via the profile endpoints."
+            "A static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
-    stand_by_cost: float | None = Field(
+    stand_by_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Stand-by cost for operating the process. This cost is incurred whenever "
             "the status is 1 (including when dispatch decision is zero). [currency/h] "
-            "Static scalar here; per-timestep series via the profile endpoints."
+            "A static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -287,21 +288,21 @@ class Process(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    ramp_limit_up: ExtendedFloat | None = Field(
+    ramp_limit_up: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Maximum increase from one snapshot to the next, per unit of `p_nom`. "
-            "Ignored if NaN. Does not consider snapshot weightings. [per unit] Static "
-            "scalar here; per-timestep series via the profile endpoints."
+            "Ignored if NaN. Does not consider snapshot weightings. [per unit] A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    ramp_limit_down: ExtendedFloat | None = Field(
+    ramp_limit_down: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Maximum decrease from one snapshot to the next, per unit of `p_nom`. "
-            "Ignored if NaN. Does not consider snapshot weightings. [per unit] Static "
-            "scalar here; per-timestep series via the profile endpoints."
+            "Ignored if NaN. Does not consider snapshot weightings. [per unit] A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )

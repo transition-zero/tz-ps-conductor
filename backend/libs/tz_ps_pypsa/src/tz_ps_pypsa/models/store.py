@@ -6,6 +6,7 @@
 
 """Store component model (input fields only)."""
 
+from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -80,19 +81,21 @@ class Store(ComponentModel):
         default=None,
         description="If `e_nom_extendable=True`, set the value of `e_nom_opt`. [MWh]",
     )
-    e_min_pu: float | None = Field(
+    e_min_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Minimal value of `e` relative to `e_nom` for the optimisation. [per "
-            "unit] Static scalar here; per-timestep series via the profile endpoints."
+            "unit] A static scalar, or a per-timestep series with one value per "
+            "timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
-    e_max_pu: float | None = Field(
+    e_max_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Maximal value of `e` relative to `e_nom` for the optimisation. [per "
-            "unit] Static scalar here; per-timestep series via the profile endpoints."
+            "unit] A static scalar, or a per-timestep series with one value per "
+            "timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -125,26 +128,26 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": False},
     )
-    p_set: float | None = Field(
+    p_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Active power set point (for optimisation and power flow) [MW] Static "
-            "scalar here; per-timestep series via the profile endpoints."
+            "Active power set point (for optimisation and power flow) [MW] A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
     )
-    q_set: float | None = Field(
+    q_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Reactive power set point (for power flow only) [MVar] Static scalar "
-            "here; per-timestep series via the profile endpoints."
+            "Reactive power set point (for power flow only) [MVar] A static scalar, "
+            "or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
-    e_set: ExtendedFloat | None = Field(
+    e_set: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Fixed energy filling level set point (for optimisation only) [MWh] "
-            "Static scalar here; per-timestep series via the profile endpoints."
+            "Fixed energy filling level set point (for optimisation only) [MWh] A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -153,29 +156,29 @@ class Store(ComponentModel):
         description="Sign denoting orientation of the energy variable (`e`).",
         json_schema_extra={"registry_default": 1},
     )
-    marginal_cost: float | None = Field(
+    marginal_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Marginal cost applied to both charging and discharging of 1 MWh. "
-            "[currency/MWh] Static scalar here; per-timestep series via the profile "
-            "endpoints."
+            "[currency/MWh] A static scalar, or a per-timestep series with one value "
+            "per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost_quadratic: float | None = Field(
+    marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Quadratic marginal cost of applied to charging and discharging of 1 MWh. "
-            "[currency/MWh] Static scalar here; per-timestep series via the profile "
-            "endpoints."
+            "[currency/MWh] A static scalar, or a per-timestep series with one value "
+            "per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost_storage: float | None = Field(
+    marginal_cost_storage: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h] "
-            "Static scalar here; per-timestep series via the profile endpoints."
+            "A static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -213,11 +216,11 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    standing_loss: float | None = Field(
+    standing_loss: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Losses per hour to energy level. [per unit] Static scalar here; "
-            "per-timestep series via the profile endpoints."
+            "Losses per hour to energy level. [per unit] A static scalar, or a "
+            "per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )

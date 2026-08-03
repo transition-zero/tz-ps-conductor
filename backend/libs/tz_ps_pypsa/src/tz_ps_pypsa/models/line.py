@@ -6,6 +6,7 @@
 
 """Line component model (input fields only)."""
 
+from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -110,14 +111,14 @@ class Line(ComponentModel):
             "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`. [MVA]"
         ),
     )
-    s_max_pu: float | None = Field(
+    s_max_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "The maximum allowed absolute apparent power flow per unit of `s_nom` for "
             "the optimisation (e.g. can set `s_max_pu<1` to approximate $N-1$ "
             "contingency factor, or can be time-varying to represent "
-            "weather-dependent dynamic line rating for overhead lines). [per unit] "
-            "Static scalar here; per-timestep series via the profile endpoints."
+            "weather-dependent dynamic line rating for overhead lines). [per unit] A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )

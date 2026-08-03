@@ -46,6 +46,12 @@ def _use_config(
     reset_dependencies()
 
 
+def _redirect_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+    # Windows expanduser reads USERPROFILE, not HOME.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+
 def _use_inline(monkeypatch: pytest.MonkeyPatch, sections: dict[str, object]) -> None:
     monkeypatch.setenv(ENV_VAR, json.dumps(sections))
     reset_dependencies()
@@ -55,9 +61,9 @@ class TestGetConfig:
     def test_a_config_defaults_when_the_file_is_absent(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        # HOME is redirected so the default ~/tz_ps_composer/config.json cannot exist.
+        # Home is redirected so the default ~/tz_ps_composer/config.json cannot exist.
         monkeypatch.delenv(ENV_VAR, raising=False)
-        monkeypatch.setenv("HOME", str(tmp_path))
+        _redirect_home(monkeypatch, tmp_path)
         reset_dependencies()
 
         config = get_config(WarehouseConfig)
@@ -99,7 +105,7 @@ class TestGetConfig:
         default_directory.mkdir(parents=True)
         write_config(default_directory, {"warehouse": {"root_path": str(tmp_path / "from-home")}})
         monkeypatch.delenv(ENV_VAR, raising=False)
-        monkeypatch.setenv("HOME", str(home))
+        _redirect_home(monkeypatch, home)
         reset_dependencies()
 
         assert get_config(WarehouseConfig).resolved_root_path() == tmp_path / "from-home"

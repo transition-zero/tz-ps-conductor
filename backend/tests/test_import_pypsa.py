@@ -22,6 +22,21 @@ STD_LINE = "NAYY 4x50 SE"
 STD_TRAFO = "0.25 MVA 10/0.4 kV"
 
 
+def _series(network: Network, name: str, component_type: str, attribute: str) -> Any:
+    """The per-timestep series attached to a component's attribute, or None."""
+    component = network.get(component_type, name)
+    assert component is not None
+    parameter = component.get_parameter(attribute)
+    return parameter.values if parameter is not None else None
+
+
+def _series_for(network: Network, name: str, component_type: str) -> list[str]:
+    """The attributes of a component that currently carry a series."""
+    component = network.get(component_type, name)
+    assert component is not None
+    return [parameter.attribute for parameter in component.parameters]
+
+
 def _pypsa_example_1() -> pypsa.Network:
     n = pypsa.Network(name="PyPSA Example 1")
     n.add("Bus", "zone_1")
@@ -382,3 +397,85 @@ class TestImportClassifiesLineAndTransformerTypes:
 
         stored = {c.name for c in network.of_type("TransformerType")}
         assert stored == {STD_TRAFO}
+
+
+class TestImportPypsaNetworkDynamics:
+    """Per-timestep (time-varying) attributes on a PyPSA network are imported as
+    series, keyed to the network timesteps, while static-only components keep
+    their scalar values untouched.
+    """
+
+    @staticmethod
+    def _series_generator(
+        p_max_pu: list[float] | None = None, name: str = "PyPSA Series"
+    ) -> pypsa.Network:
+        n = pypsa.Network(name=name)
+        n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))  # type: ignore[arg-type]
+        n.add("Bus", "zone_1")
+        n.add(
+            "Generator",
+            "solar",
+            bus="zone_1",
+            p_nom=100,
+            p_max_pu=[0.1, 0.5, 0.9] if p_max_pu is None else p_max_pu,
+        )
+        return n
+
+    def test_per_timestep_series_is_imported(self) -> None:
+        network = Network.import_network(FRAMEWORK_NAME, self._series_generator())
+
+        assert len(network.timesteps) == 3
+        assert _series(network, "solar", "Generator", "p_max_pu") == (0.1, 0.5, 0.9)
+        assert _series_for(network, "solar", "Generator") == ["p_max_pu"]
+
+    def test_timesteps_of_a_static_only_network_are_imported_verbatim(self) -> None:
+        # A default PyPSA network has the single timestep "now" and no dynamics.
+        network = Network.import_network(FRAMEWORK_NAME, pypsa.Network(name="static"))
+
+        assert network.timesteps == ("now",)
+        assert network.of_type("Generator") == []
+
+    def test_static_only_component_alongside_a_series_keeps_its_scalar(self) -> None:
+        n = self._series_generator()
+        n.add("Generator", "wind", bus="zone_1", p_nom=50, p_max_pu=0.8)  # static scalar
+        network = Network.import_network(FRAMEWORK_NAME, n)
+
+        # solar carries the series; wind carries none and keeps its static value.
+        assert _series(network, "solar", "Generator", "p_max_pu") == (0.1, 0.5, 0.9)
+        assert _series(network, "wind", "Generator", "p_max_pu") is None
+        assert _series_for(network, "wind", "Generator") == []
+        wind = network.get("Generator", "wind")
+        assert wind is not None
+        assert wind.metadata["p_max_pu"] == 0.8
+
+    def test_solved_output_series_is_not_imported(self) -> None:
+        # `p` is an Output attribute: even once a solve populates it, it must not
+        # be imported as a series (only input attributes carry series).
+        n = self._series_generator()
+        n.generators_t["p"] = pd.DataFrame({"solar": [10.0, 50.0, 90.0]}, index=n.snapshots)
+        network = Network.import_network(FRAMEWORK_NAME, n)
+
+        assert _series(network, "solar", "Generator", "p") is None
+        assert _series_for(network, "solar", "Generator") == ["p_max_pu"]
+
+    def test_non_finite_series_survives_a_full_dump_validate_round_trip(self) -> None:
+        # Merge bar, end to end on real PyPSA: import -> model_dump -> model_validate
+        # -> equality, with a series carrying NaN, +inf and -inf. Non-finite floats
+        # are stored as the ExtendedFloat sentinel strings and must round-trip as
+        # those strings (a bare NaN/inf would break equality and emit invalid JSON).
+        n = self._series_generator(
+            p_max_pu=[float("nan"), float("inf"), float("-inf")], name="PyPSA Non-finite Series"
+        )
+        network = Network.import_network(FRAMEWORK_NAME, n)
+        sentinels = ("NaN", "Infinity", "-Infinity")
+        assert _series(network, "solar", "Generator", "p_max_pu") == sentinels
+
+        dumped = network.model_dump()
+        # The sentinel strings keep the dump valid JSON: allow_nan=False rejects a
+        # bare NaN/inf, so this raises if a non-finite float ever leaked past them.
+        json.dumps(dumped, allow_nan=False)
+
+        restored = Network.load_model(dumped)
+
+        assert restored == network
+        assert _series(restored, "solar", "Generator", "p_max_pu") == sentinels

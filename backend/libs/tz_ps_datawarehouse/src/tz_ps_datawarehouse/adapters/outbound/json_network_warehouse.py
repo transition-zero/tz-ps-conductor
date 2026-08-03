@@ -1,6 +1,6 @@
 """JSON-file NetworkWarehouse adapter: one JSON file per network, at
-``<root>/networks/<project>/<name>.json``, holding the current NetworkModel
-plus its (single) VersionInfo.
+``<root>/networks/<project-segment>/<name-slug>.json``, holding the current
+NetworkModel plus its (single) VersionInfo.
 
 No version history: ``update()`` overwrites the stored version in place
 rather than appending to a log. A later, git-backed adapter is where real
@@ -20,18 +20,19 @@ import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, VersionId, VersionInfo
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
+    encode_segment,
     log_and_raise,
     project_name,
-    project_name_from_segment,
     project_segment,
-    validate_path_segment,
 )
 from tz_ps_datawarehouse.errors import (
+    CorruptRecordError,
     LastVersionError,
     NetworkAlreadyExistsError,
     UnknownNetworkError,
@@ -46,16 +47,32 @@ class JsonNetworkWarehouse:
         self._root = root / "networks"
 
     def _path_for(self, key: NetworkKey) -> Path:
-        project = project_segment(key.project)
-        name = validate_path_segment(key.name, "name")
-        return self._root / project / f"{name}.json"
+        return self._root / project_segment(key.project) / f"{encode_segment(key.name)}.json"
+
+    def _load(self, path: Path) -> Any:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise CorruptRecordError(path) from exc
 
     def _read(self, path: Path) -> tuple[VersionInfo, NetworkModel]:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        return (
-            VersionInfo.model_validate(raw["version"]),
-            NetworkModel.model_validate(raw["network"]),
-        )
+        raw = self._load(path)
+        try:
+            return (
+                VersionInfo.model_validate(raw["version"]),
+                NetworkModel.model_validate(raw["network"]),
+            )
+        except (KeyError, TypeError) as exc:
+            raise CorruptRecordError(path) from exc
+
+    def _key_in(self, path: Path) -> NetworkKey:
+        """The filename is a lossy slug and cannot be turned back into a name."""
+        raw = self._load(path)
+        try:
+            network = raw["network"]
+            return NetworkKey(project=network["project_name"], name=network["name"])
+        except (KeyError, TypeError) as exc:
+            raise CorruptRecordError(path) from exc
 
     def _write(self, path: Path, info: VersionInfo, network: NetworkModel) -> None:
         payload = {
@@ -186,11 +203,7 @@ class JsonNetworkWarehouse:
         log_and_raise(logger, LastVersionError(key, version_id))
 
     def exists(self, key: NetworkKey) -> bool:
-        try:
-            path = self._path_for(key)
-        except ValueError:
-            return False
-        found = path.exists()
+        found = self._path_for(key).exists()
         logger.debug("exists check for network %r (project %r): %s", key.name, key.project, found)
         return found
 
@@ -205,22 +218,18 @@ class JsonNetworkWarehouse:
     def _list_all(self) -> list[NetworkKey]:
         if not self._root.is_dir():
             return []
-        return [
-            NetworkKey(project=project_name_from_segment(project_dir.name), name=file.stem)
-            for project_dir in sorted(p for p in self._root.iterdir() if p.is_dir())
-            for file in sorted(project_dir.glob("*.json"))
-        ]
+        return sorted(
+            self._key_in(file)
+            for project_dir in self._root.iterdir()
+            if project_dir.is_dir()
+            for file in project_dir.glob("*.json")
+        )
 
     def _list_for_project(self, name: str) -> list[NetworkKey]:
-        try:
-            project_dir = self._root / project_segment(name)
-        except ValueError:
-            return []
+        project_dir = self._root / project_segment(name)
         if not project_dir.is_dir():
             return []
-        return [
-            NetworkKey(project=name, name=file.stem) for file in sorted(project_dir.glob("*.json"))
-        ]
+        return sorted(self._key_in(file) for file in project_dir.glob("*.json"))
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         if project is None:

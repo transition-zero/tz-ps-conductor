@@ -79,8 +79,14 @@ def _snake(stem: str) -> str:
 def _python_type(attr: Attribute, default: object) -> str:
     """The annotation for one field. Exhaustive over FieldType, no catch-all."""
     match attr.type:
-        case FieldType.FLOAT | FieldType.STATIC | FieldType.STATIC_OR_SERIES:
+        case FieldType.FLOAT | FieldType.STATIC:
             return "ExtendedFloat" if default in NON_FINITE else "float"
+        case FieldType.STATIC_OR_SERIES:
+            # A static-or-series field holds a scalar or a per-timestep sequence,
+            # so the annotation admits both; the network stores an assigned
+            # sequence and projects it as a Parameter.
+            base = "ExtendedFloat" if default in NON_FINITE else "float"
+            return f"{base} | Sequence[ExtendedFloat]"
         case FieldType.INT:
             return "int"
         case FieldType.BOOLEAN:
@@ -100,7 +106,7 @@ def _description(attr: Attribute) -> str:
     if unit and unit != "n/a":
         desc = f"{desc} [{unit}]" if desc else f"[{unit}]"
     if attr.type is FieldType.STATIC_OR_SERIES:
-        desc += " Static scalar here; per-timestep series via the profile endpoints."
+        desc += " A static scalar, or a per-timestep series with one value per timestep."
     if attr.type is FieldType.GEOMETRY:
         desc += " WKT geometry string."
     return desc.strip()
@@ -261,8 +267,11 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
         _python_type(a, interpret_default(a.default)) == "ExtendedFloat" for a in inputs
     )
     series = _series_fields(inputs)
+    # A static-or-series field is annotated ``... | Sequence[ExtendedFloat]``, so a
+    # module with any series field imports both Sequence and ExtendedFloat.
+    needs_extended = uses_extended or bool(series)
     types_import = "from tz_ps_models import ComponentModel" + (
-        ", ExtendedFloat" if uses_extended else ""
+        ", ExtendedFloat" if needs_extended else ""
     )
     typing_import = (
         "from typing import ClassVar, Literal" if series else "from typing import Literal"
@@ -271,6 +280,10 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
         header,
         f'"""{stem} component model (input fields only)."""',
         "",
+    ]
+    if series:
+        lines.append("from collections.abc import Sequence")
+    lines += [
         typing_import,
         "",
         "from pydantic import ConfigDict, Field",
