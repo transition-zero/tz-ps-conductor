@@ -28,6 +28,8 @@ jobs:
   # Python version: bumping it moves the lint job and the test matrix together.
   versions:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       all: ${{ steps.resolve.outputs.all }}
       latest: ${{ steps.resolve.outputs.latest }}
@@ -47,6 +49,8 @@ jobs:
   lint:
     needs: versions
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -68,6 +72,8 @@ jobs:
   test:
     needs: versions
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
