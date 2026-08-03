@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from tz_ps_models import NetworkModel
+from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import InProcessExecutor, JobStatus, Runner
 
 
@@ -14,8 +14,8 @@ class _OkSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
-        return {"solved": model.name}
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+        return SolveResult(network=model, objective=1.0)
 
 
 def _runner_with_solver() -> Runner:

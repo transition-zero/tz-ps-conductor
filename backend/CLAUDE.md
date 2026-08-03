@@ -25,7 +25,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 
 | Command | Purpose |
 | --- | --- |
-| `make install` | `uv sync` + install the pre-commit hook. |
+| `make install` | `uv sync --all-packages --all-extras` + install the pre-commit hook. |
 | `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict), import-linter. |
 | `make lint-imports` | Package-boundary contracts only (import-linter). |
 | `make test` | `uv run pytest`. |
@@ -53,6 +53,36 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `pyproject.toml`). `tz_ps_pypsa` and `tz_ps_datawarehouse` may not import each other (either
   direction); `tz_ps_models` is the base layer and may not import either sibling
   (they may import it). Run `make lint-imports`.
+- **Config:** one JSON document, one top-level key per package. A package owns the config
+  it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
+  from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole
+  file, so a key no package claims is ignored; `extra="forbid"` still catches a
+  misspelt *field*. `TZ_PS_COMPOSER_CONFIG` holds the JSON inline or a path to a file,
+  falling back to `~/tz_ps_composer/config.json`, then to each package's defaults, and is
+  read once per process. Individual environment variables never override it; a
+  deployment ships its own file.
+- **Errors:** each package raises its own typed errors, never a bare `ValueError`, so a
+  transport can map them to status codes. The composer's live in
+  `src/tz_ps_composer/errors.py` and subclass `ValueError` via `ComposerError`. An
+  exception belongs in `tz_ps_ports` only if a port contract documents it as raised;
+  otherwise it stays in the library that raises it.
+- **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
+  root. Everything shared is built there, once per process, behind a `get_x()` accessor
+  rather than a module-level instance. `reset_dependencies()` is the only way to start
+  over and exists for tests. A new dependency gets a `build_x()` and a `get_x()` there.
+- **Pull at a root, push below it.** A `get_x()` may only be called from a composition
+  root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, or a public entry
+  point such as `Project.create`/`get` and `Network.solve`. A caller with its own
+  instance goes through a factory holding it — `Project.using(warehouse)` — rather than
+  passing it to every call. Everything deeper takes what it needs as constructor
+  arguments and keeps it, so a test never has to mutate process state.
+- **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
+  field-by-field, which silently drops fields the call does not name.
+- **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
+  verbatim, and never normalises, case-folds, or refuses one. The JSON adapter's
+  filename is a lossy lowercase slug plus a digest of the exact name
+  (`_paths.encode_segment`); the authoritative name is in the file body, so listing
+  reads bodies rather than filenames. Ports stay fixed, adapters conform.
 
 ## Coding practices
 

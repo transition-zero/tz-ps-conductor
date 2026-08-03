@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from pathlib import Path
 
@@ -9,33 +10,123 @@ import pytest
 from tz_ps_datawarehouse.adapters.outbound import _paths
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
+    encode_segment,
     project_segment,
-    validate_path_segment,
 )
+
+_HELD_WRITE_SECONDS = 30.0
+"""Upper bound on how long a deliberately blocked writer stays inside write_text."""
+
+_UNBLOCKED_JOIN_SECONDS = 10.0
+"""An unblocked writer must finish well inside this. The gap to
+_HELD_WRITE_SECONDS is what makes "did not block" a real assertion, so keep the
+two far apart rather than raising this to survive a slow runner.
+"""
 
 
 class TestProjectSegment:
     def test_empty_string_maps_to_the_reserved_segment(self) -> None:
-        assert project_segment("") == "__unassigned__"
+        assert project_segment("") == "_unassigned"
 
-    def test_a_real_name_passes_through_unchanged(self) -> None:
-        assert project_segment("acme") == "acme"
+    @pytest.mark.parametrize("name", [".", "..", "../..", "/", "//"])
+    def test_no_traversal_name_encodes_to_a_traversal_segment(self, name: str) -> None:
+        segment = project_segment(name)
+        assert segment not in {".", ".."}
+        assert "/" not in segment and "\\" not in segment
 
-    def test_rejects_a_path_traversal_name(self) -> None:
-        with pytest.raises(ValueError, match="not a valid path segment"):
-            project_segment("../escape")
+    def test_a_traversal_name_is_slugged_rather_than_refused(self) -> None:
+        segment = project_segment("../escape")
+        assert "/" not in segment and "\\" not in segment
+        assert segment not in {".", ".."}
 
-    def test_rejects_the_reserved_segment_used_as_a_real_project_name(self) -> None:
-        with pytest.raises(ValueError, match="reserved"):
-            project_segment("__unassigned__")
+    def test_the_reserved_segment_is_unreachable_from_a_real_name(self) -> None:
+        # Every encoded segment ends "-<12 hex>", which "_unassigned" does not.
+        assert project_segment("_unassigned") != "_unassigned"
 
 
-class TestValidatePathSegment:
-    def test_still_rejects_empty_string(self) -> None:
-        # Unlike project_segment, the generic helper (used for network names,
-        # which must always be real) has no "" special case.
-        with pytest.raises(ValueError, match="not a valid path segment"):
-            validate_path_segment("", "name")
+class TestEncodeSegment:
+    """Total and one-way: every name encodes, and the digest is
+    collision-resistant, keeping distinct names apart even when their slugs
+    are identical.
+    """
+
+    @pytest.mark.parametrize(
+        ("name", "slug"),
+        [
+            ("acme", "acme"),
+            ("Acme", "acme"),
+            ("ACME", "acme"),
+            ("my_project", "my_project"),
+            ("baseline-2024", "baseline-2024"),
+            ("2026-07-31T10:00", "2026-07-31t10_00"),
+            ("a/b", "a_b"),
+            ("a:b", "a_b"),
+            ("con", "con"),
+            ("acme corp", "acme_corp"),
+            ("na\u00efve", "na_ve"),
+            ("..", "__"),
+            ("con.baseline", "con_baseline"),
+        ],
+    )
+    def test_slugs_the_name_and_appends_a_digest(self, name: str, slug: str) -> None:
+        segment = encode_segment(name)
+        assert segment.startswith(f"{slug}-")
+        assert len(segment) == len(slug) + 13
+
+    def test_names_sharing_a_slug_still_get_separate_segments(self) -> None:
+        assert len({encode_segment(name) for name in ("a:b", "a_b", "a/b")}) == 3
+
+    def test_the_same_name_always_encodes_the_same_way(self) -> None:
+        assert encode_segment("acme") == encode_segment("acme")
+
+    def test_never_emits_an_uppercase_character(self) -> None:
+        # Lets "Acme" and "acme" coexist on NTFS/APFS: same slug, different digest.
+        encoded = "".join(encode_segment(chr(code)) for code in range(1, 0x300))
+        assert not any(character.isupper() for character in encoded)
+
+    def test_distinct_names_encode_distinctly(self) -> None:
+        names = [chr(code) for code in range(1, 0x300)] + ["Acme", "acme", "con", "CON"]
+        assert len({encode_segment(name) for name in names}) == len(names)
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            ".",
+            "..",
+            "con",
+            "aux",
+            "com1",
+            "v1.",
+            "trailing ",
+            "con.baseline",
+            "nul.x",
+            "com1.a",
+        ],
+    )
+    def test_the_digest_defuses_every_filesystem_special_case(self, name: str) -> None:
+        # The segment always ends "-<hex>", so it is never "."/".." , never ends
+        # in a dot or space, and never matches a Windows device name.
+        segment = encode_segment(name)
+        assert segment not in {".", ".."}
+        assert not segment.endswith((".", " "))
+        # Win32 resolves a device from the text before the FIRST dot of the
+        # whole filename, so the ".json" the callers add has to be included.
+        assert f"{segment}.json".split(".")[0] not in {"con", "aux", "com1", "prn", "nul"}
+
+    def test_every_name_a_model_can_serialize_is_accepted(self) -> None:
+        for name in ["\u9879" * 500, "\x00", "?" * 300, "a" * 1000]:
+            assert encode_segment(name)
+
+    def test_a_long_name_stays_within_the_component_limit(self) -> None:
+        # ".json.tmp" is the longest suffix any caller adds; 255 is NAME_MAX.
+        assert len(encode_segment("a" * 1000)) + len(".json.tmp") <= 255
+
+    def test_the_longest_accepted_name_survives_a_real_write(self, tmp_path: Path) -> None:
+        # atomic_write goes through "<segment>.json.tmp", which is longer than
+        # the final name \u2014 the limit has to leave room for the temp suffix.
+        longest = encode_segment("a" * 1000)
+        atomic_write(tmp_path / f"{longest}.json", "{}")
+        assert (tmp_path / f"{longest}.json").read_text() == "{}"
 
 
 class TestAtomicWrite:
@@ -54,19 +145,19 @@ class TestAtomicWrite:
 
         def blocking_write_text(self: Path, data: str, *args: object, **kwargs: object) -> int:
             entered_write.set()
-            release_write.wait(timeout=2)
+            release_write.wait(timeout=_HELD_WRITE_SECONDS)
             return real_write_text(self, data, *args, **kwargs)  # type: ignore[arg-type]
 
         monkeypatch.setattr(Path, "write_text", blocking_write_text)
 
         writer = threading.Thread(target=atomic_write, args=(path, "first"))
         writer.start()
-        assert entered_write.wait(timeout=2), "writer never reached the write"
+        assert entered_write.wait(timeout=_HELD_WRITE_SECONDS), "writer never reached the write"
 
         assert _paths._lock_for(path).locked()
 
         release_write.set()
-        writer.join(timeout=2)
+        writer.join(timeout=_HELD_WRITE_SECONDS)
         assert not writer.is_alive()
         assert path.read_text() == "first"
 
@@ -82,22 +173,34 @@ class TestAtomicWrite:
         def blocking_write_text(self: Path, data: str, *args: object, **kwargs: object) -> int:
             if self.name == "a.json.tmp":
                 entered_write.set()
-                release_write.wait(timeout=2)
+                release_write.wait(timeout=_HELD_WRITE_SECONDS)
             return real_write_text(self, data, *args, **kwargs)  # type: ignore[arg-type]
 
         monkeypatch.setattr(Path, "write_text", blocking_write_text)
 
         writer_a = threading.Thread(target=atomic_write, args=(path_a, "A"))
         writer_a.start()
-        assert entered_write.wait(timeout=2), "writer_a never reached the write"
+        assert entered_write.wait(timeout=_HELD_WRITE_SECONDS), "writer_a never reached the write"
 
         writer_b = threading.Thread(target=atomic_write, args=(path_b, "B"))
         writer_b.start()
-        writer_b.join(timeout=1)
+        writer_b.join(timeout=_UNBLOCKED_JOIN_SECONDS)
         assert not writer_b.is_alive(), "writing a different path blocked on path_a's lock"
         assert path_b.read_text() == "B"
 
         release_write.set()
-        writer_a.join(timeout=2)
+        writer_a.join(timeout=_HELD_WRITE_SECONDS)
         assert not writer_a.is_alive()
         assert path_a.read_text() == "A"
+
+
+class TestAtomicWriteLogging:
+    def test_logs_debug_records_for_lock_and_write(
+        self, caplog: pytest.LogCaptureFixture, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "target.json"
+        with caplog.at_level(logging.DEBUG, logger="tz_ps_datawarehouse.adapters.outbound._paths"):
+            atomic_write(path, "hello")
+        messages = [record.message for record in caplog.records]
+        assert any("acquired write lock" in m for m in messages)
+        assert any("wrote" in m and str(path) in m for m in messages)

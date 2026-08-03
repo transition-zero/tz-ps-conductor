@@ -92,10 +92,11 @@ def test_extract_solution_folds_outputs_onto_inputs() -> None:
 def test_solve_returns_a_solved_network_with_dispatch() -> None:
     result = PyPSASolver().solve(_single_bus_network(generator_capacity=2000), {})
 
-    assert isinstance(result, NetworkModel)
-    generator = result.get(ComponentKey(name="gen_1", component_type="Generator"))
+    generator = result.network.get(ComponentKey(name="gen_1", component_type="Generator"))
     assert generator is not None
     assert generator.metadata["p"] == pytest.approx(500.0)
+    # 500 MW at a marginal cost of 10.
+    assert result.objective == pytest.approx(5000.0)
 
 
 @requires_pypsa

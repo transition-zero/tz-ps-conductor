@@ -1,4 +1,5 @@
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, SeriesRemoval
+from tz_ps_models.config import Config
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import (
     FailureReason,
@@ -12,6 +13,7 @@ from tz_ps_models.job import (
 from tz_ps_models.network import NetworkDiff, NetworkKey, NetworkModel
 from tz_ps_models.parameter import Parameter, ParameterType, ValueType
 from tz_ps_models.project import ProjectModel
+from tz_ps_models.solve_result import SolveResult
 from tz_ps_models.types import ExtendedFloat, NamedModel
 from tz_ps_models.version import VersionId, VersionInfo
 
@@ -25,6 +27,7 @@ __all__ = [
     "ProjectModel",
     "ComponentModel",
     "ComponentKey",
+    "Config",
     "ComponentType",
     "SeriesRemoval",
     "Parameter",
@@ -37,6 +40,7 @@ __all__ = [
     "JobStatus",
     "RecordResult",
     "ResultRef",
+    "SolveResult",
     "Outcome",
     "Job",
 ]

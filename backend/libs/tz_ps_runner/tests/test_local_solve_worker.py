@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from tz_ps_models import NetworkModel
+from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import (
     FailureReason,
     InMemoryJobStore,
@@ -26,12 +26,12 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return self._behaviour != "unprovisioned"
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "boom":
             raise RuntimeError("solver crashed")
-        return {"solved": model.name}
+        return SolveResult(network=model, objective=1.0)
 
 
 def _run(behaviour: str) -> tuple[Runner, Outcome]:
@@ -49,7 +49,9 @@ def test_success_stores_results_and_succeeds() -> None:
     r, outcome = _run("ok")
     assert outcome.is_success is True
     assert outcome.result_ref is not None
-    assert r.results.get(outcome.result_ref) == {"solved": "n"}
+    result = r.results.get(outcome.result_ref)
+    assert isinstance(result, SolveResult)
+    assert result.network.name == "n"
 
 
 def test_solve_failure_maps_its_reason() -> None:
@@ -95,7 +97,7 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state() -> None:
         def is_provisioned(self) -> bool:
             return True
 
-        def solve(self, model: NetworkModel, params: Mapping[str, object]) -> object:
+        def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
             raise malformed
 
     r = Runner()
