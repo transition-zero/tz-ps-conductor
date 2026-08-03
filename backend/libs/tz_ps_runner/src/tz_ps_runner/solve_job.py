@@ -14,7 +14,7 @@ from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
 
-from tz_ps_models import JobId, JobStatus, Outcome
+from tz_ps_models import JobId, JobStatus, Outcome, SolveResult
 
 from tz_ps_runner.runner import Runner
 
@@ -35,7 +35,7 @@ class SolveJob:
         """The terminal outcome of the job, or None until it finishes."""
         return self.runner.outcome(self.job_id)
 
-    def result(self) -> object:
+    def result(self) -> SolveResult:
         """The solved results; raises JobNotFinishedError unless the job has succeeded."""
         return self.runner.result(self.job_id)
 

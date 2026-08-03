@@ -3,11 +3,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Response, status
-from tz_ps_models import Job, JobId, JobStatus, Outcome, SolveResult
+from tz_ps_models import Job, JobId, JobStatus, Outcome
 from tz_ps_runner import Runner
 
 from tz_ps_composer import ComposerWarehouse, Project, get_runner, get_warehouse
-from tz_ps_http.schemas import Run, RunNetwork, RunResults, RunStatus
+from tz_ps_http.schemas import Run, RunResults, RunStatus
 
 
 def runner_dependency() -> Runner:
@@ -62,8 +62,7 @@ def get_run(run_id: str, runner: RunnerDep) -> Run:
 
 @router.get("/runs/{run_id}/results", response_model=RunResults)
 def get_run_results(run_id: str, runner: RunnerDep) -> RunResults:
-    result = runner.result(JobId(run_id))
-    return RunResults(run_id=run_id, objective=_objective_of(result))
+    return RunResults(run_id=run_id, objective=runner.result(JobId(run_id)).objective)
 
 
 _RUN_STATUS_BY_JOB_STATUS = {
@@ -79,12 +78,8 @@ def _to_run(job: Job) -> Run:
         id=job.job_id,
         status=_RUN_STATUS_BY_JOB_STATUS[job.status],
         error=_error_of(job),
-        network=_network_of(job),
+        network=job.network,
     )
-
-
-def _network_of(job: Job) -> RunNetwork | None:
-    return None if job.network is None else RunNetwork.of(job.network)
 
 
 def _error_of(job: Job) -> str | None:
@@ -98,7 +93,3 @@ def _reason_of(outcome: Outcome) -> str:
     # A Solver may raise SolveFailure without a detail, so a failed run would
     # otherwise report no error at all.
     return "unknown error" if outcome.failure_reason is None else outcome.failure_reason.value
-
-
-def _objective_of(result: object) -> float | None:
-    return result.objective if isinstance(result, SolveResult) else None

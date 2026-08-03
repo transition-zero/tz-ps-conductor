@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from tz_ps_models import ResultRef
+from tz_ps_models import ResultRef, SolveResult
 
 
 class ResultStore(Protocol):
-    def put(self, results: object) -> ResultRef: ...
+    def put(self, results: SolveResult) -> ResultRef: ...
 
-    def get(self, ref: ResultRef) -> object:
+    def get(self, ref: ResultRef) -> SolveResult:
         """Resolve a ref to its results, or raise UnknownResultError."""
         ...

@@ -6,14 +6,18 @@ from unittest.mock import MagicMock
 
 import pytest
 import tz_ps_http.__main__ as entrypoint
-from tz_ps_http.routes import runner_dependency
+from tz_ps_http.routes import runner_dependency, warehouse_dependency
 
-from tz_ps_composer import get_runner
+from tz_ps_composer import get_runner, get_warehouse
 from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies
 
 
 def test_runner_dependency_returns_the_shared_runner() -> None:
     assert runner_dependency() is get_runner()
+
+
+def test_warehouse_dependency_returns_the_shared_warehouse() -> None:
+    assert warehouse_dependency() is get_warehouse()
 
 
 def test_main_starts_uvicorn_on_the_configured_address(

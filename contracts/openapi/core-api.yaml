@@ -164,11 +164,6 @@ components:
           items:
             $ref: './components.gen.yaml#/ComponentTypeName'
 
-    RunCreate:
-      type: object
-      properties:
-        description: {type: string}
-
     RunNetwork:
       type: object
       description: The stored network, at the version, a run was submitted for.
@@ -381,11 +376,6 @@ paths:
         the first response.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/RunCreate'}
       responses:
         '202':
           description: Accepted. Location header points at the run resource.

@@ -17,27 +17,19 @@ class RunStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
-class RunNetwork(BaseModel):
-    project: str
-    name: str
-    version_id: str | None = None
-
-    @classmethod
-    def of(cls, ref: NetworkRef) -> RunNetwork:
-        return cls(project=ref.project, name=ref.name, version_id=ref.version_id)
-
-
 class Run(BaseModel):
     id: str
     status: RunStatus
     error: str | None = None
-    network: RunNetwork | None = None
+    # NetworkRef is served as-is: it is a pointer to a network and version, so there is
+    # nothing to translate and no internal field a copy would need to hold back.
+    network: NetworkRef | None = None
 
 
 class RunResults(BaseModel):
     """``snapshots``/``outputs`` are placeholders; series mapping is out of scope."""
 
     run_id: str
-    objective: float | None = None
+    objective: float
     snapshots: list[str] = Field(default_factory=list)
     outputs: dict[str, object] = Field(default_factory=dict)
