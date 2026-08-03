@@ -57,7 +57,7 @@ class RecordResult(Enum):
     CONFLICT = "conflict"  # a *different* terminal status was refused
 
 
-class CreateResult(BaseModel):
+class JobCreateResult(BaseModel):
     """The disposition of a ``create`` call.
 
     ``is_new`` is False only when an idempotency key replayed an existing job, and is

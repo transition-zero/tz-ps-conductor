@@ -8,13 +8,13 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from tz_ps_models import CreateResult, Job, JobId, JobStatus, NetworkRef, Outcome, RecordResult
+from tz_ps_models import Job, JobCreateResult, JobId, JobStatus, NetworkRef, Outcome, RecordResult
 
 
 class JobStore(Protocol):
     def create(
         self, network: NetworkRef | None = None, *, idempotency_key: str | None = None
-    ) -> CreateResult:
+    ) -> JobCreateResult:
         """Create a job in the SUBMITTED state and report the disposition.
 
         ``network`` records which stored network and version the run is for; None when

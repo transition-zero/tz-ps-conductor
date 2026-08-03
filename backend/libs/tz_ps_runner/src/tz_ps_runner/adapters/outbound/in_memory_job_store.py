@@ -6,7 +6,7 @@ import logging
 import threading
 import uuid
 
-from tz_ps_models import CreateResult, Job, JobId, JobStatus, NetworkRef, Outcome, RecordResult
+from tz_ps_models import Job, JobCreateResult, JobId, JobStatus, NetworkRef, Outcome, RecordResult
 from tz_ps_ports import IdempotencyConflictError, JobStore, UnknownJobError
 
 logger = logging.getLogger(__name__)
@@ -22,20 +22,20 @@ class InMemoryJobStore(JobStore):
 
     def create(
         self, network: NetworkRef | None = None, *, idempotency_key: str | None = None
-    ) -> CreateResult:
+    ) -> JobCreateResult:
         if idempotency_key == "":
             raise ValueError("idempotency_key must be non-empty; pass None for no deduplication")
         with self._lock:
             if idempotency_key is None:
-                return CreateResult(job_id=self._insert(network), is_new=True)
+                return JobCreateResult(job_id=self._insert(network), is_new=True)
             claimed = self._job_ids_by_key.get(idempotency_key)
             if claimed is not None:
                 if self._jobs[claimed].network != network:
                     raise IdempotencyConflictError(idempotency_key)
-                return CreateResult(job_id=claimed, is_new=False)
+                return JobCreateResult(job_id=claimed, is_new=False)
             job_id = self._insert(network)
             self._job_ids_by_key[idempotency_key] = job_id
-            return CreateResult(job_id=job_id, is_new=True)
+            return JobCreateResult(job_id=job_id, is_new=True)
 
     def _insert(self, network: NetworkRef | None) -> JobId:
         job_id = JobId(uuid.uuid4().hex)
