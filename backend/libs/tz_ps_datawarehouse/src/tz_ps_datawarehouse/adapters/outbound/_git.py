@@ -274,6 +274,41 @@ def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
     return refs
 
 
+_GIT_UNASSIGNED_PROJECT = "_unassigned"
+_GIT_REF_FORBIDDEN = frozenset({".", ".."})
+
+
+def git_project_segment(name: str) -> str:
+    """Project name as a git ref path component.
+
+    "" maps to the reserved ``_unassigned`` segment. Other names are
+    validated (no ``/``, ``\\``, or null bytes) and stored as-is — git
+    refs are not filesystem files, so the encode-everything approach used
+    for JSON filenames isn't needed or desirable here.
+    """
+    if name == "":
+        return _GIT_UNASSIGNED_PROJECT
+    if name in _GIT_REF_FORBIDDEN or "/" in name or "\\" in name or "\x00" in name:
+        raise ValueError(f"project name {name!r} is not valid as a git ref component")
+    return name
+
+
+def git_project_name_from_segment(segment: str) -> str:
+    """Reverse of git_project_segment: ``_unassigned`` maps back to ``""``."""
+    return "" if segment == _GIT_UNASSIGNED_PROJECT else segment
+
+
+def git_name_segment(name: str) -> str:
+    """Network name as a git ref path component.
+
+    Validated (no ``/``, ``\\``, null bytes, ``.``, or ``..``) and stored
+    as-is for the same reason as git_project_segment.
+    """
+    if name in _GIT_REF_FORBIDDEN or "/" in name or "\\" in name or "\x00" in name:
+        raise ValueError(f"name {name!r} is not valid as a git ref component")
+    return name
+
+
 def network_current_ref(project_segment: str, name_segment: str) -> str:
     return f"{_REF_ROOT}/networks/{project_segment}/{name_segment}/current"
 

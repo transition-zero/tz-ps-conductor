@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound._paths import atomic_write, project_name_from_segment
+from tz_ps_datawarehouse.adapters.outbound._paths import atomic_write
 
 logger = logging.getLogger(__name__)
 
@@ -73,9 +73,7 @@ def _migrate_network_file(root: Path, path: Path) -> None:
     _git.update_ref(root, _git.network_version_ref(project_segment, name, commit_sha), commit_sha)
     _git.update_ref(root, _git.network_current_ref(project_segment, name), commit_sha)
     atomic_write(path, content)
-    logger.info(
-        "imported network %r (project %r)", name, project_name_from_segment(project_segment)
-    )
+    logger.info("imported network %r (project %r)", name, network.get("project_name", ""))
 
 
 def _migrate_project_file(root: Path, path: Path) -> None:

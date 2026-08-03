@@ -22,7 +22,6 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     log_and_raise,
     project_name,
-    project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJSONNetworkWarehouse,
@@ -46,10 +45,10 @@ class GitJSONProjectWarehouse:
         migrate_if_needed(root)
 
     def _mirror_path_for(self, name: str) -> Path:
-        return self._mirror_root / f"{project_segment(name)}.json"
+        return self._mirror_root / f"{_git.git_project_segment(name)}.json"
 
     def _commit_project(self, project: ProjectModel, *, title: str) -> None:
-        segment = project_segment(project.name)
+        segment = _git.git_project_segment(project.name)
         content = project.model_dump_json(indent=2) + "\n"
         blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
         tree_sha = _git.write_single_entry_tree(self._root, f"{segment}.json", blob_sha)
@@ -66,21 +65,21 @@ class GitJSONProjectWarehouse:
         atomic_write(self._mirror_path_for(project.name), content)
 
     def create(self, project: ProjectModel) -> None:
-        ref = _git.project_current_ref(project_segment(project.name))
+        ref = _git.project_current_ref(_git.git_project_segment(project.name))
         if _git.resolve_ref(self._root, ref) is not None:
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))
         self._commit_project(project, title="Create project")
         logger.info("created project %r", project.name)
 
     def update(self, project: ProjectModel) -> None:
-        ref = _git.project_current_ref(project_segment(project.name))
+        ref = _git.project_current_ref(_git.git_project_segment(project.name))
         if _git.resolve_ref(self._root, ref) is None:
             log_and_raise(logger, UnknownProjectError(project.name))
         self._commit_project(project, title="Update project")
         logger.info("updated project %r", project.name)
 
     def get(self, name: str) -> ProjectModel:
-        segment = project_segment(name)
+        segment = _git.git_project_segment(name)
         current_sha = _git.resolve_ref(self._root, _git.project_current_ref(segment))
         if current_sha is None:
             if name == "":
@@ -94,7 +93,7 @@ class GitJSONProjectWarehouse:
         return ProjectModel.model_validate_json(content)
 
     def delete(self, name: str) -> None:
-        segment = project_segment(name)
+        segment = _git.git_project_segment(name)
         ref = _git.project_current_ref(segment)
         if _git.resolve_ref(self._root, ref) is None:
             log_and_raise(logger, UnknownProjectError(name))
@@ -109,7 +108,7 @@ class GitJSONProjectWarehouse:
         if name == "":
             return True
         try:
-            segment = project_segment(name)
+            segment = _git.git_project_segment(name)
         except ValueError:
             return False
         found = _git.resolve_ref(self._root, _git.project_current_ref(segment)) is not None

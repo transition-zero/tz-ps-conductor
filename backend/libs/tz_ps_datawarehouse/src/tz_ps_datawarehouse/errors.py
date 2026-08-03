@@ -122,7 +122,20 @@ class LastVersionError(RuntimeError):
         self.version_id = version_id
 
 
-<<<<<<< HEAD
+class CorruptRecordError(RuntimeError):
+    """Raised when a stored file's body cannot be parsed or is missing an
+    expected key.
+
+    Deliberately not a KeyError: UnknownNetworkError and UnknownProjectError
+    subclass KeyError, so a transport mapping KeyError to 404 would otherwise
+    report a corrupted file as "not found" instead of surfacing the problem.
+    """
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"corrupt record at {path}")
+        self.path = path
+
+
 class GitNotInstalledError(RuntimeError):
     """Raised at warehouse construction when the `git` binary isn't found."""
 
@@ -142,17 +155,3 @@ class GitCommandError(RuntimeError):
         self.args_ = args_
         self.returncode = returncode
         self.stderr = stderr
-=======
-class CorruptRecordError(RuntimeError):
-    """Raised when a stored file's body cannot be parsed or is missing an
-    expected key.
-
-    Deliberately not a KeyError: UnknownNetworkError and UnknownProjectError
-    subclass KeyError, so a transport mapping KeyError to 404 would otherwise
-    report a corrupted file as "not found" instead of surfacing the problem.
-    """
-
-    def __init__(self, path: Path) -> None:
-        super().__init__(f"corrupt record at {path}")
-        self.path = path
->>>>>>> origin/main

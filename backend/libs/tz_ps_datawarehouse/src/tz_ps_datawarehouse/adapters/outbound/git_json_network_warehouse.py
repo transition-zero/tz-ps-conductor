@@ -28,9 +28,6 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     log_and_raise,
     project_name,
-    project_name_from_segment,
-    project_segment,
-    validate_path_segment,
 )
 from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
@@ -75,8 +72,8 @@ class GitJSONNetworkWarehouse:
         description: str,
         parent_sha: str | None,
     ) -> VersionInfo:
-        project = project_segment(key.project)
-        name = validate_path_segment(key.name, "name")
+        project = _git.git_project_segment(key.project)
+        name = _git.git_name_segment(key.name)
         content = network.model_dump_json(indent=2) + "\n"
 
         blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
@@ -102,8 +99,8 @@ class GitJSONNetworkWarehouse:
         mirrors JsonNetworkWarehouse._insert.
         """
         key = network.network_key
-        project = project_segment(key.project)
-        name = validate_path_segment(key.name, "name")
+        project = _git.git_project_segment(key.project)
+        name = _git.git_name_segment(key.name)
         if _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is not None:
             log_and_raise(logger, NetworkAlreadyExistsError(key))
         info = self._write_version(
@@ -123,8 +120,8 @@ class GitJSONNetworkWarehouse:
         parent_version_id: VersionId | None = None,
     ) -> VersionInfo:
         key = network.network_key
-        project = project_segment(key.project)
-        name = validate_path_segment(key.name, "name")
+        project = _git.git_project_segment(key.project)
+        name = _git.git_name_segment(key.name)
         current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
@@ -147,8 +144,8 @@ class GitJSONNetworkWarehouse:
         return info
 
     def get(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkModel:
-        project = project_segment(key.project)
-        name = validate_path_segment(key.name, "name")
+        project = _git.git_project_segment(key.project)
+        name = _git.git_name_segment(key.name)
         current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
@@ -190,8 +187,8 @@ class GitJSONNetworkWarehouse:
         )
 
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
-        project = project_segment(key.project)
-        name = validate_path_segment(key.name, "name")
+        project = _git.git_project_segment(key.project)
+        name = _git.git_name_segment(key.name)
         if _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is None:
             log_and_raise(logger, UnknownNetworkError(key))
         refs = _git.list_refs(self._root, _git.network_versions_prefix(project, name))
@@ -208,8 +205,8 @@ class GitJSONNetworkWarehouse:
         return infos
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
-        project = project_segment(key.project)
-        name = validate_path_segment(key.name, "name")
+        project = _git.git_project_segment(key.project)
+        name = _git.git_name_segment(key.name)
         current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
@@ -238,8 +235,8 @@ class GitJSONNetworkWarehouse:
         )
 
     def delete(self, key: NetworkKey) -> None:
-        project = project_segment(key.project)
-        name = validate_path_segment(key.name, "name")
+        project = _git.git_project_segment(key.project)
+        name = _git.git_name_segment(key.name)
         current_ref = _git.network_current_ref(project, name)
         if _git.resolve_ref(self._root, current_ref) is None:
             log_and_raise(logger, UnknownNetworkError(key))
@@ -251,8 +248,8 @@ class GitJSONNetworkWarehouse:
 
     def exists(self, key: NetworkKey) -> bool:
         try:
-            project = project_segment(key.project)
-            name = validate_path_segment(key.name, "name")
+            project = _git.git_project_segment(key.project)
+            name = _git.git_name_segment(key.name)
         except ValueError:
             return False
         found = _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is not None
@@ -277,7 +274,7 @@ class GitJSONNetworkWarehouse:
 
     def _list_for_project(self, name: str) -> list[NetworkKey]:  # type: ignore[valid-type]
         try:
-            project = project_segment(name)
+            project = _git.git_project_segment(name)
         except ValueError:
             return []
         prefix = f"{_git.network_ref_glob_prefix()}{project}/"
@@ -291,4 +288,4 @@ class GitJSONNetworkWarehouse:
         # refs/tz-ps-warehouse/networks/<project>/<name>/current
         parts = ref.split("/")
         project_seg, name_seg = parts[-3], parts[-2]
-        return NetworkKey(project=project_name_from_segment(project_seg), name=name_seg)
+        return NetworkKey(project=_git.git_project_name_from_segment(project_seg), name=name_seg)
