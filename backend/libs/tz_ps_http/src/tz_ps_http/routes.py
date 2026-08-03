@@ -21,10 +21,15 @@ def warehouse_dependency() -> ComposerWarehouse:
 RunnerDep = Annotated[Runner, Depends(runner_dependency)]
 WarehouseDep = Annotated[ComposerWarehouse, Depends(warehouse_dependency)]
 
-# A header, not the RunCreate body slot: that is the REST convention (Stripe, Square,
-# draft-ietf-httpapi-idempotency-key-header), while a body token is the AWS RPC style.
-# min_length rejects a blank value rather than reading it as absent, which would leave a
-# client believing its retries are deduplicated when they are not.
+# A client sends this header so that retrying a submission is safe. If the response to
+# the first attempt is lost, sending the same key again returns the run that was already
+# started rather than starting a second one.
+#
+# It is a header rather than a field in the request body because that is what other REST
+# APIs do (Stripe, Square, and the IETF draft for this header).
+#
+# min_length=1 rejects an empty value instead of ignoring it. Ignoring it would be worse
+# than refusing it: the client would carry on believing its retries were safe.
 IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 
 router = APIRouter()
@@ -90,6 +95,6 @@ def _error_of(job: Job) -> str | None:
 
 
 def _reason_of(outcome: Outcome) -> str:
-    # A Solver may raise SolveFailure without a detail, so a failed run would
-    # otherwise report no error at all.
+    # A solver is allowed to fail without saying why in words, so fall back to the name
+    # of the failure category. Without this a failed run would report no error at all.
     return "unknown error" if outcome.failure_reason is None else outcome.failure_reason.value

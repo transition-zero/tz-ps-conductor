@@ -33,8 +33,13 @@ def _detail_of(exc: Exception) -> str:
 
 
 class _CarriesJobId(Protocol):
-    """UnknownJobError and JobNotFinishedError both set ``job_id`` in __init__, so the
-    two handlers below can read it rather than probing for it."""
+    """The shape of the two errors that know which run they are about.
+
+    An exception handler is only ever handed a plain ``Exception``, so the two functions
+    below cannot read ``job_id`` off it without help. Both ``UnknownJobError`` and
+    ``JobNotFinishedError`` set ``job_id`` in their ``__init__`` and are the only errors
+    routed to those functions, so the cast below is always safe.
+    """
 
     job_id: str
 
@@ -49,8 +54,14 @@ def _run_has_no_results(exc: Exception) -> str:
 
 @dataclass(frozen=True)
 class Problem:
-    """One error type's RFC 7807 response. The status and title are closed over at
-    registration, so nothing re-resolves the exception type at request time."""
+    """How one kind of error is reported to the client, as an RFC 7807 problem document.
+
+    Each entry in the table below is registered against its exception type when the app
+    is built, and ``handler()`` bakes the status and title into the function it returns.
+    Handling a request is therefore only formatting a response: do not add a lookup that
+    works out which error this was, because Starlette already did that when it picked
+    this handler, and repeating it can pick a different answer.
+    """
 
     status: int
     title: str

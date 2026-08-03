@@ -267,8 +267,11 @@ def test_unknown_run_results_is_404(make_client: MakeClient) -> None:
 def test_a_replayed_idempotency_key_returns_the_original_run(
     make_client: MakeClient, warehouse: ComposerWarehouse
 ) -> None:
-    # The body is the run's *current* state, not the first response replayed: `status`
-    # moves on as the run progresses. Only its identity is promised to be stable.
+    # Replaying the key returns the same run, but the response is built fresh each time
+    # rather than being a saved copy of the first one. `status` will therefore have moved
+    # on if the run progressed in between. Only the id, the network and the Location
+    # header are promised to match, so do not tighten this into comparing whole bodies:
+    # it would pass here only because this runner never advances the job.
     client = make_client(_noop_runner())
     _store_network(warehouse)
 
@@ -328,5 +331,6 @@ def test_a_blank_idempotency_key_is_rejected(
     client = make_client(_inline_runner())
     _store_network(warehouse)
 
-    # Silently treating it as absent would leave the client believing a retry is safe.
+    # An empty key is refused rather than ignored. Ignoring it would leave a client that
+    # sent one believing its retries were deduplicated when they were not.
     assert _submit_with_key(client, "").status_code == 422
