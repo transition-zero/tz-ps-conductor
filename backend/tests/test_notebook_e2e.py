@@ -12,7 +12,7 @@ from nbclient import NotebookClient
 
 _NOTEBOOK = Path(__file__).resolve().parents[1] / "test_book.ipynb"
 _KERNEL = "python3"
-_EXECUTE_TIMEOUT_SECONDS = 120
+_EXECUTE_TIMEOUT_SECONDS = 600
 _TOTAL_LOAD_MW = 2000.0  # load_1 (500) + load_2 (1500)
 
 

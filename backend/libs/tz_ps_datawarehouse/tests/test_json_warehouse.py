@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
+    CorruptRecordError,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     LastVersionError,
@@ -21,6 +22,7 @@ from tz_ps_datawarehouse import (
     UnknownProjectError,
     UnknownVersionError,
 )
+from tz_ps_datawarehouse.adapters.outbound._paths import encode_segment
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, VersionId
 
 
@@ -75,11 +77,16 @@ class TestProjectCreate:
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        assert (tmp_path / "projects" / "acme.json").is_file()
+        files = list((tmp_path / "projects").glob("acme-*.json"))
+        assert len(files) == 1
 
-    def test_rejects_a_path_traversal_name(self, project_warehouse: JsonProjectWarehouse) -> None:
-        with pytest.raises(ValueError, match="not a valid path segment"):
-            project_warehouse.create(ProjectModel(name="../escape"))
+    def test_a_path_traversal_name_is_stored_inside_the_root(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(ProjectModel(name="../escape"))
+        written = list((tmp_path / "projects").iterdir())
+        assert [file.parent for file in written] == [tmp_path / "projects"]
+        assert project_warehouse.get("../escape").name == "../escape"
 
     def test_allows_creating_the_unassigned_project_explicitly(
         self, project_warehouse: JsonProjectWarehouse
@@ -87,11 +94,67 @@ class TestProjectCreate:
         project_warehouse.create(_project(name="", description="catch-all"))
         assert project_warehouse.get("").description == "catch-all"
 
-    def test_rejects_the_reserved_segment_name_as_a_real_project(
+    def test_a_name_resembling_the_reserved_segment_is_an_ordinary_project(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        with pytest.raises(ValueError, match="reserved"):
-            project_warehouse.create(_project(name="__unassigned__"))
+        # No name can encode to the reserved segment, so this needs no special case.
+        project_warehouse.create(_project(name="_unassigned", description="a real project"))
+        assert project_warehouse.get("_unassigned").description == "a real project"
+        assert project_warehouse.get("").description == ""
+
+
+class TestCaseSensitivity:
+    """Names are case-sensitive, and behave the same on a case-insensitive
+    filesystem (NTFS, APFS) as on a case-sensitive one: the encoder emits no
+    uppercase, so two spellings never contend for one file.
+    """
+
+    def test_case_only_variants_are_separate_projects(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="acme", description="lower"))
+        project_warehouse.create(_project(name="Acme", description="upper"))
+        assert project_warehouse.get("acme").description == "lower"
+        assert project_warehouse.get("Acme").description == "upper"
+
+    def test_a_project_is_not_found_under_a_different_case(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="acme"))
+        assert not project_warehouse.exists("Acme")
+        with pytest.raises(UnknownProjectError):
+            project_warehouse.get("Acme")
+
+    def test_case_only_network_variants_are_separate_networks(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(name="baseline"), title="v1")
+        project_warehouse.add_network(_network(name="Baseline"), title="v1")
+        assert {key.name for key in network_warehouse.list("acme")} == {"baseline", "Baseline"}
+
+    def test_a_network_is_not_found_under_a_different_case(
+        self,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(name="baseline"), title="v1")
+        key = NetworkKey(project="acme", name="Baseline")
+        assert not network_warehouse.exists(key)
+        with pytest.raises(UnknownNetworkError):
+            network_warehouse.get(key)
+
+    def test_list_reports_the_exact_stored_names_not_the_slugs(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        # The filename is a lossy slug, so these names can only come from the
+        # file bodies: "a:b" and "a_b" share a slug, and "Baseline" is lowercased.
+        project_warehouse.create(_project(name="acme"))
+        for name in ["a:b", "a_b", "Baseline"]:
+            project_warehouse.add_network(_network(name=name), title="v1")
+        assert {key.name for key in network_warehouse.list("acme")} == {"a:b", "a_b", "Baseline"}
+        assert {key.name for key in network_warehouse.list()} == {"a:b", "a_b", "Baseline"}
 
 
 class TestProjectUpdate:
@@ -114,10 +177,10 @@ class TestProjectGet:
         with pytest.raises(UnknownProjectError):
             project_warehouse.get("acme")
 
-    def test_get_rejects_a_path_traversal_name(
+    def test_get_treats_a_path_traversal_name_as_an_ordinary_missing_project(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        with pytest.raises(ValueError, match="not a valid path segment"):
+        with pytest.raises(UnknownProjectError):
             project_warehouse.get("../../etc/passwd")
 
     def test_auto_creates_the_unassigned_project_on_first_get(
@@ -237,7 +300,8 @@ class TestProjectAddNetwork:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        assert (tmp_path / "networks" / "acme" / "baseline.json").is_file()
+        files = list((tmp_path / "networks").glob("*/baseline-*.json"))
+        assert len(files) == 1
 
 
 class TestProjectListNetworks:
@@ -553,6 +617,47 @@ class TestListing:
         # NetworkKey.
         project_warehouse.add_network(_network(project="", name="a"), title="v1")
         assert network_warehouse.list() == [NetworkKey(project="", name="a")]
+
+
+class TestCorruptRecord:
+    def test_list_raises_on_a_malformed_network_file(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project())
+        project_dir = tmp_path / "networks" / encode_segment("acme")
+        project_dir.mkdir(parents=True)
+        (project_dir / "broken.json").write_text("{not valid json", encoding="utf-8")
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.list("acme")
+
+    def test_list_raises_on_a_network_file_missing_expected_keys(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project())
+        project_dir = tmp_path / "networks" / encode_segment("acme")
+        project_dir.mkdir(parents=True)
+        (project_dir / "broken.json").write_text('{"network": {}}', encoding="utf-8")
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.list("acme")
+
+    def test_get_raises_on_a_network_file_missing_expected_keys(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(), title="v1")
+        path = tmp_path / "networks" / encode_segment("acme") / f"{encode_segment('baseline')}.json"
+        path.write_text("{}", encoding="utf-8")
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.get(_network().network_key)
 
 
 class TestPersistsAcrossInstances:

@@ -1,5 +1,5 @@
 """JSON-file ProjectWarehouse adapter: one JSON file per project, at
-``<root>/projects/<name>.json``.
+``<root>/projects/<name-slug>.json``.
 
 Shares its ``root`` with a JsonNetworkWarehouse passed in at construction
 (``<root>/networks/...`` - see that module) - mirrors FakeProjectWarehouse's
@@ -82,11 +82,7 @@ class JsonProjectWarehouse:
             # The reserved "unassigned" project always exists by definition,
             # whether or not it has been materialized on disk yet.
             return True
-        try:
-            path = self._path_for(name)
-        except ValueError:
-            return False
-        found = path.exists()
+        found = self._path_for(name).exists()
         logger.debug("exists check for project %r: %s", name, found)
         return found
 
