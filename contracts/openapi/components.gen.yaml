@@ -67,8 +67,8 @@ BusInput:
     v_mag_pu_set:
       type: number
       default: 1
-      description: Voltage magnitude set point, per unit of `v_nom`. [per unit] Static scalar
-        here; per-timestep series via the profile endpoints.
+      description: Voltage magnitude set point, per unit of `v_nom`. [per unit] A static scalar
+        in the component body; a per-timestep series is set separately.
     v_mag_pu_min:
       type: number
       default: 0
@@ -185,19 +185,19 @@ GeneratorInput:
       default: 0.0
       description: The minimum output for each snapshot per unit of `p_nom` for the optimization
         (e.g. a minimal dispatch level for conventional power plants). Note that if `committable=False`
-        and `p_min_pu>0`, this represents a must-run condition. [per unit] Static scalar here;
-        per-timestep series via the profile endpoints.
+        and `p_min_pu>0`, this represents a must-run condition. [per unit] A static scalar
+        in the component body; a per-timestep series is set separately.
     p_max_pu:
       type: number
       default: 1
       description: The maximum output for each snapshot per unit of `p_nom` for the optimization
         (e.g. changing availability of renewable generators due to weather conditions or a
-        de-rating of conventional power plants). [per unit] Static scalar here; per-timestep
-        series via the profile endpoints.
+        de-rating of conventional power plants). [per unit] A static scalar in the component
+        body; a per-timestep series is set separately.
     p_set:
       type: number
-      description: Active power set point (for optimisation and power flow) [MW] Static scalar
-        here; per-timestep series via the profile endpoints.
+      description: Active power set point (for optimisation and power flow) [MW] A static
+        scalar in the component body; a per-timestep series is set separately.
     p_init:
       type: number
       description: Active power used as a starting point for limiting the ramp in the very
@@ -215,8 +215,8 @@ GeneratorInput:
     q_set:
       type: number
       default: 0.0
-      description: Reactive power set point (for power flow) [MVar] Static scalar here; per-timestep
-        series via the profile endpoints.
+      description: Reactive power set point (for power flow) [MVar] A static scalar in the
+        component body; a per-timestep series is set separately.
     sign:
       type: number
       default: 1
@@ -229,13 +229,13 @@ GeneratorInput:
     marginal_cost:
       type: number
       default: 0.0
-      description: Marginal cost of production of 1 MWh. [currency/MWh] Static scalar here;
-        per-timestep series via the profile endpoints.
+      description: Marginal cost of production of 1 MWh. [currency/MWh] A static scalar in
+        the component body; a per-timestep series is set separately.
     marginal_cost_quadratic:
       type: number
       default: 0.0
-      description: Quadratic marginal cost of production of 1 MWh. [currency/MWh] Static scalar
-        here; per-timestep series via the profile endpoints.
+      description: Quadratic marginal cost of production of 1 MWh. [currency/MWh] A static
+        scalar in the component body; a per-timestep series is set separately.
     active:
       type: boolean
       default: true
@@ -274,7 +274,7 @@ GeneratorInput:
       default: 1
       description: Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~).
         This is required for global constraints on primary energy in optimization. [per unit]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     committable:
       type: boolean
       default: false
@@ -291,8 +291,8 @@ GeneratorInput:
       type: number
       default: 0.0
       description: Stand-by cost for running the generator. This cost is incurred whenever
-        the status is 1 (including when the dispatch decision is zero). [currency/h] Static
-        scalar here; per-timestep series via the profile endpoints.
+        the status is 1 (including when the dispatch decision is zero). [currency/h] A static
+        scalar in the component body; a per-timestep series is set separately.
     min_up_time:
       type: integer
       default: 0
@@ -320,13 +320,13 @@ GeneratorInput:
       default: NaN
       description: Maximum active power increase from one snapshot to the next, per unit of
         the nominal power. Ignored if NaN. Does not consider snapshot weightings. [per unit]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     ramp_limit_down:
       $ref: '#/ExtendedFloat'
       default: NaN
       description: Maximum active power decrease from one snapshot to the next, per unit of
         the nominal power. Ignored if NaN. Does not consider snapshot weightings. [per unit]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     ramp_limit_start_up:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -481,7 +481,8 @@ LineInput:
       description: The maximum allowed absolute apparent power flow per unit of `s_nom` for
         the optimisation (e.g. can set `s_max_pu<1` to approximate $N-1$ contingency factor,
         or can be time-varying to represent weather-dependent dynamic line rating for overhead
-        lines). [per unit] Static scalar here; per-timestep series via the profile endpoints.
+        lines). [per unit] A static scalar in the component body; a per-timestep series is
+        set separately.
     capital_cost:
       type: number
       default: 0
@@ -639,8 +640,8 @@ LinkInput:
       description: Efficiency of energy transfer from `bus0` to `bus1`. Can be time-dependent
         (e.g. to represent temperature-dependent heat pump COP).  Further efficiency attributes
         for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed
-        (e.g. `efficiency2`, `efficiency3`, etc.). [per unit] Static scalar here; per-timestep
-        series via the profile endpoints.
+        (e.g. `efficiency2`, `efficiency3`, etc.). [per unit] A static scalar in the component
+        body; a per-timestep series is set separately.
     active:
       type: boolean
       default: true
@@ -680,7 +681,7 @@ LinkInput:
     p_set:
       type: number
       description: The dispatch set point for `p0` of the link (for optimisation and power
-        flow). [MW] Static scalar here; per-timestep series via the profile endpoints.
+        flow). [MW] A static scalar in the component body; a per-timestep series is set separately.
     p_init:
       type: number
       description: Active power used as a starting point for limiting the ramp in the very
@@ -689,12 +690,14 @@ LinkInput:
       type: number
       default: 0.0
       description: Minimal dispatch per unit of `p_nom` for the link. Can also be negative.
-        [per unit of p_nom] Static scalar here; per-timestep series via the profile endpoints.
+        [per unit of p_nom] A static scalar in the component body; a per-timestep series is
+        set separately.
     p_max_pu:
       type: number
       default: 1.0
       description: Maximal dispatch per unit of `p_nom` for the link. Can also be negative.
-        [per unit of p_nom] Static scalar here; per-timestep series via the profile endpoints.
+        [per unit of p_nom] A static scalar in the component body; a per-timestep series is
+        set separately.
     capital_cost:
       type: number
       default: 0
@@ -722,18 +725,19 @@ LinkInput:
       default: 0.0
       description: Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable
         operation and maintenance costs of an electrolyser but excluding electricity costs).
-        [currency/MWh] Static scalar here; per-timestep series via the profile endpoints.
+        [currency/MWh] A static scalar in the component body; a per-timestep series is set
+        separately.
     marginal_cost_quadratic:
       type: number
       default: 0.0
       description: Quadratic marginal cost for 1 MWh of consumption from `bus0`. [currency/MWh]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     stand_by_cost:
       type: number
       default: 0.0
       description: Stand-by cost for operating the link. This cost is incurred whenever the
-        status is 1 (including when dispatch decision is zero). [currency/h] Static scalar
-        here; per-timestep series via the profile endpoints.
+        status is 1 (including when dispatch decision is zero). [currency/h] A static scalar
+        in the component body; a per-timestep series is set separately.
     length:
       type: number
       default: 0
@@ -782,14 +786,14 @@ LinkInput:
       $ref: '#/ExtendedFloat'
       default: NaN
       description: Maximum increase from one snapshot to the next, per unit of `p_nom`. Ignored
-        if NaN. Does not consider snapshot weightings. [per unit] Static scalar here; per-timestep
-        series via the profile endpoints.
+        if NaN. Does not consider snapshot weightings. [per unit] A static scalar in the component
+        body; a per-timestep series is set separately.
     ramp_limit_down:
       $ref: '#/ExtendedFloat'
       default: NaN
       description: Maximum decrease from one snapshot to the next, per unit of `p_nom`. Ignored
-        if NaN. Does not consider snapshot weightings. [per unit] Static scalar here; per-timestep
-        series via the profile endpoints.
+        if NaN. Does not consider snapshot weightings. [per unit] A static scalar in the component
+        body; a per-timestep series is set separately.
     ramp_limit_start_up:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -849,12 +853,12 @@ LoadInput:
       type: number
       default: 0
       description: Active power consumption (positive if the load is consuming power). [MW]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     q_set:
       type: number
       default: 0
       description: Reactive power consumption (positive if the load is inductive). [MVar]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     sign:
       type: number
       default: -1
@@ -906,16 +910,16 @@ ProcessInput:
       description: Rate of energy transfer at `bus0` relative to internal power `p`. Can be
         time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for
         further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g.
-        `rate2`, `rate3`, etc.). [per unit] Static scalar here; per-timestep series via the
-        profile endpoints.
+        `rate2`, `rate3`, etc.). [per unit] A static scalar in the component body; a per-timestep
+        series is set separately.
     rate1:
       type: number
       default: 1
       description: Rate of energy transfer at `bus1` relative to internal power `p`. Can be
         time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for
         further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g.
-        `rate2`, `rate3`, etc.). [per unit] Static scalar here; per-timestep series via the
-        profile endpoints.
+        `rate2`, `rate3`, etc.). [per unit] A static scalar in the component body; a per-timestep
+        series is set separately.
     active:
       type: boolean
       default: true
@@ -956,7 +960,7 @@ ProcessInput:
     p_set:
       type: number
       description: The dispatch set point for `p0` of the process (for optimisation and power
-        flow). [MW] Static scalar here; per-timestep series via the profile endpoints.
+        flow). [MW] A static scalar in the component body; a per-timestep series is set separately.
     p_init:
       type: number
       description: Active power used as a starting point for limiting the ramp in the very
@@ -965,12 +969,14 @@ ProcessInput:
       type: number
       default: 0.0
       description: Minimal dispatch per unit of `p_nom` for the process. Can also be negative.
-        [per unit of p_nom] Static scalar here; per-timestep series via the profile endpoints.
+        [per unit of p_nom] A static scalar in the component body; a per-timestep series is
+        set separately.
     p_max_pu:
       type: number
       default: 1.0
       description: Maximal dispatch per unit of `p_nom` for the process. Can also be negative.
-        [per unit of p_nom] Static scalar here; per-timestep series via the profile endpoints.
+        [per unit of p_nom] A static scalar in the component body; a per-timestep series is
+        set separately.
     capital_cost:
       type: number
       default: 0
@@ -998,19 +1004,19 @@ ProcessInput:
       default: 0.0
       description: Marginal cost of 1 MWh of internal power `p` (e.g. including variable operation
         and maintenance costs of an electrolyser but excluding electricity costs). Equals
-        the cost per MWh at `bus0` when `rate0=-1`. [currency/MWh] Static scalar here; per-timestep
-        series via the profile endpoints.
+        the cost per MWh at `bus0` when `rate0=-1`. [currency/MWh] A static scalar in the
+        component body; a per-timestep series is set separately.
     marginal_cost_quadratic:
       type: number
       default: 0.0
       description: Quadratic marginal cost for 1 MWh of internal power `p`. [currency/MWh]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     stand_by_cost:
       type: number
       default: 0.0
       description: Stand-by cost for operating the process. This cost is incurred whenever
-        the status is 1 (including when dispatch decision is zero). [currency/h] Static scalar
-        here; per-timestep series via the profile endpoints.
+        the status is 1 (including when dispatch decision is zero). [currency/h] A static
+        scalar in the component body; a per-timestep series is set separately.
     length:
       type: number
       default: 0
@@ -1059,14 +1065,14 @@ ProcessInput:
       $ref: '#/ExtendedFloat'
       default: NaN
       description: Maximum increase from one snapshot to the next, per unit of `p_nom`. Ignored
-        if NaN. Does not consider snapshot weightings. [per unit] Static scalar here; per-timestep
-        series via the profile endpoints.
+        if NaN. Does not consider snapshot weightings. [per unit] A static scalar in the component
+        body; a per-timestep series is set separately.
     ramp_limit_down:
       $ref: '#/ExtendedFloat'
       default: NaN
       description: Maximum decrease from one snapshot to the next, per unit of `p_nom`. Ignored
-        if NaN. Does not consider snapshot weightings. [per unit] Static scalar here; per-timestep
-        series via the profile endpoints.
+        if NaN. Does not consider snapshot weightings. [per unit] A static scalar in the component
+        body; a per-timestep series is set separately.
     ramp_limit_start_up:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -1240,34 +1246,34 @@ StorageUnitInput:
       type: number
       default: -1
       description: The minimum output for each snapshot per unit of `p_nom` for the optimisation.
-        Negative sign implies storing mode withdrawing power from bus. [per unit] Static scalar
-        here; per-timestep series via the profile endpoints.
+        Negative sign implies storing mode withdrawing power from bus. [per unit] A static
+        scalar in the component body; a per-timestep series is set separately.
     p_max_pu:
       type: number
       default: 1
       description: The maximum output for each snapshot per unit of `p_nom` for the optimisation.
-        Positive sign implies discharging mode injecting power into bus. [per unit] Static
-        scalar here; per-timestep series via the profile endpoints.
+        Positive sign implies discharging mode injecting power into bus. [per unit] A static
+        scalar in the component body; a per-timestep series is set separately.
     p_set:
       type: number
       description: Active power set point. Sets p directly in power flow. In LOPF optimisation
-        constrains net power (p_dispatch - p_store) [MW] Static scalar here; per-timestep
-        series via the profile endpoints.
+        constrains net power (p_dispatch - p_store) [MW] A static scalar in the component
+        body; a per-timestep series is set separately.
     q_set:
       type: number
       default: 0
-      description: Reactive power set point (for power flow only) [MVar] Static scalar here;
-        per-timestep series via the profile endpoints.
+      description: Reactive power set point (for power flow only) [MVar] A static scalar in
+        the component body; a per-timestep series is set separately.
     p_dispatch_set:
       $ref: '#/ExtendedFloat'
       default: NaN
-      description: Active power dispatch set point (for optimisation only) [MW] Static scalar
-        here; per-timestep series via the profile endpoints.
+      description: Active power dispatch set point (for optimisation only) [MW] A static scalar
+        in the component body; a per-timestep series is set separately.
     p_store_set:
       $ref: '#/ExtendedFloat'
       default: NaN
-      description: Active power charging set point (for optimisation only) [MW] Static scalar
-        here; per-timestep series via the profile endpoints.
+      description: Active power charging set point (for optimisation only) [MW] A static scalar
+        in the component body; a per-timestep series is set separately.
     sign:
       type: number
       default: 1
@@ -1279,23 +1285,23 @@ StorageUnitInput:
     spill_cost:
       type: number
       default: 0
-      description: Cost of spilling 1 MWh [currency/MWh] Static scalar here; per-timestep
-        series via the profile endpoints.
+      description: Cost of spilling 1 MWh [currency/MWh] A static scalar in the component
+        body; a per-timestep series is set separately.
     marginal_cost:
       type: number
       default: 0
-      description: Marginal cost of production (discharge) of 1 MWh. [currency/MWh] Static
-        scalar here; per-timestep series via the profile endpoints.
+      description: Marginal cost of production (discharge) of 1 MWh. [currency/MWh] A static
+        scalar in the component body; a per-timestep series is set separately.
     marginal_cost_quadratic:
       type: number
       default: 0
       description: Quadratic marginal cost of production (discharge) of 1 MWh. [currency/MWh]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     marginal_cost_storage:
       type: number
       default: 0
       description: Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     capital_cost:
       type: number
       default: 0
@@ -1341,8 +1347,8 @@ StorageUnitInput:
     state_of_charge_set:
       $ref: '#/ExtendedFloat'
       default: NaN
-      description: State of charge set points for snapshots in the optimisation. [MWh] Static
-        scalar here; per-timestep series via the profile endpoints.
+      description: State of charge set points for snapshots in the optimisation. [MWh] A static
+        scalar in the component body; a per-timestep series is set separately.
     cyclic_state_of_charge:
       type: boolean
       default: false
@@ -1362,23 +1368,23 @@ StorageUnitInput:
     efficiency_store:
       type: number
       default: 1
-      description: Efficiency of storage on the way into the storage. [per unit] Static scalar
-        here; per-timestep series via the profile endpoints.
+      description: Efficiency of storage on the way into the storage. [per unit] A static
+        scalar in the component body; a per-timestep series is set separately.
     efficiency_dispatch:
       type: number
       default: 1
-      description: Efficiency of storage on the way out of the storage. [per unit] Static
-        scalar here; per-timestep series via the profile endpoints.
+      description: Efficiency of storage on the way out of the storage. [per unit] A static
+        scalar in the component body; a per-timestep series is set separately.
     standing_loss:
       type: number
       default: 0
-      description: Losses per hour to state of charge. [per unit] Static scalar here; per-timestep
-        series via the profile endpoints.
+      description: Losses per hour to state of charge. [per unit] A static scalar in the component
+        body; a per-timestep series is set separately.
     inflow:
       type: number
       default: 0
       description: Inflow to the state of charge (e.g. due to river inflow in hydro reservoir).
-        [MW] Static scalar here; per-timestep series via the profile endpoints.
+        [MW] A static scalar in the component body; a per-timestep series is set separately.
 StorageUnitUpdate:
   type: object
   description: StorageUnit partial-update schema -- StorageUnitInput without required-field
@@ -1439,12 +1445,12 @@ StoreInput:
       type: number
       default: 0
       description: Minimal value of `e` relative to `e_nom` for the optimisation. [per unit]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     e_max_pu:
       type: number
       default: 1
       description: Maximal value of `e` relative to `e_nom` for the optimisation. [per unit]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     e_initial:
       type: number
       default: 0
@@ -1466,18 +1472,18 @@ StoreInput:
         period separately.'
     p_set:
       type: number
-      description: Active power set point (for optimisation and power flow) [MW] Static scalar
-        here; per-timestep series via the profile endpoints.
+      description: Active power set point (for optimisation and power flow) [MW] A static
+        scalar in the component body; a per-timestep series is set separately.
     q_set:
       type: number
       default: 0
-      description: Reactive power set point (for power flow only) [MVar] Static scalar here;
-        per-timestep series via the profile endpoints.
+      description: Reactive power set point (for power flow only) [MVar] A static scalar in
+        the component body; a per-timestep series is set separately.
     e_set:
       $ref: '#/ExtendedFloat'
       default: NaN
-      description: Fixed energy filling level set point (for optimisation only) [MWh] Static
-        scalar here; per-timestep series via the profile endpoints.
+      description: Fixed energy filling level set point (for optimisation only) [MWh] A static
+        scalar in the component body; a per-timestep series is set separately.
     sign:
       type: number
       default: 1
@@ -1486,17 +1492,18 @@ StoreInput:
       type: number
       default: 0
       description: Marginal cost applied to both charging and discharging of 1 MWh. [currency/MWh]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     marginal_cost_quadratic:
       type: number
       default: 0
       description: Quadratic marginal cost of applied to charging and discharging of 1 MWh.
-        [currency/MWh] Static scalar here; per-timestep series via the profile endpoints.
+        [currency/MWh] A static scalar in the component body; a per-timestep series is set
+        separately.
     marginal_cost_storage:
       type: number
       default: 0
       description: Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h]
-        Static scalar here; per-timestep series via the profile endpoints.
+        A static scalar in the component body; a per-timestep series is set separately.
     capital_cost:
       type: number
       default: 0
@@ -1521,8 +1528,8 @@ StoreInput:
     standing_loss:
       type: number
       default: 0
-      description: Losses per hour to energy level. [per unit] Static scalar here; per-timestep
-        series via the profile endpoints.
+      description: Losses per hour to energy level. [per unit] A static scalar in the component
+        body; a per-timestep series is set separately.
     active:
       type: boolean
       default: true
@@ -1631,7 +1638,7 @@ TransformerInput:
       type: number
       default: 1
       description: The maximum allowed absolute flow per unit of `s_nom` for the oprimisation.
-        [per unit] Static scalar here; per-timestep series via the profile endpoints.
+        [per unit] A static scalar in the component body; a per-timestep series is set separately.
     capital_cost:
       type: number
       default: 0
@@ -1883,4 +1890,4 @@ ComponentUpdate:
       stores: '#/StoreUpdate'
       transformers: '#/TransformerUpdate'
       transformer_types: '#/TransformerTypeUpdate'
-x-content-hash: sha256:7ce53eee5384b652d17002ba987368f2cf98b3f941a072df7a4ac3259106a487
+x-content-hash: sha256:3ec83ab46829af470e06a75ee67d93d354d443cbdf209591f7f58597dab9984b

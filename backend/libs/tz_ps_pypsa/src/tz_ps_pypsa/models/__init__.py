@@ -146,9 +146,9 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="V Mag Pu Set",
                 description=(
-                    "Voltage magnitude set point, per unit of `v_nom`. [per unit] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "Voltage magnitude set point, per unit of `v_nom`. [per unit] A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -435,9 +435,9 @@ component_types = (
                     "The minimum output for each snapshot per unit of `p_nom` for the "
                     "optimization (e.g. a minimal dispatch level for conventional "
                     "power plants). Note that if `committable=False` and "
-                    "`p_min_pu>0`, this represents a must-run condition. [per unit] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "`p_min_pu>0`, this represents a must-run condition. [per unit] A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -451,8 +451,8 @@ component_types = (
                     "The maximum output for each snapshot per unit of `p_nom` for the "
                     "optimization (e.g. changing availability of renewable generators "
                     "due to weather conditions or a de-rating of conventional power "
-                    "plants). [per unit] Static scalar here; per-timestep series via "
-                    "the profile endpoints."
+                    "plants). [per unit] A static scalar, or a per-timestep series "
+                    "with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -463,9 +463,9 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P Set",
                 description=(
-                    "Active power set point (for optimisation and power flow) [MW] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "Active power set point (for optimisation and power flow) [MW] A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -510,8 +510,8 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Q Set",
                 description=(
-                    "Reactive power set point (for power flow) [MVar] Static scalar "
-                    "here; per-timestep series via the profile endpoints."
+                    "Reactive power set point (for power flow) [MVar] A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -547,8 +547,8 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost",
                 description=(
-                    "Marginal cost of production of 1 MWh. [currency/MWh] Static "
-                    "scalar here; per-timestep series via the profile endpoints."
+                    "Marginal cost of production of 1 MWh. [currency/MWh] A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -559,9 +559,9 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Quadratic",
                 description=(
-                    "Quadratic marginal cost of production of 1 MWh. [currency/MWh] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "Quadratic marginal cost of production of 1 MWh. [currency/MWh] A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -652,8 +652,8 @@ component_types = (
                 description=(
                     "Ratio output and primary energy carrier input (e.g. 0.4 "
                     "MWh~elec~/MWh~fuel~). This is required for global constraints on "
-                    "primary energy in optimization. [per unit] Static scalar here; "
-                    "per-timestep series via the profile endpoints."
+                    "primary energy in optimization. [per unit] A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -697,8 +697,8 @@ component_types = (
                 description=(
                     "Stand-by cost for running the generator. This cost is incurred "
                     "whenever the status is 1 (including when the dispatch decision "
-                    "is zero). [currency/h] Static scalar here; per-timestep series "
-                    "via the profile endpoints."
+                    "is zero). [currency/h] A static scalar, or a per-timestep series "
+                    "with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -765,8 +765,8 @@ component_types = (
                 description=(
                     "Maximum active power increase from one snapshot to the next, per "
                     "unit of the nominal power. Ignored if NaN. Does not consider "
-                    "snapshot weightings. [per unit] Static scalar here; per-timestep "
-                    "series via the profile endpoints."
+                    "snapshot weightings. [per unit] A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -779,8 +779,8 @@ component_types = (
                 description=(
                     "Maximum active power decrease from one snapshot to the next, per "
                     "unit of the nominal power. Ignored if NaN. Does not consider "
-                    "snapshot weightings. [per unit] Static scalar here; per-timestep "
-                    "series via the profile endpoints."
+                    "snapshot weightings. [per unit] A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -1190,8 +1190,8 @@ component_types = (
                     "`s_nom` for the optimisation (e.g. can set `s_max_pu<1` to "
                     "approximate $N-1$ contingency factor, or can be time-varying to "
                     "represent weather-dependent dynamic line rating for overhead "
-                    "lines). [per unit] Static scalar here; per-timestep series via "
-                    "the profile endpoints."
+                    "lines). [per unit] A static scalar, or a per-timestep series "
+                    "with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -1656,8 +1656,8 @@ component_types = (
                     "time-dependent (e.g. to represent temperature-dependent heat "
                     "pump COP).  Further efficiency attributes for further buses "
                     "(e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed "
-                    "(e.g. `efficiency2`, `efficiency3`, etc.). [per unit] Static "
-                    "scalar here; per-timestep series via the profile endpoints."
+                    "(e.g. `efficiency2`, `efficiency3`, etc.). [per unit] A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -1753,8 +1753,8 @@ component_types = (
                 display_name="P Set",
                 description=(
                     "The dispatch set point for `p0` of the link (for optimisation "
-                    "and power flow). [MW] Static scalar here; per-timestep series "
-                    "via the profile endpoints."
+                    "and power flow). [MW] A static scalar, or a per-timestep series "
+                    "with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -1778,8 +1778,8 @@ component_types = (
                 display_name="P Min Pu",
                 description=(
                     "Minimal dispatch per unit of `p_nom` for the link. Can also be "
-                    "negative. [per unit of p_nom] Static scalar here; per-timestep "
-                    "series via the profile endpoints."
+                    "negative. [per unit of p_nom] A static scalar, or a per-timestep "
+                    "series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -1791,8 +1791,8 @@ component_types = (
                 display_name="P Max Pu",
                 description=(
                     "Maximal dispatch per unit of `p_nom` for the link. Can also be "
-                    "negative. [per unit of p_nom] Static scalar here; per-timestep "
-                    "series via the profile endpoints."
+                    "negative. [per unit of p_nom] A static scalar, or a per-timestep "
+                    "series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -1857,8 +1857,8 @@ component_types = (
                 description=(
                     "Marginal cost of 1 MWh consumption from `bus0` (e.g. including "
                     "variable operation and maintenance costs of an electrolyser but "
-                    "excluding electricity costs). [currency/MWh] Static scalar here; "
-                    "per-timestep series via the profile endpoints."
+                    "excluding electricity costs). [currency/MWh] A static scalar, or "
+                    "a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -1870,8 +1870,8 @@ component_types = (
                 display_name="Marginal Cost Quadratic",
                 description=(
                     "Quadratic marginal cost for 1 MWh of consumption from `bus0`. "
-                    "[currency/MWh] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[currency/MWh] A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -1884,8 +1884,8 @@ component_types = (
                 description=(
                     "Stand-by cost for operating the link. This cost is incurred "
                     "whenever the status is 1 (including when dispatch decision is "
-                    "zero). [currency/h] Static scalar here; per-timestep series via "
-                    "the profile endpoints."
+                    "zero). [currency/h] A static scalar, or a per-timestep series "
+                    "with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2007,8 +2007,8 @@ component_types = (
                 description=(
                     "Maximum increase from one snapshot to the next, per unit of "
                     "`p_nom`. Ignored if NaN. Does not consider snapshot weightings. "
-                    "[per unit] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[per unit] A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2021,8 +2021,8 @@ component_types = (
                 description=(
                     "Maximum decrease from one snapshot to the next, per unit of "
                     "`p_nom`. Ignored if NaN. Does not consider snapshot weightings. "
-                    "[per unit] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[per unit] A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2247,8 +2247,8 @@ component_types = (
                 display_name="P Set",
                 description=(
                     "Active power consumption (positive if the load is consuming "
-                    "power). [MW] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "power). [MW] A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2260,8 +2260,8 @@ component_types = (
                 display_name="Q Set",
                 description=(
                     "Reactive power consumption (positive if the load is inductive). "
-                    "[MVar] Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "[MVar] A static scalar, or a per-timestep series with one value "
+                    "per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2362,8 +2362,8 @@ component_types = (
                     "`p`. Can be time-dependent (e.g. to represent "
                     "temperature-dependent heat pump COP).  `Rate`s for further buses "
                     "(e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed "
-                    "(e.g. `rate2`, `rate3`, etc.). [per unit] Static scalar here; "
-                    "per-timestep series via the profile endpoints."
+                    "(e.g. `rate2`, `rate3`, etc.). [per unit] A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2378,8 +2378,8 @@ component_types = (
                     "`p`. Can be time-dependent (e.g. to represent "
                     "temperature-dependent heat pump COP).  `Rate`s for further buses "
                     "(e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed "
-                    "(e.g. `rate2`, `rate3`, etc.). [per unit] Static scalar here; "
-                    "per-timestep series via the profile endpoints."
+                    "(e.g. `rate2`, `rate3`, etc.). [per unit] A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2477,8 +2477,8 @@ component_types = (
                 display_name="P Set",
                 description=(
                     "The dispatch set point for `p0` of the process (for optimisation "
-                    "and power flow). [MW] Static scalar here; per-timestep series "
-                    "via the profile endpoints."
+                    "and power flow). [MW] A static scalar, or a per-timestep series "
+                    "with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2502,8 +2502,8 @@ component_types = (
                 display_name="P Min Pu",
                 description=(
                     "Minimal dispatch per unit of `p_nom` for the process. Can also "
-                    "be negative. [per unit of p_nom] Static scalar here; "
-                    "per-timestep series via the profile endpoints."
+                    "be negative. [per unit of p_nom] A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2515,8 +2515,8 @@ component_types = (
                 display_name="P Max Pu",
                 description=(
                     "Maximal dispatch per unit of `p_nom` for the process. Can also "
-                    "be negative. [per unit of p_nom] Static scalar here; "
-                    "per-timestep series via the profile endpoints."
+                    "be negative. [per unit of p_nom] A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2584,8 +2584,8 @@ component_types = (
                     "Marginal cost of 1 MWh of internal power `p` (e.g. including "
                     "variable operation and maintenance costs of an electrolyser but "
                     "excluding electricity costs). Equals the cost per MWh at `bus0` "
-                    "when `rate0=-1`. [currency/MWh] Static scalar here; per-timestep "
-                    "series via the profile endpoints."
+                    "when `rate0=-1`. [currency/MWh] A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2597,8 +2597,8 @@ component_types = (
                 display_name="Marginal Cost Quadratic",
                 description=(
                     "Quadratic marginal cost for 1 MWh of internal power `p`. "
-                    "[currency/MWh] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[currency/MWh] A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2611,8 +2611,8 @@ component_types = (
                 description=(
                     "Stand-by cost for operating the process. This cost is incurred "
                     "whenever the status is 1 (including when dispatch decision is "
-                    "zero). [currency/h] Static scalar here; per-timestep series via "
-                    "the profile endpoints."
+                    "zero). [currency/h] A static scalar, or a per-timestep series "
+                    "with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2734,8 +2734,8 @@ component_types = (
                 description=(
                     "Maximum increase from one snapshot to the next, per unit of "
                     "`p_nom`. Ignored if NaN. Does not consider snapshot weightings. "
-                    "[per unit] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[per unit] A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -2748,8 +2748,8 @@ component_types = (
                 description=(
                     "Maximum decrease from one snapshot to the next, per unit of "
                     "`p_nom`. Ignored if NaN. Does not consider snapshot weightings. "
-                    "[per unit] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[per unit] A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3207,8 +3207,8 @@ component_types = (
                 description=(
                     "The minimum output for each snapshot per unit of `p_nom` for the "
                     "optimisation. Negative sign implies storing mode withdrawing "
-                    "power from bus. [per unit] Static scalar here; per-timestep "
-                    "series via the profile endpoints."
+                    "power from bus. [per unit] A static scalar, or a per-timestep "
+                    "series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3221,8 +3221,8 @@ component_types = (
                 description=(
                     "The maximum output for each snapshot per unit of `p_nom` for the "
                     "optimisation. Positive sign implies discharging mode injecting "
-                    "power into bus. [per unit] Static scalar here; per-timestep "
-                    "series via the profile endpoints."
+                    "power into bus. [per unit] A static scalar, or a per-timestep "
+                    "series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3234,9 +3234,9 @@ component_types = (
                 display_name="P Set",
                 description=(
                     "Active power set point. Sets p directly in power flow. In LOPF "
-                    "optimisation constrains net power (p_dispatch - p_store) [MW] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "optimisation constrains net power (p_dispatch - p_store) [MW] A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3247,8 +3247,8 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Q Set",
                 description=(
-                    "Reactive power set point (for power flow only) [MVar] Static "
-                    "scalar here; per-timestep series via the profile endpoints."
+                    "Reactive power set point (for power flow only) [MVar] A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3259,9 +3259,9 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P Dispatch Set",
                 description=(
-                    "Active power dispatch set point (for optimisation only) [MW] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "Active power dispatch set point (for optimisation only) [MW] A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3272,9 +3272,9 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P Store Set",
                 description=(
-                    "Active power charging set point (for optimisation only) [MW] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "Active power charging set point (for optimisation only) [MW] A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3307,8 +3307,8 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Spill Cost",
                 description=(
-                    "Cost of spilling 1 MWh [currency/MWh] Static scalar here; "
-                    "per-timestep series via the profile endpoints."
+                    "Cost of spilling 1 MWh [currency/MWh] A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3320,8 +3320,8 @@ component_types = (
                 display_name="Marginal Cost",
                 description=(
                     "Marginal cost of production (discharge) of 1 MWh. [currency/MWh] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "A static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3333,8 +3333,8 @@ component_types = (
                 display_name="Marginal Cost Quadratic",
                 description=(
                     "Quadratic marginal cost of production (discharge) of 1 MWh. "
-                    "[currency/MWh] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[currency/MWh] A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3346,8 +3346,8 @@ component_types = (
                 display_name="Marginal Cost Storage",
                 description=(
                     "Marginal cost of energy storage of 1 MWh for one hour. "
-                    "[currency/MWh/h] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[currency/MWh/h] A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3458,8 +3458,8 @@ component_types = (
                 display_name="State Of Charge Set",
                 description=(
                     "State of charge set points for snapshots in the optimisation. "
-                    "[MWh] Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "[MWh] A static scalar, or a per-timestep series with one value "
+                    "per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3508,9 +3508,9 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Efficiency Store",
                 description=(
-                    "Efficiency of storage on the way into the storage. [per unit] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "Efficiency of storage on the way into the storage. [per unit] A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3522,8 +3522,8 @@ component_types = (
                 display_name="Efficiency Dispatch",
                 description=(
                     "Efficiency of storage on the way out of the storage. [per unit] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "A static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3534,8 +3534,8 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Standing Loss",
                 description=(
-                    "Losses per hour to state of charge. [per unit] Static scalar "
-                    "here; per-timestep series via the profile endpoints."
+                    "Losses per hour to state of charge. [per unit] A static scalar, "
+                    "or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3547,8 +3547,8 @@ component_types = (
                 display_name="Inflow",
                 description=(
                     "Inflow to the state of charge (e.g. due to river inflow in hydro "
-                    "reservoir). [MW] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "reservoir). [MW] A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3763,8 +3763,8 @@ component_types = (
                 display_name="E Min Pu",
                 description=(
                     "Minimal value of `e` relative to `e_nom` for the optimisation. "
-                    "[per unit] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[per unit] A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3776,8 +3776,8 @@ component_types = (
                 display_name="E Max Pu",
                 description=(
                     "Maximal value of `e` relative to `e_nom` for the optimisation. "
-                    "[per unit] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[per unit] A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3834,9 +3834,9 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P Set",
                 description=(
-                    "Active power set point (for optimisation and power flow) [MW] "
-                    "Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "Active power set point (for optimisation and power flow) [MW] A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3847,8 +3847,8 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Q Set",
                 description=(
-                    "Reactive power set point (for power flow only) [MVar] Static "
-                    "scalar here; per-timestep series via the profile endpoints."
+                    "Reactive power set point (for power flow only) [MVar] A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3860,8 +3860,8 @@ component_types = (
                 display_name="E Set",
                 description=(
                     "Fixed energy filling level set point (for optimisation only) "
-                    "[MWh] Static scalar here; per-timestep series via the profile "
-                    "endpoints."
+                    "[MWh] A static scalar, or a per-timestep series with one value "
+                    "per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3882,8 +3882,8 @@ component_types = (
                 display_name="Marginal Cost",
                 description=(
                     "Marginal cost applied to both charging and discharging of 1 MWh. "
-                    "[currency/MWh] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[currency/MWh] A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3895,8 +3895,8 @@ component_types = (
                 display_name="Marginal Cost Quadratic",
                 description=(
                     "Quadratic marginal cost of applied to charging and discharging "
-                    "of 1 MWh. [currency/MWh] Static scalar here; per-timestep series "
-                    "via the profile endpoints."
+                    "of 1 MWh. [currency/MWh] A static scalar, or a per-timestep "
+                    "series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3908,8 +3908,8 @@ component_types = (
                 display_name="Marginal Cost Storage",
                 description=(
                     "Marginal cost of energy storage of 1 MWh for one hour. "
-                    "[currency/MWh/h] Static scalar here; per-timestep series via the "
-                    "profile endpoints."
+                    "[currency/MWh/h] A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -3971,8 +3971,8 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Standing Loss",
                 description=(
-                    "Losses per hour to energy level. [per unit] Static scalar here; "
-                    "per-timestep series via the profile endpoints."
+                    "Losses per hour to energy level. [per unit] A static scalar, or "
+                    "a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,
@@ -4257,8 +4257,8 @@ component_types = (
                 display_name="S Max Pu",
                 description=(
                     "The maximum allowed absolute flow per unit of `s_nom` for the "
-                    "oprimisation. [per unit] Static scalar here; per-timestep series "
-                    "via the profile endpoints."
+                    "oprimisation. [per unit] A static scalar, or a per-timestep "
+                    "series with one value per timestep."
                 ),
                 supports_series=True,
                 is_output_field=False,

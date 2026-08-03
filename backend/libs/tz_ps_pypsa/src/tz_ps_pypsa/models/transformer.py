@@ -6,6 +6,7 @@
 
 """Transformer component model (input fields only)."""
 
+from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -125,12 +126,12 @@ class Transformer(ComponentModel):
             "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`. [MVA]"
         ),
     )
-    s_max_pu: float | None = Field(
+    s_max_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "The maximum allowed absolute flow per unit of `s_nom` for the "
-            "oprimisation. [per unit] Static scalar here; per-timestep series via the "
-            "profile endpoints."
+            "oprimisation. [per unit] A static scalar, or a per-timestep series with "
+            "one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
