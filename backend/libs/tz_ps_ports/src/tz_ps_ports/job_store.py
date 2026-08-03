@@ -8,15 +8,37 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from tz_ps_models import Job, JobId, JobStatus, Outcome, RecordResult
+from tz_ps_models import Job, JobCreateResult, JobId, JobStatus, NetworkRef, Outcome, RecordResult
 
 
 class JobStore(Protocol):
-    def create(self) -> JobId:
-        """Create a job in the SUBMITTED state and return its id."""
+    def create(
+        self, network: NetworkRef | None = None, *, idempotency_key: str | None = None
+    ) -> JobCreateResult:
+        """Create a job in the SUBMITTED state and report the disposition.
+
+        ``network`` records which stored network and version the run is for; None when
+        the run came from a model that was never saved.
+
+        ``idempotency_key`` lets a client retry a submission it never got an answer for
+        without queueing the work twice. An implementer must guarantee:
+
+        - key None — always a fresh job, ``is_new`` True, and nothing recorded against
+          any key.
+        - key "" — raises ValueError. That is what an unset or defaulted config value
+          looks like, and claiming it would collapse unrelated submissions onto one job.
+          A caller wanting no deduplication passes None.
+        - key unseen — a fresh job, ``is_new`` True, with the key recorded *in the same
+          atomic step* as the job. Two concurrent claims on one key must not both create.
+        - key seen, same ``network`` — the existing job id, ``is_new`` False.
+        - key seen, different ``network`` — raises IdempotencyConflictError. Returning
+          the original job would silently run something other than what was asked for.
+        """
         ...
 
     def get(self, job_id: JobId) -> Job | None: ...
+
+    def list_jobs(self) -> list[Job]: ...
 
     def mark_running(self, job_id: JobId) -> JobStatus:
         """Advance a job to RUNNING and return its status after the call.

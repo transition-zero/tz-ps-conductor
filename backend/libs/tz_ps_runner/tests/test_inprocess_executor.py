@@ -30,7 +30,7 @@ def test_solve_is_non_blocking() -> None:
     r = _runner_with_solver()
     deferred: list[Callable[[], None]] = []
     executor = InProcessExecutor(r.worker, spawn=deferred.append)
-    job_id = r.jobs.create()
+    job_id = r.jobs.create().job_id
 
     executor.solve(job_id, NetworkModel(name="n", framework_name="faux"), {})
 

@@ -29,6 +29,14 @@ class UnknownJobError(KeyError):
         self.job_id = job_id
 
 
+class IdempotencyConflictError(Exception):
+    """Raised when an idempotency key is replayed against a different network."""
+
+    def __init__(self, idempotency_key: str) -> None:
+        super().__init__(f"idempotency key {idempotency_key!r} was used for another network")
+        self.idempotency_key = idempotency_key
+
+
 class UnknownResultError(KeyError):
     """Raised when a ResultRef does not resolve to stored results."""
 

@@ -4,8 +4,10 @@ from tz_ps_models.framework import Framework
 from tz_ps_models.job import (
     FailureReason,
     Job,
+    JobCreateResult,
     JobId,
     JobStatus,
+    NetworkRef,
     Outcome,
     RecordResult,
     ResultRef,
@@ -39,8 +41,10 @@ __all__ = [
     "FailureReason",
     "JobStatus",
     "RecordResult",
+    "JobCreateResult",
     "ResultRef",
     "SolveResult",
     "Outcome",
     "Job",
+    "NetworkRef",
 ]

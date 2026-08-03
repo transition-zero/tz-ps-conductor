@@ -6,8 +6,8 @@ import logging
 import threading
 import uuid
 
-from tz_ps_models import Job, JobId, JobStatus, Outcome, RecordResult
-from tz_ps_ports import JobStore, UnknownJobError
+from tz_ps_models import Job, JobCreateResult, JobId, JobStatus, NetworkRef, Outcome, RecordResult
+from tz_ps_ports import IdempotencyConflictError, JobStore, UnknownJobError
 
 logger = logging.getLogger(__name__)
 
@@ -17,17 +17,38 @@ _TERMINAL = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED})
 class InMemoryJobStore(JobStore):
     def __init__(self) -> None:
         self._jobs: dict[JobId, Job] = {}
+        self._job_ids_by_key: dict[str, JobId] = {}
         self._lock = threading.Lock()
 
-    def create(self) -> JobId:
-        job_id = JobId(uuid.uuid4().hex)
+    def create(
+        self, network: NetworkRef | None = None, *, idempotency_key: str | None = None
+    ) -> JobCreateResult:
+        if idempotency_key == "":
+            raise ValueError("idempotency_key must be non-empty; pass None for no deduplication")
         with self._lock:
-            self._jobs[job_id] = Job(job_id=job_id, status=JobStatus.SUBMITTED)
+            if idempotency_key is None:
+                return JobCreateResult(job_id=self._insert(network), is_new=True)
+            claimed = self._job_ids_by_key.get(idempotency_key)
+            if claimed is not None:
+                if self._jobs[claimed].network != network:
+                    raise IdempotencyConflictError(idempotency_key)
+                return JobCreateResult(job_id=claimed, is_new=False)
+            job_id = self._insert(network)
+            self._job_ids_by_key[idempotency_key] = job_id
+            return JobCreateResult(job_id=job_id, is_new=True)
+
+    def _insert(self, network: NetworkRef | None) -> JobId:
+        job_id = JobId(uuid.uuid4().hex)
+        self._jobs[job_id] = Job(job_id=job_id, status=JobStatus.SUBMITTED, network=network)
         return job_id
 
     def get(self, job_id: JobId) -> Job | None:
         with self._lock:
             return self._jobs.get(job_id)
+
+    def list_jobs(self) -> list[Job]:
+        with self._lock:
+            return list(self._jobs.values())
 
     def mark_running(self, job_id: JobId) -> JobStatus:
         with self._lock:
@@ -41,7 +62,9 @@ class InMemoryJobStore(JobStore):
                 # carries no conflicting data, so we absorb it and report the terminal
                 # status back — the caller sees RUNNING wasn't persisted without a raise.
                 return job.status
-            self._jobs[job_id] = Job(job_id=job.job_id, status=JobStatus.RUNNING)
+            # model_copy, not a fresh Job: rebuilding field-by-field silently drops
+            # any field this method does not name (it dropped `network` once already).
+            self._jobs[job_id] = job.model_copy(update={"status": JobStatus.RUNNING})
             return JobStatus.RUNNING
 
     def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
@@ -64,5 +87,7 @@ class InMemoryJobStore(JobStore):
                     outcome.status.value,
                 )
                 return RecordResult.CONFLICT
-            self._jobs[job_id] = Job(job_id=job.job_id, status=outcome.status, outcome=outcome)
+            self._jobs[job_id] = job.model_copy(
+                update={"status": outcome.status, "outcome": outcome}
+            )
             return RecordResult.APPLIED

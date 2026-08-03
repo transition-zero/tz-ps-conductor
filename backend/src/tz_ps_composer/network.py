@@ -14,6 +14,7 @@ from tz_ps_models import (
     ComponentType,
     Framework,
     NetworkModel,
+    NetworkRef,
     VersionId,
     VersionInfo,
 )
@@ -322,12 +323,25 @@ class Network:
         *,
         params: Mapping[str, object] | None = None,
         runner: Runner | None = None,
+        idempotency_key: str | None = None,
     ) -> SolveJob:
         """Trigger a solve and return a SolveJob without waiting; awaiting the job
-        suspends until the completion callback records a terminal outcome. Never
-        raises: every failure (no solver, unprovisioned runtime, infeasible model)
-        arrives as a failed outcome on the job — awaited or not. Omit ``runner`` to use
-        the shared one."""
+        suspends until the completion callback records a terminal outcome. Every solve
+        failure (no solver, unprovisioned runtime, infeasible model) arrives as a failed
+        outcome on the job rather than an exception — awaited or not. Omit ``runner`` to
+        use the shared one. ``idempotency_key`` makes a retried submission return the
+        first job instead of solving again; unlike a solve failure it does raise,
+        IdempotencyConflictError, when the key was used for another network."""
         resolved = runner or get_runner()
-        job_id = resolved.solve(self._model, params or {})
+        job_id = resolved.solve(
+            self._model,
+            params or {},
+            network=self._network_ref(),
+            idempotency_key=idempotency_key,
+        )
         return SolveJob(job_id, resolved)
+
+    def _network_ref(self) -> NetworkRef | None:
+        if self._version is None:
+            return None
+        return NetworkRef(project=self.project_name, name=self.name, version_id=self._version)
