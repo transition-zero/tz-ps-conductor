@@ -324,3 +324,10 @@ coverage/
 maintainability_report.md
 
 /docs/superpowers
+
+# Durable runner state: the DBOS system database and the domain's job records,
+# plus the write-ahead-log sidecars SQLite keeps beside them.
+.tz_ps_state/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

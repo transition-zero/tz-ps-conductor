@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
+from tz_ps_datawarehouse import JobStore
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import InProcessExecutor, JobStatus, Runner
 
@@ -18,16 +19,16 @@ class _OkSolver:
         return SolveResult(network=model, objective=1.0)
 
 
-def _runner_with_solver() -> Runner:
-    r = Runner()
+def _runner_with_solver(job_store: JobStore) -> Runner:
+    r = Runner(job_store)
     r.solvers.register(_OkSolver())
     return r
 
 
-def test_solve_is_non_blocking() -> None:
+def test_solve_is_non_blocking(job_store: JobStore) -> None:
     # A deferring spawn: solve() returns with the job still SUBMITTED — proof it
     # did not run the work inline.
-    r = _runner_with_solver()
+    r = _runner_with_solver(job_store)
     deferred: list[Callable[[], None]] = []
     executor = InProcessExecutor(r.worker, spawn=deferred.append)
     job_id = r.jobs.create().job_id

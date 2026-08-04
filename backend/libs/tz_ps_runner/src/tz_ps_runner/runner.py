@@ -7,6 +7,7 @@ import threading
 from collections.abc import Mapping
 from concurrent.futures import Future
 
+from tz_ps_datawarehouse import JobStore, UnknownJobError
 from tz_ps_models import (
     FailureReason,
     Job,
@@ -18,9 +19,8 @@ from tz_ps_models import (
     RecordResult,
     SolveResult,
 )
-from tz_ps_ports import Executor, JobStore, ResultStore, UnknownJobError
+from tz_ps_ports import Executor, ResultStore
 
-from tz_ps_runner.adapters.outbound.in_memory_job_store import InMemoryJobStore
 from tz_ps_runner.adapters.outbound.in_memory_result_store import InMemoryResultStore
 from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
 from tz_ps_runner.errors import JobNotFinishedError
@@ -33,13 +33,16 @@ logger = logging.getLogger(__name__)
 class Runner:
     def __init__(
         self,
+        job_store: JobStore,
         *,
-        job_store: JobStore | None = None,
         result_store: ResultStore | None = None,
         executor: Executor | None = None,
         solvers: SolverRegistry | None = None,
     ) -> None:
-        self.jobs: JobStore = job_store or InMemoryJobStore()
+        # Required, and first: where jobs are stored is a deployment decision, so the
+        # runner names the port and the composition root picks the backend. A default
+        # here would hard-wire one, which is what makes swapping the backend hard.
+        self.jobs: JobStore = job_store
         self.results: ResultStore = result_store or InMemoryResultStore()
         self.solvers: SolverRegistry = solvers or SolverRegistry()
         self._waiters: dict[JobId, Future[Outcome]] = {}
@@ -145,14 +148,3 @@ class Runner:
         record_result = self.jobs.record_outcome(job_id, outcome)
         self._notify_waiter(job_id)
         return record_result
-
-    def reset(self) -> None:
-        """Restore fresh stores, registry, worker, and the default executor. For tests."""
-        self.jobs = InMemoryJobStore()
-        self.results = InMemoryResultStore()
-        self.solvers = SolverRegistry()
-        with self._waiters_lock:
-            self._waiters = {}
-        # Rebuild the worker: it captured the previous stores by reference.
-        self.worker = LocalSolveWorker(self.solvers, self.results, self)
-        self.executor = InProcessExecutor(self.worker)

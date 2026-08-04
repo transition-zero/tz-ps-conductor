@@ -8,16 +8,23 @@ dependencies = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-runner",
+    "tz-ps-datawarehouse",
     "fastapi>=0.115",
     "uvicorn>=0.30",
 ]
 
-# The deployment surface: `uv sync --package tz-ps-http --extra pypsa`.
+# The deployment surface: `uv sync --package tz-ps-http --extra pypsa --extra durable`.
 [project.optional-dependencies]
 pypsa = ["tz-ps-composer-backend[pypsa]"]
+durable = ["tz-ps-composer-backend[durable]"]
 
 [project.scripts]
 tz-ps-http = "tz_ps_http.__main__:main"
+
+[dependency-groups]
+# Its tests build a Runner, which needs the job store's SQLite driver; the runtime
+# dependency above is on the bare package for the JobStore contract alone.
+dev = ["tz-ps-datawarehouse[sqlite]"]
 
 [build-system]
 requires = ["hatchling"]
@@ -27,6 +34,7 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_http"]
 
 [tool.uv.sources]
+tz-ps-datawarehouse = { workspace = true }
 tz-ps-composer-backend = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }

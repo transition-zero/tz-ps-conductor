@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import WarehouseConfig
+from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_models import Config, NetworkKey, NetworkModel, ProjectModel
 from tz_ps_runner import Runner
@@ -59,9 +59,9 @@ class TestGetConfig:
         _redirect_home(monkeypatch, tmp_path)
         reset_dependencies()
 
-        config = get_config(WarehouseConfig)
+        config = get_config(StorageConfig)
 
-        assert (config.kind, config.root_path) == ("JSON", DEFAULT_ROOT_PATH)
+        assert (config.kind, config.root_path) == ("local", DEFAULT_ROOT_PATH)
 
     def test_reads_the_values_under_its_key(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -70,17 +70,17 @@ class TestGetConfig:
             monkeypatch,
             write_config,
             tmp_path,
-            {"warehouse": {"root_path": str(tmp_path / "data")}},
+            {"storage": {"root_path": str(tmp_path / "data")}},
         )
 
-        assert get_config(WarehouseConfig).resolved_root_path() == tmp_path / "data"
+        assert get_config(StorageConfig).resolved_root_path() == tmp_path / "data"
 
     def test_a_key_nobody_wrote_falls_back_to_defaults(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
         _use_config(monkeypatch, write_config, tmp_path, {"http_server": {"port": 9000}})
 
-        assert get_config(WarehouseConfig).root_path == DEFAULT_ROOT_PATH
+        assert get_config(StorageConfig).root_path == DEFAULT_ROOT_PATH
 
     def test_a_key_no_package_claims_is_ignored(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -88,7 +88,7 @@ class TestGetConfig:
         # Deliberate: no package sees the whole file, so nothing can police its keys.
         _use_config(monkeypatch, write_config, tmp_path, {"solver": {"kind": "highs"}})
 
-        assert get_config(WarehouseConfig).kind == "JSON"
+        assert get_config(StorageConfig).kind == "local"
 
     def test_reads_the_default_path_when_the_env_var_is_unset(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -96,65 +96,63 @@ class TestGetConfig:
         home = tmp_path / "home"
         default_directory = home / "tz_ps_composer"
         default_directory.mkdir(parents=True)
-        write_config(default_directory, {"warehouse": {"root_path": str(tmp_path / "from-home")}})
+        write_config(default_directory, {"storage": {"root_path": str(tmp_path / "from-home")}})
         monkeypatch.delenv(ENV_VAR, raising=False)
         _redirect_home(monkeypatch, home)
         reset_dependencies()
 
-        assert get_config(WarehouseConfig).resolved_root_path() == tmp_path / "from-home"
+        assert get_config(StorageConfig).resolved_root_path() == tmp_path / "from-home"
 
     def test_expands_a_tilde_in_root_path(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(
-            monkeypatch, write_config, tmp_path, {"warehouse": {"root_path": "~/tz_ps_test"}}
-        )
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "~/tz_ps_test"}})
 
-        assert get_config(WarehouseConfig).resolved_root_path() == Path.home() / "tz_ps_test"
+        assert get_config(StorageConfig).resolved_root_path() == Path.home() / "tz_ps_test"
 
     def test_the_file_is_read_once_per_process(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"root_path": "/first"}})
-        assert get_config(WarehouseConfig).root_path == "/first"
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "/first"}})
+        assert get_config(StorageConfig).root_path == "/first"
 
-        write_config(tmp_path, {"warehouse": {"root_path": "/second"}})
+        write_config(tmp_path, {"storage": {"root_path": "/second"}})
 
-        assert get_config(WarehouseConfig).root_path == "/first"
+        assert get_config(StorageConfig).root_path == "/first"
         reset_dependencies()
-        assert get_config(WarehouseConfig).root_path == "/second"
+        assert get_config(StorageConfig).root_path == "/second"
 
     def test_accepts_inline_json_in_the_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _use_inline(monkeypatch, {"warehouse": {"root_path": "/inline"}})
+        _use_inline(monkeypatch, {"storage": {"root_path": "/inline"}})
 
-        assert get_config(WarehouseConfig).root_path == "/inline"
+        assert get_config(StorageConfig).root_path == "/inline"
 
 
 class TestInvalidConfig:
     def test_rejects_mains_flat_shape_rather_than_silently_defaulting(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Config is keyed per package, so main's {"warehouse": "JSON", "root_path": ...}
-        # puts a string where WarehouseConfig expects its own mapping.
-        _use_inline(monkeypatch, {"warehouse": "JSON", "root_path": "/data"})
+        # Config is keyed per package, so main's {"storage": "local", "root_path": ...}
+        # puts a string where StorageConfig expects its own mapping.
+        _use_inline(monkeypatch, {"storage": "local", "root_path": "/data"})
 
         with pytest.raises(InvalidConfigError):
-            get_config(WarehouseConfig)
+            get_config(StorageConfig)
 
     def test_rejects_a_path_that_cannot_be_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(ENV_VAR, "/nope/not-a-real-config.json")
         reset_dependencies()
 
         with pytest.raises(InvalidConfigError):
-            get_config(WarehouseConfig)
+            get_config(StorageConfig)
 
     def test_rejects_a_value_that_is_neither_json_nor_a_readable_path(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"nope": 1}})
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"nope": 1}})
 
         with pytest.raises(InvalidConfigError):
-            get_config(WarehouseConfig)
+            get_config(StorageConfig)
 
     def test_rejects_a_file_that_is_not_a_mapping(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -163,36 +161,36 @@ class TestInvalidConfig:
         reset_dependencies()
 
         with pytest.raises(InvalidConfigError):
-            get_config(WarehouseConfig)
+            get_config(StorageConfig)
 
     def test_rejects_an_unknown_field(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"nope": 1}})
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"nope": 1}})
 
         with pytest.raises(InvalidConfigError):
-            get_config(WarehouseConfig)
+            get_config(StorageConfig)
 
-    def test_rejects_an_unknown_warehouse_kind(
+    def test_rejects_an_unknown_storage_kind(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"kind": "GIT"}})
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"kind": "GIT"}})
 
         with pytest.raises(InvalidConfigError):
-            get_config(WarehouseConfig)
+            get_config(StorageConfig)
 
     def test_an_invalid_config_error_is_still_a_value_error(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"kind": "GIT"}})
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"kind": "GIT"}})
 
         with pytest.raises(ValueError):
-            get_config(WarehouseConfig)
+            get_config(StorageConfig)
 
 
 def test_a_config_declares_the_key_it_is_read_from() -> None:
-    assert issubclass(WarehouseConfig, Config)
-    assert WarehouseConfig.key == "warehouse"
+    assert issubclass(StorageConfig, Config)
+    assert StorageConfig.key == "storage"
 
 
 class TestGetRunner:
@@ -205,12 +203,16 @@ class TestGetRunner:
     def test_get_runner_is_memoised(self) -> None:
         assert get_runner() is get_runner()
 
-    def test_reset_clears_tracked_jobs(self) -> None:
-        get_runner().jobs.create()
+    def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
+        before = get_runner()
+        job_id = before.jobs.create().job_id
 
         reset_dependencies()
 
-        assert get_runner().list_jobs() == []
+        # The Runner is rebuilt; the job store is durable, so the record survives.
+        after = get_runner()
+        assert after is not before
+        assert after.get_job(job_id).job_id == job_id
 
 
 def _slow_build_runner() -> Runner:
@@ -260,7 +262,24 @@ class TestGetWarehouse:
             monkeypatch,
             write_config,
             tmp_path,
-            {"warehouse": {"root_path": str(tmp_path / "other")}},
+            {"storage": {"root_path": str(tmp_path / "other")}},
         )
 
         assert get_warehouse().projects.list() == []
+
+
+class TestStorageConfig:
+    def test_databases_live_under_a_state_directory_of_the_root(
+        self, monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+    ) -> None:
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "/data"}})
+        config = get_config(StorageConfig)
+        assert config.jobs_url == "sqlite:////data/state/jobs.sqlite"
+        assert config.workflows_url == "sqlite:////data/state/dbos.sqlite"
+
+    def test_the_replaced_warehouse_key_is_refused_by_name(
+        self, monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+    ) -> None:
+        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"root_path": "/data"}})
+        with pytest.raises(InvalidConfigError, match="'warehouse'.*'storage'"):
+            get_config(StorageConfig)

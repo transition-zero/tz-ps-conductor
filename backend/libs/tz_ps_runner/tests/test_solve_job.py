@@ -6,8 +6,9 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 
+from tz_ps_datawarehouse import JobStore
 from tz_ps_models import JobId, JobStatus, NetworkModel, Outcome, SolveResult
-from tz_ps_runner import InMemoryJobStore, InMemoryResultStore, Runner, SolveJob
+from tz_ps_runner import InMemoryResultStore, Runner, SolveJob
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
 
@@ -41,8 +42,8 @@ async def _awaited(job: SolveJob) -> SolveJob:
     return await job
 
 
-def test_await_wakes_on_the_completion_event_without_polling() -> None:
-    r = Runner()
+def test_await_wakes_on_the_completion_event_without_polling(job_store: JobStore) -> None:
+    r = Runner(job_store)
     r.solvers.register(_Solver())
 
     async def solve_and_await() -> SolveJob:
@@ -56,12 +57,12 @@ def test_await_wakes_on_the_completion_event_without_polling() -> None:
     assert job.result() == _solved("n")
 
 
-def test_await_survives_the_completion_landing_on_another_replica() -> None:
+def test_await_survives_the_completion_landing_on_another_replica(job_store: JobStore) -> None:
     # Two runners on one pair of stores stand in for two copies of the service
     # sharing a database. One copy submits the solve and awaits it; the "job done"
     # call arrives at the other copy, so the awaiting one never has its future set
     # and can only wake by polling the store.
-    jobs, results = InMemoryJobStore(), InMemoryResultStore()
+    jobs, results = job_store, InMemoryResultStore()
     submitting = Runner(job_store=jobs, result_store=results, executor=_RemoteQueueExecutor())
     notified = Runner(job_store=jobs, result_store=results, executor=_RemoteQueueExecutor())
 

@@ -19,17 +19,20 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
-    WarehouseConfig,
+    SqliteJobStore,
+    StorageConfig,
 )
 from tz_ps_models import Config
 from tz_ps_runner import Runner, SolverRegistry
 
+from tz_ps_composer.durability import DurabilityConfig, build_durable_runner
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 
 ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
 DEFAULT_CONFIG_DIRECTORY = "~/tz_ps_composer"
 DEFAULT_CONFIG_FILENAME = "config.json"
+REPLACED_KEYS = {"warehouse": "storage"}
 
 ConfigType = TypeVar("ConfigType", bound=Config)
 
@@ -78,12 +81,23 @@ def reset_dependencies() -> None:
 def build_runner() -> Runner:
     solvers = SolverRegistry()
     solvers.discover()
-    return Runner(solvers=solvers)
+    storage = get_config(StorageConfig)
+    storage.prepare()
+    jobs = build_job_store(storage)
+    if not get_config(DurabilityConfig).enabled:
+        return Runner(jobs, solvers=solvers)
+    return build_durable_runner(storage, jobs, solvers)
+
+
+def build_job_store(storage: StorageConfig) -> SqliteJobStore:
+    """The one place a storage backend is named; `kind` gains a branch when a
+    second one exists."""
+    return SqliteJobStore(storage.jobs_url)
 
 
 def build_warehouse() -> ComposerWarehouse:
     configure_logging(get_config(LoggingConfig))
-    root = get_config(WarehouseConfig).resolved_root_path()
+    root = get_config(StorageConfig).resolved_root_path()
     networks = JsonNetworkWarehouse(root)
     return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
 
@@ -138,4 +152,13 @@ def _read_json_file(path: Path, raw: str) -> object:
 def _as_mapping(parsed: object) -> dict[str, object]:
     if not isinstance(parsed, dict):
         raise InvalidConfigError(f"{ENV_VAR} must resolve to a mapping of config keys")
+    _reject_replaced_keys(parsed)
     return parsed
+
+
+def _reject_replaced_keys(sections: dict[str, object]) -> None:
+    """An unclaimed key is ignored by design, so a stale section would silently
+    fall back to defaults and move where the service reads and writes."""
+    for old, new in REPLACED_KEYS.items():
+        if old in sections:
+            raise InvalidConfigError(f"config key {old!r} was replaced by {new!r}")

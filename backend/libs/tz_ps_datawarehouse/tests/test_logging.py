@@ -15,14 +15,25 @@ from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    SqliteJobStore,
+    UnknownJobError,
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
 )
-from tz_ps_models import NetworkModel, ProjectModel, VersionId
+from tz_ps_models import (
+    FailureReason,
+    JobId,
+    NetworkModel,
+    Outcome,
+    ProjectModel,
+    ResultRef,
+    VersionId,
+)
 
 _NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_network_warehouse"
 _PROJECT_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_project_warehouse"
+_JOB_STORE_LOGGER = "tz_ps_datawarehouse.adapters.outbound.sqlite_job_store"
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -414,6 +425,52 @@ class TestProjectErrorLogging:
         ):
             project_warehouse.list_networks("ghost")
         _assert_warning_logged(caplog)
+
+
+@pytest.fixture
+def job_store(database_url: str) -> SqliteJobStore:
+    return SqliteJobStore(database_url)
+
+
+class TestJobStoreLogging:
+    def test_creating_a_job_logs_at_info(
+        self, caplog: pytest.LogCaptureFixture, job_store: SqliteJobStore
+    ) -> None:
+        with caplog.at_level(logging.INFO, logger=_JOB_STORE_LOGGER):
+            job_id = job_store.create().job_id
+        assert any(job_id in record.getMessage() for record in caplog.records)
+
+    def test_reading_a_job_logs_at_debug(
+        self, caplog: pytest.LogCaptureFixture, job_store: SqliteJobStore
+    ) -> None:
+        job_id = job_store.create().job_id
+        with caplog.at_level(logging.DEBUG, logger=_JOB_STORE_LOGGER):
+            job_store.get(job_id)
+        assert any(
+            record.levelno == logging.DEBUG and "read job" in record.message
+            for record in caplog.records
+        )
+
+    def test_an_unknown_job_logs_a_warning_with_its_error(
+        self, caplog: pytest.LogCaptureFixture, job_store: SqliteJobStore
+    ) -> None:
+        with (
+            caplog.at_level(logging.WARNING, logger=_JOB_STORE_LOGGER),
+            pytest.raises(UnknownJobError),
+        ):
+            job_store.mark_running(JobId("nope"))
+        assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+    def test_a_refused_conflicting_outcome_stays_at_error(
+        self, caplog: pytest.LogCaptureFixture, job_store: SqliteJobStore
+    ) -> None:
+        """A refusal that does not raise cannot go through log_and_raise, and it is a
+        genuine fault rather than an expected miss, so it keeps its own ERROR record."""
+        job_id = job_store.create().job_id
+        job_store.record_outcome(job_id, Outcome.success(ResultRef(key="k")))
+        with caplog.at_level(logging.ERROR, logger=_JOB_STORE_LOGGER):
+            job_store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE, "no"))
+        assert [record.levelno for record in caplog.records] == [logging.ERROR]
 
 
 class TestPackageLogger:

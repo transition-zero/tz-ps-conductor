@@ -43,7 +43,7 @@ and ignores the rest; a key no package claims is ignored.
 
 ```json
 {
-  "warehouse": {"kind": "JSON", "root_path": "~/tz_ps_composer"},
+  "storage": {"kind": "local", "root_path": "~/tz_ps_composer"},
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
@@ -53,9 +53,9 @@ A package declares its own config by subclassing `Config` (`tz_ps_models`), nami
 
 ```python
 from tz_ps_composer import get_config
-from tz_ps_datawarehouse import WarehouseConfig
+from tz_ps_datawarehouse import StorageConfig
 
-root = get_config(WarehouseConfig).resolved_root_path()
+root = get_config(StorageConfig).resolved_root_path()
 ```
 
 ## HTTP API
@@ -142,9 +142,67 @@ backend/
 
 - `tz_ps_composer` (`src/`) — the application package: the `Network` API for building and editing power system networks against a framework.
 - `tz_ps_models` — the base layer: network, component, framework, and job/outcome models; imports no sibling package.
-- `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`, `JobStore`, `ResultStore`) and the exceptions they raise.
+- `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`, `ResultStore`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
-- `tz_ps_datawarehouse` — persistence for networks and projects: the warehouse contracts plus JSON file adapters.
-- `tz_ps_runner` — the solve seam: submits jobs, dispatches to solvers via the registry, and records outcomes; ships in-memory adapters.
+- `tz_ps_datawarehouse` — persistence for networks, projects, and jobs: the warehouse and job-store contracts, their JSON and SQLite adapters, and the exceptions they raise.
+- `tz_ps_runner` — the solve seam: submits jobs, dispatches to solvers via the registry, and records outcomes; ships an in-memory `ResultStore` and an in-process `Executor` (the `JobStore` adapter lives in `tz_ps_datawarehouse`).
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
+- `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
+
+## Durable jobs
+
+Job records are always SQLite-backed (`storage.root_path`, see
+[Configuration](#configuration)), so they survive a restart whether or not the
+`durable` extra is enabled. What it adds instead is a DBOS-backed `Executor`: without
+it, a solve interrupted by a crash stays stuck at its last recorded status; with it,
+the solve is re-run when the process comes back.
+
+The service image and `scripts/serve.sh` both install it, so switching it on is a
+config change rather than a rebuild. Installing the library directly, it is an extra:
+
+```bash
+pip install "tz-ps-composer-backend[durable]"
+```
+
+Switch it on with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
+
+```json
+{"durable": {"enabled": true}, "storage": {"root_path": "~/tz_ps_composer"}}
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Build the runner on the DBOS-backed `Executor`. |
+
+Where the databases live is a separate decision: `storage.root_path` (see
+[Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
+checkpoints) and `jobs.sqlite` (the job records).
+
+Installing the extra costs nothing until the flag is set: the `durable` section is
+declared in `tz_ps_composer.durability` and the package is imported only inside the
+enabled branch, so dbos is loaded only once `enabled` is true. A deployment that omits
+the extra entirely and sets the flag anyway fails with a `ModuleNotFoundError` when
+the runner is first built.
+
+### Operating notes
+
+- **Run a single process.** A SQLite system database is a file on one machine, so
+  the process that owns it must be the only one launching DBOS — `--workers 1`.
+  Moving to Postgres is a connection-string change. This constrains DBOS only:
+  because completion travels the runner's inbound seam rather than `DBOS.recv`, a
+  future webhook or queue consumer reporting outcomes need not share that database.
+- **Results are not durable yet.** `ResultStore` is still in memory, so after a
+  restart a job that *completed before* the crash reads `SUCCEEDED` but its
+  results are gone. Jobs that DBOS re-runs repopulate them.
+- **Deploys and `dbos` upgrades are handled, not avoided.** DBOS recovers a
+  workflow only when its executor id *and* application version match the current
+  process, and it derives that version from the workflow source plus the dbos
+  library version. So editing the workflow, upgrading dbos, or landing on a host
+  with a different `DBOS__VMID` all put in-flight work outside DBOS's reach.
+  Start-up reconciliation covers the gap: it forks a replacement workflow from
+  step zero, which copies the job's inputs but none of its step checkpoints, so
+  the work re-runs under the current code. Jobs it genuinely cannot re-run — never
+  enqueued, or cancelled, or already exhausted DBOS's retries — are failed with a
+  reason rather than left hanging. Re-running a solve is safe because the inbound
+  seam absorbs a duplicate completion.

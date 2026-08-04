@@ -6,7 +6,9 @@ requires-python = ">=3.11,<3.14"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
     "pydantic>=2.7",
-    "tz-ps-datawarehouse",
+    # The [sqlite] extra, not the bare package: build_job_store constructs a
+    # SqliteJobStore unconditionally, so the driver is required, not optional.
+    "tz-ps-datawarehouse[sqlite]",
     "tz-ps-ports",
     "tz-ps-runner",
 ]
@@ -16,6 +18,10 @@ dependencies = [
 pypsa = ["tz-ps-pypsa", "tz-ps-solver-pypsa"]
 # No `http` extra: tz-ps-http depends on this package, so an extra here would make
 # the two depend on each other. Install the API with `uv sync --package tz-ps-http`.
+
+# Durable job state and execution (adds the dbos runtime, which pulls psycopg
+# even though the system database is SQLite).
+durable = ["tz-ps-durable-runner"]
 
 [dependency-groups]
 # Source of truth for the PyPSA version the component registry is generated
@@ -41,6 +47,8 @@ dev = [
     "pandas-stubs~=3.0.3",
     "import-linter>=2",
     "httpx>=0.27",
+    # In dev (not just the extra) so the durable suite runs without extra sync flags.
+    "tz-ps-durable-runner",
 ]
 
 [build-system]
@@ -58,6 +66,9 @@ packages = ["src/tz_ps_composer"]
 # is real.
 testpaths = ["tests", "libs"]
 addopts = ["--import-mode=importlib"]
+markers = [
+    "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
+]
 
 [tool.ruff]
 line-length = 100
@@ -84,6 +95,7 @@ mypy_path = [
     "libs/tz_ps_runner/src",
     "libs/tz_ps_solver_pypsa/src",
     "libs/tz_ps_http/src",
+    "libs/tz_ps_durable_runner/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.11/3.12/3.13) type-checks against its own version. Pinning to
@@ -109,16 +121,19 @@ root_packages = [
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
     "tz_ps_http",
+    "tz_ps_durable_runner",
 ]
 
-# Framework model packages (tz_ps_pypsa), the warehouse (tz_ps_datawarehouse), and the
-# execution seam (tz_ps_runner) are peers that must not import one another.
-# Crucially, framework packages stay pure: a solver is NOT part of a framework's
-# model package — it is a separate solver/executor adapter below.
+# tz_ps_pypsa is a pure framework layer: independent of both the execution seam
+# (tz_ps_runner, below) and the storage layer (tz_ps_datawarehouse, forbidden by
+# "framework packages must not import solvers, composer, or the warehouse" further
+# down). Runner may depend on datawarehouse for its contracts — tz_ps_datawarehouse's
+# own "may only depend on tz_ps_models" contract forbids the reverse — so those two
+# are a layering, not a peer relationship.
 [[tool.importlinter.contracts]]
-name = "tz_ps_pypsa, tz_ps_datawarehouse and tz_ps_runner are independent"
+name = "tz_ps_pypsa and tz_ps_runner are independent"
 type = "independence"
-modules = ["tz_ps_pypsa", "tz_ps_datawarehouse", "tz_ps_runner"]
+modules = ["tz_ps_pypsa", "tz_ps_runner"]
 
 # tz_ps_models is the base layer: everything above may depend on it, but it
 # must not reach back up to any sibling. Models are just models.
@@ -133,6 +148,7 @@ forbidden_modules = [
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
     "tz_ps_http",
+    "tz_ps_durable_runner",
 ]
 
 # tz_ps_ports holds only the plug-in contracts; it sits just above tz_ps_models and
@@ -149,6 +165,7 @@ forbidden_modules = [
     "tz_ps_solver_pypsa",
     "tz_ps_composer",
     "tz_ps_http",
+    "tz_ps_durable_runner",
 ]
 
 # The runner owns the ports; it must not import the adapters that implement them
@@ -162,16 +179,36 @@ forbidden_modules = [
     "tz_ps_solver_pypsa",
     "tz_ps_composer",
     "tz_ps_http",
+    "tz_ps_durable_runner",
 ]
 
-# Framework/warehouse packages sit below the solver adapters and the composer.
+# Framework packages sit below the solver adapters, the composer, and the
+# warehouse: nothing stops tz_ps_datawarehouse's own contract from being one-way,
+# so this is the other half of keeping tz_ps_pypsa and tz_ps_datawarehouse apart.
 [[tool.importlinter.contracts]]
-name = "framework and warehouse packages must not import solvers or composer"
+name = "framework packages must not import solvers, composer, or the warehouse"
 type = "forbidden"
-source_modules = ["tz_ps_pypsa", "tz_ps_datawarehouse"]
+source_modules = ["tz_ps_pypsa"]
 forbidden_modules = [
     "tz_ps_solver_pypsa",
     "tz_ps_composer",
+    "tz_ps_datawarehouse",
+]
+
+# The storage package sits below everything that stores anything: it owns the
+# warehouse and job-store contracts plus their adapters, and depends only on models.
+[[tool.importlinter.contracts]]
+name = "tz_ps_datawarehouse may only depend on tz_ps_models"
+type = "forbidden"
+source_modules = ["tz_ps_datawarehouse"]
+forbidden_modules = [
+    "tz_ps_ports",
+    "tz_ps_runner",
+    "tz_ps_durable_runner",
+    "tz_ps_composer",
+    "tz_ps_http",
+    "tz_ps_solver_pypsa",
+    "tz_ps_pypsa",
 ]
 
 # Solver packages are sibling adapters: independent of each other, and below the
@@ -214,6 +251,21 @@ forbidden_modules = [
     "tz_ps_pypsa",
 ]
 
+# The durable adapters implement the ports and nothing more: they must not reach
+# the runner they plug into, nor any entry point, framework or solver. This is
+# what keeps the dbos dependency from leaking into the core.
+[[tool.importlinter.contracts]]
+name = "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, and tz_ps_datawarehouse"
+type = "forbidden"
+source_modules = ["tz_ps_durable_runner"]
+forbidden_modules = [
+    "tz_ps_runner",
+    "tz_ps_composer",
+    "tz_ps_http",
+    "tz_ps_solver_pypsa",
+    "tz_ps_pypsa",
+]
+
 [tool.coverage.run]
 source = [
     "tz_ps_composer",
@@ -224,6 +276,7 @@ source = [
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
     "tz_ps_http",
+    "tz_ps_durable_runner",
 ]
 branch = true
 
@@ -237,6 +290,7 @@ members = ["libs/*"]
 [tool.uv.sources]
 tz-ps-datawarehouse = { workspace = true }
 tz-ps-http = { workspace = true }
+tz-ps-durable-runner = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }
 tz-ps-runner = { workspace = true }
