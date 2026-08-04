@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
+from tz_ps_models.errors import ComponentTypeMismatchError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkKey, NetworkModel
 
@@ -351,9 +352,9 @@ class TestLookup:
     def test_of_type_rejects_invalid_type(self, framework: Framework) -> None:
         n = _network()
         with pytest.raises(TypeError, match="must be str or ComponentType"):
-            n.of_type(123)  # type: ignore[arg-type]
+            n.of_type(123)  # type: ignore[call-overload]
         with pytest.raises(TypeError, match="must be str or ComponentType"):
-            n.of_type(None)  # type: ignore[arg-type]
+            n.of_type(None)  # type: ignore[call-overload]
 
 
 # ---------------------------------------------------------------------------
@@ -749,3 +750,53 @@ class TestTimesteps:
         assert dumped["timesteps"] == ["a", "b", "c"]
         assert isinstance(dumped["timesteps"], list)
         assert '"timesteps":["a","b","c"]' in n.model_dump_json().replace(" ", "")
+
+
+class _Bus(ComponentModel):
+    component_type: Literal["Bus"] = "Bus"
+
+
+class _Line(ComponentModel):
+    component_type: Literal["Line"] = "Line"
+
+
+class TestLookupByClass:
+    def _network(self) -> NetworkModel:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([_Bus(name="b1"), _Bus(name="b2"), _Line(name="l1")])
+        return network
+
+    def test_get_returns_the_typed_component(self) -> None:
+        found = self._network().get(_Bus, "b1")
+        assert isinstance(found, _Bus)
+        assert found.name == "b1"
+
+    def test_get_returns_none_when_absent(self) -> None:
+        assert self._network().get(_Bus, "nope") is None
+
+    def test_get_by_key_still_works(self) -> None:
+        found = self._network().get(ComponentKey(name="b1", component_type="Bus"))
+        assert found is not None and found.name == "b1"
+
+    def test_get_raises_when_stored_as_a_different_class(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([ComponentModel(name="b1", component_type="Bus")])
+        with pytest.raises(ComponentTypeMismatchError, match="b1"):
+            network.get(_Bus, "b1")
+
+    def test_of_type_returns_only_that_class_in_insertion_order(self) -> None:
+        assert [c.name for c in self._network().of_type(_Bus)] == ["b1", "b2"]
+
+    def test_of_type_by_string_still_works(self) -> None:
+        assert [c.name for c in self._network().of_type("Bus")] == ["b1", "b2"]
+
+    def test_of_type_raises_when_one_is_stored_as_a_different_class(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([_Bus(name="b1"), ComponentModel(name="b2", component_type="Bus")])
+        with pytest.raises(ComponentTypeMismatchError, match="b2"):
+            network.of_type(_Bus)
+
+    def test_of_type_for_a_class_with_no_components(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([_Bus(name="b1")])
+        assert network.of_type(_Line) == []

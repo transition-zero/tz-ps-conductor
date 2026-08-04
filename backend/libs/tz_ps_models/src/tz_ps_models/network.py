@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Set
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, overload
 
 from pydantic import (
     BaseModel,
@@ -20,7 +20,14 @@ from pydantic_core.core_schema import (
     ValidatorFunctionWrapHandler,
 )
 
-from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
+from tz_ps_models.component import (
+    ComponentKey,
+    ComponentModel,
+    ComponentModelType,
+    ComponentType,
+    component_type_name,
+    require_instance,
+)
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import Parameter
 from tz_ps_models.types import ExtendedFloat, NamedModel
@@ -374,9 +381,35 @@ class NetworkModel(NamedModel):
         ]
         return data
 
-    def get(self, key: ComponentKey) -> ComponentModel | None:
-        """Gets a component by its component key."""
+    @overload
+    def get(self, key: ComponentKey, /) -> ComponentModel | None: ...
+
+    @overload
+    def get(
+        self, component_class: type[ComponentModelType], name: str, /
+    ) -> ComponentModelType | None: ...
+
+    def get(
+        self,
+        key: ComponentKey | type[ComponentModel],
+        name: str | None = None,
+        /,
+    ) -> ComponentModel | None:
+        """Gets a component by its component key, or by its class and name."""
+        if isinstance(key, type):
+            return self._get_by_class(key, name)
         return self._components.get(key)
+
+    def _get_by_class(
+        self, component_class: type[ComponentModelType], name: str | None
+    ) -> ComponentModelType | None:
+        if name is None:
+            raise TypeError("get(component_class, name) requires a name")
+        key = ComponentKey(name=name, component_type=component_type_name(component_class))
+        stored = self._components.get(key)
+        if stored is None:
+            return None
+        return require_instance(stored, component_class)
 
     def add_or_replace(self, component: ComponentModel) -> ComponentModel | None:
         """Add a component, or replace an existing one under the same key.
@@ -429,7 +462,29 @@ class NetworkModel(NamedModel):
         """
         return self._components.pop(key, None)
 
-    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]:
+    @overload
+    def of_type(self, component_type: str | ComponentType, /) -> list[ComponentModel]: ...
+
+    @overload
+    def of_type(self, component_class: type[ComponentModelType], /) -> list[ComponentModelType]: ...
+
+    def of_type(self, component_type: str | ComponentType | type[ComponentModel], /) -> list[Any]:
+        """All components of one type, in insertion order.
+
+        The type may be a type name, a ComponentType, or a component class. A
+        ComponentType whose framework does not match this network's yields an
+        empty list; a component class that no stored component is an instance of
+        raises ComponentTypeMismatchError.
+        """
+        if isinstance(component_type, type):
+            return self._of_class(component_type)
+        return self._of_type_name(component_type)
+
+    def _of_class(self, component_class: type[ComponentModelType]) -> list[ComponentModelType]:
+        matches = self._of_type_name(component_type_name(component_class))
+        return [require_instance(match, component_class) for match in matches]
+
+    def _of_type_name(self, component_type: str | ComponentType) -> list[ComponentModel]:
         """All components of one type, in insertion order.
 
         If a ComponentType is passed whose framework_name doesn't match this
