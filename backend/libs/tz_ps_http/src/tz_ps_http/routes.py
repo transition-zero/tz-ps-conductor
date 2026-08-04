@@ -21,15 +21,9 @@ def warehouse_dependency() -> ComposerWarehouse:
 RunnerDep = Annotated[Runner, Depends(runner_dependency)]
 WarehouseDep = Annotated[ComposerWarehouse, Depends(warehouse_dependency)]
 
-# A client sends this header so that retrying a submission is safe. If the response to
-# the first attempt is lost, sending the same key again returns the run that was already
-# started rather than starting a second one.
-#
-# It is a header rather than a field in the request body because that is what other REST
-# APIs do (Stripe, Square, and the IETF draft for this header).
-#
-# min_length=1 rejects an empty value instead of ignoring it. Ignoring it would be worse
-# than refusing it: the client would carry on believing its retries were safe.
+
+# A header rather than a field in the request body to follow convention - other REST
+# APIs (Stripe, Square) take this approach, and there is an IETF draft for this header.
 IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 
 router = APIRouter()

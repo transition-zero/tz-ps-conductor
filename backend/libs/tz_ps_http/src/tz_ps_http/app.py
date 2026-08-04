@@ -54,14 +54,7 @@ def _run_has_no_results(exc: Exception) -> str:
 
 @dataclass(frozen=True)
 class Problem:
-    """How one kind of error is reported to the client, as an RFC 7807 problem document.
-
-    Each entry in the table below is registered against its exception type when the app
-    is built, and ``handler()`` bakes the status and title into the function it returns.
-    Handling a request is therefore only formatting a response: do not add a lookup that
-    works out which error this was, because Starlette already did that when it picked
-    this handler, and repeating it can pick a different answer.
-    """
+    """How one kind of error is reported to the client, as an RFC 7807 problem document."""
 
     status: int
     title: str
