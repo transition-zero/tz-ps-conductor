@@ -13,8 +13,10 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Only the tests import tz_ps_ports, so the wheel must not carry it.
-dev = ["tz-ps-ports"]
+# Only the tests import tz_ps_ports, so the wheel must not carry it. They also build a
+# Runner, which needs the job store's SQLite driver; the runtime dependency above is on
+# the bare package for the JobStore contract alone.
+dev = ["tz-ps-ports", "tz-ps-datawarehouse[sqlite]"]
 
 # The deployment surface: `uv sync --package tz-ps-http --extra pypsa`.
 [project.optional-dependencies]
@@ -31,10 +33,10 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_http"]
 
 [tool.uv.sources]
+tz-ps-datawarehouse = { workspace = true }
 tz-ps-composer-backend = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
-tz-ps-datawarehouse = { workspace = true }
 tz-ps-runner = { workspace = true }
 
 [tool.pytest.ini_options]

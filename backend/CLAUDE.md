@@ -54,8 +54,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Package boundaries:** enforced by import-linter (`[tool.importlinter]` in
   `pyproject.toml`), where one `layers` contract *is* the architecture: a package may
   import the layers below it, and `|` marks siblings that must not import each other.
-  A new package must be given a position in that list or it is unconstrained. Run
-  `make lint-imports`.
+  A new package must be given a position in that list or it is unconstrained.
+  `tz_ps_datawarehouse` owns the warehouse and job-store contracts plus their adapters
+  and depends only on `tz_ps_models`; `tz_ps_runner` and `tz_ps_http` depend on it for
+  those contracts alone, which is why its database driver is an optional extra
+  (`sqlite`) and its adapters resolve lazily on first attribute access rather than at
+  import time. Run `make lint-imports`.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
   `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
@@ -68,7 +72,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   misspelt *field*. `TZ_PS_COMPOSER_CONFIG` holds the JSON inline or a path to a file,
   falling back to `~/tz_ps_composer/config.json`, then to each package's defaults, and is
   read once per process. Individual environment variables never override it; a
-  deployment ships its own file.
+  deployment ships its own file. `storage` replaced the old `warehouse` key when the
+  job store merged into `tz_ps_datawarehouse`; because an unclaimed key is otherwise
+  silently ignored, the composer rejects `warehouse` by name rather than let a stale
+  config file go quiet.
 - **Errors:** each package raises its own typed errors, never a bare `ValueError`, so a
   transport can map them to status codes. The composer's live in
   `src/tz_ps_composer/errors.py` and subclass `ValueError` via `ComposerError`. An
@@ -92,13 +99,18 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   filename is a lossy lowercase slug plus a digest of the exact name
   (`_paths.encode_segment`); the authoritative name is in the file body, so listing
   reads bodies rather than filenames. Ports stay fixed, adapters conform.
+
 - **Idempotent submission:** a caller passes an optional `idempotency_key` to
   `Network.solve` / `Runner.solve`. The claim happens inside `JobStore.create`, in the
   same atomic step as the job record, so concurrent retries cannot both create;
   `JobCreateResult.is_new` is what stops `Runner.solve` dispatching twice. A key reused for
   a different network raises `IdempotencyConflictError` rather than silently running
-  something other than what was asked for. Deduplication is per process: the key map
-  lives in the `JobStore`, so it does not survive a restart and does not span replicas.
+  something other than what was asked for; an empty string raises
+  `EmptyIdempotencyKeyError` instead, since a caller wanting no deduplication passes
+  `None`, not `""`. How far deduplication reaches is the store's
+  property, not the caller's: the SQLite backend keeps the key in a unique column, so a
+  claim survives a restart and is shared by whatever shares the database, and that
+  uniqueness — not a lock — is what settles two concurrent claims.
 
 ## Coding practices
 

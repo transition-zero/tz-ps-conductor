@@ -6,7 +6,9 @@ requires-python = ">=3.11,<3.14"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
     "pydantic>=2.7",
-    "tz-ps-datawarehouse",
+    # The [sqlite] extra, not the bare package: build_job_store constructs a
+    # SqliteJobStore unconditionally, so the driver is required, not optional.
+    "tz-ps-datawarehouse[sqlite]",
     "tz-ps-ports",
     "tz-ps-runner",
 ]
@@ -58,6 +60,9 @@ packages = ["src/tz_ps_composer"]
 # is real.
 testpaths = ["tests", "libs"]
 addopts = ["--import-mode=importlib"]
+markers = [
+    "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
+]
 
 [tool.ruff]
 line-length = 100

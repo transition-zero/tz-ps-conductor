@@ -14,7 +14,6 @@ import hashlib
 import logging
 import threading
 from pathlib import Path
-from typing import NoReturn
 
 from tz_ps_models import ProjectModel
 
@@ -53,18 +52,6 @@ _UNASSIGNED_PROJECT_SEGMENT = "_unassigned"
 Unreachable by the encoder, which always ends a segment with "-" followed by
 _HASH_LENGTH hex characters.
 """
-
-
-def log_and_raise(target_logger: logging.Logger, exc: Exception) -> NoReturn:
-    """Log ``exc`` at WARNING on ``target_logger``, then raise it.
-
-    Every domain error the JSON adapters raise goes through this, so
-    warehouse "activity" logging can't drift out of sync with what
-    actually raises - a new raise site must route through here to get its
-    log record for free.
-    """
-    target_logger.warning("%s", exc)
-    raise exc
 
 
 def project_name(project: str | ProjectModel) -> str:

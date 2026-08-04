@@ -9,9 +9,15 @@ from collections.abc import Callable, Generator
 from pathlib import Path
 
 import pytest
+from tz_ps_datawarehouse import SqliteJobStore
 
 from tz_ps_composer import logging_config
 from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies
+
+
+@pytest.fixture
+def job_store(tmp_path: Path) -> SqliteJobStore:
+    return SqliteJobStore(f"sqlite:///{tmp_path / 'jobs.sqlite'}")
 
 
 @pytest.fixture
@@ -25,15 +31,26 @@ def write_config() -> Callable[[Path, dict[str, object]], Path]:
 
 
 @pytest.fixture(autouse=True)
-def isolated_dependencies(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """One fixture, not two: the config is read once, so the reset must follow the env
-    var rather than race it across two autouse fixtures."""
-    root = tmp_path / "warehouse"
-    config_file = tmp_path / "config.json"
-    config_file.write_text(json.dumps({"warehouse": {"root_path": str(root)}}), encoding="utf-8")
-    monkeypatch.setenv(ENV_VAR, str(config_file))
+def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Point `~` at a scratch directory for every test.
+
+    Config defaults resolve through expanduser, so a test that writes its own
+    config without a `storage` section would otherwise read and write the
+    developer's real ~/tz_ps_composer.
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # the Windows leg of the CI matrix
+    return home
+
+
+@pytest.fixture(autouse=True)
+def isolated_dependencies(isolated_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The env var must be cleared, not just left to a test's own value: a developer
+    running the suite locally may have it set for a real deployment."""
+    monkeypatch.delenv(ENV_VAR, raising=False)
     reset_dependencies()
-    return root
 
 
 @pytest.fixture(autouse=True)

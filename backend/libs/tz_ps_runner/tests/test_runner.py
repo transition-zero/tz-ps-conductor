@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import InMemoryJobStore, InMemoryResultStore, UnknownJobError
+from tz_ps_datawarehouse import InMemoryResultStore, JobStore, UnknownJobError
 from tz_ps_models import NetworkModel
 from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, ResultRef, Runner
 
@@ -18,15 +18,13 @@ class _RecordingExecutor:
         self.calls.append(job_id)
 
 
-def _runner_dispatching_to(executor: Executor) -> Runner:
-    return Runner(
-        job_store=InMemoryJobStore(), result_store=InMemoryResultStore(), executor=executor
-    )
+def _runner_dispatching_to(job_store: JobStore, executor: Executor) -> Runner:
+    return Runner(job_store=job_store, result_store=InMemoryResultStore(), executor=executor)
 
 
-def test_solve_creates_a_job_and_delegates_to_the_executor() -> None:
+def test_solve_creates_a_job_and_delegates_to_the_executor(job_store: JobStore) -> None:
     executor = _RecordingExecutor()
-    runner = _runner_dispatching_to(executor)
+    runner = _runner_dispatching_to(job_store, executor)
 
     job_id = runner.solve(NetworkModel(name="n", framework_name="pypsa"), {})
 
@@ -34,8 +32,8 @@ def test_solve_creates_a_job_and_delegates_to_the_executor() -> None:
     assert runner.jobs.get(job_id) is not None
 
 
-def test_a_replayed_idempotency_key_returns_the_first_job() -> None:
-    runner = _runner_dispatching_to(_RecordingExecutor())
+def test_a_replayed_idempotency_key_returns_the_first_job(job_store: JobStore) -> None:
+    runner = _runner_dispatching_to(job_store, _RecordingExecutor())
     model = NetworkModel(name="n", framework_name="pypsa")
 
     first = runner.solve(model, {}, idempotency_key="retry-me")
@@ -44,9 +42,11 @@ def test_a_replayed_idempotency_key_returns_the_first_job() -> None:
     assert second == first
 
 
-def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time() -> None:
+def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
+    job_store: JobStore,
+) -> None:
     executor = _RecordingExecutor()
-    runner = _runner_dispatching_to(executor)
+    runner = _runner_dispatching_to(job_store, executor)
     model = NetworkModel(name="n", framework_name="pypsa")
 
     job_id = runner.solve(model, {}, idempotency_key="retry-me")

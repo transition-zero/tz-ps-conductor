@@ -38,6 +38,9 @@ class Runner:
         executor: Executor | None = None,
         solvers: SolverRegistry | None = None,
     ) -> None:
+        # Required: where jobs are stored is a deployment decision, so the runner names
+        # the port and the composition root picks the backend. A default here would
+        # hard-wire one, which is what makes swapping the backend hard.
         self.jobs = job_store
         self.results = result_store
         self.solvers: SolverRegistry = solvers or SolverRegistry()
