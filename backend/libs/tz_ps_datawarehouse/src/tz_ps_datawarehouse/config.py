@@ -1,9 +1,6 @@
-"""One storage decision, two databases.
-
-Job records and DBOS's workflow checkpoints are kept apart on purpose: DBOS
-garbage-collects its own rows, and sharing a database would put job history on
-that retention clock.
-"""
+"""Where stored state lives: one root path, from which every database under it
+derives. A caller needing its own database under the same root builds the URL
+from ``state_path()`` rather than adding a property here."""
 
 from __future__ import annotations
 
@@ -15,7 +12,6 @@ from tz_ps_models import Config
 DEFAULT_ROOT_PATH = "~/tz_ps_composer"
 STATE_DIRECTORY = "state"
 JOBS_DATABASE = "jobs"
-WORKFLOWS_DATABASE = "dbos"
 
 
 class StorageConfig(Config):
@@ -35,14 +31,10 @@ class StorageConfig(Config):
     def jobs_url(self) -> str:
         return self._url_for(JOBS_DATABASE)
 
-    @property
-    def workflows_url(self) -> str:
-        return self._url_for(WORKFLOWS_DATABASE)
-
     def _url_for(self, database: str) -> str:
         return f"sqlite:///{self.state_path() / f'{database}.sqlite'}"
 
     def prepare(self) -> None:
-        """DBOS opens its database without creating parent directories, so this has
-        to happen before it launches."""
+        """Create the state directory: a database engine opening a file under it will
+        not create the parents itself."""
         self.state_path().mkdir(parents=True, exist_ok=True)

@@ -22,6 +22,7 @@ from tz_ps_models import JobId, JobStatus, NetworkModel, SolveResult
 from tz_ps_runner import Runner, SolverRegistry
 
 from tests.support.durable_child import ATTEMPTS, FRAMEWORK, SENTINEL
+from tz_ps_composer.durability import workflows_url
 
 _CHILD = Path(__file__).parent / "support" / "durable_child.py"
 _TIMEOUT_SECONDS = 60.0
@@ -57,7 +58,7 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         storage.prepare()
         jobs = SqliteJobStore(storage.jobs_url)
         runner = Runner(jobs, solvers=solvers, executor=DbosExecutor(jobs))
-        launch(storage.workflows_url, runner.worker)
+        launch(workflows_url(storage), runner.worker)
         return runner
 
     yield _relaunch

@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from enum import Enum
 
 from dbos import DBOS, WorkflowStatus, WorkflowStatusString
+from tz_ps_datawarehouse import DurableJobStore, PendingDispatch
 from tz_ps_models import FailureReason, JobId, Outcome
 
-from tz_ps_durable_runner.dispatch_log import DurableJobStore, PendingDispatch
 from tz_ps_durable_runner.workflow import QUEUE_NAME
 
 logger = logging.getLogger(__name__)
@@ -47,12 +48,15 @@ _ABANDONED_STATUSES = frozenset(
 _FORK_FROM_THE_BEGINNING = 0
 
 
-@dataclass
-class Reconciliation:
-    """What reconciliation did, so a caller can log or assert on it.
+class _Verdict(Enum):
+    LEFT_TO_DBOS = "left_to_dbos"
+    REDISPATCHED = "redispatched"
+    FAILED = "failed"
 
-    Mutable: the pass fills it in as it walks the pending jobs.
-    """
+
+@dataclass(frozen=True)
+class Reconciliation:
+    """What reconciliation did, so a caller can log or assert on it."""
 
     redispatched: list[JobId] = field(default_factory=list)
     failed: list[JobId] = field(default_factory=list)
@@ -60,9 +64,13 @@ class Reconciliation:
 
 def reconcile_jobs(store: DurableJobStore) -> Reconciliation:
     """Fork a replacement workflow for every stalled job, or fail what cannot re-run."""
-    result = Reconciliation()
-    for pending in store.pending_dispatches():
-        _reconcile_one(store, pending, result)
+    verdicts = [
+        (pending.job_id, _reconcile_one(store, pending)) for pending in store.pending_dispatches()
+    ]
+    result = Reconciliation(
+        redispatched=[job_id for job_id, verdict in verdicts if verdict is _Verdict.REDISPATCHED],
+        failed=[job_id for job_id, verdict in verdicts if verdict is _Verdict.FAILED],
+    )
     if result.redispatched or result.failed:
         logger.warning(
             "reconciled pending jobs: re-dispatched %s, failed %s",
@@ -72,19 +80,19 @@ def reconcile_jobs(store: DurableJobStore) -> Reconciliation:
     return result
 
 
-def _reconcile_one(store: DurableJobStore, pending: PendingDispatch, into: Reconciliation) -> None:
+def _reconcile_one(store: DurableJobStore, pending: PendingDispatch) -> _Verdict:
     status = _status_of(pending)
     if status is None:
         # Never enqueued, or the system database was replaced: no inputs to fork from.
-        _fail(store, pending.job_id, "no workflow exists to re-run it", into)
-    elif _is_reachable(status):
-        pass  # DBOS will recover it; its recovery runs on a background thread.
-    elif status.status in _ABANDONED_STATUSES:
-        _fail(store, pending.job_id, f"its workflow ended {status.status}", into)
-    else:
-        # Unreachable, or finished without recording an outcome. Either way we still
-        # owe an answer, and the inputs to compute it are checkpointed.
-        _redispatch(store, pending.job_id, status.workflow_id, into)
+        return _fail(store, pending.job_id, "no workflow exists to re-run it")
+    if status.status in _ABANDONED_STATUSES:
+        return _fail(store, pending.job_id, f"its workflow ended {status.status}")
+    if _is_reachable(status):
+        # DBOS will recover it; its recovery runs on a background thread.
+        return _Verdict.LEFT_TO_DBOS
+    # Unreachable, or finished without recording an outcome. Either way we still owe
+    # an answer, and the inputs to compute it are checkpointed.
+    return _redispatch(store, pending.job_id, status.workflow_id)
 
 
 def _status_of(pending: PendingDispatch) -> WorkflowStatus | None:
@@ -108,9 +116,7 @@ def _is_reachable(status: WorkflowStatus) -> bool:
     )
 
 
-def _redispatch(
-    store: DurableJobStore, job_id: JobId, workflow_id: str, into: Reconciliation
-) -> None:
+def _redispatch(store: DurableJobStore, job_id: JobId, workflow_id: str) -> _Verdict:
     handle = DBOS.fork_workflow(
         workflow_id,
         _FORK_FROM_THE_BEGINNING,
@@ -118,13 +124,13 @@ def _redispatch(
         queue_name=QUEUE_NAME,
     )
     store.record_dispatch(job_id, handle.workflow_id)
-    into.redispatched.append(job_id)
+    return _Verdict.REDISPATCHED
 
 
-def _fail(store: DurableJobStore, job_id: JobId, reason: str, into: Reconciliation) -> None:
+def _fail(store: DurableJobStore, job_id: JobId, reason: str) -> _Verdict:
     # UNKNOWN rather than a bespoke reason: FailureReason is a closed vocabulary,
     # and it requires the detail that says what actually happened.
     store.record_outcome(
         job_id, Outcome.failure(FailureReason.UNKNOWN, detail=f"job {job_id}: {reason}")
     )
-    into.failed.append(job_id)
+    return _Verdict.FAILED

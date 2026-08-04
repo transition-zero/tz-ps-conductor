@@ -20,6 +20,8 @@ from tz_ps_durable_runner import DbosExecutor, launch
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import Runner, SolverRegistry
 
+from tz_ps_composer.durability import workflows_url
+
 FRAMEWORK = "crash-test"
 SENTINEL = "solving.sentinel"
 ATTEMPTS = "attempts.log"
@@ -52,7 +54,7 @@ def main(state_dir: Path) -> None:
     storage.prepare()
     jobs = SqliteJobStore(storage.jobs_url)
     runner = Runner(jobs, solvers=solvers, executor=DbosExecutor(jobs))
-    launch(storage.workflows_url, runner.worker)
+    launch(workflows_url(storage), runner.worker)
 
     job_id = runner.solve(NetworkModel(name="crash-me", framework_name=FRAMEWORK), {})
     (state_dir / "job_id.txt").write_text(job_id)

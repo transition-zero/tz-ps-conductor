@@ -10,7 +10,7 @@ from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 
 from tz_ps_composer.dependencies import ENV_VAR, get_config, reset_dependencies
-from tz_ps_composer.durability import DurabilityConfig
+from tz_ps_composer.durability import DurabilityConfig, workflows_url
 
 
 @pytest.fixture(autouse=True)
@@ -36,9 +36,10 @@ def test_storage_defaults_to_one_root_for_both_databases(
 
     # One decision, two databases: job history must not sit on DBOS's retention clock.
     assert storage.resolved_root_path() == Path(DEFAULT_ROOT_PATH).expanduser()
-    assert storage.jobs_url != storage.workflows_url
+    assert storage.jobs_url != workflows_url(storage)
     assert storage.jobs_url.startswith("sqlite:///")
-    assert storage.workflows_url.startswith("sqlite:///")
+    assert workflows_url(storage).startswith("sqlite:///")
+    assert workflows_url(storage).endswith("/state/dbos.sqlite")
 
 
 def test_the_section_switches_durability_on(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -53,7 +54,7 @@ def test_moving_storage_moves_both_databases(monkeypatch: pytest.MonkeyPatch) ->
     storage = get_config(StorageConfig)
 
     assert storage.jobs_url.startswith("sqlite:////tmp/elsewhere/state/")
-    assert storage.workflows_url.startswith("sqlite:////tmp/elsewhere/state/")
+    assert workflows_url(storage).startswith("sqlite:////tmp/elsewhere/state/")
 
 
 def test_an_unknown_key_in_the_section_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:

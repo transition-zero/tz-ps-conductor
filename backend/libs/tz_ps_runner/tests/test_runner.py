@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import JobStore
+from tz_ps_datawarehouse import JobStore, UnknownJobError
 from tz_ps_models import NetworkModel
 from tz_ps_runner import (
     FailureReason,
@@ -14,7 +14,6 @@ from tz_ps_runner import (
     Outcome,
     ResultRef,
     Runner,
-    UnknownJobError,
 )
 
 

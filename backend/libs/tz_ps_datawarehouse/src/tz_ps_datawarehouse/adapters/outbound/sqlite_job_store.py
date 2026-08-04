@@ -12,11 +12,10 @@ import logging
 import threading
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Any, NamedTuple, TypeVar
+from typing import Any, TypeVar
 
 from pydantic import BaseModel
-from sqlalchemy import Engine, Row, create_engine, event, select
+from sqlalchemy import Connection, Engine, Row, create_engine, event, select
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     Job,
@@ -33,24 +32,27 @@ from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, METADATA
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
-    PathlessSqliteUrlError,
     UnknownJobError,
 )
-from tz_ps_datawarehouse.job_store import JobStore
+from tz_ps_datawarehouse.job_store import JobStore, PendingDispatch
 
 logger = logging.getLogger(__name__)
 
-_TERMINAL = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED})
 _BUSY_TIMEOUT_MS = 5000
 
 ModelType = TypeVar("ModelType", bound=BaseModel)
 
 
-class PendingDispatch(NamedTuple):
-    """A non-terminal job and the workflow last dispatched for it, if any."""
+class PathlessSqliteUrlError(ValueError):
+    """Raised by SqliteJobStore when the url has no file path, e.g. ``sqlite://``.
 
-    job_id: JobId
-    workflow_id: str | None
+    That URL is SQLAlchemy's spelling for a database private to one connection, so
+    a second thread or a second connection sees an empty, table-less database.
+    """
+
+    def __init__(self, url: str) -> None:
+        super().__init__(f"{url!r} has no file path; SqliteJobStore requires sqlite:///<path>")
+        self.url = url
 
 
 class SqliteJobStore(JobStore):
@@ -124,7 +126,7 @@ class SqliteJobStore(JobStore):
     def mark_running(self, job_id: JobId) -> JobStatus:
         with self._lock, self._engine.begin() as connection:
             job = self._require(connection, job_id)
-            if job.status in _TERMINAL:
+            if job.status.is_terminal:
                 # A late or redelivered 'started' must not resurrect a finished job;
                 # absorb it and report the terminal status, as FakeJobStore does.
                 return job.status
@@ -135,20 +137,15 @@ class SqliteJobStore(JobStore):
     def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
         with self._lock, self._engine.begin() as connection:
             job = self._require(connection, job_id)
-            if job.status in _TERMINAL:
+            if job.status.is_terminal:
                 return _refuse(job, outcome)
             _update(connection, Job(job_id=job.job_id, status=outcome.status, outcome=outcome))
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED
 
     def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
-        """Note the workflow now carrying this job.
-
-        Written before the workflow is enqueued: a crash in between leaves an id
-        whose workflow does not exist, which reconciliation can see and fail. The
-        reverse order would leave a live workflow the store cannot find.
-        """
-        with self._engine.begin() as connection:
+        with self._lock, self._engine.begin() as connection:
+            self._require(connection, job_id)
             connection.execute(
                 JOBS.update().where(JOBS.c.job_id == job_id).values(workflow_id=workflow_id)
             )
@@ -156,24 +153,23 @@ class SqliteJobStore(JobStore):
 
     def pending_dispatches(self) -> list[PendingDispatch]:
         """Every non-terminal job with its workflow, for start-up reconciliation."""
-        terminal = [status.value for status in _TERMINAL]
         with self._engine.connect() as connection:
             rows = connection.execute(
                 select(JOBS.c.job_id, JOBS.c.workflow_id)
-                .where(JOBS.c.status.not_in(terminal))
+                .where(JOBS.c.status.not_in([s.value for s in JobStatus if s.is_terminal]))
                 .order_by(JOBS.c.created_at, JOBS.c.job_id)
             )
             dispatches = [PendingDispatch(JobId(row.job_id), row.workflow_id) for row in rows]
         logger.debug("listed pending dispatches: %d found", len(dispatches))
         return dispatches
 
-    def _require(self, connection: Any, job_id: JobId) -> Job:
+    def _require(self, connection: Connection, job_id: JobId) -> Job:
         job = self._read(connection, job_id)
         if job is None:
             log_and_raise(logger, UnknownJobError(job_id))
         return job
 
-    def _read(self, connection: Any, job_id: JobId) -> Job | None:
+    def _read(self, connection: Connection, job_id: JobId) -> Job | None:
         row = connection.execute(select(JOBS).where(JOBS.c.job_id == job_id)).one_or_none()
         return None if row is None else _to_job(row)
 
@@ -190,7 +186,7 @@ def _refuse(job: Job, outcome: Outcome) -> RecordResult:
     return RecordResult.CONFLICT
 
 
-def _update(connection: Any, job: Job) -> None:
+def _update(connection: Connection, job: Job) -> None:
     connection.execute(
         JOBS.update()
         .where(JOBS.c.job_id == job.job_id)
@@ -216,19 +212,18 @@ def _load(model_type: type[ModelType], raw: str | None) -> ModelType | None:
 
 
 def _build_engine(url: str) -> Engine:
-    _path_of(url)
+    _refuse_a_pathless_url(url)
     engine = create_engine(url, connect_args={"check_same_thread": False})
     event.listen(engine, "connect", _apply_pragmas)
     return engine
 
 
-def _path_of(url: str) -> Path:
-    """Refuse a URL with no file path: SQLAlchemy treats it as a database private
-    to one connection, so a second thread would silently see an empty database."""
+def _refuse_a_pathless_url(url: str) -> None:
+    """SQLAlchemy reads a pathless URL as a database private to one connection, so a
+    second thread would silently see an empty one."""
     location = url.removeprefix("sqlite:///")
     if location == url or not location:
         log_and_raise(logger, PathlessSqliteUrlError(url))
-    return Path(location)
 
 
 def _apply_pragmas(connection: Any, _record: object) -> None:

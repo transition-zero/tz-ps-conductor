@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from tz_ps_datawarehouse import IdempotencyConflictError, JobStore, UnknownJobError
 from tz_ps_models import (
     FailureReason,
     Job,
@@ -40,13 +39,10 @@ __all__ = [
     "ResultRef",
     "SolveFailure",
     "JobNotFinishedError",
-    "IdempotencyConflictError",
-    "UnknownJobError",
     "UnknownResultError",
     "UnknownSolverError",
     "Solver",
     "Executor",
-    "JobStore",
     "ResultStore",
     "InMemoryResultStore",
     "InProcessExecutor",

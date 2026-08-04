@@ -1,7 +1,6 @@
 """Exceptions the NetworkWarehouse, ProjectWarehouse and JobStore contracts raise:
 unknown lookups, create-time conflicts, delete-time non-empty or last-remaining
-conflicts, and an idempotency key replayed against a different network. Also the
-SqliteJobStore adapter's own construction-time argument validation."""
+conflicts, and an idempotency key replayed against a different network."""
 
 from __future__ import annotations
 
@@ -139,22 +138,7 @@ class IdempotencyConflictError(RuntimeError):
 
 
 class EmptyIdempotencyKeyError(ValueError):
-    """Raised by create() when an idempotency key is the empty string.
-
-    Subclasses ValueError so existing handlers still catch it.
-    """
+    """Raised by create() when an idempotency key is the empty string."""
 
     def __init__(self) -> None:
         super().__init__("idempotency_key must be non-empty; pass None for no deduplication")
-
-
-class PathlessSqliteUrlError(ValueError):
-    """Raised by SqliteJobStore when the url has no file path, e.g. ``sqlite://``.
-
-    That URL is SQLAlchemy's spelling for a database private to one connection, so
-    a second thread or a second connection sees an empty, table-less database.
-    """
-
-    def __init__(self, url: str) -> None:
-        super().__init__(f"{url!r} has no file path; SqliteJobStore requires sqlite:///<path>")
-        self.url = url

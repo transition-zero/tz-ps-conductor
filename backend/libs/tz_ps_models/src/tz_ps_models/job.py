@@ -36,12 +36,16 @@ class FailureReason(Enum):
 
 
 class JobStatus(Enum):
-    """The lifecycle of a job. SUCCEEDED and FAILED are terminal."""
+    """The lifecycle of a job."""
 
     SUBMITTED = "submitted"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+
+    @property
+    def is_terminal(self) -> bool:
+        return self in {JobStatus.SUCCEEDED, JobStatus.FAILED}
 
 
 class RecordResult(Enum):

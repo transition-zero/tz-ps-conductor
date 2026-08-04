@@ -12,7 +12,6 @@ Job completion still travels the runner's inbound seam (``mark_running`` /
 
 from __future__ import annotations
 
-from tz_ps_durable_runner.dispatch_log import DispatchLog, DurableJobStore, PendingDispatch
 from tz_ps_durable_runner.errors import DurableRuntimeNotLaunchedError
 from tz_ps_durable_runner.executor import DbosExecutor
 from tz_ps_durable_runner.reconcile import Reconciliation, reconcile_jobs
@@ -21,10 +20,7 @@ from tz_ps_durable_runner.workflow import SolveWork
 
 __all__ = [
     "DbosExecutor",
-    "DispatchLog",
-    "DurableJobStore",
     "DurableRuntimeNotLaunchedError",
-    "PendingDispatch",
     "Reconciliation",
     "SolveWork",
     "launch",

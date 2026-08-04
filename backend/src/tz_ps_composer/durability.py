@@ -3,20 +3,25 @@
 The section is declared here rather than in ``tz_ps_durable_runner``, which owns
 it conceptually: that package is an optional extra, so importing it to read the
 flag would defeat the flag. The imports inside ``build_durable_runner`` load only
-once durability is actually switched on; the one at module scope is
-``TYPE_CHECKING``-only, so it costs nothing at runtime.
+once durability is actually switched on. This is also the only module allowed to
+know where DBOS keeps its checkpoints.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import DurableJobStore, StorageConfig
 from tz_ps_models import Config
 from tz_ps_runner import Runner, SolverRegistry
 
-if TYPE_CHECKING:
-    from tz_ps_durable_runner import DurableJobStore
+WORKFLOWS_DATABASE = "dbos"
+
+
+def workflows_url(storage: StorageConfig) -> str:
+    """Where DBOS checkpoints workflows: its own database under the shared state
+    directory, so its row garbage collection cannot reach the job records."""
+    return f"sqlite:///{storage.state_path() / f'{WORKFLOWS_DATABASE}.sqlite'}"
 
 
 class DurabilityConfig(Config):
@@ -37,6 +42,6 @@ def build_durable_runner(
 
     runner = Runner(solvers=solvers, job_store=jobs, executor=DbosExecutor(jobs))
     # Launched after the Runner exists: the workflow calls the worker it owns.
-    launch(storage.workflows_url, runner.worker)
+    launch(workflows_url(storage), runner.worker)
     reconcile_jobs(jobs)
     return runner

@@ -9,7 +9,12 @@ from __future__ import annotations
 import threading
 
 import pytest
-from tz_ps_datawarehouse import PathlessSqliteUrlError, PendingDispatch, SqliteJobStore
+from tz_ps_datawarehouse import (
+    PathlessSqliteUrlError,
+    PendingDispatch,
+    SqliteJobStore,
+    UnknownJobError,
+)
 from tz_ps_models import (
     FailureReason,
     JobCreateResult,
@@ -102,6 +107,13 @@ def test_a_recorded_dispatch_survives_reopening(database_url: str) -> None:
     # Reconciliation needs this after a restart to know what to fork.
     reopened = SqliteJobStore(database_url).pending_dispatches()
     assert reopened == [PendingDispatch(job_id, f"{job_id}:abcd1234")]
+
+
+def test_recording_a_dispatch_for_an_unknown_job_raises(store: SqliteJobStore) -> None:
+    """Reconciliation forks a workflow and then records it; if the job vanished, the
+    new workflow id must not be dropped silently."""
+    with pytest.raises(UnknownJobError):
+        store.record_dispatch(JobId("nope"), "workflow-1")
 
 
 def test_a_later_dispatch_replaces_the_recorded_workflow(store: SqliteJobStore) -> None:

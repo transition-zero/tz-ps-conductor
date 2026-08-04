@@ -27,8 +27,6 @@ from tz_ps_models import (
     RecordResult,
 )
 
-_TERMINAL = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED})
-
 
 class FakeJobStore(JobStore):
     def __init__(self) -> None:
@@ -67,7 +65,7 @@ class FakeJobStore(JobStore):
     def mark_running(self, job_id: JobId) -> JobStatus:
         with self._lock:
             job = self._require(job_id)
-            if job.status in _TERMINAL:
+            if job.status.is_terminal:
                 return job.status
             self._jobs[job_id] = job.model_copy(update={"status": JobStatus.RUNNING})
             return JobStatus.RUNNING
@@ -75,7 +73,7 @@ class FakeJobStore(JobStore):
     def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
         with self._lock:
             job = self._require(job_id)
-            if job.status in _TERMINAL:
+            if job.status.is_terminal:
                 return (
                     RecordResult.DUPLICATE
                     if outcome.status is job.status

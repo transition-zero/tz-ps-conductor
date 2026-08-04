@@ -15,7 +15,6 @@ from tz_ps_datawarehouse.errors import (
     IdempotencyConflictError,
     LastVersionError,
     NetworkAlreadyExistsError,
-    PathlessSqliteUrlError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     UnknownJobError,
@@ -24,14 +23,14 @@ from tz_ps_datawarehouse.errors import (
     UnknownVersionError,
     VersionHasDerivedVersionsError,
 )
-from tz_ps_datawarehouse.job_store import JobStore
+from tz_ps_datawarehouse.job_store import DispatchLog, DurableJobStore, JobStore, PendingDispatch
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
 
 if TYPE_CHECKING:
     from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
     from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
     from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import (
-        PendingDispatch,
+        PathlessSqliteUrlError,
         SqliteJobStore,
     )
 
@@ -41,14 +40,15 @@ _ADAPTERS = "tz_ps_datawarehouse.adapters.outbound"
 _ADAPTER_MODULES = {
     "JsonNetworkWarehouse": f"{_ADAPTERS}.json_network_warehouse",
     "JsonProjectWarehouse": f"{_ADAPTERS}.json_project_warehouse",
-    "PendingDispatch": f"{_ADAPTERS}.sqlite_job_store",
+    "PathlessSqliteUrlError": f"{_ADAPTERS}.sqlite_job_store",
     "SqliteJobStore": f"{_ADAPTERS}.sqlite_job_store",
 }
 
 
 def __getattr__(name: str) -> Any:
     """Adapters resolve on first access so importing a contract never loads a
-    database driver; tz_ps_runner depends on this package for Protocols alone."""
+    database driver. The consumer that needs this is tz_ps_runner, which declares a
+    bare tz-ps-datawarehouse dependency and so installs without sqlalchemy."""
     module = _ADAPTER_MODULES.get(name)
     if module is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -58,12 +58,14 @@ def __getattr__(name: str) -> Any:
 __all__ = [
     "StorageConfig",
     "JobStore",
+    "DispatchLog",
+    "DurableJobStore",
+    "PendingDispatch",
     "NetworkWarehouse",
     "ProjectWarehouse",
     "JsonNetworkWarehouse",
     "JsonProjectWarehouse",
     "SqliteJobStore",
-    "PendingDispatch",
     "CorruptRecordError",
     "EmptyIdempotencyKeyError",
     "IdempotencyConflictError",
