@@ -7,6 +7,7 @@ import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import UnknownProjectError
 from tz_ps_models import ComponentModel, Framework, NamedModel, SeriesRemoval
+from tz_ps_models.errors import ComponentTypeMismatchError
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
@@ -522,3 +523,31 @@ class TestSave:
         n.save(title="v1")
         info = n.save(title="v2")
         assert info.version_number == 2
+
+
+class TestLookupByClass:
+    def test_get_returns_the_typed_component(self) -> None:
+        network = _example_1()
+        found = network.get(Bus, "zone_1")
+        assert isinstance(found, Bus)
+
+    def test_get_returns_none_when_absent(self) -> None:
+        assert _example_1().get(Bus, "nope") is None
+
+    def test_get_by_string_still_works(self) -> None:
+        found = _example_1().get("Bus", "zone_1")
+        assert found is not None and found.name == "zone_1"
+
+    def test_of_type_returns_the_typed_components(self) -> None:
+        buses = _example_1().of_type(Bus)
+        assert [bus.name for bus in buses] == ["zone_1", "zone_2"]
+        assert all(isinstance(bus, Bus) for bus in buses)
+
+    def test_of_type_by_string_still_works(self) -> None:
+        assert len(_example_1().of_type("Bus")) == 2
+
+    def test_get_raises_when_stored_as_a_plain_component_model(self) -> None:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.components = [ComponentModel(name="zone_1", component_type="Bus")]
+        with pytest.raises(ComponentTypeMismatchError, match="zone_1"):
+            network.get(Bus, "zone_1")

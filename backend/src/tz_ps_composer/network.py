@@ -6,11 +6,12 @@ a separate registry; solve() reports its absence as a failed job rather than rai
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    ComponentModelType,
     ComponentType,
     Framework,
     NetworkModel,
@@ -194,11 +195,29 @@ class Network:
         """
         self._model.set_components(components)
 
-    def get(self, component_type: str, name: str) -> ComponentModel | None:
+    @overload
+    def get(self, component_type: str, name: str, /) -> ComponentModel | None: ...
+
+    @overload
+    def get(
+        self, component_class: type[ComponentModelType], name: str, /
+    ) -> ComponentModelType | None: ...
+
+    def get(
+        self, component_type: str | type[ComponentModel], name: str, /
+    ) -> ComponentModel | None:
         """The component of that type and name, or None."""
+        if isinstance(component_type, type):
+            return self._model.get(component_type, name)
         return self._model.get(ComponentKey(component_type=component_type, name=name))
 
-    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]:
+    @overload
+    def of_type(self, component_type: str | ComponentType, /) -> list[ComponentModel]: ...
+
+    @overload
+    def of_type(self, component_class: type[ComponentModelType], /) -> list[ComponentModelType]: ...
+
+    def of_type(self, component_type: str | ComponentType | type[ComponentModel], /) -> list[Any]:
         """All components of one type, in insertion order."""
         return self._model.of_type(component_type)
 
