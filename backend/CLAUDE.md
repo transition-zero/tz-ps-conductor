@@ -94,7 +94,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   transport can map them to status codes. The composer's live in
   `src/tz_ps_composer/errors.py` and subclass `ValueError` via `ComposerError`. An
   exception belongs in `tz_ps_ports` only if a port contract documents it as raised;
-  otherwise it stays in the library that raises it.
+  otherwise it stays in the library that raises it. `tz_ps_models` errors live in
+  `libs/tz_ps_models/src/tz_ps_models/errors.py` and subclass `ValueError` via
+  `ModelsError`.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start
@@ -119,6 +121,16 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   a different network raises `IdempotencyConflictError` rather than silently running
   something other than what was asked for. Deduplication is per process: the key map
   lives in the `JobStore`, so it does not survive a restart and does not span replicas.
+- **Looking a component up by its class:** `network.get(Bus, "b1")` and
+  `network.of_type(Bus)` sit alongside the string forms as overloads, and return the
+  concrete class. A component whose `component_type` matches but which is stored as a
+  plain `ComponentModel` raises `ComponentTypeMismatchError` rather than being skipped.
+  The overloads are positional-only (`/`) because mypy cannot dispatch a keyword call
+  across variants with differing parameter names. Python's type system cannot bind a
+  method's TypeVar to its class's type parameter, so the *cross-framework* check needs a
+  bound fixed at the definition site: `tz_ps_pypsa.PyPSANetwork` re-declares the methods
+  bound to the generated `Component` union and reaches the network through a structural
+  `Protocol`, so `tz_ps_pypsa` still never imports the composer.
 
 ## Coding practices
 
