@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, MetadataValue
+from tz_ps_models.component import (
+    ComponentKey,
+    ComponentModel,
+    ComponentType,
+    MetadataValue,
+    component_type_name,
+    require_instance,
+)
+from tz_ps_models.errors import ComponentTypeMismatchError, UnresolvedComponentTypeError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import ParameterType, ValueType
@@ -408,3 +416,36 @@ class TestParameterType:
         assert pt.value_type is ValueType.FLOAT
         assert pt.supports_series is True
         assert pt.is_output_field is False
+
+
+class _TypedBus(ComponentModel):
+    component_type: Literal["Bus"] = "Bus"
+
+
+class _TypedLine(ComponentModel):
+    component_type: Literal["Line"] = "Line"
+
+
+class TestComponentTypeName:
+    def test_reads_the_declared_default(self) -> None:
+        assert component_type_name(_TypedBus) == "Bus"
+
+    def test_class_without_a_default_is_rejected(self) -> None:
+        with pytest.raises(UnresolvedComponentTypeError, match="ComponentModel"):
+            component_type_name(ComponentModel)
+
+
+class TestRequireInstance:
+    def test_returns_the_component_when_it_is_an_instance(self) -> None:
+        bus = _TypedBus(name="b1")
+        assert require_instance(bus, _TypedBus) is bus
+
+    def test_raises_when_the_stored_component_is_another_class(self) -> None:
+        stored = ComponentModel(name="b1", component_type="Bus")
+        with pytest.raises(ComponentTypeMismatchError, match="b1"):
+            require_instance(stored, _TypedBus)
+
+    def test_mismatch_error_is_a_value_error(self) -> None:
+        stored = _TypedLine(name="l1")
+        with pytest.raises(ValueError):
+            require_instance(stored, _TypedBus)
