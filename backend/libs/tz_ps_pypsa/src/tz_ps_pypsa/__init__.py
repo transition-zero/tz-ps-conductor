@@ -6,6 +6,7 @@ from tz_ps_models.parameter import ParameterType
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import component_types, create_component
+from tz_ps_pypsa.network import PyPSANetwork
 from tz_ps_pypsa.parameters import parameters_for_component_type
 
 
@@ -49,4 +50,4 @@ class PyPSAFramework(Framework):
 
 Framework.register(PyPSAFramework())
 
-__all__ = ["FRAMEWORK_NAME"]
+__all__ = ["FRAMEWORK_NAME", "PyPSANetwork"]

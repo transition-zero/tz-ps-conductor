@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from tz_ps_datawarehouse import UnknownProjectError
 from tz_ps_models import ComponentModel, Framework, NamedModel, SeriesRemoval
 from tz_ps_models.errors import ComponentTypeMismatchError
+from tz_ps_pypsa import PyPSANetwork
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
@@ -582,3 +583,11 @@ class TestTypedWrites:
         displaced = network.add_or_replace_component(Bus(name="zone_1", v_nom=380))
         assert displaced is not None and not isinstance(displaced, Bus)
         assert isinstance(network.get(Bus, "zone_1"), Bus)
+
+
+class TestPyPSAFacade:
+    def test_wraps_a_composer_network(self) -> None:
+        typed = PyPSANetwork(_example_1())
+        bus = typed.get(Bus, "zone_1")
+        assert isinstance(bus, Bus)
+        assert [line.name for line in typed.of_type(Line)] == ["line_1"]
