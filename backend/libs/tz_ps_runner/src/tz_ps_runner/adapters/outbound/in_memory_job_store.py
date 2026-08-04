@@ -6,8 +6,8 @@ import logging
 import threading
 import uuid
 
+from tz_ps_datawarehouse import IdempotencyConflictError, JobStore, UnknownJobError
 from tz_ps_models import Job, JobCreateResult, JobId, JobStatus, NetworkRef, Outcome, RecordResult
-from tz_ps_ports import IdempotencyConflictError, JobStore, UnknownJobError
 
 logger = logging.getLogger(__name__)
 

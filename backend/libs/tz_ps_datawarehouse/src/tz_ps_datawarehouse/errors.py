@@ -1,6 +1,6 @@
-"""Exceptions that the NetworkWarehouse and ProjectWarehouse contracts raise:
-unknown lookups, create-time conflicts, and delete-time non-empty or
-last-remaining conflicts."""
+"""Exceptions the storage contracts raise: unknown lookups, create-time conflicts,
+delete-time non-empty or last-remaining conflicts, and the JobStore's
+idempotency-claim conflict."""
 
 from __future__ import annotations
 
@@ -115,3 +115,19 @@ class CorruptRecordError(RuntimeError):
     def __init__(self, path: Path) -> None:
         super().__init__(f"corrupt record at {path}")
         self.path = path
+
+
+class UnknownJobError(KeyError):
+    """Raised when a job id is not present in the store."""
+
+    def __init__(self, job_id: str) -> None:
+        super().__init__(f"no job with id {job_id!r}")
+        self.job_id = job_id
+
+
+class IdempotencyConflictError(Exception):
+    """Raised when an idempotency key is replayed against a different network."""
+
+    def __init__(self, idempotency_key: str) -> None:
+        super().__init__(f"idempotency key {idempotency_key!r} was used for another network")
+        self.idempotency_key = idempotency_key

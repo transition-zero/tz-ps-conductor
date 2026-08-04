@@ -7,6 +7,7 @@ import threading
 from collections.abc import Mapping
 from concurrent.futures import Future
 
+from tz_ps_datawarehouse import JobStore, UnknownJobError
 from tz_ps_models import (
     FailureReason,
     Job,
@@ -18,7 +19,7 @@ from tz_ps_models import (
     RecordResult,
     SolveResult,
 )
-from tz_ps_ports import Executor, JobStore, ResultStore, UnknownJobError
+from tz_ps_ports import Executor, ResultStore
 
 from tz_ps_runner.adapters.outbound.in_memory_job_store import InMemoryJobStore
 from tz_ps_runner.adapters.outbound.in_memory_result_store import InMemoryResultStore

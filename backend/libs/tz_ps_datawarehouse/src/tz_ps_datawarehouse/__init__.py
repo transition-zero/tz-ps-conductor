@@ -1,7 +1,7 @@
-"""Persistence for NetworkModels and the projects they belong to: the
-NetworkWarehouse and ProjectWarehouse contracts and the exceptions they
-raise. Value types (NetworkModel, ProjectModel, VersionInfo, NetworkDiff, ...)
-live in tz_ps_models."""
+"""Persistence for NetworkModels, the projects they belong to, and the domain's
+record of a run: the NetworkWarehouse, ProjectWarehouse and JobStore contracts
+and the exceptions they raise. Value types (NetworkModel, ProjectModel, Job,
+VersionInfo, NetworkDiff, ...) live in tz_ps_models."""
 
 import logging
 
@@ -10,26 +10,32 @@ from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonPro
 from tz_ps_datawarehouse.config import WarehouseConfig
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
+    IdempotencyConflictError,
     LastVersionError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    UnknownJobError,
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
     VersionHasDerivedVersionsError,
 )
+from tz_ps_datawarehouse.job_store import JobStore
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "WarehouseConfig",
+    "JobStore",
     "NetworkWarehouse",
     "ProjectWarehouse",
     "JsonNetworkWarehouse",
     "JsonProjectWarehouse",
     "CorruptRecordError",
+    "IdempotencyConflictError",
+    "UnknownJobError",
     "NetworkAlreadyExistsError",
     "UnknownNetworkError",
     "UnknownVersionError",

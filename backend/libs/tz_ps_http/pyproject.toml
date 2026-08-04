@@ -8,6 +8,7 @@ dependencies = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-runner",
+    "tz-ps-datawarehouse",
     "fastapi>=0.115",
     "uvicorn>=0.30",
 ]
@@ -30,6 +31,7 @@ packages = ["src/tz_ps_http"]
 tz-ps-composer-backend = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
+tz-ps-datawarehouse = { workspace = true }
 tz-ps-runner = { workspace = true }
 
 [tool.pytest.ini_options]
