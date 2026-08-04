@@ -93,9 +93,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   import the layers below it, and `|` marks siblings that must not import each other.
   A new package must be given a position in that list or it is unconstrained.
   `tz_ps_datawarehouse` owns the warehouse and job-store contracts plus their adapters
-  and depends only on `tz_ps_models`; `tz_ps_runner` and `tz_ps_http` depend on it for
-  those contracts alone, so its database driver is an optional extra (`sqlite`). Run
-  `make lint-imports`.
+  and depends only on `tz_ps_models`; `tz_ps_runner`, `tz_ps_durable_runner` and
+  `tz_ps_http` depend on it for those contracts alone, so its database driver is an
+  optional extra (`sqlite`). Run `make lint-imports`.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
   `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
@@ -169,7 +169,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   filename is a lossy lowercase slug plus a digest of the exact name
   (`_paths.encode_segment`); the authoritative name is in the file body, so listing
   reads bodies rather than filenames. Ports stay fixed, adapters conform.
-
+- **Durability is opt-in:** `tz_ps_durable_runner` holds a DBOS `Executor` behind the
+  existing ports and is the only package that declares `dbos`. It is the one exception
+  to "a package owns its config": the `durable` section is declared in
+  `src/tz_ps_composer/`, because reading it from the package would import the
+  optional dependency the flag exists to avoid. `build_durable_runner` imports
+  everything else lazily — keep it that way, or every deployment starts paying for
+  dbos. The service image and `scripts/serve.sh` install the extra, so `enabled` is a
+  config change rather than a rebuild; the laziness is what stops that install costing
+  anything until the flag is set. See [Durable jobs](README.md#durable-jobs). Where the databases live is a
+  separate decision, owned by `tz_ps_datawarehouse.StorageConfig` (`storage` section,
+  a single `root_path` for both the job store and DBOS's checkpoints).
 - **Idempotent submission:** a caller passes an optional `idempotency_key` to
   `Network.solve` / `Runner.solve`. The claim happens inside `JobStore.create`, in the
   same atomic step as the job record, so concurrent retries cannot both create;

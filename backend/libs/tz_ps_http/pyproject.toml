@@ -18,9 +18,10 @@ dependencies = [
 # the bare package for the JobStore contract alone.
 dev = ["tz-ps-ports", "tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
 
-# The deployment surface: `uv sync --package tz-ps-http --extra pypsa`.
+# The deployment surface: `uv sync --package tz-ps-http --extra pypsa --extra durable`.
 [project.optional-dependencies]
 pypsa = ["tz-ps-composer-backend[pypsa]"]
+durable = ["tz-ps-composer-backend[durable]"]
 
 [project.scripts]
 tz-ps-http = "tz_ps_http.__main__:main"

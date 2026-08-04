@@ -1,0 +1,32 @@
+[project]
+name = "tz-ps-durable-runner"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+# The DBOS-backed Executor for the runner's execution seam; durable job *state* is
+# a JobStore from tz-ps-datawarehouse, not this package. Depends on the contracts
+# only, never on tz-ps-runner, so installing durability does not pull the runner in.
+# This is the only package that declares dbos: the service image installs it so the
+# flag is a config change, and a library consumer omits the extra.
+dependencies = [
+    "tz-ps-models",
+    "tz-ps-ports",
+    "tz-ps-datawarehouse",
+    "dbos>=2.28,<3",
+    "sqlalchemy>=2",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_durable_runner"]
+
+[tool.uv.sources]
+tz-ps-models = { workspace = true }
+tz-ps-ports = { workspace = true }
+tz-ps-datawarehouse = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]

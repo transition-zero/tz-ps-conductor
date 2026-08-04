@@ -27,6 +27,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStor
 from tz_ps_models import Config
 from tz_ps_runner import Runner, SolverRegistry
 
+from tz_ps_composer.durability import DurabilityConfig, build_durable_runner
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 
@@ -84,11 +85,11 @@ def reset_dependencies() -> None:
 def build_runner() -> Runner:
     solvers = SolverRegistry()
     solvers.discover()
-    return Runner(
-        job_store=build_job_store(get_config(StorageConfig)),
-        result_store=InMemoryResultStore(),
-        solvers=solvers,
-    )
+    storage = get_config(StorageConfig)
+    jobs = build_job_store(storage)
+    if not get_config(DurabilityConfig).enabled:
+        return Runner(job_store=jobs, result_store=InMemoryResultStore(), solvers=solvers)
+    return build_durable_runner(storage, jobs, solvers)
 
 
 def build_job_store(storage: StorageConfig) -> DurableJobStore:
