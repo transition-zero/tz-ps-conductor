@@ -551,3 +551,34 @@ class TestLookupByClass:
         network.components = [ComponentModel(name="zone_1", component_type="Bus")]
         with pytest.raises(ComponentTypeMismatchError, match="zone_1"):
             network.get(Bus, "zone_1")
+
+
+class TestTypedWrites:
+    def test_add_component_returns_what_it_was_given(self) -> None:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        bus = Bus(name="zone_1", v_nom=380)
+        assert network.add_component(bus) is bus
+
+    def test_remove_component_returns_the_stored_component(self) -> None:
+        network = _example_1()
+        stored = network.get(Bus, "zone_1")
+        assert stored is not None
+        assert network.remove_component(stored) is stored
+        assert network.get(Bus, "zone_1") is None
+
+    def test_remove_component_raises_when_stored_as_another_class(self) -> None:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.components = [ComponentModel(name="zone_1", component_type="Bus")]
+        with pytest.raises(ComponentTypeMismatchError, match="zone_1"):
+            network.remove_component(Bus(name="zone_1"))
+
+    def test_remove_component_if_present_returns_none_when_absent(self) -> None:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        assert network.remove_component_if_present(Bus(name="zone_1")) is None
+
+    def test_add_or_replace_component_upgrades_an_untyped_component(self) -> None:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.components = [ComponentModel(name="zone_1", component_type="Bus")]
+        displaced = network.add_or_replace_component(Bus(name="zone_1", v_nom=380))
+        assert displaced is not None and not isinstance(displaced, Bus)
+        assert isinstance(network.get(Bus, "zone_1"), Bus)
