@@ -11,14 +11,15 @@ Job completion travels the runner's inbound seam (``mark_running`` /
 
 from __future__ import annotations
 
-from tz_ps_durable_runner.errors import DurableRuntimeNotLaunchedError, SystemDatabaseMismatchError
+from tz_ps_durable_runner.errors import SystemDatabaseMismatchError
 from tz_ps_durable_runner.executor import DbosExecutor
 from tz_ps_durable_runner.reconcile import JobCompletion, Reconciliation, reconcile_jobs
 from tz_ps_durable_runner.runtime import SolveWork, launch, shutdown
 
+# DurableRuntimeNotLaunchedError is absent on purpose: only run_solve can raise it,
+# and nothing outside this package can reach run_solve to cause it.
 __all__ = [
     "DbosExecutor",
-    "DurableRuntimeNotLaunchedError",
     "JobCompletion",
     "Reconciliation",
     "SolveWork",
