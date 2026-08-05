@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import tz_ps_pypsa
-from tz_ps_datawarehouse import InMemoryResultStore, SqliteJobStore
+from tz_ps_datawarehouse import InMemoryResultStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import (
     FailureReason,

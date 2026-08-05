@@ -11,7 +11,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultStore, JobStore, SqliteJobStore
+from tz_ps_datawarehouse import InMemoryResultStore, JobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_models import JobId, Outcome, RecordResult
 from tz_ps_runner import Runner
 

@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import DurableJobStore, SqliteJobStore
+from tz_ps_datawarehouse import DurableJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 
 
 @pytest.fixture

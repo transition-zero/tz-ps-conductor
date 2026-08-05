@@ -16,6 +16,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 from sqlalchemy import Connection, Engine, Row, create_engine, event, select
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     Job,
@@ -34,13 +35,13 @@ from tz_ps_datawarehouse.errors import (
     IdempotencyConflictError,
     UnknownJobError,
 )
-from tz_ps_datawarehouse.job_store import JobStore, PendingDispatch
+from tz_ps_datawarehouse.job_store import DurableJobStore, PendingDispatch
 
 logger = logging.getLogger(__name__)
 
 _BUSY_TIMEOUT_MS = 5000
 _LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
-_TERMINAL_STATUSES = [status.value for status in JobStatus if status.is_terminal]
+_SQLITE = "sqlite"
 
 ModelType = TypeVar("ModelType", bound=BaseModel)
 
@@ -57,7 +58,13 @@ class PathlessSqliteUrlError(ValueError):
         self.url = url
 
 
-class SqliteJobStore(JobStore):
+class NonSqliteUrlError(ValueError):
+    def __init__(self, url: str, backend: str) -> None:
+        super().__init__(f"{url!r} is a {backend} url; SqliteJobStore requires sqlite:///<path>")
+        self.url = url
+
+
+class SqliteJobStore(DurableJobStore):
     def __init__(self, url: str) -> None:
         self._engine = _build_engine(url)
         METADATA.create_all(self._engine)
@@ -119,7 +126,7 @@ class SqliteJobStore(JobStore):
 
     def list_jobs(self) -> list[Job]:
         with self._engine.connect() as connection:
-            rows = connection.execute(select(JOBS).order_by(JOBS.c.created_at, JOBS.c.job_id))
+            rows = connection.execute(select(JOBS).order_by(JOBS.c.sequence))
             jobs = [_to_job(row) for row in rows]
         logger.debug("listed jobs: %d found", len(jobs))
         return jobs
@@ -154,8 +161,8 @@ class SqliteJobStore(JobStore):
         with self._engine.connect() as connection:
             rows = connection.execute(
                 select(JOBS.c.job_id, JOBS.c.workflow_id)
-                .where(JOBS.c.status.not_in(_TERMINAL_STATUSES))
-                .order_by(JOBS.c.created_at, JOBS.c.job_id)
+                .where(JOBS.c.status.in_(_LIVE_STATUSES))
+                .order_by(JOBS.c.sequence)
             )
             dispatches = [PendingDispatch(JobId(row.job_id), row.workflow_id) for row in rows]
         logger.debug("listed pending dispatches: %d found", len(dispatches))
@@ -213,20 +220,23 @@ def _load(model_type: type[ModelType], raw: str | None) -> ModelType | None:
 
 
 def _build_engine(url: str) -> Engine:
+    parsed = _parse_sqlite_url(url)
     # The engine opens the file but not the directories above it.
-    _database_path(url).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(url, connect_args={"check_same_thread": False})
+    Path(str(parsed.database)).parent.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(parsed, connect_args={"check_same_thread": False})
     event.listen(engine, "connect", _apply_pragmas)
     return engine
 
 
-def _database_path(url: str) -> Path:
-    """SQLAlchemy reads a pathless URL as a database private to one connection, so a
-    second thread would silently see an empty one."""
-    location = url.removeprefix("sqlite:///")
-    if location == url or not location:
+def _parse_sqlite_url(url: str) -> URL:
+    """A pathless URL is SQLAlchemy's spelling for a database private to one
+    connection, so a second thread would silently see an empty one."""
+    parsed = make_url(url)
+    if parsed.get_backend_name() != _SQLITE:
+        log_and_raise(logger, NonSqliteUrlError(url, parsed.get_backend_name()))
+    if not parsed.database:
         log_and_raise(logger, PathlessSqliteUrlError(url))
-    return Path(location)
+    return parsed
 
 
 def _apply_pragmas(connection: Any, _record: object) -> None:

@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from tz_ps_datawarehouse import JsonNetworkWarehouse, JsonProjectWarehouse, SqliteJobStore
+from tz_ps_datawarehouse import JsonNetworkWarehouse, JsonProjectWarehouse
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_http.app import create_app
 from tz_ps_http.routes import runner_dependency, warehouse_dependency
 from tz_ps_runner import Runner

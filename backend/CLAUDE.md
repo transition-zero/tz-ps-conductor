@@ -57,14 +57,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   A new package must be given a position in that list or it is unconstrained.
   `tz_ps_datawarehouse` owns the warehouse and job-store contracts plus their adapters
   and depends only on `tz_ps_models`; `tz_ps_runner` and `tz_ps_http` depend on it for
-  those contracts alone, which is why its database driver is an optional extra
-  (`sqlite`) and its adapters resolve lazily on first attribute access rather than at
-  import time. Run `make lint-imports`.
+  those contracts alone, so its database driver is an optional extra (`sqlite`). Run
+  `make lint-imports`.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
   `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
   by depending on the storage package — never by re-export through a consumer.
   `tz_ps_ports` holds the compute and execution seams, `Solver` and `Executor`.
+- **Contracts at the package root, driver-backed adapters at their module path:** the
+  root `tz_ps_datawarehouse` re-exports contracts, errors, and the stdlib-only JSON
+  warehouses; anything behind an optional extra is reached at its full path
+  (`tz_ps_datawarehouse.adapters.outbound.sqlite_job_store`). Importing a contract must
+  not pull sqlalchemy in, and the import path is what says so — there is no lazy
+  attribute machinery. A composition root naming an adapter by its full path is normal.
 - **Guarded writes, not read-modify-write:** a SQL adapter changes a record with one
   statement whose WHERE clause carries the precondition, and reads the row back only to
   report what happened. pysqlite emits BEGIN before DML only, so a SELECT inside

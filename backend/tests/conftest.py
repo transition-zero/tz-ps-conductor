@@ -9,7 +9,7 @@ from collections.abc import Callable, Generator
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 
 from tz_ps_composer import logging_config
 from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies

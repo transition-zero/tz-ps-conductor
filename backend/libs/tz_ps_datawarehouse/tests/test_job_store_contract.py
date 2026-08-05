@@ -147,7 +147,7 @@ def test_the_network_ref_outlives_a_terminal_write(job_store: JobStore) -> None:
 
     job_store.record_outcome(job_id, Outcome.success(ResultRef(key="k")))
 
-    # record_outcome rebuilds the Job without a network; the column must not be cleared.
+    # record_outcome writes only the status and outcome columns.
     job = job_store.get(job_id)
     assert job is not None
     assert job.network == network

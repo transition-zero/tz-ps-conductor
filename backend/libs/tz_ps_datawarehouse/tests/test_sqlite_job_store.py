@@ -11,12 +11,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import (
-    DurableJobStore,
+from sqlalchemy import create_engine
+from tz_ps_datawarehouse import DurableJobStore, PendingDispatch, UnknownJobError
+from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import (
+    NonSqliteUrlError,
     PathlessSqliteUrlError,
-    PendingDispatch,
     SqliteJobStore,
-    UnknownJobError,
 )
 from tz_ps_models import (
     FailureReason,
@@ -150,6 +151,23 @@ def test_concurrent_writers_do_not_lose_outcomes(job_store: DurableJobStore) -> 
     assert all(job.status is JobStatus.SUCCEEDED for job in job_store.list_jobs())
 
 
+def test_list_jobs_order_survives_the_clock_going_backwards(database_url: str) -> None:
+    """created_at is data, not the sort key: it cannot separate two rows written in
+    one microsecond, and an adjusted clock would reorder history already written."""
+    store = SqliteJobStore(database_url)
+    created = [store.create().job_id for _ in range(5)]
+
+    with create_engine(database_url).begin() as connection:
+        for offset, job_id in enumerate(created):
+            connection.execute(
+                JOBS.update()
+                .where(JOBS.c.job_id == job_id)
+                .values(created_at=f"2020-01-01T00:00:{59 - offset:02d}+00:00")
+            )
+
+    assert [job.job_id for job in store.list_jobs()] == created
+
+
 def test_two_stores_racing_a_terminal_write_refuse_the_loser(database_url: str) -> None:
     """Separate stores share no lock, exactly as separate processes do not: the guard
     is in the UPDATE, so the loser is refused instead of winning by writing last."""
@@ -177,6 +195,18 @@ def test_a_url_with_no_file_path_is_refused(url: str) -> None:
     connection, which a second thread would see as empty rather than shared."""
     with pytest.raises(PathlessSqliteUrlError):
         SqliteJobStore(url)
+
+
+def test_a_url_for_another_backend_is_refused_by_backend_name(database_url: str) -> None:
+    with pytest.raises(NonSqliteUrlError, match="postgresql"):
+        SqliteJobStore("postgresql://host/db")
+
+
+def test_a_query_string_is_not_folded_into_the_filename(tmp_path: Path) -> None:
+    store = SqliteJobStore(f"sqlite:///{tmp_path / 'jobs.sqlite'}?check_same_thread=false")
+
+    store.create()
+    assert (tmp_path / "jobs.sqlite").is_file()
 
 
 def test_an_idempotency_claim_survives_reopening(database_url: str) -> None:

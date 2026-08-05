@@ -5,7 +5,8 @@ from collections.abc import Callable, Mapping
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from tz_ps_datawarehouse import InMemoryResultStore, SqliteJobStore
+from tz_ps_datawarehouse import InMemoryResultStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_models import FailureReason, JobId, NetworkModel, SolveResult
 from tz_ps_ports import SolveFailure
 from tz_ps_runner import InProcessExecutor, Runner, SolverRegistry
