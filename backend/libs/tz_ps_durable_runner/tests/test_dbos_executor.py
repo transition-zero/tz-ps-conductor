@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -51,24 +50,20 @@ def test_an_enqueued_solve_reaches_the_worker(
 
 
 def test_solve_returns_before_the_worker_finishes(
-    launch_durable: LaunchDurable, network: NetworkModel, jobs_url: str
+    launch_durable: LaunchDurable,
+    network: NetworkModel,
+    blocking_work: WorkFactory,
+    jobs_url: str,
 ) -> None:
-    released = threading.Event()
-    started = threading.Event()
-
-    class BlockingWork:
-        def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-            started.set()
-            released.wait(timeout=_TIMEOUT_SECONDS)
-
-    launch_durable(BlockingWork())
+    work = blocking_work()
+    launch_durable(work)
 
     # Fire-and-forget, like the thread executor: solve() must not block on the solve.
     DbosExecutor(RecordingDispatches(jobs_url)).solve(JobId("job-2"), network, {})
     try:
-        assert started.wait(timeout=_TIMEOUT_SECONDS)
+        assert work.started.wait(timeout=_TIMEOUT_SECONDS)
     finally:
-        released.set()
+        work.release.set()
 
 
 def test_the_workflow_id_is_recorded_and_distinct_from_the_job_id(

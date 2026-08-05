@@ -96,10 +96,9 @@ def _reconcile_one(
         return _Verdict.LEFT_ALONE
     status = _status_of(pending)
     if status is None:
-        # Never enqueued, or the system database was replaced: no inputs to fork from.
-        return _fail(completion, pending.job_id, "no workflow exists to re-run it")
+        return _fail(completion, pending.job_id, _never_dispatched(pending.job_id))
     if status.status in _ABANDONED_STATUSES:
-        return _fail(completion, pending.job_id, f"its workflow ended {status.status}")
+        return _fail(completion, pending.job_id, _abandoned(pending.job_id, status.status))
     if _is_reachable(status):
         # DBOS will recover it; its recovery runs on a background thread.
         return _Verdict.LEFT_ALONE
@@ -148,10 +147,22 @@ def _redispatch(store: DurableJobStore, job_id: JobId, workflow_id: str) -> _Ver
     return _Verdict.REDISPATCHED
 
 
-def _fail(completion: JobCompletion, job_id: JobId, reason: str) -> _Verdict:
-    # UNKNOWN rather than a bespoke reason: FailureReason is a closed vocabulary,
-    # and it requires the detail that says what actually happened.
-    completion.update_job_status(
-        job_id, Outcome.failure(FailureReason.UNKNOWN, detail=f"job {job_id}: {reason}")
-    )
+def _fail(completion: JobCompletion, job_id: JobId, outcome: Outcome) -> _Verdict:
+    completion.update_job_status(job_id, outcome)
     return _Verdict.FAILED
+
+
+def _never_dispatched(job_id: JobId) -> Outcome:
+    # Never enqueued, or the system database was replaced: no inputs to fork from, and
+    # the same reason Runner.solve records when an executor refuses the work outright.
+    return Outcome.failure(
+        FailureReason.DISPATCH_ERROR, detail=f"job {job_id}: no workflow exists to re-run it"
+    )
+
+
+def _abandoned(job_id: JobId, status: str) -> Outcome:
+    # UNKNOWN, not SOLVER_ERROR: the workflow ran, but its DBOS ending does not say
+    # whether the solver failed or somebody cancelled it. UNKNOWN requires the detail.
+    return Outcome.failure(
+        FailureReason.UNKNOWN, detail=f"job {job_id}: its workflow ended {status}"
+    )

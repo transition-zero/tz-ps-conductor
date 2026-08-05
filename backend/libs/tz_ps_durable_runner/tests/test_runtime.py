@@ -50,9 +50,7 @@ def test_a_second_launch_rebinds_the_worker(
     # the collaborator captured by the first launch.
     launch(workflows_url, rebuilt)
     try:
-        DbosExecutor(DiscardedDispatches(jobs_url)).solve(
-            JobId("job-rebind"), network, {}
-        )
+        DbosExecutor(DiscardedDispatches(jobs_url)).solve(JobId("job-rebind"), network, {})
         assert rebuilt.called.wait(timeout=_TIMEOUT_SECONDS)
         assert stale.calls == []
     finally:
@@ -82,4 +80,3 @@ def test_shutdown_allows_a_later_launch(workflows_url: str, recording_work: Work
 
 def test_shutdown_without_launch_is_harmless() -> None:
     shutdown()
-
