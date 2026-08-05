@@ -1,8 +1,8 @@
-"""The Runner composition root: solve delegates, handlers record, reset is fresh."""
+"""The Runner composition root: solve delegates and the handlers record."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import pytest
 from tz_ps_datawarehouse import UnknownJobError
@@ -18,9 +18,11 @@ class _RecordingExecutor:
         self.calls.append(job_id)
 
 
-def test_solve_creates_a_job_and_delegates_to_the_executor() -> None:
+def test_solve_creates_a_job_and_delegates_to_the_executor(
+    make_runner: Callable[..., Runner],
+) -> None:
     executor = _RecordingExecutor()
-    r = Runner(executor=executor)
+    r = make_runner(executor=executor)
 
     job_id = r.solve(NetworkModel(name="n", framework_name="pypsa"), {})
 
@@ -28,8 +30,10 @@ def test_solve_creates_a_job_and_delegates_to_the_executor() -> None:
     assert r.jobs.get(job_id) is not None
 
 
-def test_a_replayed_idempotency_key_returns_the_first_job() -> None:
-    r = Runner(executor=_RecordingExecutor())
+def test_a_replayed_idempotency_key_returns_the_first_job(
+    make_runner: Callable[..., Runner],
+) -> None:
+    r = make_runner(executor=_RecordingExecutor())
     model = NetworkModel(name="n", framework_name="pypsa")
 
     first = r.solve(model, {}, idempotency_key="retry-me")
@@ -38,9 +42,11 @@ def test_a_replayed_idempotency_key_returns_the_first_job() -> None:
     assert second == first
 
 
-def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time() -> None:
+def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
+    make_runner: Callable[..., Runner],
+) -> None:
     executor = _RecordingExecutor()
-    r = Runner(executor=executor)
+    r = make_runner(executor=executor)
     model = NetworkModel(name="n", framework_name="pypsa")
 
     job_id = r.solve(model, {}, idempotency_key="retry-me")
@@ -49,28 +55,28 @@ def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time() -> None:
     assert executor.calls == [job_id]
 
 
-def test_get_job_returns_the_tracked_job() -> None:
-    r = Runner()
+def test_get_job_returns_the_tracked_job(make_runner: Callable[..., Runner]) -> None:
+    r = make_runner()
     job_id = r.jobs.create().job_id
 
     assert r.get_job(job_id).job_id == job_id
 
 
-def test_get_job_raises_for_an_unknown_job() -> None:
+def test_get_job_raises_for_an_unknown_job(make_runner: Callable[..., Runner]) -> None:
     with pytest.raises(UnknownJobError):
-        Runner().get_job(JobId("nope"))
+        make_runner().get_job(JobId("nope"))
 
 
-def test_list_jobs_returns_every_tracked_job() -> None:
-    r = Runner()
+def test_list_jobs_returns_every_tracked_job(make_runner: Callable[..., Runner]) -> None:
+    r = make_runner()
     first = r.jobs.create().job_id
     second = r.jobs.create().job_id
 
     assert {job.job_id for job in r.list_jobs()} == {first, second}
 
 
-def test_update_job_status_records_the_outcome() -> None:
-    r = Runner()
+def test_update_job_status_records_the_outcome(make_runner: Callable[..., Runner]) -> None:
+    r = make_runner()
     job_id = r.jobs.create().job_id
 
     r.update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
@@ -80,8 +86,8 @@ def test_update_job_status_records_the_outcome() -> None:
     assert job.status is JobStatus.FAILED
 
 
-def test_update_job_status_is_idempotent() -> None:
-    r = Runner()
+def test_update_job_status_is_idempotent(make_runner: Callable[..., Runner]) -> None:
+    r = make_runner()
     job_id = r.jobs.create().job_id
     first = Outcome.success(ResultRef(key="results/first"))
 
@@ -92,12 +98,3 @@ def test_update_job_status_is_idempotent() -> None:
     job = r.jobs.get(job_id)
     assert job is not None
     assert job.outcome == first
-
-
-def test_reset_gives_fresh_state() -> None:
-    r = Runner()
-    job_id = r.jobs.create().job_id
-
-    r.reset()
-
-    assert r.jobs.get(job_id) is None

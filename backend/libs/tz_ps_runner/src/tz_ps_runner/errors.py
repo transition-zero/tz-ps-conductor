@@ -3,8 +3,7 @@
 ``UnknownSolverError`` is a registry lookup miss the worker translates into a
 ``SolveFailure`` before it crosses the seam; ``JobNotFinishedError`` is a
 ``Runner.result`` usage error. The contract exceptions live with their contracts:
-``SolveFailure`` and ``UnknownResultError`` in ``tz_ps_ports``, ``UnknownJobError``
-and ``IdempotencyConflictError`` in ``tz_ps_datawarehouse``.
+``SolveFailure`` in ``tz_ps_ports``, the store misses in ``tz_ps_datawarehouse``.
 """
 
 from __future__ import annotations

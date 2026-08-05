@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from tz_ps_ports.errors import SolveFailure, UnknownResultError
+from tz_ps_ports.errors import SolveFailure
 from tz_ps_ports.executor import Executor
-from tz_ps_ports.result_store import ResultStore
 from tz_ps_ports.solver import Solver
 
 __all__ = [
     "Solver",
     "Executor",
-    "ResultStore",
     "SolveFailure",
-    "UnknownResultError",
 ]

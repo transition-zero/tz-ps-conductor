@@ -12,15 +12,8 @@ from tz_ps_models import (
     RecordResult,
     ResultRef,
 )
-from tz_ps_ports import (
-    Executor,
-    ResultStore,
-    SolveFailure,
-    Solver,
-    UnknownResultError,
-)
+from tz_ps_ports import Executor, SolveFailure, Solver
 
-from tz_ps_runner.adapters.outbound.in_memory_result_store import InMemoryResultStore
 from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
 from tz_ps_runner.errors import JobNotFinishedError, UnknownSolverError
 from tz_ps_runner.registry import SolverRegistry
@@ -39,12 +32,9 @@ __all__ = [
     "ResultRef",
     "SolveFailure",
     "JobNotFinishedError",
-    "UnknownResultError",
     "UnknownSolverError",
     "Solver",
     "Executor",
-    "ResultStore",
-    "InMemoryResultStore",
     "InProcessExecutor",
     "LocalSolveWorker",
     "Runner",

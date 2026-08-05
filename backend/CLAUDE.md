@@ -55,12 +55,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   A new package must be given a position in that list or it is unconstrained. Run
   `make lint-imports`.
 - **A contract lives with the package that owns the concept:** the storage contracts
-  (`JobStore`, `NetworkWarehouse`, `ProjectWarehouse`) live in `tz_ps_datawarehouse`
-  beside the adapters that implement them, so a store is reached by depending on the
-  storage package — never by re-export through a consumer. `tz_ps_ports` holds the
-  compute and execution seams, `Solver` and `Executor`. `ResultStore` is the one
-  contract not yet placed by this rule: it is still in `tz_ps_ports`, adapter in
-  `tz_ps_runner`.
+  (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
+  `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
+  by depending on the storage package — never by re-export through a consumer.
+  `tz_ps_ports` holds the compute and execution seams, `Solver` and `Executor`.
 - **Config:** one JSON document, one top-level key per package. A package owns the config
   it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
   from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole

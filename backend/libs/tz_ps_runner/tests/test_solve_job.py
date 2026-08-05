@@ -4,11 +4,11 @@ when the completion lands on a different replica."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
-from tz_ps_datawarehouse import InMemoryJobStore
+from tz_ps_datawarehouse import InMemoryJobStore, InMemoryResultStore
 from tz_ps_models import JobId, JobStatus, NetworkModel, Outcome, SolveResult
-from tz_ps_runner import InMemoryResultStore, Runner, SolveJob
+from tz_ps_runner import Runner, SolveJob
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
 
@@ -42,8 +42,10 @@ async def _awaited(job: SolveJob) -> SolveJob:
     return await job
 
 
-def test_await_wakes_on_the_completion_event_without_polling() -> None:
-    r = Runner()
+def test_await_wakes_on_the_completion_event_without_polling(
+    make_runner: Callable[..., Runner],
+) -> None:
+    r = make_runner()
     r.solvers.register(_Solver())
 
     async def solve_and_await() -> SolveJob:

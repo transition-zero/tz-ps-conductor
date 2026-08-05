@@ -6,7 +6,9 @@ import threading
 import uuid
 
 from tz_ps_models import ResultRef, SolveResult
-from tz_ps_ports import ResultStore, UnknownResultError
+
+from tz_ps_datawarehouse.errors import UnknownResultError
+from tz_ps_datawarehouse.result_store import ResultStore
 
 
 class InMemoryResultStore(ResultStore):

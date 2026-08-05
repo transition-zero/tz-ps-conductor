@@ -1,7 +1,6 @@
 """The ResultStore outbound (driven) port: the bytes behind a ``ResultRef``.
 
-Adapters: ``tz_ps_runner.adapters.outbound.in_memory_result_store`` (v1), an
-object-store (GCS/S3/parquet) adapter later.
+Adapters: ``tz_ps_datawarehouse.adapters.outbound.in_memory_result_store`` (v1).
 """
 
 from __future__ import annotations
