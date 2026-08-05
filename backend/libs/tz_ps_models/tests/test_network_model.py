@@ -350,11 +350,11 @@ class TestLookup:
 
     def test_of_type_rejects_invalid_type(self, framework: Framework) -> None:
         n = _network()
-        with pytest.raises(TypeError, match="must be str or ComponentType"):
+        with pytest.raises(TypeError, match="must be str or ComponentType, not 123"):
             n.of_type(123)  # type: ignore[call-overload]
-        with pytest.raises(TypeError, match="must be str or ComponentType"):
+        with pytest.raises(TypeError, match="must be str or ComponentType, not None"):
             n.of_type(None)  # type: ignore[call-overload]
-        with pytest.raises(TypeError, match="must be a ComponentModel subclass"):
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
             n.of_type(int)  # type: ignore[type-var]
 
 
@@ -819,11 +819,11 @@ class TestLookupByClass:
         assert network.of_type(_Line) == []
 
     def test_of_type_rejects_a_class_that_is_not_a_component_model(self) -> None:
-        with pytest.raises(TypeError, match="must be a ComponentModel subclass"):
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
             self._network().of_type(int)  # type: ignore[type-var]
 
     def test_get_of_class_rejects_a_class_that_is_not_a_component_model(self) -> None:
-        with pytest.raises(TypeError, match="must be a ComponentModel subclass"):
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
             self._network().get_of_class(int, "x")  # type: ignore[type-var]
 
 

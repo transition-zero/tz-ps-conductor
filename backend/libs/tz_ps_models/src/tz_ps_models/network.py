@@ -484,9 +484,7 @@ class NetworkModel(NamedModel):
         elif isinstance(component_type, str):
             type_name = component_type
         else:
-            raise TypeError(
-                f"component_type must be str or ComponentType, not {type(component_type)}"
-            )
+            raise TypeError(f"component type must be str or ComponentType, not {component_type!r}")
 
         normalised_type = NamedModel.normalise_name(type_name, "component type")
         return [c for c in self._components.values() if self._normalised_type(c) == normalised_type]
