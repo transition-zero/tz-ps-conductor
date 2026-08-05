@@ -111,10 +111,9 @@ root_packages = [
     "tz_ps_http",
 ]
 
-# The architecture, top to bottom. A package may import the layers below it; `|`
-# marks siblings that must not import each other. A root package no layer names is
-# unconstrained, not an error, so tests/test_import_contracts.py asserts the two
-# lists match.
+# A package may import the layers below it; `|` marks siblings that must not import
+# each other. Every root package must appear here; tests/test_import_contracts.py
+# fails if one is missing.
 [[tool.importlinter.contracts]]
 name = "packages are layered"
 type = "layers"
@@ -126,8 +125,8 @@ layers = [
     "tz_ps_models",
 ]
 
-# A solver is NOT part of a framework's model package — the runner reaches a
-# framework only through the Solver contract, resolved by entry point.
+# The runner reaches a framework only through the Solver contract, resolved by entry
+# point, so it never needs the import this bans.
 [[tool.importlinter.contracts]]
 name = "the runner does not know about frameworks"
 type = "forbidden"

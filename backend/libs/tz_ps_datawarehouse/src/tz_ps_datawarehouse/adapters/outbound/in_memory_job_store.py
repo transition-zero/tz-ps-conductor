@@ -1,5 +1,3 @@
-"""In-memory JobStore adapter (v1); state lives only for the process lifetime."""
-
 from __future__ import annotations
 
 import logging

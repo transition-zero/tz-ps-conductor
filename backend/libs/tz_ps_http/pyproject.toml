@@ -13,8 +13,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Only the tests reach for tz_ps_ports (SolveFailure, to drive the failure path);
-# no runtime code imports it, so the wheel must not carry it.
+# Only the tests import tz_ps_ports, so the wheel must not carry it.
 dev = ["tz-ps-ports"]
 
 # The deployment surface: `uv sync --package tz-ps-http --extra pypsa`.

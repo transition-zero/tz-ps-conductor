@@ -1,5 +1,3 @@
-"""In-memory ResultStore adapter (v1); results live only for the process lifetime."""
-
 from __future__ import annotations
 
 import threading

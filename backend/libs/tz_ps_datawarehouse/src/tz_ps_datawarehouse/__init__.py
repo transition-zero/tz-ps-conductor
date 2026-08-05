@@ -1,8 +1,8 @@
-"""Persistence for NetworkModels, the projects they belong to, the domain's record
-of a run, and the results it produced: the NetworkWarehouse, ProjectWarehouse,
-JobStore and ResultStore contracts, their adapters, and the exceptions they raise.
-Value types (NetworkModel, ProjectModel, Job, VersionInfo, NetworkDiff, ...) live
-in tz_ps_models."""
+"""Persistence for networks, projects, jobs and results.
+
+The value types that are stored (NetworkModel, ProjectModel, Job, VersionInfo,
+NetworkDiff, ...) live in tz_ps_models, not here.
+"""
 
 import logging
 

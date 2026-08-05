@@ -1,5 +1,3 @@
-"""Tests for the import-linter configuration in pyproject.toml."""
-
 from __future__ import annotations
 
 import tomllib
@@ -22,7 +20,7 @@ def _layered_packages(config: dict[str, Any]) -> set[str]:
 
 
 def test_every_root_package_has_a_layer() -> None:
-    # import-linter silently ignores a root package that no layer names, so an
-    # unlisted package would be wholly unconstrained rather than fail the lint.
+    # import-linter does not flag a root package that no layer names: it is silently
+    # unconstrained rather than a lint failure, so nothing but this test catches it.
     config = _import_linter_config()
     assert set(config["root_packages"]) == _layered_packages(config)

@@ -1,8 +1,7 @@
 """Errors private to the runner: neither is raised by a port contract.
 
-``UnknownSolverError`` is a registry lookup miss the worker translates into a
-``SolveFailure`` before it crosses the seam; ``JobNotFinishedError`` is a
-``Runner.result`` usage error. The contract exceptions live with their contracts:
+``UnknownSolverError`` is translated into a ``SolveFailure`` before it crosses the
+seam, so it stays here. An exception travels with the contract that documents it —
 ``SolveFailure`` in ``tz_ps_ports``, the store misses in ``tz_ps_datawarehouse``.
 """
 

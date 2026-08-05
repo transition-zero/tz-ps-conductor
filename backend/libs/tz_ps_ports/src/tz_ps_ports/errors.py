@@ -1,6 +1,3 @@
-"""Exceptions the plug-in contracts raise: the solve failure channel.
-``FailureReason`` comes from tz_ps_models."""
-
 from __future__ import annotations
 
 from tz_ps_models import FailureReason
