@@ -629,6 +629,10 @@ class TestPyPSAFacade:
         assert isinstance(bus, Bus)
         assert [line.name for line in typed.of_type(Line)] == ["line_1"]
 
+    def test_wrapping_a_network_of_another_framework_raises(self) -> None:
+        with pytest.raises(ValueError, match="'acme-fw' framework, not PyPSA"):
+            PyPSANetwork(Network(name="n", framework="acme-fw"))
+
     def test_add_component_surfaces_a_duplicate(self) -> None:
         typed = PyPSANetwork(_example_1())
         with pytest.raises(DuplicateComponentError, match="zone_1"):

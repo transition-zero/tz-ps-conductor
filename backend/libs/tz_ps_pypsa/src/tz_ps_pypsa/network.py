@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Protocol, TypeVar
 
-from tz_ps_models import ComponentModel, ComponentModelType
+from tz_ps_models import ComponentModel, ComponentModelType, NamedModel
 
+from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Component
 
 PyPSAComponentType = TypeVar("PyPSAComponentType", bound=Component)
@@ -12,10 +13,13 @@ PyPSAComponentType = TypeVar("PyPSAComponentType", bound=Component)
 class NetworkLike(Protocol):
     """The component-access surface PyPSANetwork delegates to.
 
-    An implementer must accept a component *class* and return instances of it;
-    tz_ps_composer.Network satisfies this structurally, so this package never
-    imports it.
+    An implementer must accept a component *class* and return instances of it, and
+    must name the framework it is built on; tz_ps_composer.Network satisfies this
+    structurally, so this package never imports it.
     """
+
+    @property
+    def framework_name(self) -> str: ...
 
     def get(
         self, component_class: type[ComponentModelType], name: str, /
@@ -39,7 +43,18 @@ class PyPSANetwork:
     """
 
     def __init__(self, network: NetworkLike) -> None:
+        self._require_pypsa_framework(network.framework_name)
         self._network = network
+
+    @staticmethod
+    def _require_pypsa_framework(framework_name: str) -> None:
+        label = "framework name"
+        if NamedModel.normalise_name(framework_name, label) != NamedModel.normalise_name(
+            FRAMEWORK_NAME, label
+        ):
+            raise ValueError(
+                f"network is built on the {framework_name!r} framework, not {FRAMEWORK_NAME}"
+            )
 
     def get(self, component_type: type[PyPSAComponentType], name: str) -> PyPSAComponentType | None:
         return self._network.get(component_type, name)

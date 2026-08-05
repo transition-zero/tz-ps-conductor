@@ -15,8 +15,15 @@ class _FakeNetwork:
     vacuously and prove nothing.
     """
 
-    def __init__(self) -> None:
-        self._model = NetworkModel(name="n", framework_name=FRAMEWORK_NAME)
+    def __init__(self, framework_name: str = FRAMEWORK_NAME) -> None:
+        # Held raw because NetworkModel normalises its own framework_name, which would
+        # hide whether PyPSANetwork normalises before comparing.
+        self._framework_name = framework_name
+        self._model = NetworkModel(name="n", framework_name=framework_name)
+
+    @property
+    def framework_name(self) -> str:
+        return self._framework_name
 
     def attach(self, component: ComponentModel) -> None:
         self._model.add_or_replace(component)
@@ -78,6 +85,17 @@ class TestPyPSANetwork:
         displaced = network.add_or_replace_component(Bus(name="zone_1", v_nom=400))
         assert isinstance(displaced, Bus)
         assert displaced.v_nom == 380
+
+    def test_wrapping_a_pypsa_network_succeeds(self) -> None:
+        assert PyPSANetwork(_FakeNetwork()).of_type(Bus) == []
+
+    @pytest.mark.parametrize("framework_name", ["pypsa", "  PyPSA  ", "PYPSA"])
+    def test_the_framework_name_is_normalised_before_comparing(self, framework_name: str) -> None:
+        assert PyPSANetwork(_FakeNetwork(framework_name)).of_type(Bus) == []
+
+    def test_wrapping_another_frameworks_network_raises(self) -> None:
+        with pytest.raises(ValueError, match="'some_other' framework, not PyPSA"):
+            PyPSANetwork(_FakeNetwork("some_other"))
 
     def test_a_plain_component_model_is_invisible_to_the_class_form(self) -> None:
         inner = _FakeNetwork()
