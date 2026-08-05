@@ -16,6 +16,7 @@ from tz_ps_models import (
     NetworkRef,
     Outcome,
     RecordResult,
+    SolveResult,
 )
 from tz_ps_ports import Executor, JobStore, ResultStore, UnknownJobError
 
@@ -95,7 +96,7 @@ class Runner:
         """The terminal outcome of a job, or None until it finishes."""
         return self._require_job(job_id).outcome
 
-    def result(self, job_id: JobId) -> object:
+    def result(self, job_id: JobId) -> SolveResult:
         """The solved results; raises JobNotFinishedError unless the job has succeeded."""
         outcome = self.outcome(job_id)
         if outcome is None or not outcome.is_success or outcome.result_ref is None:

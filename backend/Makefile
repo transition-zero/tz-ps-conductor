@@ -1,11 +1,11 @@
-.PHONY: install lint lint-imports test coverage maintainability registry registry-check openapi openapi-check models models-check
+.PHONY: install lint lint-imports test coverage maintainability registry registry-check openapi openapi-check models models-check serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
 PRE_COMMIT_CONFIG = ../.pre-commit-config.yaml
 
 install:
-	uv sync
+	uv sync --all-packages --all-extras
 	uv run pre-commit install --config $(PRE_COMMIT_CONFIG)
 
 lint:
@@ -15,6 +15,10 @@ lint:
 # via the backend-import-linter pre-commit hook). Config: [tool.importlinter].
 lint-imports:
 	uv run lint-imports
+
+# Install and start the HTTP API outside Docker.
+serve:
+	scripts/serve.sh
 
 test:
 	uv run pytest
