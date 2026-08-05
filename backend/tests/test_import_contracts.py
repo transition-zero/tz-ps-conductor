@@ -16,7 +16,8 @@ def _import_linter_config() -> dict[str, Any]:
 
 
 def _layered_packages(config: dict[str, Any]) -> set[str]:
-    layered = next(contract for contract in config["contracts"] if contract["type"] == "layers")
+    layered = next((c for c in config["contracts"] if c["type"] == "layers"), None)
+    assert layered is not None, "no layers contract in pyproject.toml"
     return {package.strip() for layer in layered["layers"] for package in layer.split("|")}
 
 

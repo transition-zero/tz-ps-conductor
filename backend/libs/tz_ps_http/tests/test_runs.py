@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any
 
 from fastapi.testclient import TestClient
 from httpx import Response
@@ -41,12 +40,8 @@ class _NoopExecutor:
         return None
 
 
-def _runner(**overrides: Any) -> Runner:
-    stores: dict[str, Any] = {
-        "job_store": InMemoryJobStore(),
-        "result_store": InMemoryResultStore(),
-    }
-    return Runner(**{**stores, **overrides})
+def _runner(*, solvers: SolverRegistry | None = None) -> Runner:
+    return Runner(job_store=InMemoryJobStore(), result_store=InMemoryResultStore(), solvers=solvers)
 
 
 def _inline_runner(behaviour: str = "ok") -> Runner:

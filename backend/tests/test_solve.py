@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
 
 import tz_ps_pypsa
 from tz_ps_datawarehouse import InMemoryJobStore, InMemoryResultStore
@@ -45,12 +44,8 @@ def _network() -> Network:
     return Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
 
 
-def _runner(**overrides: Any) -> Runner:
-    stores: dict[str, Any] = {
-        "job_store": InMemoryJobStore(),
-        "result_store": InMemoryResultStore(),
-    }
-    return Runner(**{**stores, **overrides})
+def _runner(*, solvers: SolverRegistry | None = None) -> Runner:
+    return Runner(job_store=InMemoryJobStore(), result_store=InMemoryResultStore(), solvers=solvers)
 
 
 def _inline_runner(behaviour: str = "ok") -> Runner:
