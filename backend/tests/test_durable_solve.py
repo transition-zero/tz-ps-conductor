@@ -15,7 +15,6 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
-from tz_ps_durable_runner import shutdown
 from tz_ps_models import ComponentKey, JobStatus, NetworkModel, SolveResult
 from tz_ps_runner import Runner
 
@@ -42,7 +41,7 @@ def durable_runner(state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
 
     yield build_runner()
 
-    shutdown()
+    stop_runner()
 
 
 def _configure_durability(

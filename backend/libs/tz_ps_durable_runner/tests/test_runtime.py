@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
+import pytest
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
-from tz_ps_durable_runner import DbosExecutor, launch, shutdown
+from tz_ps_durable_runner import (
+    DbosExecutor,
+    SystemDatabaseMismatchError,
+    launch,
+    shutdown,
+)
 from tz_ps_models import JobId, NetworkModel
 
 _TIMEOUT_SECONDS = 30.0
@@ -48,6 +55,19 @@ def test_a_second_launch_rebinds_the_worker(
         )
         assert rebuilt.called.wait(timeout=_TIMEOUT_SECONDS)
         assert stale.calls == []
+    finally:
+        shutdown()
+
+
+def test_relaunching_against_a_different_database_is_refused(
+    workflows_url: str, tmp_path: Path, recording_work: WorkFactory
+) -> None:
+    launch(workflows_url, recording_work())
+    try:
+        # Accepting it would leave DBOS checkpointing to the first database while its
+        # caller reads job records from the second.
+        with pytest.raises(SystemDatabaseMismatchError):
+            launch(f"sqlite:///{tmp_path / 'elsewhere.sqlite'}", recording_work())
     finally:
         shutdown()
 
