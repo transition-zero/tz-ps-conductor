@@ -11,6 +11,7 @@ from tz_ps_models.errors import ComponentTypeMismatchError
 from tz_ps_pypsa import PyPSANetwork
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
+from tz_ps_composer.errors import DuplicateComponentError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -591,3 +592,24 @@ class TestPyPSAFacade:
         bus = typed.get(Bus, "zone_1")
         assert isinstance(bus, Bus)
         assert [line.name for line in typed.of_type(Line)] == ["line_1"]
+
+    def test_add_component_surfaces_a_duplicate(self) -> None:
+        typed = PyPSANetwork(_example_1())
+        with pytest.raises(DuplicateComponentError, match="zone_1"):
+            typed.add_component(Bus(name="zone_1"))
+
+    def test_remove_component_surfaces_a_type_mismatch(self) -> None:
+        network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="n")
+        network.components = [ComponentModel(name="zone_1", component_type="Bus")]
+        with pytest.raises(ComponentTypeMismatchError, match="zone_1"):
+            PyPSANetwork(network).remove_component(Bus(name="zone_1"))
+
+    def test_add_or_replace_component_returns_the_displaced_component(self) -> None:
+        typed = PyPSANetwork(_example_1())
+        original = typed.get(Bus, "zone_1")
+
+        displaced = typed.add_or_replace_component(Bus(name="zone_1", v_nom=400))
+
+        assert displaced is original
+        replacement = typed.get(Bus, "zone_1")
+        assert replacement is not None and replacement.v_nom == 400

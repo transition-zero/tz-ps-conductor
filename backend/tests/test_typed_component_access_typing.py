@@ -7,6 +7,7 @@ ignore becomes unused and the lint fails.
 
 from __future__ import annotations
 
+import pytest
 import tz_ps_pypsa
 from tz_ps_models import ComponentModel
 from tz_ps_pypsa import PyPSANetwork
@@ -28,6 +29,20 @@ def test_a_foreign_component_class_is_a_static_error() -> None:
     assert typed.get(Bus, "zone_1") is None
     assert typed.get(_ForeignComponent, "t1") is None  # type: ignore[type-var]
     assert typed.of_type(_ForeignComponent) == []  # type: ignore[type-var]
+
+
+def test_a_foreign_component_is_a_static_error_on_the_write_methods() -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    typed = PyPSANetwork(network)
+    foreign = _ForeignComponent(name="t1")
+    undeclared_type = "Invalid component type Technology"
+
+    with pytest.raises(ValueError, match=undeclared_type):
+        typed.add_component(foreign)  # type: ignore[type-var]
+    with pytest.raises(ValueError, match=undeclared_type):
+        typed.remove_component(foreign)  # type: ignore[type-var]
+    with pytest.raises(ValueError, match=undeclared_type):
+        typed.add_or_replace_component(foreign)  # type: ignore[type-var]
 
 
 def test_the_generic_network_accepts_any_component_class() -> None:
