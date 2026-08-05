@@ -2835,7 +2835,6 @@ source = { editable = "libs/tz_ps_http" }
 dependencies = [
     { name = "fastapi" },
     { name = "tz-ps-composer-backend" },
-    { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-runner" },
@@ -2852,7 +2851,6 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "tz-ps-composer-backend", editable = "." },
     { name = "tz-ps-composer-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
-    { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },

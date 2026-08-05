@@ -142,9 +142,9 @@ backend/
 
 - `tz_ps_composer` (`src/`) — the application package: the `Network` API for building and editing power system networks against a framework.
 - `tz_ps_models` — the base layer: network, component, framework, and job/outcome models; imports no sibling package.
-- `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`, `JobStore`, `ResultStore`) and the exceptions they raise.
+- `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`, `ResultStore`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
-- `tz_ps_datawarehouse` — persistence for networks and projects: the warehouse contracts plus JSON file adapters.
-- `tz_ps_runner` — the solve seam: submits jobs, dispatches to solvers via the registry, and records outcomes; ships in-memory adapters.
+- `tz_ps_datawarehouse` — persistence for networks, projects and jobs: the `NetworkWarehouse`, `ProjectWarehouse` and `JobStore` contracts plus their JSON file and in-memory adapters.
+- `tz_ps_runner` — the solve seam: submits jobs, dispatches to solvers via the registry, and records outcomes; ships in-memory result-store and executor adapters.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.

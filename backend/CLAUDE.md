@@ -50,13 +50,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Maintainability:** keep functions small and simple; every source file must stay
   at grade A (`make maintainability`).
 - **Package boundaries:** enforced by import-linter (`[tool.importlinter]` in
-  `pyproject.toml`). `tz_ps_pypsa` and `tz_ps_datawarehouse` may not import each other (either
-  direction); `tz_ps_models` is the base layer and may not import either sibling
-  (they may import it). Run `make lint-imports`.
+  `pyproject.toml`), where one `layers` contract *is* the architecture: a package may
+  import the layers below it, and `|` marks siblings that must not import each other.
+  A new package must be given a position in that list or it is unconstrained. Run
+  `make lint-imports`.
 - **Storage contracts stay with their adapters:** `JobStore`, `NetworkWarehouse` and
-  `ProjectWarehouse` live in `tz_ps_datawarehouse`, so `tz_ps_runner` and `tz_ps_http`
-  import it for the contract alone. `tz_ps_ports` holds only the contracts implemented
-  *outside* their owning package — `Solver`, `Executor`, `ResultStore`.
+  `ProjectWarehouse` live in `tz_ps_datawarehouse` beside every adapter that implements
+  them, so a store is reached by depending on the storage package. `tz_ps_ports` holds
+  the seams a *foreign* package implements — `Solver` and `Executor`, bound by entry
+  point — plus `ResultStore`, whose only adapter is still the runner's.
 - **Config:** one JSON document, one top-level key per package. A package owns the config
   it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
   from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole

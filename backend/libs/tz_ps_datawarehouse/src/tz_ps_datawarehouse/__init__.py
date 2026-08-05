@@ -5,6 +5,7 @@ VersionInfo, NetworkDiff, ...) live in tz_ps_models."""
 
 import logging
 
+from tz_ps_datawarehouse.adapters.outbound.in_memory_job_store import InMemoryJobStore
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import WarehouseConfig
@@ -31,6 +32,7 @@ __all__ = [
     "JobStore",
     "NetworkWarehouse",
     "ProjectWarehouse",
+    "InMemoryJobStore",
     "JsonNetworkWarehouse",
     "JsonProjectWarehouse",
     "CorruptRecordError",
