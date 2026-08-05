@@ -462,7 +462,7 @@ class NetworkModel(NamedModel):
         empty list; the class form matches on ``isinstance``, so a component
         stored as a plain ComponentModel is not one of them.
         """
-        if isinstance(component_type, type) and issubclass(component_type, ComponentModel):
+        if isinstance(component_type, type):
             return self._of_class(component_type)
         return self._of_type_name(component_type)
 
@@ -474,7 +474,7 @@ class NetworkModel(NamedModel):
         if Framework.is_registered(self.framework_name):
             self.framework.require_component_type(type_name)
 
-    def _of_type_name(self, component_type: object) -> list[ComponentModel]:
+    def _of_type_name(self, component_type: str | ComponentType) -> list[ComponentModel]:
         """A ComponentType whose framework_name doesn't match this network's framework
         (tidied-name comparison) yields an empty list — it isn't a valid type here."""
         if isinstance(component_type, ComponentType):

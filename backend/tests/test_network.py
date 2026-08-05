@@ -563,7 +563,7 @@ class TestLookupByClass:
         assert [c.name for c in network.of_type("Bus")] == ["zone_1", "zone_2"]
 
     def test_of_type_rejects_a_class_that_is_not_a_component_model(self) -> None:
-        with pytest.raises(TypeError, match="must be str or ComponentType"):
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass"):
             _example_1().of_type(int)  # type: ignore[type-var]
 
     def test_get_rejects_a_class_that_is_not_a_component_model(self) -> None:
