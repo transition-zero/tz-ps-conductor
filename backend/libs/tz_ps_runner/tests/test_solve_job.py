@@ -42,13 +42,12 @@ async def _awaited(job: SolveJob) -> SolveJob:
     return await job
 
 
-def test_await_wakes_on_the_completion_event_without_polling() -> None:
-    r = Runner(job_store=InMemoryJobStore(), result_store=InMemoryResultStore())
-    r.solvers.register(_Solver())
+def test_await_wakes_on_the_completion_event_without_polling(runner: Runner) -> None:
+    runner.solvers.register(_Solver())
 
     async def solve_and_await() -> SolveJob:
         # An hour-long poll interval: only the completion event can wake this in time.
-        job = SolveJob(job_id=r.solve(_model(), {}), runner=r, poll_seconds=3600)
+        job = SolveJob(job_id=runner.solve(_model(), {}), runner=runner, poll_seconds=3600)
         return await asyncio.wait_for(_awaited(job), timeout=_AWAIT_TIMEOUT_SECONDS)
 
     job = asyncio.run(solve_and_await())
