@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_models import ComponentModel, ComponentModelType, NetworkModel, require_instance
-from tz_ps_models.errors import ComponentTypeMismatchError
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSANetwork
 from tz_ps_pypsa.models import Bus, Line
 
@@ -80,8 +79,9 @@ class TestPyPSANetwork:
         assert isinstance(displaced, Bus)
         assert displaced.v_nom == 380
 
-    def test_mismatch_from_the_wrapped_network_propagates(self) -> None:
+    def test_a_plain_component_model_is_invisible_to_the_class_form(self) -> None:
         inner = _FakeNetwork()
         inner.attach(ComponentModel(name="zone_1", component_type="Bus"))
-        with pytest.raises(ComponentTypeMismatchError, match="zone_1"):
-            PyPSANetwork(inner).get(Bus, "zone_1")
+        typed = PyPSANetwork(inner)
+        assert typed.get(Bus, "zone_1") is None
+        assert typed.of_type(Bus) == []

@@ -8,7 +8,6 @@ from typing import Any, Literal
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
-from tz_ps_models.errors import ComponentTypeMismatchError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkKey, NetworkModel
 
@@ -355,6 +354,8 @@ class TestLookup:
             n.of_type(123)  # type: ignore[call-overload]
         with pytest.raises(TypeError, match="must be str or ComponentType"):
             n.of_type(None)  # type: ignore[call-overload]
+        with pytest.raises(TypeError, match="must be str or ComponentType"):
+            n.of_type(int)  # type: ignore[type-var]
 
 
 # ---------------------------------------------------------------------------
@@ -778,25 +779,22 @@ class TestLookupByClass:
         found = self._network().get(ComponentKey(name="b1", component_type="Bus"))
         assert found is not None and found.name == "b1"
 
-    def test_get_raises_when_stored_as_a_different_class(self) -> None:
+    def test_get_returns_none_when_stored_as_a_different_class(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([ComponentModel(name="b1", component_type="Bus")])
-        with pytest.raises(ComponentTypeMismatchError, match="b1"):
-            network.get(_Bus, "b1")
+        assert network.get(_Bus, "b1") is None
+        assert network.get(ComponentKey(name="b1", component_type="Bus")) is not None
 
-    def test_get_raises_when_stored_under_a_case_variant_type(self) -> None:
+    def test_get_returns_none_when_stored_under_a_case_variant_type(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([ComponentModel(name="z1", component_type="bus")])
-        with pytest.raises(ComponentTypeMismatchError, match="z1"):
-            network.get(_Bus, "z1")
+        assert network.get(_Bus, "z1") is None
 
     def test_get_agrees_with_of_type_on_a_case_variant_type(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([ComponentModel(name="z1", component_type="bus")])
-        with pytest.raises(ComponentTypeMismatchError):
-            network.of_type(_Bus)
-        with pytest.raises(ComponentTypeMismatchError):
-            network.get(_Bus, "z1")
+        assert network.of_type(_Bus) == []
+        assert network.get(_Bus, "z1") is None
 
     def test_get_returns_none_when_no_component_shares_the_normalised_type(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
@@ -813,16 +811,24 @@ class TestLookupByClass:
     def test_of_type_by_string_still_works(self) -> None:
         assert [c.name for c in self._network().of_type("Bus")] == ["b1", "b2"]
 
-    def test_of_type_raises_when_one_is_stored_as_a_different_class(self) -> None:
+    def test_of_type_skips_one_stored_as_a_plain_component_model(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([_Bus(name="b1"), ComponentModel(name="b2", component_type="Bus")])
-        with pytest.raises(ComponentTypeMismatchError, match="b2"):
-            network.of_type(_Bus)
+        assert [c.name for c in network.of_type(_Bus)] == ["b1"]
+        assert [c.name for c in network.of_type("Bus")] == ["b1", "b2"]
 
     def test_of_type_for_a_class_with_no_components(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([_Bus(name="b1")])
         assert network.of_type(_Line) == []
+
+    def test_of_type_rejects_a_class_that_is_not_a_component_model(self) -> None:
+        with pytest.raises(TypeError, match="must be str or ComponentType"):
+            self._network().of_type(int)  # type: ignore[type-var]
+
+    def test_get_rejects_a_class_that_is_not_a_component_model(self) -> None:
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass"):
+            self._network().get(int, "x")  # type: ignore[type-var]
 
 
 class _BusOnlyFramework(MockFramework):

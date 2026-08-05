@@ -208,7 +208,8 @@ class Network:
     def get(self, component_type: str | type[ComponentModel], name: str) -> ComponentModel | None:
         """The component of that type and name, or None."""
         if isinstance(component_type, type):
-            self._verify_component_type(component_type_name(component_type))
+            if issubclass(component_type, ComponentModel):
+                self._verify_component_type(component_type_name(component_type))
             return self._model.get(component_type, name)
         return self._model.get(ComponentKey(component_type=component_type, name=name))
 
@@ -220,7 +221,7 @@ class Network:
 
     def of_type(self, component_type: str | ComponentType | type[ComponentModel]) -> list[Any]:
         """All components of one type, in insertion order."""
-        if isinstance(component_type, type):
+        if isinstance(component_type, type) and issubclass(component_type, ComponentModel):
             self._verify_component_type(component_type_name(component_type))
         return self._model.of_type(component_type)
 

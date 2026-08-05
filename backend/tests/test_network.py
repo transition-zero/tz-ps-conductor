@@ -548,11 +548,28 @@ class TestLookupByClass:
     def test_of_type_by_string_still_works(self) -> None:
         assert len(_example_1().of_type("Bus")) == 2
 
-    def test_get_raises_when_stored_as_a_plain_component_model(self) -> None:
+    def test_get_returns_none_when_stored_as_a_plain_component_model(self) -> None:
         network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         network.components = [ComponentModel(name="zone_1", component_type="Bus")]
-        with pytest.raises(ComponentTypeMismatchError, match="zone_1"):
-            network.get(Bus, "zone_1")
+        assert network.get(Bus, "zone_1") is None
+        assert network.get("Bus", "zone_1") is not None
+
+    def test_of_type_returns_the_parsed_buses_alongside_a_plain_component_model(self) -> None:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.components = [
+            Bus(name="zone_1", v_nom=380),
+            ComponentModel(name="zone_2", component_type="Bus"),
+        ]
+        assert [bus.name for bus in network.of_type(Bus)] == ["zone_1"]
+        assert [c.name for c in network.of_type("Bus")] == ["zone_1", "zone_2"]
+
+    def test_of_type_rejects_a_class_that_is_not_a_component_model(self) -> None:
+        with pytest.raises(TypeError, match="must be str or ComponentType"):
+            _example_1().of_type(int)  # type: ignore[type-var]
+
+    def test_get_rejects_a_class_that_is_not_a_component_model(self) -> None:
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass"):
+            _example_1().get(int, "x")  # type: ignore[type-var]
 
 
 class _Technology(ComponentModel):

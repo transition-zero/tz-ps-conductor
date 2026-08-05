@@ -26,7 +26,6 @@ from tz_ps_models.component import (
     ComponentModelType,
     ComponentType,
     component_type_name,
-    require_instance,
 )
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import Parameter
@@ -395,8 +394,10 @@ class NetworkModel(NamedModel):
         name: str | None = None,
         /,
     ) -> ComponentModel | None:
-        if isinstance(key, type):
+        if isinstance(key, type) and issubclass(key, ComponentModel):
             return self._get_by_class(key, name)
+        if isinstance(key, type):
+            raise TypeError(f"component_class must be a ComponentModel subclass, not {key!r}")
         return self._components.get(key)
 
     def _get_by_class(
@@ -407,18 +408,7 @@ class NetworkModel(NamedModel):
         type_name = component_type_name(component_class)
         self._verify_component_type(type_name)
         stored = self._components.get(ComponentKey(name=name, component_type=type_name))
-        if stored is None:
-            stored = self._find_by_normalised_type(name, type_name)
-        if stored is None:
-            return None
-        return require_instance(stored, component_class)
-
-    def _find_by_normalised_type(self, name: str, type_name: str) -> ComponentModel | None:
-        normalised_type = NamedModel.normalise_name(type_name, "component type")
-        for component in self._components.values():
-            if component.name == name and self._normalised_type(component) == normalised_type:
-                return component
-        return None
+        return stored if isinstance(stored, component_class) else None
 
     @staticmethod
     def _normalised_type(component: ComponentModel) -> str:
@@ -486,24 +476,22 @@ class NetworkModel(NamedModel):
 
         The type may be a type name, a ComponentType, or a component class. A
         ComponentType whose framework does not match this network's yields an
-        empty list; a component class that no stored component is an instance of
-        raises ComponentTypeMismatchError.
+        empty list; the class form matches on ``isinstance``, so a component
+        stored as a plain ComponentModel is not one of them.
         """
-        if isinstance(component_type, type):
+        if isinstance(component_type, type) and issubclass(component_type, ComponentModel):
             return self._of_class(component_type)
         return self._of_type_name(component_type)
 
     def _of_class(self, component_class: type[ComponentModelType]) -> list[ComponentModelType]:
-        type_name = component_type_name(component_class)
-        self._verify_component_type(type_name)
-        matches = self._of_type_name(type_name)
-        return [require_instance(match, component_class) for match in matches]
+        self._verify_component_type(component_type_name(component_class))
+        return [c for c in self._components.values() if isinstance(c, component_class)]
 
     def _verify_component_type(self, type_name: str) -> None:
         if Framework.is_registered(self.framework_name):
             self.framework.require_component_type(type_name)
 
-    def _of_type_name(self, component_type: str | ComponentType) -> list[ComponentModel]:
+    def _of_type_name(self, component_type: object) -> list[ComponentModel]:
         """A ComponentType whose framework_name doesn't match this network's framework
         (tidied-name comparison) yields an empty list — it isn't a valid type here."""
         if isinstance(component_type, ComponentType):
