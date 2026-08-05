@@ -88,7 +88,7 @@ def test_a_job_that_was_never_dispatched_is_failed(
     assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
-    assert job.outcome.failure_reason is FailureReason.UNKNOWN
+    assert job.outcome.failure_reason is FailureReason.DISPATCH_ERROR
 
 
 def test_a_failure_is_recorded_through_the_completion_seam(
@@ -187,7 +187,7 @@ def test_a_job_stranded_by_an_executor_change_is_re_dispatched(
     assert job.status is JobStatus.SUCCEEDED
 
 
-def test_re_dispatch_follows_the_forked_workflow_id(
+def test_re_dispatch_records_the_id_it_forks_under(
     tmp_path: Path, workflows_url: str, blocking_work: WorkFactory
 ) -> None:
     store = _store(tmp_path)

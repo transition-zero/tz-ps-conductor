@@ -44,8 +44,9 @@ ConfigType = TypeVar("ConfigType", bound=Config)
 _lock = threading.RLock()
 _sections: dict[str, object] | None = None
 _runner: Runner | None = None
-# What the last build decided, not what the config now says: teardown must not
-# re-read a config the caller may have re-pointed since.
+# "The last build tried to start a durable runtime", not "one is running": set before
+# the attempt so a half-built runner is still torn down, and read instead of the config,
+# which the caller may have re-pointed since.
 _is_durable = False
 _warehouse: ComposerWarehouse | None = None
 

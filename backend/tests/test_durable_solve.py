@@ -31,13 +31,8 @@ _SOLVE_TIMEOUT_SECONDS = 30.0
 
 
 @pytest.fixture
-def state_dir(tmp_path: Path) -> Path:
-    return tmp_path
-
-
-@pytest.fixture
-def durable_runner(state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Runner]:
-    _configure_durability(monkeypatch, state_dir, enabled=True)
+def durable_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Runner]:
+    _configure_durability(monkeypatch, tmp_path, enabled=True)
 
     yield build_runner()
 
@@ -45,12 +40,10 @@ def durable_runner(state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
 
 
 def _configure_durability(
-    monkeypatch: pytest.MonkeyPatch, state_dir: Path, *, enabled: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, enabled: bool
 ) -> None:
     """Config is read once and cached, so point the env var then drop the cache."""
-    section = json.dumps(
-        {"durable": {"enabled": enabled}, "storage": {"root_path": str(state_dir)}}
-    )
+    section = json.dumps({"durable": {"enabled": enabled}, "storage": {"root_path": str(tmp_path)}})
     monkeypatch.setenv(ENV_VAR, section)
     reset_dependencies()
 
@@ -89,13 +82,13 @@ def test_a_durable_solve_succeeds(durable_runner: Runner, dispatch_model: Networ
 
 
 def test_the_job_record_outlives_the_runner(
-    durable_runner: Runner, dispatch_model: NetworkModel, state_dir: Path
+    durable_runner: Runner, dispatch_model: NetworkModel, tmp_path: Path
 ) -> None:
     job_id = durable_runner.solve(dispatch_model, {})
     _wait_until(lambda: durable_runner.outcome(job_id) is not None)
 
     # A store opened fresh against the same file is what a restarted process sees.
-    job = SqliteJobStore(StorageConfig(root_path=str(state_dir)).jobs_url()).get(job_id)
+    job = SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).get(job_id)
 
     assert job is not None
     assert job.status is JobStatus.SUCCEEDED
@@ -110,9 +103,9 @@ def test_the_solve_ran_through_the_durable_executor(durable_runner: Runner) -> N
 
 
 def test_stop_runner_releases_the_durable_runtime(
-    monkeypatch: pytest.MonkeyPatch, state_dir: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _configure_durability(monkeypatch, state_dir, enabled=True)
+    _configure_durability(monkeypatch, tmp_path, enabled=True)
     get_runner()
 
     stop_runner()
@@ -124,8 +117,8 @@ def test_stop_runner_releases_the_durable_runtime(
         stop_runner()
 
 
-def test_the_default_wiring_is_unchanged(monkeypatch: pytest.MonkeyPatch, state_dir: Path) -> None:
-    _configure_durability(monkeypatch, state_dir, enabled=False)
+def test_the_default_wiring_is_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _configure_durability(monkeypatch, tmp_path, enabled=False)
 
     # Nothing pays for dbos unless it asks: the flag is the only switch. The store is
     # SQLite either way — where jobs live is a separate decision from how they run.
