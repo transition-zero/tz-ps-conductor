@@ -41,6 +41,7 @@ dev = [
     "pandas-stubs~=3.0.3",
     "import-linter>=2",
     "httpx>=0.27",
+    "pytest-bdd>=8",
 ]
 
 [build-system]
