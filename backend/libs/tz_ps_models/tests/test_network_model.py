@@ -857,3 +857,18 @@ class TestClassLookupVerifiesTheComponentType:
         network.set_components([_Bus(name="b1")])
         assert network.of_type(_Line) == []
         assert network.get_of_class(_Line, "l1") is None
+
+
+class TestVerifyComponentType:
+    def test_accepts_a_declared_type(self) -> None:
+        Framework.register(_BusOnlyFramework("bus_fw"))
+        NetworkModel(name="n", framework_name="bus_fw").verify_component_type("Bus")
+
+    def test_rejects_an_undeclared_type(self) -> None:
+        Framework.register(_BusOnlyFramework("bus_fw"))
+        network = NetworkModel(name="n", framework_name="bus_fw")
+        with pytest.raises(ValueError, match="Invalid component type Line"):
+            network.verify_component_type("Line")
+
+    def test_an_unregistered_framework_accepts_any_type(self) -> None:
+        NetworkModel(name="n", framework_name="not_registered_fw").verify_component_type("Line")

@@ -387,7 +387,7 @@ class NetworkModel(NamedModel):
         self, component_class: type[ComponentModelType], name: str
     ) -> ComponentModelType | None:
         type_name = component_type_name(component_class)
-        self._verify_component_type(type_name)
+        self.verify_component_type(type_name)
         stored = self._components.get(ComponentKey(name=name, component_type=type_name))
         if isinstance(stored, component_class):
             return stored
@@ -467,10 +467,14 @@ class NetworkModel(NamedModel):
         return self._of_type_name(component_type)
 
     def _of_class(self, component_class: type[ComponentModelType]) -> list[ComponentModelType]:
-        self._verify_component_type(component_type_name(component_class))
+        self.verify_component_type(component_type_name(component_class))
         return [c for c in self._components.values() if isinstance(c, component_class)]
 
-    def _verify_component_type(self, type_name: str) -> None:
+    def verify_component_type(self, type_name: str) -> None:
+        """Raise ValueError unless this network's framework declares the type.
+
+        A no-op when the framework isn't registered, so an unvalidated network
+        stays usable."""
         if Framework.is_registered(self.framework_name):
             self.framework.require_component_type(type_name)
 

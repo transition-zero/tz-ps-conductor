@@ -176,11 +176,7 @@ class Network:
         return component
 
     def _verify_component_type(self, component_type: str) -> None:
-        """Raise ValueError if component_type isn't declared by this network's
-        framework. No-op when the framework isn't registered — permissive,
-        matching _create_component's fallback for unregistered frameworks."""
-        if self.framework_is_registered():
-            self.framework.require_component_type(component_type)
+        self._model.verify_component_type(component_type)
 
     @property
     def components(self) -> tuple[ComponentModel, ...]:
