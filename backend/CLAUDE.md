@@ -107,6 +107,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   instance goes through a factory holding it — `Project.using(warehouse)` — rather than
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
+- **A collaborator is required only when no default could work.** Being a deployment
+  decision is not the test: `Runner`'s four collaborators all are. `job_store` and
+  `result_store` are required because the composition root picks the store, so a
+  default here would hard-wire an adapter choice inside the seam; `executor` and
+  `solvers` default because a working in-process one exists. Do not read the asymmetry
+  as an argument for making the other two required.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
