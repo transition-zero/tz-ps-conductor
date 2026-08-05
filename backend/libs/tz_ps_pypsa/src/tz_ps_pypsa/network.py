@@ -58,4 +58,6 @@ class PyPSANetwork:
         return self._network.remove_component(component)
 
     def add_or_replace_component(self, component: PyPSAComponentType) -> ComponentModel | None:
+        """The displaced component may be a plain ComponentModel, because statics.py stores
+        one when create_component rejects a row."""
         return self._network.add_or_replace_component(component)
