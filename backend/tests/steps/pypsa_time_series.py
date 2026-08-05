@@ -178,12 +178,11 @@ def then_round_trip_equal(context: Context) -> None:
 
 @then('the non-finite values round-trip as "NaN", "Infinity", "-Infinity"')
 def then_non_finite_round_trip(context: Context) -> None:
+    sentinels = ("NaN", "Infinity", "-Infinity")
+    assert context.network is not None
+    assert _series(context.network, "solar", "Generator", "p_max_pu") == sentinels
     assert context.restored is not None
-    assert _series(context.restored, "solar", "Generator", "p_max_pu") == (
-        "NaN",
-        "Infinity",
-        "-Infinity",
-    )
+    assert _series(context.restored, "solar", "Generator", "p_max_pu") == sentinels
 
 
 @then("model_dump() stays valid JSON (allow_nan=False rejects a bare NaN/inf)")
