@@ -42,6 +42,22 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   Format with `ruff format`.
 - **Typing:** mypy `strict = true`. New code must type-check clean.
 - **Tests:** pytest. Put shared fixtures in `tests/conftest.py`, not in test modules.
+- **BDD acceptance tests:** app-level acceptance scenarios are executable Gherkin.
+  A new feature specifies its behaviour as a `.feature` file *first*, reviewed
+  before implementation. Layout:
+  - `tests/features/*.feature` - the scenarios (Given/When/Then).
+  - `tests/steps/*.py` - the step definitions that bind to that exact text.
+  - `tests/test_features.py` - the collector; `scenarios("features")` turns every
+    `.feature` into one pytest test per scenario, so a new feature file runs with
+    no wiring change.
+  Steps are registered by star-importing each steps module into the collector
+  (`from tests.steps.<module> import *`). A plain `import` runs the module but
+  hides its steps, so pytest-bdd cannot find them; and a step function whose name
+  starts with `_` is excluded from `import *`. If a scenario adds steps in a NEW
+  module, add one star-import line to `tests/test_features.py`. A scenario whose
+  steps are unbound fails the build loudly (`StepDefinitionNotFoundError`), so
+  editing a scenario without updating its steps cannot pass CI. Member library
+  suites (`libs/*/tests/`) stay plain pytest - unit tests are not behaviour specs.
 - **Dependencies:** add runtime deps to `[project.dependencies]` and dev-only tools
   to the `dev` dependency-group in `pyproject.toml`, then `uv sync`. `uv.lock` is
   committed — keep it in sync. **Do not add a new runtime dependency (or change
