@@ -1,17 +1,16 @@
 """The JobStore contract, exercised against every adapter that claims it.
 
-A new backend joins by adding a param to `job_store`, not by copying assertions.
+A new backend joins via the `job_store` fixture's params, not by copying assertions.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from tz_ps_datawarehouse import IdempotencyConflictError, JobStore, SqliteJobStore, UnknownJobError
+from tz_ps_datawarehouse import IdempotencyConflictError, JobStore, UnknownJobError
 from tz_ps_models import (
     FailureReason,
     JobId,
@@ -21,14 +20,6 @@ from tz_ps_models import (
     RecordResult,
     ResultRef,
 )
-
-
-@pytest.fixture(params=["sqlite-file"])
-def job_store(request: pytest.FixtureRequest, database_url: str) -> Iterator[JobStore]:
-    if request.param == "sqlite-file":
-        yield SqliteJobStore(database_url)
-        return
-    raise AssertionError(f"unknown job store backend {request.param!r}")
 
 
 def test_a_new_job_starts_submitted(job_store: JobStore) -> None:
@@ -211,8 +202,8 @@ def test_an_idempotency_key_replayed_for_another_network_raises(job_store: JobSt
 
 
 def test_concurrent_claims_on_one_idempotency_key_create_one_job(job_store: JobStore) -> None:
-    """The unique index settles this, not the in-process lock: a second writer's
-    insert loses and is replayed onto the winner's job."""
+    """The unique index settles this, not a lock: a second writer's insert loses and
+    is replayed onto the winner's job."""
     network = NetworkRef(project="acme", name="baseline")
     start = threading.Barrier(8)
 

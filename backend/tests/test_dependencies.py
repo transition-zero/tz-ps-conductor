@@ -274,7 +274,7 @@ class TestStorageConfig:
     ) -> None:
         _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "/data"}})
         config = get_config(StorageConfig)
-        assert config.jobs_url == "sqlite:////data/state/jobs.sqlite"
+        assert config.jobs_url() == "sqlite:////data/state/jobs.sqlite"
 
     def test_the_replaced_warehouse_key_is_refused_by_name(
         self, monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path

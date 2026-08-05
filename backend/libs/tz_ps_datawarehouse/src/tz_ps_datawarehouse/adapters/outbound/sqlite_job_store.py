@@ -1,17 +1,17 @@
 """The SQLite JobStore adapter, over a ``sqlite:///path`` URL that persists
 across restarts.
 
-The in-process lock makes the read-modify-write methods atomic for this process;
-across processes they fall back to SQLite's own locking, which the busy timeout
-absorbs.
+Every state change is one guarded UPDATE, never a read then a write: pysqlite emits
+BEGIN before DML only, so a SELECT inside ``engine.begin()`` runs outside the
+transaction and a read-modify-write here would be last-write-wins across processes.
 """
 
 from __future__ import annotations
 
 import logging
-import threading
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
@@ -39,6 +39,8 @@ from tz_ps_datawarehouse.job_store import JobStore, PendingDispatch
 logger = logging.getLogger(__name__)
 
 _BUSY_TIMEOUT_MS = 5000
+_LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
+_TERMINAL_STATUSES = [status.value for status in JobStatus if status.is_terminal]
 
 ModelType = TypeVar("ModelType", bound=BaseModel)
 
@@ -59,7 +61,6 @@ class SqliteJobStore(JobStore):
     def __init__(self, url: str) -> None:
         self._engine = _build_engine(url)
         METADATA.create_all(self._engine)
-        self._lock = threading.Lock()
 
     def create(
         self, network: NetworkRef | None = None, *, idempotency_key: str | None = None
@@ -124,31 +125,28 @@ class SqliteJobStore(JobStore):
         return jobs
 
     def mark_running(self, job_id: JobId) -> JobStatus:
-        with self._lock, self._engine.begin() as connection:
-            job = self._require(connection, job_id)
-            if job.status.is_terminal:
-                # A late or redelivered 'started' must not resurrect a finished job;
-                # absorb it and report the terminal status, as FakeJobStore does.
-                return job.status
-            _update(connection, Job(job_id=job.job_id, status=JobStatus.RUNNING))
+        with self._engine.begin() as connection:
+            if not _advance(connection, job_id, {"status": JobStatus.RUNNING.value}):
+                # A late or redelivered 'started' must not resurrect a finished job.
+                return self._require(connection, job_id).status
         logger.info("job %r is running", job_id)
         return JobStatus.RUNNING
 
     def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
-        with self._lock, self._engine.begin() as connection:
-            job = self._require(connection, job_id)
-            if job.status.is_terminal:
-                return _refuse(job, outcome)
-            _update(connection, Job(job_id=job.job_id, status=outcome.status, outcome=outcome))
+        values = {"status": outcome.status.value, "outcome_json": _dump(outcome)}
+        with self._engine.begin() as connection:
+            if not _advance(connection, job_id, values):
+                return _refuse(self._require(connection, job_id), outcome)
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED
 
     def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
-        with self._lock, self._engine.begin() as connection:
-            self._require(connection, job_id)
-            connection.execute(
+        with self._engine.begin() as connection:
+            written = connection.execute(
                 JOBS.update().where(JOBS.c.job_id == job_id).values(workflow_id=workflow_id)
-            )
+            ).rowcount
+        if not written:
+            log_and_raise(logger, UnknownJobError(job_id))
         logger.info("job %r dispatched as workflow %r", job_id, workflow_id)
 
     def pending_dispatches(self) -> list[PendingDispatch]:
@@ -156,7 +154,7 @@ class SqliteJobStore(JobStore):
         with self._engine.connect() as connection:
             rows = connection.execute(
                 select(JOBS.c.job_id, JOBS.c.workflow_id)
-                .where(JOBS.c.status.not_in([s.value for s in JobStatus if s.is_terminal]))
+                .where(JOBS.c.status.not_in(_TERMINAL_STATUSES))
                 .order_by(JOBS.c.created_at, JOBS.c.job_id)
             )
             dispatches = [PendingDispatch(JobId(row.job_id), row.workflow_id) for row in rows]
@@ -186,11 +184,14 @@ def _refuse(job: Job, outcome: Outcome) -> RecordResult:
     return RecordResult.CONFLICT
 
 
-def _update(connection: Connection, job: Job) -> None:
-    connection.execute(
-        JOBS.update()
-        .where(JOBS.c.job_id == job.job_id)
-        .values(status=job.status.value, outcome_json=_dump(job.outcome))
+def _advance(connection: Connection, job_id: JobId, values: dict[str, str | None]) -> bool:
+    """Apply ``values`` only while the job is still live, and say whether it took."""
+    return bool(
+        connection.execute(
+            JOBS.update()
+            .where(JOBS.c.job_id == job_id, JOBS.c.status.in_(_LIVE_STATUSES))
+            .values(**values)
+        ).rowcount
     )
 
 
@@ -212,18 +213,20 @@ def _load(model_type: type[ModelType], raw: str | None) -> ModelType | None:
 
 
 def _build_engine(url: str) -> Engine:
-    _refuse_a_pathless_url(url)
+    # The engine opens the file but not the directories above it.
+    _database_path(url).parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(url, connect_args={"check_same_thread": False})
     event.listen(engine, "connect", _apply_pragmas)
     return engine
 
 
-def _refuse_a_pathless_url(url: str) -> None:
+def _database_path(url: str) -> Path:
     """SQLAlchemy reads a pathless URL as a database private to one connection, so a
     second thread would silently see an empty one."""
     location = url.removeprefix("sqlite:///")
     if location == url or not location:
         log_and_raise(logger, PathlessSqliteUrlError(url))
+    return Path(location)
 
 
 def _apply_pragmas(connection: Any, _record: object) -> None:

@@ -27,14 +27,5 @@ class StorageConfig(Config):
     def state_path(self) -> Path:
         return self.resolved_root_path() / STATE_DIRECTORY
 
-    @property
     def jobs_url(self) -> str:
-        return self._url_for(JOBS_DATABASE)
-
-    def _url_for(self, database: str) -> str:
-        return f"sqlite:///{self.state_path() / f'{database}.sqlite'}"
-
-    def prepare(self) -> None:
-        """Create the state directory: a database engine opening a file under it will
-        not create the parents itself."""
-        self.state_path().mkdir(parents=True, exist_ok=True)
+        return f"sqlite:///{self.state_path() / f'{JOBS_DATABASE}.sqlite'}"

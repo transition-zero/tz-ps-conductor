@@ -32,6 +32,7 @@ from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
 DEFAULT_CONFIG_DIRECTORY = "~/tz_ps_composer"
 DEFAULT_CONFIG_FILENAME = "config.json"
+# Delete once no deployment still ships a config predating the `storage` rename.
 REPLACED_KEYS = {"warehouse": "storage"}
 
 ConfigType = TypeVar("ConfigType", bound=Config)
@@ -81,17 +82,17 @@ def reset_dependencies() -> None:
 def build_runner() -> Runner:
     solvers = SolverRegistry()
     solvers.discover()
-    storage = get_config(StorageConfig)
-    storage.prepare()
     return Runner(
-        job_store=build_job_store(storage), result_store=InMemoryResultStore(), solvers=solvers
+        job_store=build_job_store(get_config(StorageConfig)),
+        result_store=InMemoryResultStore(),
+        solvers=solvers,
     )
 
 
 def build_job_store(storage: StorageConfig) -> SqliteJobStore:
     """The one place a storage backend is named; `kind` gains a branch when a
     second one exists."""
-    return SqliteJobStore(storage.jobs_url)
+    return SqliteJobStore(storage.jobs_url())
 
 
 def build_warehouse() -> ComposerWarehouse:

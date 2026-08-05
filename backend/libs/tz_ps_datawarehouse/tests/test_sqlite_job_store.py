@@ -7,9 +7,12 @@ The portable behaviour lives in test_job_store_contract.py.
 from __future__ import annotations
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
+    DurableJobStore,
     PathlessSqliteUrlError,
     PendingDispatch,
     SqliteJobStore,
@@ -22,13 +25,9 @@ from tz_ps_models import (
     JobStatus,
     NetworkRef,
     Outcome,
+    RecordResult,
     ResultRef,
 )
-
-
-@pytest.fixture
-def store(database_url: str) -> SqliteJobStore:
-    return SqliteJobStore(database_url)
 
 
 def test_a_job_survives_reopening_the_database(database_url: str) -> None:
@@ -81,22 +80,29 @@ def test_a_result_ref_survives_reopening(database_url: str) -> None:
     assert job.outcome.result_ref == ResultRef(key="results-42")
 
 
-def test_pending_dispatches_lists_only_non_terminal_jobs(store: SqliteJobStore) -> None:
-    submitted = store.create().job_id
-    running = store.create().job_id
-    store.mark_running(running)
-    succeeded = store.create().job_id
-    store.record_outcome(succeeded, Outcome.success(ResultRef(key="k")))
-    failed = store.create().job_id
-    store.record_outcome(failed, Outcome.failure(FailureReason.TIMED_OUT))
+def test_the_database_file_is_created_under_a_missing_directory(tmp_path: Path) -> None:
+    # build_runner points at <root>/state, which nothing else creates.
+    store = SqliteJobStore(f"sqlite:///{tmp_path / 'state' / 'jobs.sqlite'}")
 
-    assert {p.job_id for p in store.pending_dispatches()} == {submitted, running}
+    assert store.get(store.create().job_id) is not None
 
 
-def test_a_pending_job_has_no_workflow_until_it_is_dispatched(store: SqliteJobStore) -> None:
-    job_id = store.create().job_id
+def test_pending_dispatches_lists_only_non_terminal_jobs(job_store: DurableJobStore) -> None:
+    submitted = job_store.create().job_id
+    running = job_store.create().job_id
+    job_store.mark_running(running)
+    succeeded = job_store.create().job_id
+    job_store.record_outcome(succeeded, Outcome.success(ResultRef(key="k")))
+    failed = job_store.create().job_id
+    job_store.record_outcome(failed, Outcome.failure(FailureReason.TIMED_OUT))
 
-    assert store.pending_dispatches() == [PendingDispatch(job_id, None)]
+    assert {p.job_id for p in job_store.pending_dispatches()} == {submitted, running}
+
+
+def test_a_pending_job_has_no_workflow_until_it_is_dispatched(job_store: DurableJobStore) -> None:
+    job_id = job_store.create().job_id
+
+    assert job_store.pending_dispatches() == [PendingDispatch(job_id, None)]
 
 
 def test_a_recorded_dispatch_survives_reopening(database_url: str) -> None:
@@ -109,30 +115,30 @@ def test_a_recorded_dispatch_survives_reopening(database_url: str) -> None:
     assert reopened == [PendingDispatch(job_id, f"{job_id}:abcd1234")]
 
 
-def test_recording_a_dispatch_for_an_unknown_job_raises(store: SqliteJobStore) -> None:
+def test_recording_a_dispatch_for_an_unknown_job_raises(job_store: DurableJobStore) -> None:
     """Reconciliation forks a workflow and then records it; if the job vanished, the
     new workflow id must not be dropped silently."""
     with pytest.raises(UnknownJobError):
-        store.record_dispatch(JobId("nope"), "workflow-1")
+        job_store.record_dispatch(JobId("nope"), "workflow-1")
 
 
-def test_a_later_dispatch_replaces_the_recorded_workflow(store: SqliteJobStore) -> None:
-    job_id = store.create().job_id
-    store.record_dispatch(job_id, "first")
+def test_a_later_dispatch_replaces_the_recorded_workflow(job_store: DurableJobStore) -> None:
+    job_id = job_store.create().job_id
+    job_store.record_dispatch(job_id, "first")
 
-    store.record_dispatch(job_id, "second")
+    job_store.record_dispatch(job_id, "second")
 
-    assert store.pending_dispatches() == [PendingDispatch(job_id, "second")]
+    assert job_store.pending_dispatches() == [PendingDispatch(job_id, "second")]
 
 
-def test_concurrent_writers_do_not_lose_outcomes(store: SqliteJobStore) -> None:
+def test_concurrent_writers_do_not_lose_outcomes(job_store: DurableJobStore) -> None:
     """The solve runs on another thread, so writes race reads by construction."""
-    job_ids = [store.create().job_id for _ in range(20)]
+    job_ids = [job_store.create().job_id for _ in range(20)]
     barrier = threading.Barrier(len(job_ids))
 
     def record(job_id: JobId) -> None:
         barrier.wait()
-        store.record_outcome(job_id, Outcome.success(ResultRef(key=f"r-{job_id}")))
+        job_store.record_outcome(job_id, Outcome.success(ResultRef(key=f"r-{job_id}")))
 
     threads = [threading.Thread(target=record, args=(job_id,)) for job_id in job_ids]
     for thread in threads:
@@ -140,8 +146,29 @@ def test_concurrent_writers_do_not_lose_outcomes(store: SqliteJobStore) -> None:
     for thread in threads:
         thread.join()
 
-    assert store.pending_dispatches() == []
-    assert all(job.status is JobStatus.SUCCEEDED for job in store.list_jobs())
+    assert job_store.pending_dispatches() == []
+    assert all(job.status is JobStatus.SUCCEEDED for job in job_store.list_jobs())
+
+
+def test_two_stores_racing_a_terminal_write_refuse_the_loser(database_url: str) -> None:
+    """Separate stores share no lock, exactly as separate processes do not: the guard
+    is in the UPDATE, so the loser is refused instead of winning by writing last."""
+    winner, loser = SqliteJobStore(database_url), SqliteJobStore(database_url)
+    job_id = winner.create().job_id
+    start = threading.Barrier(2)
+
+    def record(store: SqliteJobStore, outcome: Outcome) -> RecordResult:
+        start.wait()
+        return store.record_outcome(job_id, outcome)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(record, winner, Outcome.success(ResultRef(key="k"))),
+            pool.submit(record, loser, Outcome.failure(FailureReason.TIMED_OUT)),
+        ]
+        results = {future.result() for future in futures}
+
+    assert results == {RecordResult.APPLIED, RecordResult.CONFLICT}
 
 
 @pytest.mark.parametrize("url", ["sqlite://", "sqlite:///"])

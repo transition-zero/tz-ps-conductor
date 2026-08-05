@@ -61,30 +61,34 @@ def __getattr__(name: str) -> Any:
 
 
 __all__ = [
+    # config
     "StorageConfig",
-    "JobStore",
+    # contracts
     "DispatchLog",
     "DurableJobStore",
-    "PendingDispatch",
-    "ResultStore",
+    "JobStore",
     "NetworkWarehouse",
+    "PendingDispatch",
     "ProjectWarehouse",
+    "ResultStore",
+    # adapters
     "InMemoryResultStore",
     "JsonNetworkWarehouse",
     "JsonProjectWarehouse",
     "SqliteJobStore",
+    # errors
     "CorruptRecordError",
     "EmptyIdempotencyKeyError",
     "IdempotencyConflictError",
+    "LastVersionError",
     "NetworkAlreadyExistsError",
     "PathlessSqliteUrlError",
+    "ProjectAlreadyExistsError",
+    "ProjectHasNetworksError",
     "UnknownJobError",
     "UnknownResultError",
     "UnknownNetworkError",
-    "UnknownVersionError",
-    "ProjectAlreadyExistsError",
     "UnknownProjectError",
-    "ProjectHasNetworksError",
+    "UnknownVersionError",
     "VersionHasDerivedVersionsError",
-    "LastVersionError",
 ]

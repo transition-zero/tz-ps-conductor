@@ -3001,6 +3001,11 @@ dependencies = [
     { name = "tz-ps-ports" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
@@ -3008,6 +3013,9 @@ requires-dist = [
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" }]
 
 [[package]]
 name = "tz-ps-solver-pypsa"

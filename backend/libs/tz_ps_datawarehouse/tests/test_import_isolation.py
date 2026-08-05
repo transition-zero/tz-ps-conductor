@@ -1,13 +1,15 @@
 """Importing a contract must not pull a database driver: the runner depends on this
-package for Protocols alone, and drivers are opt-in extras.
-
-"""
+package for Protocols alone, and drivers are opt-in extras."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
 import textwrap
+
+import pytest
+import tz_ps_datawarehouse
+from tz_ps_datawarehouse import _ADAPTER_MODULES
 
 
 def _driver_loaded_after(source: str) -> bool:
@@ -55,3 +57,14 @@ def test_importing_the_runner_does_not_load_a_driver() -> None:
         import tz_ps_runner
         """
     )
+
+
+@pytest.mark.parametrize("name", sorted(_ADAPTER_MODULES))
+def test_a_lazily_resolved_name_resolves(name: str) -> None:
+    # A module rename would otherwise break the map silently, at attribute access.
+    assert getattr(tz_ps_datawarehouse, name).__name__ == name
+
+
+@pytest.mark.parametrize("name", sorted(_ADAPTER_MODULES))
+def test_a_lazily_resolved_name_is_exported(name: str) -> None:
+    assert name in tz_ps_datawarehouse.__all__

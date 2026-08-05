@@ -60,9 +60,6 @@ packages = ["src/tz_ps_composer"]
 # is real.
 testpaths = ["tests", "libs"]
 addopts = ["--import-mode=importlib"]
-markers = [
-    "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
-]
 
 [tool.ruff]
 line-length = 100

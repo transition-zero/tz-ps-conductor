@@ -4,8 +4,8 @@ FROM ghcr.io/astral-sh/uv:python3.11-bookworm-slim
 WORKDIR /app
 COPY . /app
 
-# --package selects the API member; its pypsa extra adds the solver.
-# rather than needing a different image. --frozen needs uv.lock in sync.
+# --package selects the API member; its pypsa extra adds the solver. --frozen needs
+# uv.lock in sync.
 RUN uv sync --frozen --no-dev --package tz-ps-http --extra pypsa
 
 # Run the console script straight from the synced venv: `uv run` would sync again at

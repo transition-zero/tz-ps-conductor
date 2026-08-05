@@ -65,6 +65,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
   by depending on the storage package — never by re-export through a consumer.
   `tz_ps_ports` holds the compute and execution seams, `Solver` and `Executor`.
+- **Guarded writes, not read-modify-write:** a SQL adapter changes a record with one
+  statement whose WHERE clause carries the precondition, and reads the row back only to
+  report what happened. pysqlite emits BEGIN before DML only, so a SELECT inside
+  `engine.begin()` runs outside the transaction and a read-then-write is last-write-wins
+  across processes however it is locked in Python.
 - **Config:** one JSON document, one top-level key per package. A package owns the config
   it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
   from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole
