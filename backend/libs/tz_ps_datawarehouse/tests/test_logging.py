@@ -8,6 +8,7 @@ import logging
 from pathlib import Path
 
 import pytest
+from sqlalchemy.exc import ArgumentError, NoSuchModuleError
 from tz_ps_datawarehouse import (
     JobStore,
     JsonNetworkWarehouse,
@@ -21,6 +22,9 @@ from tz_ps_datawarehouse import (
     UnknownProjectError,
     UnknownVersionError,
 )
+from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import UnusableSqliteUrlError
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_models import (
     FailureReason,
     JobId,
@@ -472,3 +476,39 @@ class TestPackageLogger:
     def test_has_a_null_handler_by_default(self) -> None:
         handlers = logging.getLogger("tz_ps_datawarehouse").handlers
         assert any(isinstance(handler, logging.NullHandler) for handler in handlers)
+
+
+class TestExceptionChaining:
+    """log_and_raise moves the raise out of the caller's except block, where ruff's
+    B904 cannot see it, so these stand in for the rule."""
+
+    def test_a_cause_is_recorded_as_the_direct_cause(self) -> None:
+        cause = ValueError("underlying")
+
+        with pytest.raises(RuntimeError) as raised:
+            log_and_raise(logging.getLogger(__name__), RuntimeError("wrapper"), cause)
+
+        assert raised.value.__cause__ is cause
+
+    def test_omitting_a_cause_leaves_the_implicit_context_intact(self) -> None:
+        with pytest.raises(RuntimeError) as raised:
+            try:
+                raise ValueError("underlying")
+            except ValueError:
+                log_and_raise(logging.getLogger(__name__), RuntimeError("wrapper"))
+
+        assert raised.value.__suppress_context__ is False
+        assert isinstance(raised.value.__context__, ValueError)
+
+
+@pytest.mark.parametrize(
+    ("url", "cause"),
+    [("not a url", ArgumentError), ("sqlite+bogusdriver:///x.db", NoSuchModuleError)],
+)
+def test_a_url_sqlalchemy_rejects_names_its_rejection_as_the_cause(
+    url: str, cause: type[Exception]
+) -> None:
+    with pytest.raises(UnusableSqliteUrlError) as raised:
+        SqliteJobStore(url)
+
+    assert isinstance(raised.value.__cause__, cause)

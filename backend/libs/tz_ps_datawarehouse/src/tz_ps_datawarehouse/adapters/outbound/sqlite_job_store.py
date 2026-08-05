@@ -11,13 +11,11 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Any, NamedTuple, TypeVar
+from typing import Any, TypeVar
 
 from pydantic import BaseModel
-from sqlalchemy import Connection, Engine, Row, create_engine, event, inspect, select
-from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import ArgumentError, IntegrityError
+from sqlalchemy import Connection, Row, select
+from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     Job,
     JobCreateResult,
@@ -29,6 +27,10 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import (
+    build_engine,
+    require_the_current_schema,
+)
 from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, METADATA
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
@@ -39,63 +41,16 @@ from tz_ps_datawarehouse.job_store import DurableJobStore, PendingDispatch
 
 logger = logging.getLogger(__name__)
 
-_BUSY_TIMEOUT_MS = 5000
 _LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
 
 ModelType = TypeVar("ModelType", bound=BaseModel)
 
 
-class SqliteLocation(NamedTuple):
-    url: URL
-    path: Path
-
-
-class PathlessSqliteUrlError(ValueError):
-    """Raised by SqliteJobStore when the url has no file path, e.g. ``sqlite://``.
-
-    That URL is SQLAlchemy's spelling for a database private to one connection, so
-    a second thread or a second connection sees an empty, table-less database.
-    """
-
-    def __init__(self, url: str) -> None:
-        super().__init__(f"{url!r} has no file path; SqliteJobStore requires sqlite:///<path>")
-        self.url = url
-
-
-class NonSqliteUrlError(ValueError):
-    def __init__(self, url: str, backend: str) -> None:
-        super().__init__(f"{url!r} is a {backend} url; SqliteJobStore requires sqlite:///<path>")
-        self.url = url
-
-
-class UnusableSqliteUrlError(ValueError):
-    """Raised when SQLAlchemy itself rejects the url, parsing it or loading its driver."""
-
-    def __init__(self, url: str, rejection: ArgumentError) -> None:
-        super().__init__(f"{url!r} is not a usable sqlite url: {rejection}")
-        self.url = url
-
-
-class IncompatibleJobsSchemaError(RuntimeError):
-    """Raised when the database predates a change to the jobs table.
-
-    ``create_all`` emits CREATE TABLE IF NOT EXISTS, so an existing table of the wrong
-    shape is left alone and every later query fails on the missing column instead.
-    """
-
-    def __init__(self, url: URL, missing_columns: list[str]) -> None:
-        super().__init__(
-            f"the jobs table in {url.database!r} is missing {', '.join(missing_columns)}; "
-            f"it predates the current schema and has no migration path"
-        )
-        self.missing_columns = missing_columns
-
-
 class SqliteJobStore(DurableJobStore):
     def __init__(self, url: str) -> None:
-        self._engine = _build_engine(url)
+        self._engine = build_engine(url)
         METADATA.create_all(self._engine)
-        _require_the_current_schema(self._engine)
+        require_the_current_schema(self._engine)
 
     def create(
         self, network: NetworkRef | None = None, *, idempotency_key: str | None = None
@@ -245,54 +200,3 @@ def _to_job(row: Row[Any]) -> Job:
 
 def _load(model_type: type[ModelType], raw: str | None) -> ModelType | None:
     return None if raw is None else model_type.model_validate_json(raw)
-
-
-def _build_engine(url: str) -> Engine:
-    location = _locate(url)
-    # The engine opens the file but not the directories above it.
-    location.path.parent.mkdir(parents=True, exist_ok=True)
-    engine = _connectable_engine(location.url, url)
-    event.listen(engine, "connect", _apply_pragmas)
-    return engine
-
-
-def _locate(url: str) -> SqliteLocation:
-    parsed = _parse(url)
-    if parsed.get_backend_name() != "sqlite":
-        log_and_raise(logger, NonSqliteUrlError(url, parsed.get_backend_name()))
-    if not parsed.database:
-        # SQLAlchemy reads a pathless url as a database private to one connection,
-        # so a second thread would silently see an empty one.
-        log_and_raise(logger, PathlessSqliteUrlError(url))
-    return SqliteLocation(parsed, Path(parsed.database))
-
-
-def _parse(url: str) -> URL:
-    try:
-        return make_url(url)
-    except ArgumentError as rejection:
-        log_and_raise(logger, UnusableSqliteUrlError(url, rejection))
-
-
-def _connectable_engine(parsed: URL, url: str) -> Engine:
-    # NoSuchModuleError subclasses ArgumentError, so an unloadable driver lands here.
-    try:
-        return create_engine(parsed, connect_args={"check_same_thread": False})
-    except ArgumentError as rejection:
-        log_and_raise(logger, UnusableSqliteUrlError(url, rejection))
-
-
-def _require_the_current_schema(engine: Engine) -> None:
-    present = {column["name"] for column in inspect(engine).get_columns(JOBS.name)}
-    missing = sorted({column.name for column in JOBS.columns} - present)
-    if missing:
-        log_and_raise(logger, IncompatibleJobsSchemaError(engine.url, missing))
-
-
-def _apply_pragmas(connection: Any, _record: object) -> None:
-    """WAL lets the solve thread write while a caller reads; the busy timeout
-    absorbs the lock contention that follows."""
-    cursor = connection.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL")
-    cursor.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
-    cursor.close()

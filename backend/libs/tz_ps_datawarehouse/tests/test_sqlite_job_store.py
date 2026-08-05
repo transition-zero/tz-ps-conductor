@@ -14,14 +14,14 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine
 from tz_ps_datawarehouse import DurableJobStore, PendingDispatch, UnknownJobError
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import (
+from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import (
     IncompatibleJobsSchemaError,
     NonSqliteUrlError,
     PathlessSqliteUrlError,
-    SqliteJobStore,
     UnusableSqliteUrlError,
 )
+from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_models import (
     FailureReason,
     JobCreateResult,
