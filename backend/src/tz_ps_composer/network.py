@@ -206,7 +206,7 @@ class Network:
     def get(self, component_type: str | type[ComponentModel], name: str) -> ComponentModel | None:
         """The component of that type and name, or None."""
         if isinstance(component_type, type):
-            return self._model.get(component_type, name)
+            return self._model.get_of_class(component_type, name)
         return self._model.get(ComponentKey(component_type=component_type, name=name))
 
     @overload

@@ -427,3 +427,11 @@ class TestComponentTypeName:
     def test_class_without_a_default_is_rejected(self) -> None:
         with pytest.raises(TypeError, match="ComponentModel declares no component_type default"):
             component_type_name(ComponentModel)
+
+    def test_a_class_that_is_not_a_component_model_is_rejected(self) -> None:
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
+            component_type_name(int)  # type: ignore[arg-type]
+
+    def test_a_non_class_is_rejected(self) -> None:
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass, not 'Bus'"):
+            component_type_name("Bus")  # type: ignore[arg-type]

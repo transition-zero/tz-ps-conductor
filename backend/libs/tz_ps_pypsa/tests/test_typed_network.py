@@ -31,7 +31,7 @@ class _FakeNetwork:
     def get(
         self, component_class: type[ComponentModelType], name: str, /
     ) -> ComponentModelType | None:
-        return self._model.get(component_class, name)
+        return self._model.get_of_class(component_class, name)
 
     def of_type(self, component_class: type[ComponentModelType], /) -> list[ComponentModelType]:
         return self._model.of_type(component_class)

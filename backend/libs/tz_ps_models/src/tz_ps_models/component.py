@@ -441,6 +441,7 @@ ComponentModelType = TypeVar("ComponentModelType", bound=ComponentModel)
 
 def component_type_name(component_class: type[ComponentModel]) -> str:
     """The ``component_type`` a component class declares as its field default."""
+    _require_component_class(component_class)
     field = component_class.model_fields.get("component_type")
     default = None if field is None else field.default
     if not isinstance(default, str) or not default:
@@ -449,3 +450,10 @@ def component_type_name(component_class: type[ComponentModel]) -> str:
             "so it cannot name a component type"
         )
     return default
+
+
+def _require_component_class(component_class: type[ComponentModel]) -> None:
+    if not (isinstance(component_class, type) and issubclass(component_class, ComponentModel)):
+        raise TypeError(
+            f"component class must be a ComponentModel subclass, not {component_class!r}"
+        )

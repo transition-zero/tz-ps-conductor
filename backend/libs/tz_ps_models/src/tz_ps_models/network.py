@@ -380,35 +380,18 @@ class NetworkModel(NamedModel):
         ]
         return data
 
-    @overload
-    def get(self, key: ComponentKey, /) -> ComponentModel | None: ...
-
-    @overload
-    def get(
-        self, component_class: type[ComponentModelType], name: str, /
-    ) -> ComponentModelType | None: ...
-
-    def get(
-        self,
-        key: ComponentKey | type[ComponentModel],
-        name: str | None = None,
-        /,
-    ) -> ComponentModel | None:
-        if isinstance(key, type) and issubclass(key, ComponentModel):
-            return self._get_by_class(key, name)
-        if isinstance(key, type):
-            raise TypeError(f"component_class must be a ComponentModel subclass, not {key!r}")
+    def get(self, key: ComponentKey) -> ComponentModel | None:
         return self._components.get(key)
 
-    def _get_by_class(
-        self, component_class: type[ComponentModelType], name: str | None
+    def get_of_class(
+        self, component_class: type[ComponentModelType], name: str
     ) -> ComponentModelType | None:
-        if name is None:
-            raise TypeError("get(component_class, name) requires a name")
         type_name = component_type_name(component_class)
         self._verify_component_type(type_name)
         stored = self._components.get(ComponentKey(name=name, component_type=type_name))
-        return stored if isinstance(stored, component_class) else None
+        if isinstance(stored, component_class):
+            return stored
+        return None
 
     @staticmethod
     def _normalised_type(component: ComponentModel) -> str:
