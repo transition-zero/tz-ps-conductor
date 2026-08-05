@@ -4,6 +4,8 @@ have to agree with the schema the adapter queries."""
 from __future__ import annotations
 
 import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -61,3 +63,57 @@ def test_a_jobs_table_alembic_never_stamped_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(UnmanagedJobsDatabaseError, match="predates schema migrations"):
         SqliteJobStore(f"sqlite:///{path}")
+
+
+def test_concurrent_first_construction_migrates_once(database_url: str) -> None:
+    """Cold start with several processes, and again on the first start after a deploy
+    adding a revision. Each store builds its own engine, so they share no lock."""
+    start = threading.Barrier(8)
+
+    def construct() -> SqliteJobStore:
+        start.wait()
+        return SqliteJobStore(database_url)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        stores = [future.result() for future in [pool.submit(construct) for _ in range(8)]]
+
+    engine = create_engine(database_url)
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT count(*) FROM alembic_version").scalar() == 1
+    assert stores[0].list_jobs() == []
+
+
+def test_the_journal_mode_is_wal_after_a_contended_first_construction(
+    database_url: str,
+) -> None:
+    """SQLite refuses the journal_mode pragma outright while another connection holds a
+    lock, without consulting the busy timeout, so it cannot run on every connect."""
+    start = threading.Barrier(8)
+
+    def construct() -> None:
+        start.wait()
+        SqliteJobStore(database_url)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for future in [pool.submit(construct) for _ in range(8)]:
+            future.result()
+
+    with create_engine(database_url).connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
+
+
+def test_a_connection_opens_against_a_locked_database_not_yet_in_wal(tmp_path: Path) -> None:
+    """The cold-start condition: SQLite refuses the journal_mode pragma outright while
+    another connection holds the write lock, without consulting the busy timeout, so
+    connecting cannot be what sets it."""
+    path = tmp_path / "jobs.sqlite"
+    holder = create_engine(f"sqlite:///{path}").connect()
+    holder.exec_driver_sql("BEGIN IMMEDIATE")
+    holder.exec_driver_sql("CREATE TABLE placeholder (a INTEGER)")
+
+    try:
+        with build_engine(f"sqlite:///{path}").connect() as connection:
+            assert connection.exec_driver_sql("SELECT 1").scalar() == 1
+    finally:
+        holder.rollback()
+        holder.close()

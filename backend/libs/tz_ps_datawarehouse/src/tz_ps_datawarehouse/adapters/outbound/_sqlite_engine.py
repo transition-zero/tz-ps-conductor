@@ -6,14 +6,15 @@ urls SQLite cannot share, creating the file's parent, and running the migrations
 from __future__ import annotations
 
 import logging
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine, event, inspect
+from sqlalchemy import Connection, Engine, create_engine, event, inspect
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import ArgumentError
+from sqlalchemy.exc import ArgumentError, OperationalError
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 _BUSY_TIMEOUT_MS = 5000
 _MIGRATIONS = "_migrations"
 _ALEMBIC_VERSION = "alembic_version"
+_WAL = "wal"
 
 
 class SqliteLocation(NamedTuple):
@@ -83,11 +85,15 @@ def build_engine(url: str) -> Engine:
 
 def migrate(engine: Engine) -> None:
     """Bring the database up to the newest revision, creating it if it is empty."""
-    _refuse_an_unmanaged_database(engine)
-    with engine.begin() as connection:
-        configuration = migration_config()
-        configuration.attributes["connection"] = connection
-        command.upgrade(configuration, "head")
+    with engine.connect() as connection:
+        _enable_wal(connection)
+        # Takes the write lock before alembic reads alembic_version. pysqlite emits
+        # BEGIN for DML only, so that read and the CREATE TABLE it decides on would
+        # otherwise both run unlocked and every process would apply revision 0001.
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        _refuse_an_unmanaged_database(connection, engine.url)
+        _upgrade_to_head(connection)
+        connection.commit()
 
 
 def migration_config() -> Config:
@@ -96,10 +102,32 @@ def migration_config() -> Config:
     return configuration
 
 
-def _refuse_an_unmanaged_database(engine: Engine) -> None:
-    tables = inspect(engine).get_table_names()
+def _refuse_an_unmanaged_database(connection: Connection, url: URL) -> None:
+    tables = inspect(connection).get_table_names()
     if JOBS.name in tables and _ALEMBIC_VERSION not in tables:
-        log_and_raise(logger, UnmanagedJobsDatabaseError(engine.url))
+        log_and_raise(logger, UnmanagedJobsDatabaseError(url))
+
+
+def _enable_wal(connection: Connection) -> None:
+    """Persistent in the file, so it is written once here rather than per connection:
+    the pragma wants exclusive access and SQLite refuses it outright, without consulting
+    the busy timeout, while any other connection holds a lock. A loser is harmless, the
+    winner having set the mode for the file.
+    """
+    if _journal_mode(connection) == _WAL:
+        return
+    with suppress(OperationalError):
+        connection.exec_driver_sql(f"PRAGMA journal_mode={_WAL}")
+
+
+def _journal_mode(connection: Connection) -> str:
+    return str(connection.exec_driver_sql("PRAGMA journal_mode").scalar()).lower()
+
+
+def _upgrade_to_head(connection: Connection) -> None:
+    configuration = migration_config()
+    configuration.attributes["connection"] = connection
+    command.upgrade(configuration, "head")
 
 
 def _locate(url: str) -> SqliteLocation:
@@ -129,9 +157,7 @@ def _connectable_engine(parsed: URL) -> Engine:
 
 
 def _apply_pragmas(connection: Any, _record: object) -> None:
-    """WAL lets the solve thread write while a caller reads; the busy timeout
-    absorbs the lock contention that follows."""
+    """The busy timeout is per connection, unlike the journal mode _enable_wal sets."""
     cursor = connection.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL")
     cursor.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
     cursor.close()
