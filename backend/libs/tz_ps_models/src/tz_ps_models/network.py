@@ -395,7 +395,6 @@ class NetworkModel(NamedModel):
         name: str | None = None,
         /,
     ) -> ComponentModel | None:
-        """Gets a component by its component key, or by its class and name."""
         if isinstance(key, type):
             return self._get_by_class(key, name)
         return self._components.get(key)
@@ -405,11 +404,24 @@ class NetworkModel(NamedModel):
     ) -> ComponentModelType | None:
         if name is None:
             raise TypeError("get(component_class, name) requires a name")
-        key = ComponentKey(name=name, component_type=component_type_name(component_class))
-        stored = self._components.get(key)
+        type_name = component_type_name(component_class)
+        stored = self._components.get(ComponentKey(name=name, component_type=type_name))
+        if stored is None:
+            stored = self._find_by_normalised_type(name, type_name)
         if stored is None:
             return None
         return require_instance(stored, component_class)
+
+    def _find_by_normalised_type(self, name: str, type_name: str) -> ComponentModel | None:
+        normalised_type = NamedModel.normalise_name(type_name, "component type")
+        for component in self._components.values():
+            if component.name == name and self._normalised_type(component) == normalised_type:
+                return component
+        return None
+
+    @staticmethod
+    def _normalised_type(component: ComponentModel) -> str:
+        return NamedModel.normalise_name(component.component_type, "component type")
 
     def add_or_replace(self, component: ComponentModel) -> ComponentModel | None:
         """Add a component, or replace an existing one under the same key.
@@ -485,12 +497,8 @@ class NetworkModel(NamedModel):
         return [require_instance(match, component_class) for match in matches]
 
     def _of_type_name(self, component_type: str | ComponentType) -> list[ComponentModel]:
-        """All components of one type, in insertion order.
-
-        If a ComponentType is passed whose framework_name doesn't match this
-        network's framework (tidied-name comparison), returns an empty list —
-        it isn't a valid type for this network's framework.
-        """
+        """A ComponentType whose framework_name doesn't match this network's framework
+        (tidied-name comparison) yields an empty list — it isn't a valid type here."""
         if isinstance(component_type, ComponentType):
             if not Framework.component_type_matches_framework(component_type, self.framework_name):
                 return []
@@ -502,12 +510,8 @@ class NetworkModel(NamedModel):
                 f"component_type must be str or ComponentType, not {type(component_type)}"
             )
 
-        normalized_type = NamedModel.normalise_name(type_name, "component type")
-        return [
-            c
-            for c in self._components.values()
-            if NamedModel.normalise_name(c.component_type, "component type") == normalized_type
-        ]
+        normalised_type = NamedModel.normalise_name(type_name, "component type")
+        return [c for c in self._components.values() if self._normalised_type(c) == normalised_type]
 
 
 class NetworkDiff(BaseModel):

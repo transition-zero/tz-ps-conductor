@@ -784,6 +784,29 @@ class TestLookupByClass:
         with pytest.raises(ComponentTypeMismatchError, match="b1"):
             network.get(_Bus, "b1")
 
+    def test_get_raises_when_stored_under_a_case_variant_type(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([ComponentModel(name="z1", component_type="bus")])
+        with pytest.raises(ComponentTypeMismatchError, match="z1"):
+            network.get(_Bus, "z1")
+
+    def test_get_agrees_with_of_type_on_a_case_variant_type(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([ComponentModel(name="z1", component_type="bus")])
+        with pytest.raises(ComponentTypeMismatchError):
+            network.of_type(_Bus)
+        with pytest.raises(ComponentTypeMismatchError):
+            network.get(_Bus, "z1")
+
+    def test_get_returns_none_when_no_component_shares_the_normalised_type(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([_Line(name="z1")])
+        assert network.get(_Bus, "z1") is None
+
+    def test_get_requires_a_name_alongside_a_component_class(self) -> None:
+        with pytest.raises(TypeError, match="requires a name"):
+            self._network().get(_Bus)  # type: ignore[call-overload]
+
     def test_of_type_returns_only_that_class_in_insertion_order(self) -> None:
         assert [c.name for c in self._network().of_type(_Bus)] == ["b1", "b2"]
 
