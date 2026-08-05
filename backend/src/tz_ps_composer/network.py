@@ -20,6 +20,7 @@ from tz_ps_models import (
     VersionInfo,
     require_instance,
 )
+from tz_ps_models.component import component_type_name
 from tz_ps_runner import Runner, SolveJob
 
 from tz_ps_composer.dependencies import ComposerWarehouse, get_runner, get_warehouse
@@ -207,6 +208,7 @@ class Network:
     def get(self, component_type: str | type[ComponentModel], name: str) -> ComponentModel | None:
         """The component of that type and name, or None."""
         if isinstance(component_type, type):
+            self._verify_component_type(component_type_name(component_type))
             return self._model.get(component_type, name)
         return self._model.get(ComponentKey(component_type=component_type, name=name))
 
@@ -218,6 +220,8 @@ class Network:
 
     def of_type(self, component_type: str | ComponentType | type[ComponentModel]) -> list[Any]:
         """All components of one type, in insertion order."""
+        if isinstance(component_type, type):
+            self._verify_component_type(component_type_name(component_type))
         return self._model.of_type(component_type)
 
     def add(self, component_type: str, name: str, **attributes: object) -> ComponentModel:

@@ -823,3 +823,35 @@ class TestLookupByClass:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([_Bus(name="b1")])
         assert network.of_type(_Line) == []
+
+
+class _BusOnlyFramework(MockFramework):
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return (ComponentType(name="Bus", framework_name=self.name, list_name="buses"),)
+
+
+class TestClassLookupVerifiesTheComponentType:
+    def _network(self) -> NetworkModel:
+        Framework.register(_BusOnlyFramework("bus_fw"))
+        network = NetworkModel(name="n", framework_name="bus_fw")
+        network.set_components([_Bus(name="b1")])
+        return network
+
+    def test_get_accepts_a_declared_class(self) -> None:
+        found = self._network().get(_Bus, "b1")
+        assert found is not None and found.name == "b1"
+
+    def test_get_rejects_an_undeclared_class(self) -> None:
+        with pytest.raises(ValueError, match="Invalid component type Line"):
+            self._network().get(_Line, "l1")
+
+    def test_of_type_rejects_an_undeclared_class(self) -> None:
+        with pytest.raises(ValueError, match="Invalid component type Line"):
+            self._network().of_type(_Line)
+
+    def test_an_unregistered_framework_answers_without_raising(self) -> None:
+        network = NetworkModel(name="n", framework_name="not_registered_fw")
+        network.set_components([_Bus(name="b1")])
+        assert network.of_type(_Line) == []
+        assert network.get(_Line, "l1") is None

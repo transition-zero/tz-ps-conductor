@@ -405,6 +405,7 @@ class NetworkModel(NamedModel):
         if name is None:
             raise TypeError("get(component_class, name) requires a name")
         type_name = component_type_name(component_class)
+        self._verify_component_type(type_name)
         stored = self._components.get(ComponentKey(name=name, component_type=type_name))
         if stored is None:
             stored = self._find_by_normalised_type(name, type_name)
@@ -493,8 +494,14 @@ class NetworkModel(NamedModel):
         return self._of_type_name(component_type)
 
     def _of_class(self, component_class: type[ComponentModelType]) -> list[ComponentModelType]:
-        matches = self._of_type_name(component_type_name(component_class))
+        type_name = component_type_name(component_class)
+        self._verify_component_type(type_name)
+        matches = self._of_type_name(type_name)
         return [require_instance(match, component_class) for match in matches]
+
+    def _verify_component_type(self, type_name: str) -> None:
+        if Framework.is_registered(self.framework_name):
+            self.framework.require_component_type(type_name)
 
     def _of_type_name(self, component_type: str | ComponentType) -> list[ComponentModel]:
         """A ComponentType whose framework_name doesn't match this network's framework

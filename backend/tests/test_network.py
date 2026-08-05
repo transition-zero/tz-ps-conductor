@@ -555,6 +555,25 @@ class TestLookupByClass:
             network.get(Bus, "zone_1")
 
 
+class _Technology(ComponentModel):
+    component_type: str = "Technology"
+
+
+class TestClassLookupVerifiesTheComponentType:
+    def test_get_rejects_an_undeclared_class(self) -> None:
+        with pytest.raises(ValueError, match="Invalid component type Technology"):
+            _example_1().get(_Technology, "t1")
+
+    def test_of_type_rejects_an_undeclared_class(self) -> None:
+        with pytest.raises(ValueError, match="Invalid component type Technology"):
+            _example_1().of_type(_Technology)
+
+    def test_an_unregistered_framework_answers_without_raising(self) -> None:
+        network = Network(name="n", framework="acme-fw")
+        assert network.of_type(_Technology) == []
+        assert network.get(_Technology, "t1") is None
+
+
 class TestTypedWrites:
     def test_add_component_returns_what_it_was_given(self) -> None:
         network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
