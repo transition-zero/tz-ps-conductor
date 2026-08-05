@@ -123,18 +123,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   lives in the `JobStore`, so it does not survive a restart and does not span replicas.
 - **Looking a component up by its class:** `network.get(Bus, "b1")` and
   `network.of_type(Bus)` sit alongside the string forms as overloads, and return the
-  concrete class. A component whose `component_type` matches but which is stored as a
-  plain `ComponentModel` raises `ComponentTypeMismatchError` rather than being skipped.
-  The class form matches on the *normalised* component type, like `of_type`, so a
-  component stored under a case-variant type (`"bus"`) raises rather than being silently
-  missed. Every variant names its first parameter `component_type`, so a keyword call
-  dispatches; only `NetworkModel.get` is positional-only (`/`), because its variants
-  differ in arity (`key` vs `component_class, name`), which no renaming fixes.
-  Python's type system cannot bind a
-  method's TypeVar to its class's type parameter, so the *cross-framework* check needs a
-  bound fixed at the definition site: `tz_ps_pypsa.PyPSANetwork` re-declares the methods
-  bound to the generated `Component` union and reaches the network through a structural
-  `Protocol`, so `tz_ps_pypsa` still never imports the composer.
+  concrete class. They match on `isinstance`, so a component stored as a plain
+  `ComponentModel` is invisible to them; the string form still returns it. The class is
+  validated against the network's framework, so an undeclared component type raises
+  `ValueError` instead of answering `None` / `[]`. Every variant names its first
+  parameter `component_type`, so a keyword call dispatches; only `NetworkModel.get` is
+  positional-only (`/`), because its variants differ in arity (`key` vs
+  `component_class, name`), which no renaming fixes. `tz_ps_pypsa.PyPSANetwork`
+  re-declares the methods bound to the generated `Component` union and reaches the
+  network through a structural `Protocol`, so `tz_ps_pypsa` never imports the composer.
 
 ## Coding practices
 
