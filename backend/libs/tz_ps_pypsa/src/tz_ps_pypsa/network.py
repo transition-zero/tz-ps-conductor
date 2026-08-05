@@ -36,6 +36,10 @@ class PyPSANetwork:
     The TypeVar bound is what makes another framework's component class a
     static error; the wrapped network's own methods are bound only to
     ComponentModel and would accept it.
+
+    Construct it at the call site (``PyPSANetwork(network).of_type(Bus)``) rather
+    than holding it: it exposes typed component access only, and there is no way
+    back to the wrapped network's ``add``, ``timesteps``, ``save`` or ``solve``.
     """
 
     def __init__(self, network: NetworkLike) -> None:

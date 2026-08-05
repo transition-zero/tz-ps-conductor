@@ -4,7 +4,6 @@ from tz_ps_models.component import (
     ComponentModelType,
     ComponentType,
     SeriesRemoval,
-    component_type_name,
     require_instance,
 )
 from tz_ps_models.config import Config
@@ -46,7 +45,6 @@ __all__ = [
     "Config",
     "ComponentType",
     "SeriesRemoval",
-    "component_type_name",
     "require_instance",
     "ModelsError",
     "ComponentTypeMismatchError",

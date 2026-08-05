@@ -291,10 +291,10 @@ class Network:
     def remove_component(self, component: ComponentModelType) -> ComponentModelType:
         """Detach an attached component (the typed route).
 
-        Raises UnknownComponentError if the component isn't present, or if it
-        isn't present and its component_type isn't declared by this network's
-        framework. Raises ComponentTypeMismatchError if a component under the
-        same key is stored as a different class.
+        Raises UnknownComponentError if the component isn't present, or
+        ComponentTypeMismatchError if one under the same key is stored as a
+        different class. An absent component whose component_type isn't declared
+        by this network's framework raises ValueError instead, from the type check.
         """
         result = self.remove_component_if_present(component)
         if result is None:
