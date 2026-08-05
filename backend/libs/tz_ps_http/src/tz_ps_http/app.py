@@ -7,7 +7,8 @@ from typing import Protocol, cast
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.types import ExceptionHandler
-from tz_ps_runner import IdempotencyConflictError, JobNotFinishedError, UnknownJobError
+from tz_ps_datawarehouse import IdempotencyConflictError, UnknownJobError
+from tz_ps_runner import JobNotFinishedError
 
 from tz_ps_composer import (
     DuplicateComponentError,

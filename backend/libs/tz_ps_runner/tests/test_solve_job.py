@@ -6,8 +6,9 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 
+from tz_ps_datawarehouse import InMemoryJobStore
 from tz_ps_models import JobId, JobStatus, NetworkModel, Outcome, SolveResult
-from tz_ps_runner import InMemoryJobStore, InMemoryResultStore, Runner, SolveJob
+from tz_ps_runner import InMemoryResultStore, Runner, SolveJob
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
 

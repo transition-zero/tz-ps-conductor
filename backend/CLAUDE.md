@@ -54,11 +54,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   import the layers below it, and `|` marks siblings that must not import each other.
   A new package must be given a position in that list or it is unconstrained. Run
   `make lint-imports`.
-- **Storage contracts stay with their adapters:** `JobStore`, `NetworkWarehouse` and
-  `ProjectWarehouse` live in `tz_ps_datawarehouse` beside every adapter that implements
-  them, so a store is reached by depending on the storage package. `tz_ps_ports` holds
-  the seams a *foreign* package implements — `Solver` and `Executor`, bound by entry
-  point — plus `ResultStore`, whose only adapter is still the runner's.
+- **A contract lives with the package that owns the concept:** the storage contracts
+  (`JobStore`, `NetworkWarehouse`, `ProjectWarehouse`) live in `tz_ps_datawarehouse`
+  beside the adapters that implement them, so a store is reached by depending on the
+  storage package — never by re-export through a consumer. `tz_ps_ports` holds the
+  compute and execution seams, `Solver` and `Executor`. `ResultStore` is the one
+  contract not yet placed by this rule: it is still in `tz_ps_ports`, adapter in
+  `tz_ps_runner`.
 - **Config:** one JSON document, one top-level key per package. A package owns the config
   it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
   from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole
@@ -70,8 +72,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Errors:** each package raises its own typed errors, never a bare `ValueError`, so a
   transport can map them to status codes. The composer's live in
   `src/tz_ps_composer/errors.py` and subclass `ValueError` via `ComposerError`. An
-  exception belongs in `tz_ps_ports` only if a port contract documents it as raised;
-  otherwise it stays in the library that raises it.
+  exception travels with the contract that documents it as raised — `tz_ps_ports` for a
+  plug-in seam, `tz_ps_datawarehouse` for a storage contract; otherwise it stays in the
+  library that raises it.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from tz_ps_datawarehouse import InMemoryJobStore
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import (
     FailureReason,
-    InMemoryJobStore,
     JobId,
     JobStatus,
     Outcome,
