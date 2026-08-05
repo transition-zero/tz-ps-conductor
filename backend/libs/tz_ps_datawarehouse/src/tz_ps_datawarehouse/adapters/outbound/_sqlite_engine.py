@@ -1,6 +1,6 @@
 """Turning a ``sqlite:///path`` url into an engine the job store can use: refusing the
-urls SQLite cannot share, creating the file's parent, and refusing a database whose
-jobs table predates the current schema.
+urls SQLite cannot share, creating the file's parent, and running the migrations in
+``_migrations`` so the schema is never created any other way.
 """
 
 from __future__ import annotations
@@ -9,6 +9,8 @@ import logging
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import Engine, create_engine, event, inspect
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -19,6 +21,8 @@ from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
 logger = logging.getLogger(__name__)
 
 _BUSY_TIMEOUT_MS = 5000
+_MIGRATIONS = "_migrations"
+_ALEMBIC_VERSION = "alembic_version"
 
 
 class SqliteLocation(NamedTuple):
@@ -52,20 +56,20 @@ class UnusableSqliteUrlError(ValueError):
         self.url = url
 
 
-class IncompatibleJobsSchemaError(RuntimeError):
-    """Raised when the jobs table is missing a column the current schema declares.
+class UnmanagedJobsDatabaseError(RuntimeError):
+    """Raised when a jobs table exists that alembic has no version row for.
 
-    Column names only: a retyped column, a dropped constraint or a renamed table all
-    pass. ``create_all`` emits CREATE TABLE IF NOT EXISTS, so an existing table of the
-    wrong shape is left alone and every later query fails on the missing column.
+    Only a database written before migrations existed looks like this, and its shape
+    cannot be inferred, so upgrading it would run the initial revision against a table
+    that is already there.
     """
 
-    def __init__(self, url: URL, missing_columns: list[str]) -> None:
+    def __init__(self, url: URL) -> None:
         super().__init__(
-            f"the jobs table in {url.database!r} is missing {', '.join(missing_columns)}; "
-            f"it predates the current schema and has no migration path"
+            f"the jobs table in {url.database!r} predates schema migrations and cannot be "
+            f"upgraded; delete the file and let it be recreated"
         )
-        self.missing_columns = missing_columns
+        self.url = url
 
 
 def build_engine(url: str) -> Engine:
@@ -77,11 +81,25 @@ def build_engine(url: str) -> Engine:
     return engine
 
 
-def require_the_current_schema(engine: Engine) -> None:
-    present = {column["name"] for column in inspect(engine).get_columns(JOBS.name)}
-    missing = sorted({column.name for column in JOBS.columns} - present)
-    if missing:
-        log_and_raise(logger, IncompatibleJobsSchemaError(engine.url, missing))
+def migrate(engine: Engine) -> None:
+    """Bring the database up to the newest revision, creating it if it is empty."""
+    _refuse_an_unmanaged_database(engine)
+    with engine.begin() as connection:
+        configuration = migration_config()
+        configuration.attributes["connection"] = connection
+        command.upgrade(configuration, "head")
+
+
+def migration_config() -> Config:
+    configuration = Config()
+    configuration.set_main_option("script_location", str(Path(__file__).parent / _MIGRATIONS))
+    return configuration
+
+
+def _refuse_an_unmanaged_database(engine: Engine) -> None:
+    tables = inspect(engine).get_table_names()
+    if JOBS.name in tables and _ALEMBIC_VERSION not in tables:
+        log_and_raise(logger, UnmanagedJobsDatabaseError(engine.url))
 
 
 def _locate(url: str) -> SqliteLocation:

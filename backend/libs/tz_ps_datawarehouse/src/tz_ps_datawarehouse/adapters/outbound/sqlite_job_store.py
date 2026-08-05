@@ -27,11 +27,8 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import log_and_raise
-from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import (
-    build_engine,
-    require_the_current_schema,
-)
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, METADATA
+from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_engine, migrate
+from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
@@ -49,8 +46,7 @@ ModelType = TypeVar("ModelType", bound=BaseModel)
 class SqliteJobStore(DurableJobStore):
     def __init__(self, url: str) -> None:
         self._engine = build_engine(url)
-        METADATA.create_all(self._engine)
-        require_the_current_schema(self._engine)
+        migrate(self._engine)
 
     def create(
         self, network: NetworkRef | None = None, *, idempotency_key: str | None = None

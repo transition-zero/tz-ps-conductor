@@ -75,6 +75,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   (`tz_ps_datawarehouse.adapters.outbound.sqlite_job_store`). Importing a contract must
   not pull sqlalchemy in, and the import path is what says so — there is no lazy
   attribute machinery. A composition root naming an adapter by its full path is normal.
+- **Schema changes are migrations.** The jobs table is only ever created or changed by
+  the alembic revisions in `tz_ps_datawarehouse/adapters/outbound/_migrations`, which
+  `SqliteJobStore.__init__` runs to head; there is no `create_all`. Change
+  `_sqlite_schema.py` and add a revision in the same commit, with
+  `uv run alembic revision --autogenerate -m "..."` from `backend/` (the root
+  `alembic.ini` exists for that and nothing reads it at runtime).
+  `test_migrations.py` fails if the two disagree. A database written before migrations
+  existed has no version row and is refused at construction rather than upgraded.
 - **Guarded writes, not read-modify-write:** a SQL adapter changes a record with one
   statement whose WHERE clause carries the precondition, and reads the row back only to
   report what happened. pysqlite emits BEGIN before DML only, so a SELECT inside
