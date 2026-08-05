@@ -41,13 +41,11 @@ class PyPSANetwork:
     def __init__(self, network: NetworkLike) -> None:
         self._network = network
 
-    def get(
-        self, component_class: type[PyPSAComponentType], name: str
-    ) -> PyPSAComponentType | None:
-        return self._network.get(component_class, name)
+    def get(self, component_type: type[PyPSAComponentType], name: str) -> PyPSAComponentType | None:
+        return self._network.get(component_type, name)
 
-    def of_type(self, component_class: type[PyPSAComponentType]) -> list[PyPSAComponentType]:
-        return self._network.of_type(component_class)
+    def of_type(self, component_type: type[PyPSAComponentType]) -> list[PyPSAComponentType]:
+        return self._network.of_type(component_type)
 
     def add_component(self, component: PyPSAComponentType) -> PyPSAComponentType:
         return self._network.add_component(component)

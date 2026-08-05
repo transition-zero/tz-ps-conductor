@@ -463,12 +463,12 @@ class NetworkModel(NamedModel):
         return self._components.pop(key, None)
 
     @overload
-    def of_type(self, component_type: str | ComponentType, /) -> list[ComponentModel]: ...
+    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
 
     @overload
-    def of_type(self, component_class: type[ComponentModelType], /) -> list[ComponentModelType]: ...
+    def of_type(self, component_type: type[ComponentModelType]) -> list[ComponentModelType]: ...
 
-    def of_type(self, component_type: str | ComponentType | type[ComponentModel], /) -> list[Any]:
+    def of_type(self, component_type: str | ComponentType | type[ComponentModel]) -> list[Any]:
         """All components of one type, in insertion order.
 
         The type may be a type name, a ComponentType, or a component class. A
