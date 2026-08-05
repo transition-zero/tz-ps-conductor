@@ -12,8 +12,11 @@ dependencies = [
     "tz-ps-ports",
     "tz-ps-datawarehouse",
     "dbos>=2.28,<3",
-    "sqlalchemy>=2",
 ]
+
+[dependency-groups]
+# Its own tests construct a SqliteJobStore, so they need the driver back.
+dev = ["tz-ps-datawarehouse[sqlite]"]
 
 [build-system]
 requires = ["hatchling"]

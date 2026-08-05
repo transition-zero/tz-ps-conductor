@@ -21,6 +21,7 @@ from tz_ps_composer import (
     UnknownVersionError,
     get_runner,
     get_warehouse,
+    stop_runner,
 )
 from tz_ps_http.routes import router
 
@@ -89,11 +90,15 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
 async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     """Built at startup rather than on the first request, so a storage root that cannot
     be opened stops the process instead of failing a run someone has already begun.
+
+    Building the runner is also what recovers jobs the previous process left mid-flight,
+    so deferring it strands them until traffic arrives.
     """
     # First: it is what configures logging, so a failure below is reported properly.
     get_warehouse()
     get_runner()
     yield
+    stop_runner()
 
 
 def create_app() -> FastAPI:

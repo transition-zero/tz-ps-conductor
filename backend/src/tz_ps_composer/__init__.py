@@ -17,6 +17,7 @@ from tz_ps_composer.dependencies import (
     get_config,
     get_runner,
     get_warehouse,
+    stop_runner,
 )
 from tz_ps_composer.errors import (
     ComposerError,
@@ -31,7 +32,8 @@ from tz_ps_composer.project import Project, ProjectFactory
 
 __version__ = "0.1.0"
 
-# reset_dependencies is absent on purpose: it drops the process-wide runner.
+# reset_dependencies is absent on purpose: it drops the process-wide runner without
+# tearing down what building it started. Shutting down goes through stop_runner.
 __all__ = [
     "Network",
     "Project",
@@ -39,6 +41,7 @@ __all__ = [
     "get_runner",
     "get_warehouse",
     "get_config",
+    "stop_runner",
     "ComposerWarehouse",
     "ComponentKey",
     "ComponentModel",

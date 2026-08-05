@@ -1,8 +1,5 @@
 """Importing a contract must not pull a database driver: the runner depends on this
 package for Protocols alone, and drivers are opt-in extras.
-
-tz_ps_durable_runner is deliberately not covered here: it declares sqlalchemy
-directly for DBOS, so importing it loads the driver by design.
 """
 
 from __future__ import annotations

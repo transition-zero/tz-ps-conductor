@@ -2,14 +2,12 @@
 
 DBOS recovers a workflow only when its executor *and* application version match
 the current process, so its recovery set is narrower than "jobs we still owe an
-answer for". Rather than widen DBOS's guarantee — the version check exists to stop
-it resuming a workflow whose checkpointed steps no longer match the code — we let
-it refuse and fork a replacement ourselves.
+answer for".
 
-Forking from step zero is what makes that safe: it copies the workflow's inputs
-but none of its step checkpoints, so the replacement re-runs from the beginning
-under the current code. Re-running a solve is already harmless, because the
-inbound seam absorbs a duplicate completion (see JobStore.record_outcome).
+Forking from step zero copies the workflow's inputs but none of its step
+checkpoints, so the replacement re-runs from the beginning under the current
+code. Re-running a solve is harmless because the inbound seam absorbs a duplicate
+completion (see JobStore.record_outcome).
 """
 
 from __future__ import annotations
@@ -17,12 +15,13 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Protocol
 
 from dbos import DBOS, WorkflowStatus, WorkflowStatusString
 from tz_ps_datawarehouse import DurableJobStore, PendingDispatch
-from tz_ps_models import FailureReason, JobId, Outcome
+from tz_ps_models import FailureReason, JobId, Outcome, RecordResult
 
-from tz_ps_durable_runner.workflow import QUEUE_NAME
+from tz_ps_durable_runner.runtime import QUEUE_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -48,24 +47,31 @@ _ABANDONED_STATUSES = frozenset(
 _FORK_FROM_THE_BEGINNING = 0
 
 
+class JobCompletion(Protocol):
+    """The runner's inbound completion seam. ``Runner`` satisfies it structurally,
+    which is how this package stays off tz_ps_runner. An implementer must apply the
+    outcome *and* release whatever is waiting on it."""
+
+    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult: ...
+
+
 class _Verdict(Enum):
-    LEFT_TO_DBOS = "left_to_dbos"
+    LEFT_ALONE = "left_alone"
     REDISPATCHED = "redispatched"
     FAILED = "failed"
 
 
 @dataclass(frozen=True)
 class Reconciliation:
-    """What reconciliation did, so a caller can log or assert on it."""
-
     redispatched: list[JobId] = field(default_factory=list)
     failed: list[JobId] = field(default_factory=list)
 
 
-def reconcile_jobs(store: DurableJobStore) -> Reconciliation:
+def reconcile_jobs(store: DurableJobStore, completion: JobCompletion) -> Reconciliation:
     """Fork a replacement workflow for every stalled job, or fail what cannot re-run."""
     verdicts = [
-        (pending.job_id, _reconcile_one(store, pending)) for pending in store.pending_dispatches()
+        (pending.job_id, _reconcile_one(store, pending, completion))
+        for pending in store.pending_dispatches()
     ]
     result = Reconciliation(
         redispatched=[job_id for job_id, verdict in verdicts if verdict is _Verdict.REDISPATCHED],
@@ -80,19 +86,29 @@ def reconcile_jobs(store: DurableJobStore) -> Reconciliation:
     return result
 
 
-def _reconcile_one(store: DurableJobStore, pending: PendingDispatch) -> _Verdict:
+def _reconcile_one(
+    store: DurableJobStore, pending: PendingDispatch, completion: JobCompletion
+) -> _Verdict:
+    if _has_finished(store, pending.job_id):
+        # pending_dispatches() is a snapshot and DBOS's own recovery thread is already
+        # running, so a job can reach its outcome between the two; without this re-read
+        # it would be forked and the whole solve re-run for nothing.
+        return _Verdict.LEFT_ALONE
     status = _status_of(pending)
     if status is None:
         # Never enqueued, or the system database was replaced: no inputs to fork from.
-        return _fail(store, pending.job_id, "no workflow exists to re-run it")
+        return _fail(completion, pending.job_id, "no workflow exists to re-run it")
     if status.status in _ABANDONED_STATUSES:
-        return _fail(store, pending.job_id, f"its workflow ended {status.status}")
+        return _fail(completion, pending.job_id, f"its workflow ended {status.status}")
     if _is_reachable(status):
         # DBOS will recover it; its recovery runs on a background thread.
-        return _Verdict.LEFT_TO_DBOS
-    # Unreachable, or finished without recording an outcome. Either way we still owe
-    # an answer, and the inputs to compute it are checkpointed.
+        return _Verdict.LEFT_ALONE
     return _redispatch(store, pending.job_id, status.workflow_id)
+
+
+def _has_finished(store: DurableJobStore, job_id: JobId) -> bool:
+    job = store.get(job_id)
+    return job is not None and job.outcome is not None
 
 
 def _status_of(pending: PendingDispatch) -> WorkflowStatus | None:
@@ -127,10 +143,10 @@ def _redispatch(store: DurableJobStore, job_id: JobId, workflow_id: str) -> _Ver
     return _Verdict.REDISPATCHED
 
 
-def _fail(store: DurableJobStore, job_id: JobId, reason: str) -> _Verdict:
+def _fail(completion: JobCompletion, job_id: JobId, reason: str) -> _Verdict:
     # UNKNOWN rather than a bespoke reason: FailureReason is a closed vocabulary,
     # and it requires the detail that says what actually happened.
-    store.record_outcome(
+    completion.update_job_status(
         job_id, Outcome.failure(FailureReason.UNKNOWN, detail=f"job {job_id}: {reason}")
     )
     return _Verdict.FAILED

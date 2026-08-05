@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 import tz_ps_http.__main__ as entrypoint
+from fastapi.testclient import TestClient
 from tz_ps_http.routes import runner_dependency, warehouse_dependency
 
 from tz_ps_composer import get_runner, get_warehouse
@@ -14,6 +16,24 @@ from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies
 
 def test_runner_dependency_returns_the_shared_runner() -> None:
     assert runner_dependency() is get_runner()
+
+
+def test_the_runner_is_built_at_startup_and_released_at_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # `tz_ps_http.app` names the FastAPI instance, not the module, so the module has
+    # to come from sys.modules.
+    app_module = sys.modules["tz_ps_http.app"]
+    events: list[str] = []
+    monkeypatch.setattr(app_module, "get_runner", lambda: events.append("built"))
+    monkeypatch.setattr(app_module, "stop_runner", lambda: events.append("released"))
+
+    with TestClient(app_module.create_app()):
+        # Building the runner is what recovers jobs the previous process left
+        # mid-flight, so it must not wait for the first request to arrive.
+        assert events == ["built"]
+
+    assert events == ["built", "released"]
 
 
 def test_warehouse_dependency_returns_the_shared_warehouse() -> None:
