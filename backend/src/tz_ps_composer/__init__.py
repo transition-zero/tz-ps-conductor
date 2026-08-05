@@ -32,8 +32,7 @@ from tz_ps_composer.project import Project, ProjectFactory
 
 __version__ = "0.1.0"
 
-# reset_dependencies is absent on purpose: it drops the process-wide runner without
-# tearing down what building it started. Shutting down goes through stop_runner.
+# reset_dependencies is absent on purpose: it drops the process-wide runner.
 __all__ = [
     "Network",
     "Project",

@@ -27,13 +27,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStor
 from tz_ps_models import Config
 from tz_ps_runner import Runner, SolverRegistry
 
-from tz_ps_composer.durability import (
-    DurabilityConfig,
-    build_durable_executor,
-    recover_interrupted_jobs,
-    start_durable_runtime,
-    stop_durable_runtime,
-)
+from tz_ps_composer.durability import DurabilityConfig, start_durable_runner, stop_durable_runner
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 
@@ -50,6 +44,9 @@ ConfigType = TypeVar("ConfigType", bound=Config)
 _lock = threading.RLock()
 _sections: dict[str, object] | None = None
 _runner: Runner | None = None
+# What the last build decided, not what the config now says: teardown must not
+# re-read a config the caller may have re-pointed since.
+_is_durable = False
 _warehouse: ComposerWarehouse | None = None
 
 
@@ -74,11 +71,12 @@ def get_runner() -> Runner:
 def stop_runner() -> None:
     """Release the process-wide runner and the durable runtime it started, so a
     shutting-down process leaves nothing running behind it."""
-    global _runner
+    global _runner, _is_durable
     with _lock:
-        if _runner is not None and get_config(DurabilityConfig).enabled:
-            stop_durable_runtime()
+        if _is_durable:
+            stop_durable_runner()
         _runner = None
+        _is_durable = False
 
 
 def get_warehouse() -> ComposerWarehouse:
@@ -91,28 +89,22 @@ def get_warehouse() -> ComposerWarehouse:
 
 def reset_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _runner, _warehouse
+    global _sections, _warehouse
     with _lock:
+        stop_runner()
         _sections = None
-        _runner = None
         _warehouse = None
 
 
 def build_runner() -> Runner:
+    global _is_durable
     storage = get_config(StorageConfig)
     jobs = build_job_store(storage)
     solvers = build_solvers()
-    if not get_config(DurabilityConfig).enabled:
+    _is_durable = get_config(DurabilityConfig).enabled
+    if not _is_durable:
         return Runner(job_store=jobs, result_store=InMemoryResultStore(), solvers=solvers)
-    runner = Runner(
-        job_store=jobs,
-        result_store=InMemoryResultStore(),
-        solvers=solvers,
-        executor=build_durable_executor(jobs),
-    )
-    start_durable_runtime(storage, runner)
-    recover_interrupted_jobs(jobs, runner)
-    return runner
+    return start_durable_runner(storage, jobs, solvers)
 
 
 def build_solvers() -> SolverRegistry:

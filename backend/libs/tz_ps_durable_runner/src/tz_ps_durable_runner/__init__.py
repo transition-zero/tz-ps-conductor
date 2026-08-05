@@ -11,7 +11,7 @@ Job completion travels the runner's inbound seam (``mark_running`` /
 
 from __future__ import annotations
 
-from tz_ps_durable_runner.errors import DurableRuntimeNotLaunchedError
+from tz_ps_durable_runner.errors import DurableRuntimeNotLaunchedError, SystemDatabaseMismatchError
 from tz_ps_durable_runner.executor import DbosExecutor
 from tz_ps_durable_runner.reconcile import JobCompletion, Reconciliation, reconcile_jobs
 from tz_ps_durable_runner.runtime import SolveWork, launch, shutdown
@@ -22,6 +22,7 @@ __all__ = [
     "JobCompletion",
     "Reconciliation",
     "SolveWork",
+    "SystemDatabaseMismatchError",
     "launch",
     "reconcile_jobs",
     "shutdown",

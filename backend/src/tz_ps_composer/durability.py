@@ -11,10 +11,9 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from tz_ps_datawarehouse import DurableJobStore, StorageConfig
+from tz_ps_datawarehouse import DurableJobStore, InMemoryResultStore, StorageConfig
 from tz_ps_models import Config
-from tz_ps_ports import Executor
-from tz_ps_runner import Runner
+from tz_ps_runner import Runner, SolverRegistry
 
 WORKFLOWS_DATABASE = "dbos"
 
@@ -31,29 +30,25 @@ class DurabilityConfig(Config):
     enabled: bool = False
 
 
-def build_durable_executor(jobs: DurableJobStore) -> Executor:
-    from tz_ps_durable_runner import DbosExecutor
+def start_durable_runner(
+    storage: StorageConfig, jobs: DurableJobStore, solvers: SolverRegistry
+) -> Runner:
+    """Starting also re-dispatches whatever the previous process left mid-flight, and
+    records a failure against the jobs that cannot be re-run."""
+    from tz_ps_durable_runner import DbosExecutor, launch, reconcile_jobs
 
-    return DbosExecutor(jobs)
-
-
-def start_durable_runtime(storage: StorageConfig, runner: Runner) -> None:
-    """Call this only once the Runner exists: the workflow it launches calls straight
-    into that runner's worker."""
-    from tz_ps_durable_runner import launch
-
+    runner = Runner(
+        job_store=jobs,
+        result_store=InMemoryResultStore(),
+        solvers=solvers,
+        executor=DbosExecutor(jobs),
+    )
     launch(workflows_url(storage), runner.worker)
+    reconcile_jobs(jobs, runner)
+    return runner
 
 
-def stop_durable_runtime() -> None:
+def stop_durable_runner() -> None:
     from tz_ps_durable_runner import shutdown
 
     shutdown()
-
-
-def recover_interrupted_jobs(jobs: DurableJobStore, runner: Runner) -> None:
-    """Re-dispatch every job the previous process left mid-flight; this writes a
-    failure against the ones that cannot be re-run."""
-    from tz_ps_durable_runner import reconcile_jobs
-
-    reconcile_jobs(jobs, runner)

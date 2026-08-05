@@ -191,19 +191,23 @@ def test_re_dispatch_follows_the_forked_workflow_id(
     tmp_path: Path, workflows_url: str, blocking_work: WorkFactory
 ) -> None:
     store = _store(tmp_path)
-    _stall_a_job(store, workflows_url, blocking_work())
+    job_id = _stall_a_job(store, workflows_url, blocking_work())
     original = store.pending_dispatches()[0].workflow_id
 
     # Idle work leaves the job pending, so the recorded id is still readable after.
     _relaunch_with(workflows_url, IdleWork(), app_version="a-later-version")
     try:
         reconcile_jobs(store, SeamCompletion(store))
+
+        # The store names the fork before DBOS creates it, and the id still names its
+        # job — otherwise the next reconcile judges the job against another workflow.
+        forked = store.pending_dispatches()[0].workflow_id
+        assert forked is not None
+        assert forked != original
+        assert forked.startswith(f"{job_id}:")
+        assert DBOS.get_workflow_status(forked) is not None
     finally:
         shutdown()
-
-    # DBOS picks the forked id, so the store has to follow it — otherwise the next
-    # reconcile judges the job against a workflow that no longer carries it.
-    assert store.pending_dispatches()[0].workflow_id != original
 
 
 def test_a_cancelled_workflow_is_failed_rather_than_resurrected(

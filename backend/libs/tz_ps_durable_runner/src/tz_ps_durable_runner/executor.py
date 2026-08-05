@@ -1,14 +1,5 @@
-"""DBOS-backed Executor: enqueue the solve as a durable workflow and return.
-
-The workflow id is deliberately *not* the job id. A job outlives the workflow
-carrying it: when DBOS can no longer reach that workflow, reconciliation forks a
-replacement, and DBOS chooses the forked id. Reusing the job id would also make
-a re-dispatch a no-op, since DBOS treats an assigned id as an idempotency key.
-"""
-
 from __future__ import annotations
 
-import uuid
 from collections.abc import Mapping
 
 from dbos import DBOS, SetWorkflowID
@@ -16,14 +7,7 @@ from tz_ps_datawarehouse import DurableJobStore
 from tz_ps_models import JobId, NetworkModel
 from tz_ps_ports import Executor
 
-from tz_ps_durable_runner.runtime import QUEUE_NAME, run_solve
-
-_SUFFIX_LENGTH = 8
-
-
-def workflow_id_for(job_id: JobId) -> str:
-    """A fresh workflow id that still names its job, so logs stay greppable."""
-    return f"{job_id}:{uuid.uuid4().hex[:_SUFFIX_LENGTH]}"
+from tz_ps_durable_runner.runtime import QUEUE_NAME, run_solve, workflow_id_for
 
 
 class DbosExecutor(Executor):

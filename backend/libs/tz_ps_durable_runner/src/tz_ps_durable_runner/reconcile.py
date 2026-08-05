@@ -17,11 +17,11 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol
 
-from dbos import DBOS, WorkflowStatus, WorkflowStatusString
+from dbos import DBOS, SetWorkflowID, WorkflowStatus, WorkflowStatusString
 from tz_ps_datawarehouse import DurableJobStore, PendingDispatch
 from tz_ps_models import FailureReason, JobId, Outcome, RecordResult
 
-from tz_ps_durable_runner.runtime import QUEUE_NAME
+from tz_ps_durable_runner.runtime import QUEUE_NAME, workflow_id_for
 
 logger = logging.getLogger(__name__)
 
@@ -133,13 +133,18 @@ def _is_reachable(status: WorkflowStatus) -> bool:
 
 
 def _redispatch(store: DurableJobStore, job_id: JobId, workflow_id: str) -> _Verdict:
-    handle = DBOS.fork_workflow(
-        workflow_id,
-        _FORK_FROM_THE_BEGINNING,
-        application_version=DBOS.application_version,
-        queue_name=QUEUE_NAME,
-    )
-    store.record_dispatch(job_id, handle.workflow_id)
+    forked_id = workflow_id_for(job_id)
+    # Recorded before the fork exists, as DurableJobStore.record_dispatch requires: taking
+    # DBOS's own id afterwards means a crash in between leaves a live fork the store
+    # cannot name, and every later start-up forks another one alongside it.
+    store.record_dispatch(job_id, forked_id)
+    with SetWorkflowID(forked_id):
+        DBOS.fork_workflow(
+            workflow_id,
+            _FORK_FROM_THE_BEGINNING,
+            application_version=DBOS.application_version,
+            queue_name=QUEUE_NAME,
+        )
     return _Verdict.REDISPATCHED
 
 

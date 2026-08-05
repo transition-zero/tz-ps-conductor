@@ -151,7 +151,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   storage root stops the process starting rather than failing the first request that
   needs one; the warehouse goes first because building it is what configures logging.
   A dependency that starts something process-wide also gets a `stop_x()`, called from
-  the transport's shutdown path — `stop_runner()` is the only one so far.
+  the transport's shutdown path and from `reset_dependencies()` — `stop_runner()` is
+  the only one so far. A `stop_x()` reads what the build recorded (`_is_durable`), never
+  the config again: the config may have been re-pointed since, and teardown would then
+  skip a live runtime.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A caller with its own
