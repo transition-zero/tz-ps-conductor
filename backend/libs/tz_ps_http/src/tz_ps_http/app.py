@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Protocol, cast
 
@@ -18,6 +19,8 @@ from tz_ps_composer import (
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
+    get_runner,
+    stop_runner,
 )
 from tz_ps_http.routes import router
 
@@ -82,8 +85,20 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
 }
 
 
+@asynccontextmanager
+async def _runner_lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Build the runner at startup rather than on the first request.
+
+    Building it is what recovers jobs the previous process left mid-flight, so
+    deferring it strands them until traffic arrives.
+    """
+    get_runner()
+    yield
+    stop_runner()
+
+
 def create_app() -> FastAPI:
-    app = FastAPI(title="TransitionZero Open Core API", version="0.1.0")
+    app = FastAPI(title="TransitionZero Open Core API", version="0.1.0", lifespan=_runner_lifespan)
     app.include_router(router)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
         app.add_exception_handler(error_type, problem.handler())

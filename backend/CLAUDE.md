@@ -109,9 +109,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start
   over and exists for tests. A new dependency gets a `build_x()` and a `get_x()` there.
+  A dependency that starts something process-wide also gets a `stop_x()`, called from
+  the transport's shutdown path — `stop_runner()` is the only one so far.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
-  root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, or a public entry
-  point such as `Project.create`/`get` and `Network.solve`. A caller with its own
+  root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
+  lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A caller with its own
   instance goes through a factory holding it — `Project.using(warehouse)` — rather than
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
@@ -132,13 +134,16 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   existing ports and is the only package that declares `dbos`. It is the one exception
   to "a package owns its config": the `durable` section is declared in
   `src/tz_ps_composer/`, because reading it from the package would import the
-  optional dependency the flag exists to avoid. `build_durable_runner` imports
-  everything else lazily — keep it that way, or every deployment starts paying for
-  dbos. The service image and `scripts/serve.sh` install the extra, so `enabled` is a
-  config change rather than a rebuild; the laziness is what stops that install costing
-  anything until the flag is set. See [Durable jobs](README.md#durable-jobs). Where the databases live is a
+  optional dependency the flag exists to avoid. Every function in `durability.py`
+  imports the package inside its body — keep it that way, or every deployment starts
+  paying for dbos. The service image and `scripts/serve.sh` install the extra, so
+  `enabled` is a config change rather than a rebuild; the laziness is what stops that
+  install costing anything until the flag is set. See [Durable jobs](README.md#durable-jobs). Where the databases live is a
   separate decision, owned by `tz_ps_datawarehouse.StorageConfig` (`storage` section,
-  a single `root_path` for both the job store and DBOS's checkpoints).
+  a single `root_path` for both the job store and DBOS's checkpoints; a caller needing
+  its own database asks `url_for()` for the URL rather than composing the scheme).
+  Recovering interrupted jobs happens while the runner is built, which is why the HTTP
+  app resolves it in its lifespan instead of leaving it to the first request.
 - **Idempotent submission:** a caller passes an optional `idempotency_key` to
   `Network.solve` / `Runner.solve`. The claim happens inside `JobStore.create`, in the
   same atomic step as the job record, so concurrent retries cannot both create;

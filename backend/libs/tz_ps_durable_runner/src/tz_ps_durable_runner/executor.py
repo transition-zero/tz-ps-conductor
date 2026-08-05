@@ -1,9 +1,5 @@
 """DBOS-backed Executor: enqueue the solve as a durable workflow and return.
 
-Fire-and-forget, like the thread executor — the difference is that DBOS has
-checkpointed the workflow and its inputs, so an interrupted solve is re-run when
-the process comes back.
-
 The workflow id is deliberately *not* the job id. A job outlives the workflow
 carrying it: when DBOS can no longer reach that workflow, reconciliation forks a
 replacement, and DBOS chooses the forked id. Reusing the job id would also make
@@ -20,7 +16,7 @@ from tz_ps_datawarehouse import DurableJobStore
 from tz_ps_models import JobId, NetworkModel
 from tz_ps_ports import Executor
 
-from tz_ps_durable_runner.workflow import QUEUE_NAME, run_solve
+from tz_ps_durable_runner.runtime import QUEUE_NAME, run_solve
 
 _SUFFIX_LENGTH = 8
 

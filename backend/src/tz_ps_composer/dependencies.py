@@ -27,7 +27,13 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStor
 from tz_ps_models import Config
 from tz_ps_runner import Runner, SolverRegistry
 
-from tz_ps_composer.durability import DurabilityConfig, build_durable_runner
+from tz_ps_composer.durability import (
+    DurabilityConfig,
+    build_durable_executor,
+    recover_interrupted_jobs,
+    start_durable_runtime,
+    stop_durable_runtime,
+)
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 
@@ -65,6 +71,16 @@ def get_runner() -> Runner:
         return _runner
 
 
+def stop_runner() -> None:
+    """Release the process-wide runner and the durable runtime it started, so a
+    shutting-down process leaves nothing running behind it."""
+    global _runner
+    with _lock:
+        if _runner is not None and get_config(DurabilityConfig).enabled:
+            stop_durable_runtime()
+        _runner = None
+
+
 def get_warehouse() -> ComposerWarehouse:
     global _warehouse
     with _lock:
@@ -83,13 +99,26 @@ def reset_dependencies() -> None:
 
 
 def build_runner() -> Runner:
-    solvers = SolverRegistry()
-    solvers.discover()
     storage = get_config(StorageConfig)
     jobs = build_job_store(storage)
+    solvers = build_solvers()
     if not get_config(DurabilityConfig).enabled:
         return Runner(job_store=jobs, result_store=InMemoryResultStore(), solvers=solvers)
-    return build_durable_runner(storage, jobs, solvers)
+    runner = Runner(
+        job_store=jobs,
+        result_store=InMemoryResultStore(),
+        solvers=solvers,
+        executor=build_durable_executor(jobs),
+    )
+    start_durable_runtime(storage, runner)
+    recover_interrupted_jobs(jobs, runner)
+    return runner
+
+
+def build_solvers() -> SolverRegistry:
+    solvers = SolverRegistry()
+    solvers.discover()
+    return solvers
 
 
 def build_job_store(storage: StorageConfig) -> DurableJobStore:

@@ -187,6 +187,10 @@ the runner is first built.
 
 ### Operating notes
 
+- **Recovery happens at startup, not on first request.** The HTTP app's lifespan
+  builds the runner when the process starts and releases it on shutdown, so a
+  service that restarts overnight gets its interrupted solves moving again without
+  waiting for traffic.
 - **Run a single process.** A SQLite system database is a file on one machine, so
   the process that owns it must be the only one launching DBOS — `--workers 1`.
   Moving to Postgres is a connection-string change. This constrains DBOS only:

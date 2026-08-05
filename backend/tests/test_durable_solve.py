@@ -19,7 +19,13 @@ from tz_ps_durable_runner import shutdown
 from tz_ps_models import ComponentKey, JobStatus, NetworkModel, SolveResult
 from tz_ps_runner import Runner
 
-from tz_ps_composer.dependencies import ENV_VAR, build_runner, reset_dependencies
+from tz_ps_composer.dependencies import (
+    ENV_VAR,
+    build_runner,
+    get_runner,
+    reset_dependencies,
+    stop_runner,
+)
 from tz_ps_composer.network import Network
 
 _SOLVE_TIMEOUT_SECONDS = 30.0
@@ -102,6 +108,21 @@ def test_the_solve_ran_through_the_durable_executor(durable_runner: Runner) -> N
     from tz_ps_durable_runner import DbosExecutor
 
     assert isinstance(durable_runner.executor, DbosExecutor)
+
+
+def test_stop_runner_releases_the_durable_runtime(
+    monkeypatch: pytest.MonkeyPatch, state_dir: Path
+) -> None:
+    _configure_durability(monkeypatch, state_dir, enabled=True)
+    get_runner()
+
+    stop_runner()
+    try:
+        # DBOS may be constructed only once per process, so building a second runner
+        # only works if the first one's runtime was genuinely destroyed.
+        assert isinstance(get_runner(), Runner)
+    finally:
+        stop_runner()
 
 
 def test_the_default_wiring_is_unchanged(monkeypatch: pytest.MonkeyPatch, state_dir: Path) -> None:
