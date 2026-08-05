@@ -785,21 +785,19 @@ class TestLookupByClass:
         assert network.get_of_class(_Bus, "b1") is None
         assert network.get(ComponentKey(name="b1", component_type="Bus")) is not None
 
-    def test_get_returns_none_when_stored_under_a_case_variant_type(self) -> None:
+    def test_only_the_string_form_finds_a_case_variant_type(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([ComponentModel(name="z1", component_type="bus")])
-        assert network.get_of_class(_Bus, "z1") is None
-
-    def test_get_agrees_with_of_type_on_a_case_variant_type(self) -> None:
-        network = NetworkModel(name="n", framework_name="pypsa")
-        network.set_components([ComponentModel(name="z1", component_type="bus")])
+        assert [c.name for c in network.of_type("Bus")] == ["z1"]
         assert network.of_type(_Bus) == []
         assert network.get_of_class(_Bus, "z1") is None
+        assert network.get(ComponentKey(name="z1", component_type="bus")) is not None
 
-    def test_get_returns_none_when_no_component_shares_the_normalised_type(self) -> None:
+    def test_get_of_class_returns_none_when_the_name_belongs_to_another_type(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([_Line(name="z1")])
         assert network.get_of_class(_Bus, "z1") is None
+        assert network.get_of_class(_Line, "z1") is not None
 
     def test_of_type_returns_only_that_class_in_insertion_order(self) -> None:
         assert [c.name for c in self._network().of_type(_Bus)] == ["b1", "b2"]

@@ -393,10 +393,6 @@ class NetworkModel(NamedModel):
             return stored
         return None
 
-    @staticmethod
-    def _normalised_type(component: ComponentModel) -> str:
-        return NamedModel.normalise_name(component.component_type, "component type")
-
     def add_or_replace(self, component: ComponentModel) -> ComponentModel | None:
         """Add a component, or replace an existing one under the same key.
 
@@ -484,14 +480,19 @@ class NetworkModel(NamedModel):
         if isinstance(component_type, ComponentType):
             if not Framework.component_type_matches_framework(component_type, self.framework_name):
                 return []
-            type_name = component_type.name
-        elif isinstance(component_type, str):
-            type_name = component_type
-        else:
-            raise TypeError(f"component type must be str or ComponentType, not {component_type!r}")
+            return self._of_normalised_type(component_type.name)
+        if isinstance(component_type, str):
+            return self._of_normalised_type(component_type)
+        raise TypeError(f"component type must be str or ComponentType, not {component_type!r}")
 
-        normalised_type = NamedModel.normalise_name(type_name, "component type")
-        return [c for c in self._components.values() if self._normalised_type(c) == normalised_type]
+    def _of_normalised_type(self, type_name: str) -> list[ComponentModel]:
+        type_label = "component type"
+        normalised_type = NamedModel.normalise_name(type_name, type_label)
+        return [
+            c
+            for c in self._components.values()
+            if NamedModel.normalise_name(c.component_type, type_label) == normalised_type
+        ]
 
 
 class NetworkDiff(BaseModel):

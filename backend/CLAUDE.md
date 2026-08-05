@@ -124,12 +124,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Looking a component up by its class:** `network.get(Bus, "b1")` and
   `network.of_type(Bus)` sit alongside the string forms as overloads, and return the
   concrete class. They match on `isinstance`, so a component stored as a plain
-  `ComponentModel` is invisible to them; the string form still returns it. The class is
-  validated against the network's framework, so an undeclared component type raises
-  `ValueError` instead of answering `None` / `[]`. Every variant names its first
-  parameter `component_type`, so a keyword call dispatches; only `NetworkModel.get` is
-  positional-only (`/`), because its variants differ in arity (`key` vs
-  `component_class, name`), which no renaming fixes. `tz_ps_pypsa.PyPSANetwork`
+  `ComponentModel` is invisible to them; the string form still returns it. The write
+  path follows the same rule: `remove_component` and `remove_component_if_present`
+  treat such a component as absent, so the first raises `UnknownComponentError` and the
+  second returns `None`. The class is validated against the network's framework, so an
+  undeclared component type raises `ValueError` instead of answering `None` / `[]`.
+  Every variant names its first
+  parameter `component_type`, so a keyword call dispatches; where the variants differ in
+  arity they are separate methods rather than one overload, which is why `NetworkModel`
+  has `get(key)` and `get_of_class(component_class, name)`. `tz_ps_pypsa.PyPSANetwork`
   re-declares the methods bound to the generated `Component` union and reaches the
   network through a structural `Protocol`, so `tz_ps_pypsa` never imports the composer.
 
