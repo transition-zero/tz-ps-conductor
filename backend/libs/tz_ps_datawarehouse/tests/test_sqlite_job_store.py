@@ -6,6 +6,7 @@ The portable behaviour lives in test_job_store_contract.py.
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -15,9 +16,11 @@ from sqlalchemy import create_engine
 from tz_ps_datawarehouse import DurableJobStore, PendingDispatch, UnknownJobError
 from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import (
+    IncompatibleJobsSchemaError,
     NonSqliteUrlError,
     PathlessSqliteUrlError,
     SqliteJobStore,
+    UnusableSqliteUrlError,
 )
 from tz_ps_models import (
     FailureReason,
@@ -197,9 +200,35 @@ def test_a_url_with_no_file_path_is_refused(url: str) -> None:
         SqliteJobStore(url)
 
 
-def test_a_url_for_another_backend_is_refused_by_backend_name(database_url: str) -> None:
+def test_a_url_for_another_backend_is_refused_by_backend_name() -> None:
     with pytest.raises(NonSqliteUrlError, match="postgresql"):
         SqliteJobStore("postgresql://host/db")
+
+
+@pytest.mark.parametrize("url", ["", "not a url", "/plain/path.sqlite"])
+def test_a_url_sqlalchemy_cannot_parse_is_refused(url: str) -> None:
+    with pytest.raises(UnusableSqliteUrlError):
+        SqliteJobStore(url)
+
+
+def test_a_url_naming_an_unavailable_driver_is_refused() -> None:
+    # create_engine, not make_url, rejects this one; guarding only the parse leaves it.
+    with pytest.raises(UnusableSqliteUrlError):
+        SqliteJobStore("sqlite+bogusdriver:///x.sqlite")
+
+
+def test_a_database_predating_the_current_schema_is_refused_at_construction(
+    tmp_path: Path,
+) -> None:
+    """create_all leaves an existing table alone, so without this check the mismatch
+    surfaces as a raw driver error on the first query instead of at startup."""
+    path = tmp_path / "jobs.sqlite"
+    sqlite3.connect(path).execute(
+        "CREATE TABLE jobs (job_id VARCHAR NOT NULL PRIMARY KEY, status VARCHAR NOT NULL)"
+    )
+
+    with pytest.raises(IncompatibleJobsSchemaError, match="sequence"):
+        SqliteJobStore(f"sqlite:///{path}")
 
 
 def test_a_query_string_is_not_folded_into_the_filename(tmp_path: Path) -> None:

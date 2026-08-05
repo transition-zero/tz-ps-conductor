@@ -15,8 +15,7 @@ JOBS = Table(
     "jobs",
     METADATA,
     # Insertion order for list_jobs(). The primary key because only an integer one
-    # autoincrements on SQLite; created_at cannot order rows sharing a microsecond,
-    # and a clock adjustment would reorder history already written.
+    # autoincrements on SQLite.
     Column("sequence", Integer, primary_key=True, autoincrement=True),
     Column("job_id", String, nullable=False, unique=True),
     Column("status", String, nullable=False),

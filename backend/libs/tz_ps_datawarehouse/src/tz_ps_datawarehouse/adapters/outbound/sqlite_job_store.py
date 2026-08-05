@@ -12,12 +12,12 @@ import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 
 from pydantic import BaseModel
-from sqlalchemy import Connection, Engine, Row, create_engine, event, select
+from sqlalchemy import Connection, Engine, Row, create_engine, event, inspect, select
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import ArgumentError, IntegrityError
 from tz_ps_models import (
     Job,
     JobCreateResult,
@@ -41,9 +41,13 @@ logger = logging.getLogger(__name__)
 
 _BUSY_TIMEOUT_MS = 5000
 _LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
-_SQLITE = "sqlite"
 
 ModelType = TypeVar("ModelType", bound=BaseModel)
+
+
+class SqliteLocation(NamedTuple):
+    url: URL
+    path: Path
 
 
 class PathlessSqliteUrlError(ValueError):
@@ -64,10 +68,34 @@ class NonSqliteUrlError(ValueError):
         self.url = url
 
 
+class UnusableSqliteUrlError(ValueError):
+    """Raised when SQLAlchemy itself rejects the url, parsing it or loading its driver."""
+
+    def __init__(self, url: str, rejection: ArgumentError) -> None:
+        super().__init__(f"{url!r} is not a usable sqlite url: {rejection}")
+        self.url = url
+
+
+class IncompatibleJobsSchemaError(RuntimeError):
+    """Raised when the database predates a change to the jobs table.
+
+    ``create_all`` emits CREATE TABLE IF NOT EXISTS, so an existing table of the wrong
+    shape is left alone and every later query fails on the missing column instead.
+    """
+
+    def __init__(self, url: URL, missing_columns: list[str]) -> None:
+        super().__init__(
+            f"the jobs table in {url.database!r} is missing {', '.join(missing_columns)}; "
+            f"it predates the current schema and has no migration path"
+        )
+        self.missing_columns = missing_columns
+
+
 class SqliteJobStore(DurableJobStore):
     def __init__(self, url: str) -> None:
         self._engine = _build_engine(url)
         METADATA.create_all(self._engine)
+        _require_the_current_schema(self._engine)
 
     def create(
         self, network: NetworkRef | None = None, *, idempotency_key: str | None = None
@@ -220,23 +248,45 @@ def _load(model_type: type[ModelType], raw: str | None) -> ModelType | None:
 
 
 def _build_engine(url: str) -> Engine:
-    parsed = _parse_sqlite_url(url)
+    location = _locate(url)
     # The engine opens the file but not the directories above it.
-    Path(str(parsed.database)).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(parsed, connect_args={"check_same_thread": False})
+    location.path.parent.mkdir(parents=True, exist_ok=True)
+    engine = _connectable_engine(location.url, url)
     event.listen(engine, "connect", _apply_pragmas)
     return engine
 
 
-def _parse_sqlite_url(url: str) -> URL:
-    """A pathless URL is SQLAlchemy's spelling for a database private to one
-    connection, so a second thread would silently see an empty one."""
-    parsed = make_url(url)
-    if parsed.get_backend_name() != _SQLITE:
+def _locate(url: str) -> SqliteLocation:
+    parsed = _parse(url)
+    if parsed.get_backend_name() != "sqlite":
         log_and_raise(logger, NonSqliteUrlError(url, parsed.get_backend_name()))
     if not parsed.database:
+        # SQLAlchemy reads a pathless url as a database private to one connection,
+        # so a second thread would silently see an empty one.
         log_and_raise(logger, PathlessSqliteUrlError(url))
-    return parsed
+    return SqliteLocation(parsed, Path(parsed.database))
+
+
+def _parse(url: str) -> URL:
+    try:
+        return make_url(url)
+    except ArgumentError as rejection:
+        log_and_raise(logger, UnusableSqliteUrlError(url, rejection))
+
+
+def _connectable_engine(parsed: URL, url: str) -> Engine:
+    # NoSuchModuleError subclasses ArgumentError, so an unloadable driver lands here.
+    try:
+        return create_engine(parsed, connect_args={"check_same_thread": False})
+    except ArgumentError as rejection:
+        log_and_raise(logger, UnusableSqliteUrlError(url, rejection))
+
+
+def _require_the_current_schema(engine: Engine) -> None:
+    present = {column["name"] for column in inspect(engine).get_columns(JOBS.name)}
+    missing = sorted({column.name for column in JOBS.columns} - present)
+    if missing:
+        log_and_raise(logger, IncompatibleJobsSchemaError(engine.url, missing))
 
 
 def _apply_pragmas(connection: Any, _record: object) -> None:

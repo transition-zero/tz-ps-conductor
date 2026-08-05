@@ -42,6 +42,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   Format with `ruff format`.
 - **Typing:** mypy `strict = true`. New code must type-check clean.
 - **Tests:** pytest. Put shared fixtures in `tests/conftest.py`, not in test modules.
+  A fixture more than one member needs goes in `libs/tz_ps_testing`, which registers
+  itself as a plugin through a `pytest11` entry point — `--import-mode=importlib`
+  resolves every `tests/` directory to the bare module `tests`, so no member can import
+  another's conftest. Consumers put `tz-ps-testing` in a dev group, never in
+  `[project.dependencies]`; import-linter enforces that no shipped module imports it.
 - **Dependencies:** add runtime deps to `[project.dependencies]` and dev-only tools
   to the `dev` dependency-group in `pyproject.toml`, then `uv sync`. `uv.lock` is
   committed — keep it in sync. A workspace member declares a dependency only its own

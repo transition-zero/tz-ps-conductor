@@ -22,6 +22,7 @@ members = [
     "tz-ps-pypsa",
     "tz-ps-runner",
     "tz-ps-solver-pypsa",
+    "tz-ps-testing",
 ]
 
 [[package]]
@@ -2842,6 +2843,7 @@ dev = [
     { name = "radon" },
     { name = "ruff" },
     { name = "types-pyyaml" },
+    { name = "tz-ps-testing" },
 ]
 registry = [
     { name = "pypsa" },
@@ -2876,6 +2878,7 @@ dev = [
     { name = "radon", specifier = ">=6" },
     { name = "ruff", specifier = ">=0.16.0" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20260724" },
+    { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 registry = [{ name = "pypsa", specifier = "==1.2.4" }]
 
@@ -2931,6 +2934,7 @@ pypsa = [
 dev = [
     { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
     { name = "tz-ps-ports" },
+    { name = "tz-ps-testing" },
 ]
 
 [package.metadata]
@@ -2949,6 +2953,7 @@ provides-extras = ["pypsa"]
 dev = [
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 
 [[package]]
@@ -3035,6 +3040,17 @@ requires-dist = [
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
 ]
+
+[[package]]
+name = "tz-ps-testing"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_testing" }
+dependencies = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "tzdata"

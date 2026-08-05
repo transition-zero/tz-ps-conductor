@@ -14,16 +14,6 @@ from tz_ps_runner import Runner
 from tz_ps_composer import ComposerWarehouse
 
 
-@pytest.fixture(autouse=True)
-def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Point `~` at a scratch directory: these tests build the real dependencies,
-    whose config defaults resolve through expanduser to ~/tz_ps_composer."""
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("USERPROFILE", str(home))  # the Windows leg of the CI matrix
-
-
 @pytest.fixture
 def job_store(tmp_path: Path) -> SqliteJobStore:
     return SqliteJobStore(f"sqlite:///{tmp_path / 'jobs.sqlite'}")
