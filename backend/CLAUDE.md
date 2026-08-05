@@ -125,8 +125,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `network.of_type(Bus)` sit alongside the string forms as overloads, and return the
   concrete class. A component whose `component_type` matches but which is stored as a
   plain `ComponentModel` raises `ComponentTypeMismatchError` rather than being skipped.
-  The overloads are positional-only (`/`) because mypy cannot dispatch a keyword call
-  across variants with differing parameter names. Python's type system cannot bind a
+  The class form matches on the *normalised* component type, like `of_type`, so a
+  component stored under a case-variant type (`"bus"`) raises rather than being silently
+  missed. Every variant names its first parameter `component_type`, so a keyword call
+  dispatches; only `NetworkModel.get` is positional-only (`/`), because its variants
+  differ in arity (`key` vs `component_class, name`), which no renaming fixes.
+  Python's type system cannot bind a
   method's TypeVar to its class's type parameter, so the *cross-framework* check needs a
   bound fixed at the definition site: `tz_ps_pypsa.PyPSANetwork` re-declares the methods
   bound to the generated `Component` union and reaches the network through a structural
