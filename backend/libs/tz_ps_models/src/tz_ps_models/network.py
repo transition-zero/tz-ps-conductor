@@ -467,9 +467,7 @@ class NetworkModel(NamedModel):
         return [c for c in self._components.values() if isinstance(c, component_class)]
 
     def verify_component_type(self, type_name: str) -> None:
-        """Raise ValueError unless this network's framework declares the type.
-
-        A no-op when the framework isn't registered, so an unvalidated network
+        """A no-op when the framework isn't registered, so an unvalidated network
         stays usable."""
         if Framework.is_registered(self.framework_name):
             self.framework.require_component_type(type_name)
