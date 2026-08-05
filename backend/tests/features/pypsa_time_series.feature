@@ -1,10 +1,5 @@
-# Documentation only: this feature file is NOT executed.
-#
-# It mirrors the real-PyPSA acceptance tests in
-# tests/test_import_pypsa.py::TestImportPypsaNetworkDynamics one-for-one, so the
-# adoption of executable BDD (pytest-bdd) is a mechanical conversion: each
-# scenario below already has a matching test, and each test body already carries
-# Given/When/Then structure. Executable BDD tooling is tracked as its own issue.
+# Executable acceptance scenarios for per-timestep time series import, bound to
+# tests/steps/pypsa_time_series.py and run by tests/test_features.py.
 #
 # Vocabulary: a Parameter carries a component's per-timestep values for one
 # attribute; selectors identify the fixed coordinates distinguishing multiple
