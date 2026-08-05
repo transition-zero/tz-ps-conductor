@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_models import ComponentModel, ComponentModelType, NetworkModel, require_instance
+from tz_ps_models import ComponentModel, ComponentModelType, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSANetwork
 from tz_ps_pypsa.models import Bus, Line
 
@@ -42,8 +42,8 @@ class _FakeNetwork:
 
     def remove_component(self, component: ComponentModelType) -> ComponentModelType:
         removed = self._model.remove_if_present(component.component_key)
-        assert removed is not None
-        return require_instance(removed, type(component))
+        assert isinstance(removed, type(component))
+        return removed
 
     def add_or_replace_component(self, component: ComponentModel) -> ComponentModel | None:
         return self._model.add_or_replace(component)

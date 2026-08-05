@@ -13,7 +13,6 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.errors import ComponentTypeMismatchError, UnresolvedComponentTypeError
 from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
@@ -445,19 +444,8 @@ def component_type_name(component_class: type[ComponentModel]) -> str:
     field = component_class.model_fields.get("component_type")
     default = None if field is None else field.default
     if not isinstance(default, str) or not default:
-        raise UnresolvedComponentTypeError(
+        raise TypeError(
             f"{component_class.__name__} declares no component_type default, "
             "so it cannot name a component type"
         )
     return default
-
-
-def require_instance(
-    stored: ComponentModel, component_class: type[ComponentModelType]
-) -> ComponentModelType:
-    if isinstance(stored, component_class):
-        return stored
-    raise ComponentTypeMismatchError(
-        f"component {stored.name!r} of type {stored.component_type!r} is stored as "
-        f"{type(stored).__name__}, not {component_class.__name__}"
-    )
