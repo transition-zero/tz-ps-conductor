@@ -389,6 +389,10 @@ def test_seven_gaps_are_enumerated() -> None:
     assert all(gap.osemosys_construct and gap.missing_capability for gap in GAPS)
 
 
+def test_the_datafile_parses_without_skipped_rows(parsed: ParsedFile) -> None:
+    assert parsed.skipped == []
+
+
 def test_the_source_holds_211_distinct_series(report: LoadReport) -> None:
     # A fact about the Atlantis data, not the model: 16 year-varying tables expand
     # to 211 distinct (component, coordinates, attribute) series.
