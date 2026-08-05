@@ -44,9 +44,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Tests:** pytest. Put shared fixtures in `tests/conftest.py`, not in test modules.
 - **Dependencies:** add runtime deps to `[project.dependencies]` and dev-only tools
   to the `dev` dependency-group in `pyproject.toml`, then `uv sync`. `uv.lock` is
-  committed — keep it in sync. **Do not add a new runtime dependency (or change
-  wheel/packaging config) without confirming with the user first** — state which
-  dependency group you intend to use and why before editing `pyproject.toml`.
+  committed — keep it in sync. A workspace member declares a dependency only its own
+  tests import in its own `[dependency-groups] dev`, so the member's wheel does not
+  carry it. **Do not add a new runtime dependency (or change wheel/packaging config)
+  without confirming with the user first** — state which dependency group you intend
+  to use and why before editing `pyproject.toml`.
 - **Maintainability:** keep functions small and simple; every source file must stay
   at grade A (`make maintainability`).
 - **Package boundaries:** enforced by import-linter (`[tool.importlinter]` in
