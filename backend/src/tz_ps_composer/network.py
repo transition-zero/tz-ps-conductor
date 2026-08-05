@@ -18,7 +18,6 @@ from tz_ps_models import (
     NetworkRef,
     VersionId,
     VersionInfo,
-    require_instance,
 )
 from tz_ps_runner import Runner, SolveJob
 
@@ -291,10 +290,10 @@ class Network:
     def remove_component(self, component: ComponentModelType) -> ComponentModelType:
         """Detach an attached component (the typed route).
 
-        Raises UnknownComponentError if the component isn't present, or
-        ComponentTypeMismatchError if one under the same key is stored as a
-        different class. An absent component whose component_type isn't declared
-        by this network's framework raises ValueError instead, from the type check.
+        Raises UnknownComponentError if the component isn't present, which
+        includes one under the same key stored as a different class. An absent
+        component whose component_type isn't declared by this network's framework
+        raises ValueError instead, from the type check.
         """
         result = self.remove_component_if_present(component)
         if result is None:
@@ -308,20 +307,21 @@ class Network:
     ) -> ComponentModelType | None:
         """Detach an attached component if present, or return None (the typed route).
 
-        A component already attached (e.g. via the ``components`` setter,
-        which bypasses type validation) is always removable regardless of
-        whether its type is declared — presence is what matters for removal.
-        Only when the component isn't found does an undeclared type raise,
-        to distinguish "invalid type" from a legitimate "not found".
+        Present means the same key holds an instance of the component's own
+        class, matching what ``get`` and ``of_type`` report; one stored as a
+        different class is absent here too. A component already attached (e.g.
+        via the ``components`` setter, which bypasses type validation) is
+        removable regardless of whether its type is declared. Only when the
+        component isn't found does an undeclared type raise, to distinguish
+        "invalid type" from a legitimate "not found".
         """
         key = ComponentKey(component_type=component.component_type, name=component.name)
         stored = self._model.get(key)
-        if stored is None:
+        if stored is None or not isinstance(stored, type(component)):
             self._verify_component_type(component.component_type)
             return None
-        typed = require_instance(stored, type(component))
         self._model.remove_if_present(key)
-        return typed
+        return stored
 
     # -- timesteps -----------------------------------------------------------
 

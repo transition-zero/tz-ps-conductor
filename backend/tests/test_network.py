@@ -7,11 +7,10 @@ import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import UnknownProjectError
 from tz_ps_models import ComponentModel, Framework, NamedModel, SeriesRemoval
-from tz_ps_models.errors import ComponentTypeMismatchError
 from tz_ps_pypsa import PyPSANetwork
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
-from tz_ps_composer.errors import DuplicateComponentError
+from tz_ps_composer.errors import DuplicateComponentError, UnknownComponentError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -604,11 +603,18 @@ class TestTypedWrites:
         assert network.remove_component(stored) is stored
         assert network.get(Bus, "zone_1") is None
 
-    def test_remove_component_raises_when_stored_as_another_class(self) -> None:
+    def test_remove_component_agrees_with_get_when_stored_as_another_class(self) -> None:
         network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         network.components = [ComponentModel(name="zone_1", component_type="Bus")]
-        with pytest.raises(ComponentTypeMismatchError, match="zone_1"):
+        assert network.get(Bus, "zone_1") is None
+        with pytest.raises(UnknownComponentError, match="zone_1"):
             network.remove_component(Bus(name="zone_1"))
+
+    def test_remove_component_if_present_returns_none_when_stored_as_another_class(self) -> None:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.components = [ComponentModel(name="zone_1", component_type="Bus")]
+        assert network.remove_component_if_present(Bus(name="zone_1")) is None
+        assert network.get("Bus", "zone_1") is not None
 
     def test_remove_component_if_present_returns_none_when_absent(self) -> None:
         network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
@@ -638,11 +644,13 @@ class TestPyPSAFacade:
         with pytest.raises(DuplicateComponentError, match="zone_1"):
             typed.add_component(Bus(name="zone_1"))
 
-    def test_remove_component_surfaces_a_type_mismatch(self) -> None:
+    def test_remove_component_treats_one_stored_as_another_class_as_absent(self) -> None:
         network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="n")
         network.components = [ComponentModel(name="zone_1", component_type="Bus")]
-        with pytest.raises(ComponentTypeMismatchError, match="zone_1"):
-            PyPSANetwork(network).remove_component(Bus(name="zone_1"))
+        typed = PyPSANetwork(network)
+        assert typed.get(Bus, "zone_1") is None
+        with pytest.raises(UnknownComponentError, match="zone_1"):
+            typed.remove_component(Bus(name="zone_1"))
 
     def test_add_or_replace_component_returns_the_displaced_component(self) -> None:
         typed = PyPSANetwork(_example_1())
