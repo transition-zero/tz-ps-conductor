@@ -1,10 +1,3 @@
-"""Reconciliation gets stalled jobs moving again, and fails only what cannot re-run.
-
-The two mismatch cases below are the whole reason this exists: DBOS filters its
-recovery on (executor_id, application_version), so a change to *either* leaves a
-perfectly good job stranded with nobody intending to run it.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -42,8 +35,7 @@ WorkFactory = Any
 
 
 class SeamCompletion:
-    """Stands in for ``Runner.update_job_status``: the one path a job takes to a
-    terminal state, so a reconciliation that skipped it would leave ``calls`` empty."""
+    """Stands in for ``Runner.update_job_status``."""
 
     def __init__(self, store: SqliteJobStore) -> None:
         self._store = store
@@ -55,15 +47,13 @@ class SeamCompletion:
 
 
 class IdleWork:
-    """Runs but records nothing, leaving the job non-terminal by design."""
+    """Records no outcome, so the job stays non-terminal."""
 
     def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
         pass
 
 
 class CompletingWork:
-    """Completes the job, as the real worker does via the inbound seam."""
-
     def __init__(self, store: SqliteJobStore) -> None:
         self._store = store
         self.called = threading.Event()
@@ -82,7 +72,6 @@ def test_a_job_that_was_never_dispatched_is_failed(
 
     result = reconcile_jobs(store, SeamCompletion(store))
 
-    # Nothing was checkpointed, so there are no inputs to re-run from.
     assert result == Reconciliation(redispatched=[], failed=[job_id])
     job = store.get(job_id)
     assert job is not None
@@ -101,8 +90,6 @@ def test_a_failure_is_recorded_through_the_completion_seam(
 
     reconcile_jobs(store, completion)
 
-    # Not straight to the store: the seam is also what releases anything waiting on
-    # the job, so a second route to a terminal state would leave those waiters hung.
     assert completion.calls == [job_id]
 
 
@@ -116,8 +103,6 @@ def test_a_reachable_pending_job_is_left_alone(
     assert work.started.wait(timeout=_TIMEOUT_SECONDS)
 
     try:
-        # DBOS recovery runs on a background thread, so touching this would race a
-        # workflow that is about to resume.
         assert reconcile_jobs(store, SeamCompletion(store)) == Reconciliation()
     finally:
         work.release.set()
@@ -136,8 +121,8 @@ def test_a_job_that_finished_after_the_snapshot_is_left_alone(
     snapshot = store.pending_dispatches()
     store.record_outcome(job_id, Outcome.success(ResultRef(key="already-done")))
 
-    # DBOS's own recovery thread is running while this reads a snapshot, so re-reading
-    # the job is what stops one that just completed being forked and re-solved.
+    # Pins the snapshot to before the outcome, which is the race DBOS's own recovery
+    # thread creates.
     monkeypatch.setattr(store, "pending_dispatches", lambda: snapshot)
     assert reconcile_jobs(store, SeamCompletion(store)) == Reconciliation()
 
@@ -154,7 +139,6 @@ def test_a_job_stranded_by_a_version_change_is_re_dispatched(
         assert reconcile_jobs(store, SeamCompletion(store)) == Reconciliation(
             redispatched=[job_id], failed=[]
         )
-        # Re-dispatch means the work runs again, not that we gave up on it.
         assert completing.called.wait(timeout=_TIMEOUT_SECONDS)
     finally:
         shutdown()
@@ -171,8 +155,7 @@ def test_a_job_stranded_by_an_executor_change_is_re_dispatched(
     job_id = _stall_a_job(store, workflows_url, blocking_work())
     completing = CompletingWork(store)
 
-    # A new executor id is what DBOS__VMID or a Conductor key produces on restart;
-    # checking only the version would leave this job pending forever.
+    # A new executor id is what DBOS__VMID or a Conductor key produces on restart.
     _relaunch_with(workflows_url, completing, executor_id="a-different-executor")
     try:
         assert reconcile_jobs(store, SeamCompletion(store)) == Reconciliation(
@@ -199,8 +182,6 @@ def test_re_dispatch_records_the_id_it_forks_under(
     try:
         reconcile_jobs(store, SeamCompletion(store))
 
-        # The store names the fork before DBOS creates it, and the id still names its
-        # job — otherwise the next reconcile judges the job against another workflow.
         forked = store.pending_dispatches()[0].workflow_id
         assert forked is not None
         assert forked != original
@@ -225,7 +206,6 @@ def test_a_cancelled_workflow_is_failed_rather_than_resurrected(
 
     result = reconcile_jobs(store, SeamCompletion(store))
 
-    # Cancelling was somebody's decision; a fork would quietly undo it.
     assert result == Reconciliation(redispatched=[], failed=[job_id])
 
 
@@ -258,7 +238,6 @@ def _relaunch_with(
     app_version: str | None = None,
     executor_id: str | None = None,
 ) -> None:
-    """Relaunch over the same state with DBOS's recovery predicate shifted."""
     import tz_ps_durable_runner.runtime as runtime_module
 
     build_config = runtime_module._dbos_config

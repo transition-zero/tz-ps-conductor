@@ -1,6 +1,4 @@
-"""Start-up reconciliation: get every pending job moving again, or fail it.
-
-DBOS recovers a workflow only when its executor *and* application version match
+"""DBOS recovers a workflow only when its executor *and* application version match
 the current process, so its recovery set is narrower than "jobs we still owe an
 answer for".
 
@@ -25,7 +23,6 @@ from tz_ps_durable_runner.runtime import QUEUE_NAME, workflow_id_for
 
 logger = logging.getLogger(__name__)
 
-# DBOS still intends to run these, given a matching executor and version.
 _LIVE_STATUSES = frozenset(
     {
         WorkflowStatusString.ENQUEUED.value,
@@ -48,9 +45,10 @@ _FORK_FROM_THE_BEGINNING = 0
 
 
 class JobCompletion(Protocol):
-    """The runner's inbound completion seam. ``Runner`` satisfies it structurally,
-    which is how this package stays off tz_ps_runner. An implementer must apply the
-    outcome *and* release whatever is waiting on it."""
+    """The runner's inbound completion seam, satisfied structurally by ``Runner``.
+
+    An implementer must apply the outcome *and* release whatever is waiting on it.
+    """
 
     def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult: ...
 
@@ -68,7 +66,6 @@ class Reconciliation:
 
 
 def reconcile_jobs(store: DurableJobStore, completion: JobCompletion) -> Reconciliation:
-    """Fork a replacement workflow for every stalled job, or fail what cannot re-run."""
     verdicts = [
         (pending.job_id, _reconcile_one(store, pending, completion))
         for pending in store.pending_dispatches()
@@ -100,7 +97,6 @@ def _reconcile_one(
     if status.status in _ABANDONED_STATUSES:
         return _fail(completion, pending.job_id, _abandoned(pending.job_id, status.status))
     if _is_reachable(status):
-        # DBOS will recover it; its recovery runs on a background thread.
         return _Verdict.LEFT_ALONE
     return _redispatch(store, pending.job_id, status.workflow_id)
 
@@ -117,9 +113,8 @@ def _status_of(pending: PendingDispatch) -> WorkflowStatus | None:
 
 
 def _is_reachable(status: WorkflowStatus) -> bool:
-    """Whether DBOS's own recovery will pick this workflow up.
+    """Mirrors the predicate DBOS filters on — executor id *and* application version.
 
-    Mirrors the predicate DBOS filters on — executor id *and* application version.
     Checking one half silently strands jobs whenever the other changes, and
     executor_id does change: DBOS derives it from DBOS__VMID, or generates a fresh
     one per process when a Conductor key is configured.
@@ -153,8 +148,7 @@ def _fail(completion: JobCompletion, job_id: JobId, outcome: Outcome) -> _Verdic
 
 
 def _never_dispatched(job_id: JobId) -> Outcome:
-    # Never enqueued, or the system database was replaced: no inputs to fork from, and
-    # the same reason Runner.solve records when an executor refuses the work outright.
+    # Never enqueued, or the system database was replaced: no inputs to fork from.
     return Outcome.failure(
         FailureReason.DISPATCH_ERROR, detail=f"job {job_id}: no workflow exists to re-run it"
     )
@@ -162,7 +156,7 @@ def _never_dispatched(job_id: JobId) -> Outcome:
 
 def _abandoned(job_id: JobId, status: str) -> Outcome:
     # UNKNOWN, not SOLVER_ERROR: the workflow ran, but its DBOS ending does not say
-    # whether the solver failed or somebody cancelled it. UNKNOWN requires the detail.
+    # whether the solver failed or somebody cancelled it.
     return Outcome.failure(
         FailureReason.UNKNOWN, detail=f"job {job_id}: its workflow ended {status}"
     )

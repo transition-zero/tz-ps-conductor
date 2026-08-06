@@ -87,10 +87,8 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
 
 @asynccontextmanager
 async def _runner_lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Build the runner at startup rather than on the first request.
-
-    Building it is what recovers jobs the previous process left mid-flight, so
-    deferring it strands them until traffic arrives.
+    """Building the runner is what recovers jobs the previous process left mid-flight,
+    so deferring it to the first request strands them until traffic arrives.
     """
     get_runner()
     yield

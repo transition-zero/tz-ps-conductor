@@ -30,8 +30,6 @@ _BLOCK_SECONDS = 600
 
 
 class BlockingSolver:
-    """Announces that the solve is genuinely running, then never returns."""
-
     framework = FRAMEWORK
 
     def __init__(self, state_dir: Path) -> None:

@@ -1,6 +1,3 @@
-"""Errors raised by the durable adapters. Library-private: no port contract
-documents them, so they do not belong in tz_ps_ports."""
-
 from __future__ import annotations
 
 

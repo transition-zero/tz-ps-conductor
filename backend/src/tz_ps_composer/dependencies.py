@@ -44,9 +44,8 @@ ConfigType = TypeVar("ConfigType", bound=Config)
 _lock = threading.RLock()
 _sections: dict[str, object] | None = None
 _runner: Runner | None = None
-# "The last build tried to start a durable runtime", not "one is running": set before
-# the attempt so a half-built runner is still torn down, and read instead of the config,
-# which the caller may have re-pointed since.
+# Set before the attempt, so a half-built runner is still torn down; teardown reads
+# this rather than the config, which the caller may have re-pointed since.
 _is_durable = False
 _warehouse: ComposerWarehouse | None = None
 
@@ -70,8 +69,6 @@ def get_runner() -> Runner:
 
 
 def stop_runner() -> None:
-    """Release the process-wide runner and the durable runtime it started, so a
-    shutting-down process leaves nothing running behind it."""
     global _runner, _is_durable
     with _lock:
         if _is_durable:

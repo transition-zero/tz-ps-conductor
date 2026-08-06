@@ -1,6 +1,5 @@
 """Importing a contract must not pull a database driver: the runner depends on this
-package for Protocols alone, and drivers are opt-in extras.
-"""
+package for Protocols alone, and drivers are opt-in extras."""
 
 from __future__ import annotations
 

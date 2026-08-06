@@ -1,5 +1,3 @@
-"""The member is installed, typed, and reachable in isolation."""
-
 from __future__ import annotations
 
 import importlib.util

@@ -29,8 +29,6 @@ def test_the_runner_is_built_at_startup_and_released_at_shutdown(
     monkeypatch.setattr(app_module, "stop_runner", lambda: events.append("released"))
 
     with TestClient(app_module.create_app()):
-        # Building the runner is what recovers jobs the previous process left
-        # mid-flight, so it must not wait for the first request to arrive.
         assert events == ["built"]
 
     assert events == ["built", "released"]
