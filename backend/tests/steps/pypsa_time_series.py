@@ -49,8 +49,9 @@ def _series_base(name: str = "PyPSA Series") -> pypsa.Network:
 
 
 def _add_solar_series(context: Context, p_max_pu: list[float] | None = None) -> None:
-    if context.pypsa_network is None:
-        context.pypsa_network = _series_base()
+    # Never build the network here: a scenario must declare it in its own Given,
+    # or the .feature file would not state the setup its assertions depend on.
+    assert context.pypsa_network is not None
     context.pypsa_network.add(
         "Generator",
         "solar",
@@ -115,14 +116,8 @@ def then_timesteps_has_3_entries(context: Context) -> None:
     assert len(context.network.timesteps) == 3
 
 
-@then('get_series for ("solar", Generator, "p_max_pu") returns the series values')
-def then_get_series_returns_values(context: Context) -> None:
-    assert context.network is not None
-    assert _series(context.network, "solar", "Generator", "p_max_pu") == (0.1, 0.5, 0.9)
-
-
-@then('series_for ("solar", Generator) is ["p_max_pu"]')
-def then_series_for_is_p_max_pu(context: Context) -> None:
+@then('"solar" carries a series for no other attribute')
+def then_solar_has_no_other_series(context: Context) -> None:
     assert context.network is not None
     assert _series_for(context.network, "solar", "Generator") == ["p_max_pu"]
 

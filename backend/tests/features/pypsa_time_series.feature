@@ -13,8 +13,8 @@ Feature: Per-timestep time series in the framework models
     And generator "solar" has a populated p_max_pu series
     When the network is imported
     Then network.timesteps has 3 entries
-    And get_series for ("solar", Generator, "p_max_pu") returns the series values
-    And series_for ("solar", Generator) is ["p_max_pu"]
+    And "solar" carries the p_max_pu series
+    And "solar" carries a series for no other attribute
 
   Scenario: Timesteps of a static-only network are imported verbatim
     Given a default pypsa.Network with the single timestep "now" and no generators
@@ -23,7 +23,8 @@ Feature: Per-timestep time series in the framework models
     And the network has no Generator components
 
   Scenario: Static-only component alongside a series keeps its scalar
-    Given generator "solar" has a populated p_max_pu series
+    Given a pypsa.Network with 3 hourly timesteps
+    And generator "solar" has a populated p_max_pu series
     And generator "wind" has only a static p_max_pu scalar of 0.8
     When the network is imported
     Then "solar" carries the p_max_pu series
@@ -31,7 +32,8 @@ Feature: Per-timestep time series in the framework models
 
   # p is a PyPSA Output attribute, written by a solve; only Input attributes carry series.
   Scenario: Solved output series is not imported
-    Given generator "solar" has a populated input series p_max_pu
+    Given a pypsa.Network with 3 hourly timesteps
+    And generator "solar" has a populated input series p_max_pu
     And a populated output series p
     When the network is imported
     Then a series exists for p_max_pu and none exists for p
