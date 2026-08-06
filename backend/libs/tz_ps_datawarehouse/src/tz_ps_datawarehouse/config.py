@@ -1,7 +1,6 @@
 """Where stored state lives: one root path, from which every database under it
 derives. A caller needing its own database under the same root asks ``url_for()``
-for it rather than adding a property here — the URL scheme is this config's to
-own, because ``kind`` is what changes it."""
+for it rather than composing a URL itself, since the scheme follows ``kind``."""
 
 from __future__ import annotations
 

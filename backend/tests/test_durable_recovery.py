@@ -1,7 +1,4 @@
-"""The claim in issue #93, tested: a solve interrupted by a hard process kill
-still reaches a terminal outcome after a restart.
-
-The child is SIGKILLed while its solver is genuinely mid-solve — no cleanup, no
+"""The child is SIGKILLed while its solver is genuinely mid-solve — no cleanup, no
 teardown, nothing flushed — and a second runtime is then launched in this process
 against the same SQLite files.
 """
@@ -32,7 +29,7 @@ pytestmark = pytest.mark.slow
 
 
 class CompletingSolver:
-    """The recovered attempt: same framework, but it finishes instead of blocking."""
+    """The recovered attempt: the child's framework, but this one returns."""
 
     framework = FRAMEWORK
 
@@ -112,16 +109,14 @@ def test_the_recovered_solve_is_a_second_attempt(
     runner = relaunch()
     _wait_until(lambda: runner.outcome(job_id) is not None)
 
-    # DBOS re-ran the workflow from its checkpointed inputs rather than the domain
-    # simply re-reading a stale record: the solver was entered twice.
+    # Two entries means the solver itself ran again, not that a stale record was
+    # re-read.
     assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
 
 
 def test_the_job_survives_the_kill_as_non_terminal(tmp_path: Path) -> None:
     job_id = _kill_child_mid_solve(tmp_path)
 
-    # Before any recovery: the record is on disk and still open, which is what makes
-    # the recovered completion land on a job the store recognises.
     job = SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).get(job_id)
 
     assert job is not None

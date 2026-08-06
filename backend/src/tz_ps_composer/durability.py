@@ -1,10 +1,7 @@
-"""Whether solves run durably, and the wiring that makes them so.
-
-The section is declared here rather than in ``tz_ps_durable_runner``, which owns
-it conceptually: that package is an optional extra, so importing it to read the
-flag would defeat the flag. The imports inside the functions below load only once
-durability is actually switched on. This is also the only module allowed to know
-where DBOS keeps its checkpoints.
+"""The ``durable`` section is declared here rather than in ``tz_ps_durable_runner``,
+which owns it conceptually: that package is an optional extra, so importing it to
+read the flag would defeat the flag. The imports inside the functions below load
+only once durability is actually switched on.
 """
 
 from __future__ import annotations

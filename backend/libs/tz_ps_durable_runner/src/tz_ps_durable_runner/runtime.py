@@ -1,6 +1,4 @@
-"""The DBOS singleton: the workflow it runs and the lifecycle around it.
-
-DBOS may be constructed only once per process and must be launched after every
+"""DBOS may be constructed only once per process and must be launched after every
 workflow is registered, which makes it a process-wide resource rather than
 something the composition root can hold an instance of.
 """
@@ -28,8 +26,7 @@ SOLVE_QUEUE = Queue(QUEUE_NAME)
 
 
 class SolveWork(Protocol):
-    """What the workflow body calls. ``LocalSolveWorker`` satisfies it structurally,
-    which is how this package stays off tz_ps_runner."""
+    """What the workflow body calls, satisfied structurally by ``LocalSolveWorker``."""
 
     def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None: ...
 
@@ -41,16 +38,13 @@ class _Runtime:
 
 
 _lock = threading.Lock()
-# One slot, so "launched" and "which database" cannot disagree: ``_runtime is None``
-# is what "not launched" means. A module-level slot because ``@DBOS.workflow()`` must
-# decorate a module-level function, which cannot close over an injected collaborator.
+# Module-level because ``@DBOS.workflow()`` must decorate a module-level function,
+# which cannot close over an injected collaborator; ``None`` means "not launched".
 _runtime: _Runtime | None = None
 
 
 def launch(system_database_url: str, work: SolveWork) -> None:
-    """Launch DBOS once, binding the worker its workflow calls.
-
-    Rebinding on every call matters: rebuilding the composition root builds a fresh
+    """Rebinding on every call matters: rebuilding the composition root builds a fresh
     worker, and the workflow must reach that one, not the previous wiring's.
     """
     global _runtime
@@ -67,7 +61,6 @@ def launch(system_database_url: str, work: SolveWork) -> None:
 
 
 def shutdown() -> None:
-    """Tear DBOS down so another instance can be constructed in this process."""
     global _runtime
     with _lock:
         if _runtime is None:
@@ -87,20 +80,19 @@ def run_solve(job_id: JobId, model: NetworkModel, params: Mapping[str, object]) 
 
 
 def workflow_id_for(job_id: JobId) -> str:
-    """A fresh workflow id that still names its job, so logs stay greppable.
+    """Deliberately *not* the job id, only prefixed with it so logs stay greppable.
 
-    Deliberately *not* the job id. A job outlives the workflow carrying it: when DBOS
-    can no longer reach that workflow, reconciliation forks a replacement under
-    another id from here. Reusing the job id would also make a re-dispatch a no-op,
-    since DBOS treats an assigned id as an idempotency key.
+    A job outlives the workflow carrying it: when DBOS can no longer reach that
+    workflow, reconciliation forks a replacement under another id from here. Reusing
+    the job id would also make a re-dispatch a no-op, since DBOS treats an assigned
+    id as an idempotency key.
     """
     return f"{job_id}:{uuid.uuid4().hex[:_SUFFIX_LENGTH]}"
 
 
 def _dbos_config(system_database_url: str) -> DBOSConfig:
-    # application_version is left for DBOS to derive from its workflow sources. That
-    # check stops it resuming a workflow whose checkpointed steps predate a code
-    # change; reconciliation forks the workflows it consequently refuses.
+    # application_version is left for DBOS to derive from its workflow sources: that
+    # check stops it resuming a workflow whose checkpointed steps predate a code change.
     return {
         "name": APP_NAME,
         "system_database_url": system_database_url,

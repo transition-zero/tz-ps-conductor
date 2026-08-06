@@ -1,6 +1,4 @@
-"""The durable wiring end to end: a real solve through DBOS, recorded in SQLite.
-
-Drives build_runner() rather than the process-wide runner, so the durable DBOS
+"""Drives build_runner() rather than the process-wide runner, so the durable DBOS
 singleton never leaks into the rest of the suite.
 """
 
@@ -50,8 +48,8 @@ def _configure_durability(
 
 @pytest.fixture
 def dispatch_model() -> NetworkModel:
-    """The economic-dispatch network from the e2e suite, as a bare model: the durable
-    path is driven through the Runner, not through Network's ambient runner."""
+    """A bare model, not a ``Network``: the durable path is driven through the Runner
+    rather than through Network's ambient one."""
     network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="example-1")
     network.add("Bus", "zone_1")
     network.add("Load", "load_1", bus="zone_1", p_set=500)
@@ -120,8 +118,7 @@ def test_stop_runner_releases_the_durable_runtime(
 def test_the_default_wiring_is_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _configure_durability(monkeypatch, tmp_path, enabled=False)
 
-    # Nothing pays for dbos unless it asks: the flag is the only switch. The store is
-    # SQLite either way — where jobs live is a separate decision from how they run.
+    # SQLite either way: where jobs live is a separate decision from how they run.
     from tz_ps_durable_runner import DbosExecutor
 
     runner = build_runner()

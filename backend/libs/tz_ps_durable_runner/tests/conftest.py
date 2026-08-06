@@ -1,6 +1,4 @@
-"""Shared fixtures and doubles for the durable-runner suite.
-
-The doubles are handed out as classes by fixtures rather than imported: every
+"""The doubles are handed out as classes by fixtures rather than imported: every
 `tests/` dir in the workspace resolves to the bare module `tests`, so importing
 across them picks up the app's conftest instead of this one.
 """
@@ -19,8 +17,6 @@ _TIMEOUT_SECONDS = 30.0
 
 
 class RecordingWork:
-    """A SolveWork that records what the workflow handed it."""
-
     def __init__(self) -> None:
         self.calls: list[tuple[JobId, NetworkModel, Mapping[str, object]]] = []
         self.called = threading.Event()
@@ -31,8 +27,6 @@ class RecordingWork:
 
 
 class BlockingWork:
-    """A SolveWork that parks inside the workflow until the test releases it."""
-
     def __init__(self) -> None:
         self.started = threading.Event()
         self.release = threading.Event()
@@ -64,8 +58,8 @@ def jobs_url(tmp_path: Path) -> str:
 
 @pytest.fixture
 def launch_durable(workflows_url: str) -> Iterator[Callable[[SolveWork], None]]:
-    """Launch DBOS against a throwaway state dir, and always tear it down —
-    it is a process-wide singleton, so a leak would break the next test."""
+    """Teardown is unconditional: DBOS is a process-wide singleton, so a leaked one
+    breaks the next test."""
 
     def _launch(work: SolveWork) -> None:
         launch(workflows_url, work)
@@ -76,6 +70,6 @@ def launch_durable(workflows_url: str) -> Iterator[Callable[[SolveWork], None]]:
 
 @pytest.fixture
 def network() -> NetworkModel:
-    """A model with no framework package behind it — this member depends only on
-    the contracts, so `framework_name` is just a normalised string here."""
+    """No framework package backs this name: the member depends on the contracts
+    alone, so `framework_name` is just a string here."""
     return NetworkModel(name="example-1", framework_name="test-framework")

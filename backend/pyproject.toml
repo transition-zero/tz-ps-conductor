@@ -19,8 +19,7 @@ pypsa = ["tz-ps-pypsa", "tz-ps-solver-pypsa"]
 # No `http` extra: tz-ps-http depends on this package, so an extra here would make
 # the two depend on each other. Install the API with `uv sync --package tz-ps-http`.
 
-# Durable job state and execution (adds the dbos runtime, which pulls psycopg
-# even though the system database is SQLite).
+# Adds the dbos runtime, which pulls psycopg even though the system database is SQLite.
 durable = ["tz-ps-durable-runner"]
 
 [dependency-groups]
@@ -181,9 +180,8 @@ forbidden_modules = [
     "tz_ps_pypsa",
 ]
 
-# The durable adapters implement the ports and nothing more: they must not reach
-# the runner they plug into, nor any entry point, framework or solver. This is
-# what keeps the dbos dependency from leaking into the core.
+# The durable adapters must not reach the runner they plug into, nor any entry point,
+# framework or solver: that is what keeps dbos out of the core.
 [[tool.importlinter.contracts]]
 name = "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, and tz_ps_datawarehouse"
 type = "forbidden"

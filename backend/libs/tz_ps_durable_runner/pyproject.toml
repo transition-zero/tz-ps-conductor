@@ -2,11 +2,8 @@
 name = "tz-ps-durable-runner"
 version = "0.1.0"
 requires-python = ">=3.11,<3.14"
-# The DBOS-backed Executor for the runner's execution seam; durable job *state* is
-# a JobStore from tz-ps-datawarehouse, not this package. Depends on the contracts
-# only, never on tz-ps-runner, so installing durability does not pull the runner in.
-# This is the only package that declares dbos: the service image installs it so the
-# flag is a config change, and a library consumer omits the extra.
+# The only package that declares dbos; the contracts alone, so installing durability
+# does not pull the runner in.
 dependencies = [
     "tz-ps-models",
     "tz-ps-ports",

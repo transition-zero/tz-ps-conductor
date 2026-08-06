@@ -12,7 +12,7 @@ fi
 cd "$(dirname "$0")/.."
 
 # --package selects the API member; its pypsa extra adds the solver and its durable
-# extra the DBOS runtime. Matches the image, so `durable.enabled` behaves the same here.
+# extra the DBOS runtime. Keep the extras in step with the Dockerfile.
 uv sync --package tz-ps-http --extra pypsa --extra durable
 # --no-sync: the sync above is authoritative, and a plain `uv run` would sync again
 # without the extras.
