@@ -136,7 +136,5 @@ class UnknownResultError(KeyError):
 
 
 class EmptyIdempotencyKeyError(ValueError):
-    """Raised by create() when an idempotency key is the empty string."""
-
     def __init__(self) -> None:
         super().__init__("idempotency_key must be non-empty; pass None for no deduplication")

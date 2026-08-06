@@ -1,5 +1,3 @@
-"""Tests for the NetworkWarehouse error classes."""
-
 from __future__ import annotations
 
 from tz_ps_datawarehouse import (

@@ -209,7 +209,6 @@ class TestGetRunner:
 
         reset_dependencies()
 
-        # The Runner is rebuilt; the job store is durable, so the record survives.
         after = get_runner()
         assert after is not before
         assert after.get_job(job_id).job_id == job_id

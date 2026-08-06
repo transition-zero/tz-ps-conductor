@@ -1,6 +1,5 @@
-"""Turning a ``sqlite:///path`` url into an engine the job store can use: refusing the
-urls SQLite cannot share, creating the file's parent, and running the migrations in
-``_migrations`` so the schema is never created any other way.
+"""The jobs schema is only ever created by the migrations in ``_migrations``; there is
+no ``create_all`` anywhere.
 """
 
 from __future__ import annotations
@@ -33,10 +32,8 @@ class SqliteLocation(NamedTuple):
 
 
 class PathlessSqliteUrlError(ValueError):
-    """Raised by SqliteJobStore when the url has no file path, e.g. ``sqlite://``.
-
-    That URL is SQLAlchemy's spelling for a database private to one connection, so
-    a second thread or a second connection sees an empty, table-less database.
+    """``sqlite://`` and ``sqlite:///`` are SQLAlchemy's spelling for a database private
+    to one connection, so a second thread or connection sees an empty, table-less one.
     """
 
     def __init__(self, url: str) -> None:
@@ -51,21 +48,12 @@ class NonSqliteUrlError(ValueError):
 
 
 class UnusableSqliteUrlError(ValueError):
-    """Raised when SQLAlchemy itself rejects the url, parsing it or loading its driver."""
-
     def __init__(self, url: str, rejection: ArgumentError) -> None:
         super().__init__(f"{url!r} is not a usable sqlite url: {rejection}")
         self.url = url
 
 
 class UnmanagedJobsDatabaseError(RuntimeError):
-    """Raised when a jobs table exists that alembic has no version row for.
-
-    Only a database written before migrations existed looks like this, and its shape
-    cannot be inferred, so upgrading it would run the initial revision against a table
-    that is already there.
-    """
-
     def __init__(self, url: URL) -> None:
         super().__init__(
             f"the jobs table in {url.database!r} predates schema migrations and cannot be "
@@ -84,7 +72,6 @@ def build_engine(url: str) -> Engine:
 
 
 def migrate(engine: Engine) -> None:
-    """Bring the database up to the newest revision, creating it if it is empty."""
     with engine.connect() as connection:
         _enable_wal(connection)
         # Takes the write lock before alembic reads alembic_version. pysqlite emits
@@ -135,8 +122,6 @@ def _locate(url: str) -> SqliteLocation:
     if parsed.get_backend_name() != "sqlite":
         log_and_raise(logger, NonSqliteUrlError(url, parsed.get_backend_name()))
     if not parsed.database:
-        # SQLAlchemy reads a pathless url as a database private to one connection,
-        # so a second thread would silently see an empty one.
         log_and_raise(logger, PathlessSqliteUrlError(url))
     return SqliteLocation(parsed, Path(parsed.database))
 
@@ -157,7 +142,6 @@ def _connectable_engine(parsed: URL) -> Engine:
 
 
 def _apply_pragmas(connection: Any, _record: object) -> None:
-    """The busy timeout is per connection, unlike the journal mode _enable_wal sets."""
     cursor = connection.cursor()
     cursor.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
     cursor.close()

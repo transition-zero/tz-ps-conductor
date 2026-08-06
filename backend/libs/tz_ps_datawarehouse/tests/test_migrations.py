@@ -86,8 +86,6 @@ def test_concurrent_first_construction_migrates_once(database_url: str) -> None:
 def test_the_journal_mode_is_wal_after_a_contended_first_construction(
     database_url: str,
 ) -> None:
-    """SQLite refuses the journal_mode pragma outright while another connection holds a
-    lock, without consulting the busy timeout, so it cannot run on every connect."""
     start = threading.Barrier(8)
 
     def construct() -> None:

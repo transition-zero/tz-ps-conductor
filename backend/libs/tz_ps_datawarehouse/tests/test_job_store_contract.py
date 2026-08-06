@@ -147,7 +147,6 @@ def test_the_network_ref_outlives_a_terminal_write(job_store: JobStore) -> None:
 
     job_store.record_outcome(job_id, Outcome.success(ResultRef(key="k")))
 
-    # record_outcome writes only the status and outcome columns.
     job = job_store.get(job_id)
     assert job is not None
     assert job.network == network
@@ -157,9 +156,6 @@ def test_list_jobs_is_ordered_by_creation(job_store: JobStore) -> None:
     created = [job_store.create().job_id for _ in range(5)]
 
     assert [job.job_id for job in job_store.list_jobs()] == created
-
-
-# ---------------------------------------------------------------- idempotency
 
 
 def test_a_replayed_idempotency_key_returns_the_first_job(job_store: JobStore) -> None:
@@ -219,7 +215,5 @@ def test_concurrent_claims_on_one_idempotency_key_create_one_job(job_store: JobS
 
 
 def test_an_empty_idempotency_key_is_rejected(job_store: JobStore) -> None:
-    # An unset or defaulted config value looks like this; claiming it would collapse
-    # unrelated submissions onto one job.
     with pytest.raises(ValueError):
         job_store.create(idempotency_key="")

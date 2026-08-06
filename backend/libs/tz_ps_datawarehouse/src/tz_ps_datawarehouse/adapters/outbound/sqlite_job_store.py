@@ -1,7 +1,4 @@
-"""The SQLite JobStore adapter, over a ``sqlite:///path`` URL that persists
-across restarts.
-
-Every state change is one guarded UPDATE, never a read then a write: pysqlite emits
+"""Every state change is one guarded UPDATE, never a read then a write: pysqlite emits
 BEGIN before DML only, so a SELECT inside ``engine.begin()`` runs outside the
 transaction and a read-modify-write here would be last-write-wins across processes.
 """
@@ -69,7 +66,6 @@ class SqliteJobStore(DurableJobStore):
             return replayed
 
     def _replay(self, idempotency_key: str, network: NetworkRef | None) -> JobCreateResult | None:
-        """The job already claiming this key, if any; refuses a different network."""
         with self._engine.connect() as connection:
             row = connection.execute(
                 select(JOBS).where(JOBS.c.idempotency_key == idempotency_key)
@@ -136,7 +132,6 @@ class SqliteJobStore(DurableJobStore):
         logger.info("job %r dispatched as workflow %r", job_id, workflow_id)
 
     def pending_dispatches(self) -> list[PendingDispatch]:
-        """Every non-terminal job with its workflow, for start-up reconciliation."""
         with self._engine.connect() as connection:
             rows = connection.execute(
                 select(JOBS.c.job_id, JOBS.c.workflow_id)
@@ -171,7 +166,6 @@ def _refuse(job: Job, outcome: Outcome) -> RecordResult:
 
 
 def _advance(connection: Connection, job_id: JobId, values: dict[str, str | None]) -> bool:
-    """Apply ``values`` only while the job is still live, and say whether it took."""
     return bool(
         connection.execute(
             JOBS.update()

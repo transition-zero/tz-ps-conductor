@@ -67,12 +67,6 @@ class PendingDispatch(NamedTuple):
 
 
 class DurableJobStore(JobStore, Protocol):
-    """A store that can both hold job records and track the workflows carrying them.
-
-    A backend that cannot do the second cannot support durable execution, so the
-    composition root's wiring will not type-check against it.
-    """
-
     def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
         """Note the workflow now carrying this job.
 

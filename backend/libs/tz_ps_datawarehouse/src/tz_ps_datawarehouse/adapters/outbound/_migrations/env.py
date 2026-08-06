@@ -1,8 +1,4 @@
-"""Alembic's entry point, run by `alembic upgrade` and by `_sqlite_engine.migrate`.
-
-Offline mode is deliberately absent: the store owns its own database file, so there
-is no case for emitting SQL for someone else to apply.
-"""
+"""Alembic's entry point, run by `alembic upgrade` and by `_sqlite_engine.migrate`."""
 
 from __future__ import annotations
 

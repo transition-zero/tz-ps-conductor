@@ -1,5 +1,5 @@
-"""Tests for the JSON warehouse adapters' logging: activity at INFO/DEBUG,
-and a WARNING record paired with every domain error they raise.
+"""Adapter logging: activity at INFO/DEBUG, and a WARNING record paired with every
+domain error raised.
 """
 
 from __future__ import annotations

@@ -36,8 +36,6 @@ class FailureReason(Enum):
 
 
 class JobStatus(Enum):
-    """The lifecycle of a job."""
-
     SUBMITTED = "submitted"
     RUNNING = "running"
     SUCCEEDED = "succeeded"

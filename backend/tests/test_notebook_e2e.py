@@ -30,11 +30,11 @@ def executed_notebook(tmp_path_factory: pytest.TempPathFactory) -> nbformat.Note
     stopping at the first.
 
     The kernel is a subprocess and so misses the suite's autouse config fixture;
-    without its own the notebook solves against the real ``~/tz_ps_composer``.
+    without its own the notebook solves against the real ``~/tz_ps_composer``. It
+    inherits this process's environment, which is why the env var is patched here.
     """
     state = tmp_path_factory.mktemp("notebook-state")
     notebook = nbformat.read(_NOTEBOOK, as_version=4)
-    # Set on this process: the kernel is a subprocess and inherits our environment.
     with mock.patch.dict(
         os.environ,
         {ENV_VAR: json.dumps({"storage": {"root_path": str(state)}})},

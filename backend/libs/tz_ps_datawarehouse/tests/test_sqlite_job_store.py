@@ -50,8 +50,6 @@ def test_a_failure_reason_and_detail_survive_reopening(database_url: str) -> Non
 
     job = SqliteJobStore(database_url).get(job_id)
 
-    # The whole point of owning the record: DBOS's status vocabulary has no
-    # INFEASIBLE, so a reason code only survives because we store the Outcome.
     assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
@@ -112,7 +110,6 @@ def test_a_recorded_dispatch_survives_reopening(database_url: str) -> None:
     job_id = store.create().job_id
     store.record_dispatch(job_id, f"{job_id}:abcd1234")
 
-    # Reconciliation needs this after a restart to know what to fork.
     reopened = SqliteJobStore(database_url).pending_dispatches()
     assert reopened == [PendingDispatch(job_id, f"{job_id}:abcd1234")]
 
@@ -192,8 +189,6 @@ def test_two_stores_racing_a_terminal_write_refuse_the_loser(database_url: str) 
 
 @pytest.mark.parametrize("url", ["sqlite://", "sqlite:///"])
 def test_a_url_with_no_file_path_is_refused(url: str) -> None:
-    """Either bare form is SQLAlchemy's spelling for a database private to one
-    connection, which a second thread would see as empty rather than shared."""
     with pytest.raises(PathlessSqliteUrlError):
         SqliteJobStore(url)
 
@@ -226,7 +221,6 @@ def test_an_idempotency_claim_survives_reopening(database_url: str) -> None:
     network = NetworkRef(project="acme", name="baseline")
     first = SqliteJobStore(database_url).create(network, idempotency_key="retry-me")
 
-    # A retry after a restart must not queue the work again.
     replayed = SqliteJobStore(database_url).create(network, idempotency_key="retry-me")
 
     assert replayed == JobCreateResult(job_id=first.job_id, is_new=False)

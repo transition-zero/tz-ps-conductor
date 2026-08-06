@@ -1,7 +1,4 @@
-"""The runner names the JobStore port and ships no adapter, so its tests borrow the
-datawarehouse's — a dev-only dependency on the ``sqlite`` extra, not a runtime one.
-
-Exposed as fixtures rather than an importable module because every ``tests/``
+"""Exposed as fixtures rather than an importable module because every ``tests/``
 directory in the workspace resolves to the bare module ``tests``, so importing
 across them picks up a different package's conftest.
 """
@@ -18,8 +15,6 @@ from tz_ps_runner import Runner
 
 
 class UnreachableJobStore(SqliteJobStore):
-    """A store whose completion write always fails, for the worker's escape path."""
-
     def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
         raise RuntimeError("store unreachable")
 
