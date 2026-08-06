@@ -26,7 +26,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | Command | Purpose |
 | --- | --- |
 | `make install` | `uv sync --all-packages --all-extras` + install the pre-commit hook. |
-| `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict), import-linter. |
+| `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict), nbstripout, import-linter. |
 | `make lint-imports` | Package-boundary contracts only (import-linter). |
 | `make test` | `uv run pytest`. |
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
@@ -76,6 +76,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   committed — keep it in sync. **Do not add a new runtime dependency (or change
   wheel/packaging config) without confirming with the user first** — state which
   dependency group you intend to use and why before editing `pyproject.toml`.
+- **Notebooks:** outputs are never committed — the `nbstripout` hook clears them, so a
+  notebook diff is only ever a change to its cells. `tests/test_notebook_e2e.py` runs
+  every cell in a fresh kernel, which is what proves the notebook still works.
 - **Maintainability:** keep functions small and simple; every source file must stay
   at grade A (`make maintainability`).
 - **Package boundaries:** enforced by import-linter (`[tool.importlinter]` in
