@@ -132,9 +132,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   Every variant names its first
   parameter `component_type`, so a keyword call dispatches; where the variants differ in
   arity they are separate methods rather than one overload, which is why `NetworkModel`
-  has `get(key)` and `get_of_class(component_class, name)`. `tz_ps_pypsa.PyPSANetwork`
-  re-declares the methods bound to the generated `Component` union and reaches the
-  network through a structural `Protocol`, so `tz_ps_pypsa` never imports the composer.
+  has `get(key)` and `get_of_class(component_class, name)`. The class is not constrained
+  to the network's framework at type-check time: a bound naming one framework's classes
+  would have to be declared in a class that imports both `Network` and that framework,
+  and no package may do that.
 
 ## Coding practices
 

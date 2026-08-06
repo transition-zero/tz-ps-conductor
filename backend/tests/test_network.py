@@ -7,7 +7,6 @@ import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import UnknownProjectError
 from tz_ps_models import ComponentModel, Framework, NamedModel, SeriesRemoval
-from tz_ps_pypsa import PyPSANetwork
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.errors import DuplicateComponentError, UnknownComponentError
@@ -627,37 +626,17 @@ class TestTypedWrites:
         assert displaced is not None and not isinstance(displaced, Bus)
         assert isinstance(network.get(Bus, "zone_1"), Bus)
 
-
-class TestPyPSAFacade:
-    def test_wraps_a_composer_network(self) -> None:
-        typed = PyPSANetwork(_example_1())
-        bus = typed.get(Bus, "zone_1")
-        assert isinstance(bus, Bus)
-        assert [line.name for line in typed.of_type(Line)] == ["line_1"]
-
-    def test_wrapping_a_network_of_another_framework_raises(self) -> None:
-        with pytest.raises(ValueError, match="'acme-fw' framework, not PyPSA"):
-            PyPSANetwork(Network(name="n", framework="acme-fw"))
-
-    def test_add_component_surfaces_a_duplicate(self) -> None:
-        typed = PyPSANetwork(_example_1())
+    def test_add_component_rejects_a_duplicate(self) -> None:
+        network = _example_1()
         with pytest.raises(DuplicateComponentError, match="zone_1"):
-            typed.add_component(Bus(name="zone_1"))
-
-    def test_remove_component_treats_one_stored_as_another_class_as_absent(self) -> None:
-        network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="n")
-        network.components = [ComponentModel(name="zone_1", component_type="Bus")]
-        typed = PyPSANetwork(network)
-        assert typed.get(Bus, "zone_1") is None
-        with pytest.raises(UnknownComponentError, match="zone_1"):
-            typed.remove_component(Bus(name="zone_1"))
+            network.add_component(Bus(name="zone_1"))
 
     def test_add_or_replace_component_returns_the_displaced_component(self) -> None:
-        typed = PyPSANetwork(_example_1())
-        original = typed.get(Bus, "zone_1")
+        network = _example_1()
+        original = network.get(Bus, "zone_1")
 
-        displaced = typed.add_or_replace_component(Bus(name="zone_1", v_nom=400))
+        displaced = network.add_or_replace_component(Bus(name="zone_1", v_nom=400))
 
         assert displaced is original
-        replacement = typed.get(Bus, "zone_1")
+        replacement = network.get(Bus, "zone_1")
         assert replacement is not None and replacement.v_nom == 400
