@@ -5,5 +5,6 @@ from pytest_bdd import scenarios
 # then fails with StepDefinitionNotFoundError. See the BDD acceptance tests section of
 # backend/CLAUDE.md for the full convention.
 from tests.steps.pypsa_time_series import *  # noqa: F401, F403
+from tests.steps.typed_component_access import *  # noqa: F401, F403
 
 scenarios("features")
