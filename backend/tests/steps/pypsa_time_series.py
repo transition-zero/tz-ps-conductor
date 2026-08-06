@@ -1,10 +1,3 @@
-"""Step definitions for pypsa_time_series.feature.
-
-Step functions are star-imported by tests/test_features.py, so they must NOT
-start with an underscore (that would hide them from `import *`). The `_series*`
-helpers keep their underscore precisely so they are not re-exported as steps.
-"""
-
 from __future__ import annotations
 
 import json
