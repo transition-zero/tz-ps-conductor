@@ -29,6 +29,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict), import-linter. |
 | `make lint-imports` | Package-boundary contracts only (import-linter). |
 | `make test` | `uv run pytest`. |
+| `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
