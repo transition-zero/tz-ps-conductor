@@ -29,6 +29,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict), import-linter. |
 | `make lint-imports` | Package-boundary contracts only (import-linter). |
 | `make test` | `uv run pytest`. |
+| `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
@@ -42,6 +43,34 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   Format with `ruff format`.
 - **Typing:** mypy `strict = true`. New code must type-check clean.
 - **Tests:** pytest. Put shared fixtures in `tests/conftest.py`, not in test modules.
+- **BDD acceptance tests:** use executable Gherkin for app-level behaviour that crosses
+  components or represents a user-visible workflow. Describe the behaviour before
+  implementing it.
+
+  - `tests/features/*.feature` contains the Given/When/Then scenarios.
+  - `tests/steps/*.py` contains their pytest-bdd step definitions.
+  - `tests/test_features.py` collects every feature with `scenarios("features")`.
+
+  New feature files are discovered automatically. When adding a new steps module,
+  star-import it in `tests/test_features.py`, never plain-import it. The step
+  decorators register each step as a generated `pytestbdd_stepdef_*` fixture in the
+  steps module's own globals, and that name has to reach a namespace pytest scans:
+  `import *` carries it into the collector, a plain `import` does not and binds
+  nothing, so every scenario fails with `StepDefinitionNotFoundError`. The step
+  function's own name is irrelevant to binding, so naming it `_` is fine. Steps
+  defined in a `conftest.py`, or in a module named by `pytest_plugins`, also bind
+  without a star-import; this project uses the star-import so that the collector
+  names its steps modules explicitly.
+
+  All step modules share the collector's namespace. A duplicate fixture name, or the
+  same Given/When/Then wording defined in more than one module, is silently
+  overwritten by whichever module is imported last, affecting every scenario in the
+  suite rather than just the new one. So give state fixtures feature-specific names
+  (`series_context`, `dispatch_context`) and define shared step wording once. A
+  duplicate step *function* name is harmless, since binding never uses it.
+
+  Keep unit tests, including member-library tests under `libs/*/tests/`, as normal
+  pytest tests. BDD is for app-level acceptance behaviour, not every code path.
 - **Dependencies:** add runtime deps to `[project.dependencies]` and dev-only tools
   to the `dev` dependency-group in `pyproject.toml`, then `uv sync`. `uv.lock` is
   committed — keep it in sync. **Do not add a new runtime dependency (or change

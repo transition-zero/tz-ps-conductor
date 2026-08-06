@@ -1,0 +1,9 @@
+from pytest_bdd import scenarios
+
+# Must be a star-import: it is what carries each step's generated fixture into this
+# module. A plain `import` runs the steps module but binds nothing, and every scenario
+# then fails with StepDefinitionNotFoundError. See the BDD acceptance tests section of
+# backend/CLAUDE.md for the full convention.
+from tests.steps.pypsa_time_series import *  # noqa: F401, F403
+
+scenarios("features")
