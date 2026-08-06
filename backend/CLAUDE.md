@@ -54,10 +54,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   New feature files are discovered automatically. When adding a new steps module,
   star-import it in `tests/test_features.py`, never plain-import it. The step
   decorators register each step as a generated `pytestbdd_stepdef_*` fixture in the
-  steps module's own globals, and only `import *` carries those names through to the
-  collector; a plain `import` binds nothing and every scenario fails with
-  `StepDefinitionNotFoundError`. The step function's own name is irrelevant to
-  binding, so naming it `_` is fine.
+  steps module's own globals, and that name has to reach a namespace pytest scans:
+  `import *` carries it into the collector, a plain `import` does not and binds
+  nothing, so every scenario fails with `StepDefinitionNotFoundError`. The step
+  function's own name is irrelevant to binding, so naming it `_` is fine. Steps
+  defined in a `conftest.py`, or in a module named by `pytest_plugins`, also bind
+  without a star-import; this project uses the star-import so that the collector
+  names its steps modules explicitly.
 
   All step modules share the collector's namespace. Duplicate exported fixture or
   step names are silently overwritten by whichever module is imported last,
