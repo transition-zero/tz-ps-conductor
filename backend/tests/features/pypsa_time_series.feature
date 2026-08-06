@@ -29,6 +29,7 @@ Feature: Per-timestep time series in the framework models
     Then "solar" carries the p_max_pu series
     And "wind" carries no series and keeps its static p_max_pu of 0.8
 
+  # p is a PyPSA Output attribute, written by a solve; only Input attributes carry series.
   Scenario: Solved output series is not imported
     Given generator "solar" has a populated input series p_max_pu
     And a populated output series p

@@ -42,22 +42,29 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   Format with `ruff format`.
 - **Typing:** mypy `strict = true`. New code must type-check clean.
 - **Tests:** pytest. Put shared fixtures in `tests/conftest.py`, not in test modules.
-- **BDD acceptance tests:** app-level acceptance scenarios are executable Gherkin.
-  A new feature specifies its behaviour as a `.feature` file *first*, reviewed
-  before implementation. Layout:
-  - `tests/features/*.feature` - the scenarios (Given/When/Then).
-  - `tests/steps/*.py` - the step definitions that bind to that exact text.
-  - `tests/test_features.py` - the collector; `scenarios("features")` turns every
-    `.feature` into one pytest test per scenario, so a new feature file runs with
-    no wiring change.
-  Steps are registered by star-importing each steps module into the collector
-  (`from tests.steps.<module> import *`). A plain `import` runs the module but
-  hides its steps, so pytest-bdd cannot find them; and a step function whose name
-  starts with `_` is excluded from `import *`. If a scenario adds steps in a NEW
-  module, add one star-import line to `tests/test_features.py`. A scenario whose
-  steps are unbound fails the build loudly (`StepDefinitionNotFoundError`), so
-  editing a scenario without updating its steps cannot pass CI. Member library
-  suites (`libs/*/tests/`) stay plain pytest - unit tests are not behaviour specs.
+- **BDD acceptance tests:** use executable Gherkin for app-level behaviour that crosses
+  components or represents a user-visible workflow. Describe the behaviour before
+  implementing it.
+
+  - `tests/features/*.feature` contains the Given/When/Then scenarios.
+  - `tests/steps/*.py` contains their pytest-bdd step definitions.
+  - `tests/test_features.py` collects every feature with `scenarios("features")`.
+
+  New feature files are discovered automatically. When adding a new steps module,
+  star-import it in `tests/test_features.py`; a plain `import` runs the module but
+  hides its steps, and a step function starting with `_` is excluded from
+  `import *`. In either case pytest-bdd cannot bind the step and the scenario fails
+  with `StepDefinitionNotFoundError`.
+
+  All step modules share the collector's namespace. Duplicate exported fixture or
+  step names are silently overwritten by whichever module is imported last,
+  affecting every scenario in the suite rather than just the new one. Give state
+  fixtures feature-specific names, such as `dispatch_context`, rather than defining
+  another generic `context` fixture. Define shared step wording once and reuse it;
+  the same Given/When/Then text in two modules collides the same way.
+
+  Keep unit tests, including member-library tests under `libs/*/tests/`, as normal
+  pytest tests. BDD is for app-level acceptance behaviour, not every code path.
 - **Dependencies:** add runtime deps to `[project.dependencies]` and dev-only tools
   to the `dev` dependency-group in `pyproject.toml`, then `uv sync`. `uv.lock` is
   committed — keep it in sync. **Do not add a new runtime dependency (or change
