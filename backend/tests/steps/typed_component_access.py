@@ -17,8 +17,6 @@ _REPLACEMENT_V_NOM = 400.0
 
 
 class _ForeignComponent(ComponentModel):
-    """A component from a framework that is not PyPSA."""
-
     component_type: str = "Technology"
 
 
@@ -48,8 +46,8 @@ def _empty_network(name: str = "typed-access") -> Network:
 
 
 def _with_a_plain_bus(network: Network) -> Network:
-    # The components setter is the only route that skips framework parsing, which is how
-    # the PyPSA importer leaves a row it could not build as a plain ComponentModel.
+    # A plain ComponentModel under a typed key is what the PyPSA importer leaves behind
+    # when it cannot build a row, so this is a state the code really reaches.
     network.components = [ComponentModel(name=_BUS, component_type="Bus")]
     return network
 

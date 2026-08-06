@@ -1,9 +1,7 @@
-"""What mypy does and does not guarantee about the class form of `get` and `of_type`.
-
-The annotations are the assertions: `list[Bus]` stops type-checking if the class form
-ever returns `ComponentModel` again. So is the absence of a `type: ignore` on the
-`_ForeignComponent` calls, which would be needed if `Network` ever bound its component
-type to one framework's classes.
+"""The annotations here are the assertions: `list[Bus]` stops type-checking if the class
+form ever returns `ComponentModel` again, and so does the absence of a `type: ignore` on
+the `_ForeignComponent` calls, which would be needed if `Network` ever bound its
+component type to one framework's classes.
 """
 
 from __future__ import annotations
@@ -17,8 +15,6 @@ from tz_ps_composer.network import Network
 
 
 class _ForeignComponent(ComponentModel):
-    """A component from a framework that is not PyPSA."""
-
     component_type: str = "Technology"
 
 

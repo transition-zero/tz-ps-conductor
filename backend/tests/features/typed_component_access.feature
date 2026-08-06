@@ -1,9 +1,4 @@
-# Executable acceptance scenarios for reaching a component by its class, bound to
-# tests/steps/typed_component_access.py and run by tests/test_features.py.
-#
-# Vocabulary: the class form passes a component class (Bus), the type-name form passes
-# the string ("Bus"). A component the framework could not parse is stored under its key
-# as a plain ComponentModel, which is what the class form declines to match.
+# Bound to tests/steps/typed_component_access.py and run by tests/test_features.py.
 
 Feature: Reaching a component by its class
 
