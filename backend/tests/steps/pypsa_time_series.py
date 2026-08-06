@@ -161,6 +161,10 @@ def then_input_series_only(context: Context) -> None:
 
 @then("the result compares equal to the original")
 def then_round_trip_equal(context: Context) -> None:
+    # Guard both sides: they default to None, so an unrun When would otherwise
+    # make this assertion pass by comparing None to None.
+    assert context.network is not None
+    assert context.restored is not None
     assert context.restored == context.network
 
 
