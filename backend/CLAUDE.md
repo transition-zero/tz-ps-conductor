@@ -62,12 +62,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   without a star-import; this project uses the star-import so that the collector
   names its steps modules explicitly.
 
-  All step modules share the collector's namespace. Duplicate exported fixture or
-  step names are silently overwritten by whichever module is imported last,
-  affecting every scenario in the suite rather than just the new one. Give state
-  fixtures feature-specific names, such as `dispatch_context`, rather than defining
-  another generic `context` fixture. Define shared step wording once and reuse it;
-  the same Given/When/Then text in two modules collides the same way.
+  All step modules share the collector's namespace. A duplicate fixture name, or the
+  same Given/When/Then wording defined in more than one module, is silently
+  overwritten by whichever module is imported last, affecting every scenario in the
+  suite rather than just the new one. So give state fixtures feature-specific names
+  (`series_context`, `dispatch_context`) and define shared step wording once. A
+  duplicate step *function* name is harmless, since binding never uses it.
 
   Keep unit tests, including member-library tests under `libs/*/tests/`, as normal
   pytest tests. BDD is for app-level acceptance behaviour, not every code path.
