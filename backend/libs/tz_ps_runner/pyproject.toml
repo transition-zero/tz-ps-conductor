@@ -2,7 +2,7 @@
 name = "tz-ps-runner"
 version = "0.1.0"
 requires-python = ">=3.11,<3.14"
-dependencies = ["pydantic>=2.7", "tz-ps-models", "tz-ps-ports"]
+dependencies = ["pydantic>=2.7", "tz-ps-models", "tz-ps-ports", "tz-ps-datawarehouse"]
 
 [build-system]
 requires = ["hatchling"]
@@ -14,6 +14,7 @@ packages = ["src/tz_ps_runner"]
 [tool.uv.sources]
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
+tz-ps-datawarehouse = { workspace = true }
 
 [tool.pytest.ini_options]
 # Lets this member run in isolation — `uv run --directory libs/tz_ps_runner

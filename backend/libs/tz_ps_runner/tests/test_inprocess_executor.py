@@ -18,29 +18,23 @@ class _OkSolver:
         return SolveResult(network=model, objective=1.0)
 
 
-def _runner_with_solver() -> Runner:
-    r = Runner()
-    r.solvers.register(_OkSolver())
-    return r
-
-
-def test_solve_is_non_blocking() -> None:
+def test_solve_is_non_blocking(runner: Runner) -> None:
     # A deferring spawn: solve() returns with the job still SUBMITTED — proof it
     # did not run the work inline.
-    r = _runner_with_solver()
+    runner.solvers.register(_OkSolver())
     deferred: list[Callable[[], None]] = []
-    executor = InProcessExecutor(r.worker, spawn=deferred.append)
-    job_id = r.jobs.create().job_id
+    executor = InProcessExecutor(runner.worker, spawn=deferred.append)
+    job_id = runner.jobs.create().job_id
 
     executor.solve(job_id, NetworkModel(name="n", framework_name="faux"), {})
 
-    submitted = r.jobs.get(job_id)
+    submitted = runner.jobs.get(job_id)
     assert submitted is not None
     assert submitted.status is JobStatus.SUBMITTED
     assert len(deferred) == 1
 
     deferred[0]()  # now run it
 
-    done = r.jobs.get(job_id)
+    done = runner.jobs.get(job_id)
     assert done is not None
     assert done.status is JobStatus.SUCCEEDED

@@ -15,6 +15,8 @@ from typing import TypeVar
 
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
+    InMemoryJobStore,
+    InMemoryResultStore,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkWarehouse,
@@ -78,7 +80,7 @@ def reset_dependencies() -> None:
 def build_runner() -> Runner:
     solvers = SolverRegistry()
     solvers.discover()
-    return Runner(solvers=solvers)
+    return Runner(job_store=InMemoryJobStore(), result_store=InMemoryResultStore(), solvers=solvers)
 
 
 def build_warehouse() -> ComposerWarehouse:

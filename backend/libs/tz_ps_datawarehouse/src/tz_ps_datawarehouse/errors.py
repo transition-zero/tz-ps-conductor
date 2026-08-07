@@ -1,12 +1,8 @@
-"""Exceptions that the NetworkWarehouse and ProjectWarehouse contracts raise:
-unknown lookups, create-time conflicts, and delete-time non-empty or
-last-remaining conflicts."""
-
 from __future__ import annotations
 
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, VersionId
+from tz_ps_models import NetworkKey, ResultRef, VersionId
 
 
 class UnknownNetworkError(KeyError):
@@ -115,3 +111,21 @@ class CorruptRecordError(RuntimeError):
     def __init__(self, path: Path) -> None:
         super().__init__(f"corrupt record at {path}")
         self.path = path
+
+
+class UnknownJobError(KeyError):
+    def __init__(self, job_id: str) -> None:
+        super().__init__(f"no job with id {job_id!r}")
+        self.job_id = job_id
+
+
+class IdempotencyConflictError(Exception):
+    def __init__(self, idempotency_key: str) -> None:
+        super().__init__(f"idempotency key {idempotency_key!r} was used for another network")
+        self.idempotency_key = idempotency_key
+
+
+class UnknownResultError(KeyError):
+    def __init__(self, ref: ResultRef) -> None:
+        super().__init__(f"no results stored for ref {ref.key!r}")
+        self.ref = ref

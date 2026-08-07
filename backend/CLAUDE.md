@@ -73,18 +73,26 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   pytest tests. BDD is for app-level acceptance behaviour, not every code path.
 - **Dependencies:** add runtime deps to `[project.dependencies]` and dev-only tools
   to the `dev` dependency-group in `pyproject.toml`, then `uv sync`. `uv.lock` is
-  committed — keep it in sync. **Do not add a new runtime dependency (or change
-  wheel/packaging config) without confirming with the user first** — state which
-  dependency group you intend to use and why before editing `pyproject.toml`.
+  committed — keep it in sync. A workspace member declares a dependency only its own
+  tests import in its own `[dependency-groups] dev`, so the member's wheel does not
+  carry it. **Do not add a new runtime dependency (or change wheel/packaging config)
+  without confirming with the user first** — state which dependency group you intend
+  to use and why before editing `pyproject.toml`.
 - **Notebooks:** outputs are never committed — the `nbstripout` hook clears them, so a
   notebook diff is only ever a change to its cells. `tests/test_notebook_e2e.py` runs
   every cell in a fresh kernel, which is what proves the notebook still works.
 - **Maintainability:** keep functions small and simple; every source file must stay
   at grade A (`make maintainability`).
 - **Package boundaries:** enforced by import-linter (`[tool.importlinter]` in
-  `pyproject.toml`). `tz_ps_pypsa` and `tz_ps_datawarehouse` may not import each other (either
-  direction); `tz_ps_models` is the base layer and may not import either sibling
-  (they may import it). Run `make lint-imports`.
+  `pyproject.toml`), where one `layers` contract *is* the architecture: a package may
+  import the layers below it, and `|` marks siblings that must not import each other.
+  A new package must be given a position in that list or it is unconstrained. Run
+  `make lint-imports`.
+- **A contract lives with the package that owns the concept:** the storage contracts
+  (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
+  `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
+  by depending on the storage package — never by re-export through a consumer.
+  `tz_ps_ports` holds the compute and execution seams, `Solver` and `Executor`.
 - **Config:** one JSON document, one top-level key per package. A package owns the config
   it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
   from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole
@@ -96,8 +104,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Errors:** each package raises its own typed errors, never a bare `ValueError`, so a
   transport can map them to status codes. The composer's live in
   `src/tz_ps_composer/errors.py` and subclass `ValueError` via `ComposerError`. An
-  exception belongs in `tz_ps_ports` only if a port contract documents it as raised;
-  otherwise it stays in the library that raises it. `tz_ps_models` errors live in
+  exception travels with the contract that documents it as raised — `tz_ps_ports` for a
+  plug-in seam, `tz_ps_datawarehouse` for a storage contract; otherwise it stays in the
+  library that raises it. `tz_ps_models` errors live in
   `libs/tz_ps_models/src/tz_ps_models/errors.py` and subclass `ValueError` via
   `ModelsError`.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition

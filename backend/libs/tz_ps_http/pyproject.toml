@@ -6,11 +6,15 @@ requires-python = ">=3.11,<3.14"
 dependencies = [
     "tz-ps-composer-backend",
     "tz-ps-models",
-    "tz-ps-ports",
+    "tz-ps-datawarehouse",
     "tz-ps-runner",
     "fastapi>=0.115",
     "uvicorn>=0.30",
 ]
+
+[dependency-groups]
+# Only the tests import tz_ps_ports, so the wheel must not carry it.
+dev = ["tz-ps-ports"]
 
 # The deployment surface: `uv sync --package tz-ps-http --extra pypsa`.
 [project.optional-dependencies]
@@ -30,6 +34,7 @@ packages = ["src/tz_ps_http"]
 tz-ps-composer-backend = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
+tz-ps-datawarehouse = { workspace = true }
 tz-ps-runner = { workspace = true }
 
 [tool.pytest.ini_options]

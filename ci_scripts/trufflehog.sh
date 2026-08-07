@@ -11,17 +11,30 @@
 # Escape hatch (use sparingly, e.g. a known false positive or an offline commit):
 #   SKIP=trufflehog git commit ...      # or  git commit --no-verify
 #
-# Pin a specific version by exporting TRUFFLEHOG_VERSION=3.x.y (default: latest,
-# resolved and cached on first install).
+# The version is pinned so every machine and CI run the same scanner. An
+# unpinned "latest" silently drifts: a new release can start flagging things the
+# cached local binary does not, so a commit passes locally and fails in CI with
+# no code change. Keep this in step with the action SHA in
+# .github/workflows/secret-scan.yml, and bump both deliberately.
+# Override for a one-off with TRUFFLEHOG_VERSION=3.x.y.
 set -euo pipefail
 
-TRUFFLEHOG_VERSION="${TRUFFLEHOG_VERSION:-latest}"
+TRUFFLEHOG_VERSION="${TRUFFLEHOG_VERSION:-3.96.0}"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/trufflehog/${TRUFFLEHOG_VERSION}"
 BIN="${CACHE_DIR}/trufflehog"
 
-# Prefer a trufflehog already on PATH (e.g. installed via Homebrew).
-if command -v trufflehog >/dev/null 2>&1; then
-  BIN="$(command -v trufflehog)"
+# Use a trufflehog already on PATH (e.g. from Homebrew) only when it is exactly
+# the pinned version, otherwise it would reintroduce the drift the pin exists to
+# prevent. `trufflehog --version` writes "trufflehog <version>" to stderr, so
+# take the last field of the first line and compare for equality: a substring
+# test would also accept 3.96.0-beta and 3.96.01.
+path_bin="$(command -v trufflehog 2>/dev/null || true)"
+path_version=""
+if [ -n "$path_bin" ]; then
+  path_version="$("$path_bin" --version 2>&1 | head -1 | awk '{print $NF}')"
+fi
+if [ "$path_version" = "$TRUFFLEHOG_VERSION" ]; then
+  BIN="$path_bin"
 elif [ ! -x "$BIN" ]; then
   echo "trufflehog (${TRUFFLEHOG_VERSION}) not found — installing to ${CACHE_DIR} ..." >&2
   mkdir -p "$CACHE_DIR"
@@ -69,7 +82,13 @@ done
 # unverified (well-formed but not confirmed live). This is the local prevention
 # gate, so we err on the side of blocking; suppress genuine false positives with
 # an inline `trufflehog:ignore` comment or a .trufflehogignore path entry.
+#
+# Lob is excluded because a Lob test-mode API key is literally "test_" followed
+# by hex, so the detector matches ordinary pytest function names (test_foo_bar)
+# across the whole suite. We do not use Lob, so nothing real is lost. Keep this
+# in sync with extra_args in .github/workflows/secret-scan.yml.
 exec "$BIN" filesystem "${keep[@]}" \
   --results=verified,unknown,unverified \
+  --exclude-detectors=lob \
   --fail \
   --no-update

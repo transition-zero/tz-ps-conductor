@@ -1,8 +1,4 @@
-"""The JobStore outbound (driven) port: the domain's record of a run, keyed by job id.
-
-Adapters: ``tz_ps_runner.adapters.outbound.in_memory_job_store`` (v1), a DB-backed
-store later.
-"""
+"""The JobStore outbound (driven) port: the domain's record of a run, keyed by job id."""
 
 from __future__ import annotations
 
