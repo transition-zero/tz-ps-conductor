@@ -30,9 +30,15 @@ class DurabilityConfig(Config):
 def start_durable_runner(
     storage: StorageConfig, jobs: DurableJobStore, solvers: SolverRegistry
 ) -> Runner:
-    """Starting also re-dispatches whatever the previous process left mid-flight, and
-    records a failure against the jobs that cannot be re-run."""
-    from tz_ps_durable_runner import DbosExecutor, launch, reconcile_jobs
+    """Starting also fails whatever the previous process left with no workflow to
+    run it."""
+    from tz_ps_durable_runner import (
+        DbosExecutor,
+        DurableConfig,
+        DurableRuntime,
+        fail_stranded_jobs,
+        launch,
+    )
 
     runner = Runner(
         job_store=jobs,
@@ -40,8 +46,15 @@ def start_durable_runner(
         solvers=solvers,
         executor=DbosExecutor(jobs),
     )
-    launch(workflows_url(storage), runner.worker)
-    reconcile_jobs(jobs, runner)
+    launch(
+        DurableRuntime(
+            system_database_url=workflows_url(storage),
+            work=runner.worker,
+            completion=runner,
+            config=DurableConfig(),
+        )
+    )
+    fail_stranded_jobs(jobs, runner)
     return runner
 
 

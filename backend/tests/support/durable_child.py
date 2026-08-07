@@ -17,11 +17,9 @@ from pathlib import Path
 
 from tz_ps_datawarehouse import InMemoryResultStore, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
-from tz_ps_durable_runner import DbosExecutor, launch
+from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import Runner, SolverRegistry
-
-from tz_ps_composer.durability import workflows_url
 
 FRAMEWORK = "crash-test"
 SENTINEL = "solving.sentinel"
@@ -57,7 +55,14 @@ def main(state_dir: Path) -> None:
         solvers=solvers,
         executor=DbosExecutor(jobs),
     )
-    launch(workflows_url(storage), runner.worker)
+    launch(
+        DurableRuntime(
+            system_database_url=workflows_url(storage),
+            work=runner.worker,
+            completion=runner,
+            config=DurableConfig(),
+        )
+    )
 
     job_id = runner.solve(NetworkModel(name="crash-me", framework_name=FRAMEWORK), {})
     (state_dir / "job_id.txt").write_text(job_id)

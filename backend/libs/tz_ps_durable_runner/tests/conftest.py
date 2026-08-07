@@ -10,10 +10,12 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
-from tz_ps_durable_runner import SolveWork, launch, shutdown
-from tz_ps_models import JobId, NetworkModel
+from tz_ps_durable_runner import DurableConfig, DurableRuntime, SolveWork, launch, shutdown
+from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult
 
 _TIMEOUT_SECONDS = 30.0
+
+RuntimeFactory = Callable[..., DurableRuntime]
 
 
 class RecordingWork:
@@ -56,13 +58,35 @@ def jobs_url(tmp_path: Path) -> str:
     return f"sqlite:///{tmp_path / 'jobs.sqlite'}"
 
 
+class NullCompletion:
+    """Nothing in this suite waits on a job, so completions are dropped."""
+
+    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+        return RecordResult.APPLIED
+
+
 @pytest.fixture
-def launch_durable(workflows_url: str) -> Iterator[Callable[[SolveWork], None]]:
+def runtime_for(workflows_url: str) -> RuntimeFactory:
+    def _runtime(
+        work: SolveWork, *, url: str | None = None, config: DurableConfig | None = None
+    ) -> DurableRuntime:
+        return DurableRuntime(
+            system_database_url=url or workflows_url,
+            work=work,
+            completion=NullCompletion(),
+            config=config or DurableConfig(),
+        )
+
+    return _runtime
+
+
+@pytest.fixture
+def launch_durable(runtime_for: RuntimeFactory) -> Iterator[Callable[[SolveWork], None]]:
     """Teardown is unconditional: DBOS is a process-wide singleton, so a leaked one
     breaks the next test."""
 
     def _launch(work: SolveWork) -> None:
-        launch(workflows_url, work)
+        launch(runtime_for(work))
 
     yield _launch
     shutdown()
