@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Set
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, overload
 
 from pydantic import (
     BaseModel,
@@ -20,7 +20,13 @@ from pydantic_core.core_schema import (
     ValidatorFunctionWrapHandler,
 )
 
-from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
+from tz_ps_models.component import (
+    ComponentKey,
+    ComponentModel,
+    ComponentModelType,
+    ComponentType,
+    component_type_name,
+)
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import Parameter
 from tz_ps_models.types import ExtendedFloat, NamedModel
@@ -375,8 +381,17 @@ class NetworkModel(NamedModel):
         return data
 
     def get(self, key: ComponentKey) -> ComponentModel | None:
-        """Gets a component by its component key."""
         return self._components.get(key)
+
+    def get_of_class(
+        self, component_class: type[ComponentModelType], name: str
+    ) -> ComponentModelType | None:
+        type_name = component_type_name(component_class)
+        self.verify_component_type(type_name)
+        stored = self._components.get(ComponentKey(name=name, component_type=type_name))
+        if isinstance(stored, component_class):
+            return stored
+        return None
 
     def add_or_replace(self, component: ComponentModel) -> ComponentModel | None:
         """Add a component, or replace an existing one under the same key.
@@ -429,29 +444,52 @@ class NetworkModel(NamedModel):
         """
         return self._components.pop(key, None)
 
-    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]:
+    @overload
+    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
+
+    @overload
+    def of_type(self, component_type: type[ComponentModelType]) -> list[ComponentModelType]: ...
+
+    def of_type(self, component_type: str | ComponentType | type[ComponentModel]) -> list[Any]:
         """All components of one type, in insertion order.
 
-        If a ComponentType is passed whose framework_name doesn't match this
-        network's framework (tidied-name comparison), returns an empty list —
-        it isn't a valid type for this network's framework.
+        The type may be a type name, a ComponentType, or a component class. A
+        ComponentType whose framework does not match this network's yields an
+        empty list; the class form matches on ``isinstance``, so a component
+        stored as a plain ComponentModel is not one of them.
         """
+        if isinstance(component_type, type):
+            return self._of_class(component_type)
+        return self._of_type_name(component_type)
+
+    def _of_class(self, component_class: type[ComponentModelType]) -> list[ComponentModelType]:
+        self.verify_component_type(component_type_name(component_class))
+        return [c for c in self._components.values() if isinstance(c, component_class)]
+
+    def verify_component_type(self, type_name: str) -> None:
+        """A no-op when the framework isn't registered, so an unvalidated network
+        stays usable."""
+        if Framework.is_registered(self.framework_name):
+            self.framework.require_component_type(type_name)
+
+    def _of_type_name(self, component_type: str | ComponentType) -> list[ComponentModel]:
+        """A ComponentType whose framework_name doesn't match this network's framework
+        (tidied-name comparison) yields an empty list — it isn't a valid type here."""
         if isinstance(component_type, ComponentType):
             if not Framework.component_type_matches_framework(component_type, self.framework_name):
                 return []
-            type_name = component_type.name
-        elif isinstance(component_type, str):
-            type_name = component_type
-        else:
-            raise TypeError(
-                f"component_type must be str or ComponentType, not {type(component_type)}"
-            )
+            return self._of_normalised_type(component_type.name)
+        if isinstance(component_type, str):
+            return self._of_normalised_type(component_type)
+        raise TypeError(f"component type must be str or ComponentType, not {component_type!r}")
 
-        normalized_type = NamedModel.normalise_name(type_name, "component type")
+    def _of_normalised_type(self, type_name: str) -> list[ComponentModel]:
+        type_label = "component type"
+        normalised_type = NamedModel.normalise_name(type_name, type_label)
         return [
             c
             for c in self._components.values()
-            if NamedModel.normalise_name(c.component_type, "component type") == normalized_type
+            if NamedModel.normalise_name(c.component_type, type_label) == normalised_type
         ]
 
 

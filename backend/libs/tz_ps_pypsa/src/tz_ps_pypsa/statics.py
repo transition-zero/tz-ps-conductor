@@ -212,7 +212,7 @@ class PyPSAMethods:
 
         raw_components = getattr(pypsa_network, "components", None)
         if raw_components is None:
-            raise TypeError("The PyPSANetwork must have a 'components' property.")
+            raise TypeError("The PyPSA.Network must have a 'components' property.")
         # Store the components because they are inspected once for type references and
         # then iterated again during import. Without this, a generator would be exhausted
         # by the first iteration and no components would be imported.

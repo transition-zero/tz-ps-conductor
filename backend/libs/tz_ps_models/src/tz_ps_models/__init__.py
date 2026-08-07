@@ -1,5 +1,12 @@
-from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, SeriesRemoval
+from tz_ps_models.component import (
+    ComponentKey,
+    ComponentModel,
+    ComponentModelType,
+    ComponentType,
+    SeriesRemoval,
+)
 from tz_ps_models.config import Config
+from tz_ps_models.errors import ModelsError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import (
     FailureReason,
@@ -28,10 +35,12 @@ __all__ = [
     "NetworkDiff",
     "ProjectModel",
     "ComponentModel",
+    "ComponentModelType",
     "ComponentKey",
     "Config",
     "ComponentType",
     "SeriesRemoval",
+    "ModelsError",
     "Parameter",
     "ParameterType",
     "ValueType",
