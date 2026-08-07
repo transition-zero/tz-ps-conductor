@@ -16,3 +16,15 @@ class SolveFailure(Exception):
         super().__init__(detail or reason.value)
         self.reason = reason
         self.detail = detail
+
+
+class TransientSolveError(Exception):
+    """An environmental solve failure a Solver raises when a retry may succeed.
+
+    Keep the single ``detail`` argument: DBOS rebuilds a failed step's exception from
+    ``args`` on replay, and a constructor that stops matching would lose the retry count.
+    """
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -11,6 +11,7 @@ from tz_ps_http.routes import runner_dependency, warehouse_dependency
 from tz_ps_runner import Runner
 
 from tz_ps_composer import ComposerWarehouse
+from tz_ps_composer.dependencies import reset_dependencies
 
 
 @pytest.fixture
@@ -30,3 +31,11 @@ def make_client(warehouse: ComposerWarehouse) -> Callable[[Runner], TestClient]:
         return TestClient(app)
 
     return _make
+
+
+@pytest.fixture(autouse=True)
+def _release_the_ambient_runner() -> Iterator[None]:
+    """DBOS is a process-wide singleton and the ambient runner always launches one, so
+    a test that reaches for it would otherwise strand it and break the next suite."""
+    yield
+    reset_dependencies()

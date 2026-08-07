@@ -15,12 +15,18 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import InMemoryResultStore, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
-from tz_ps_durable_runner import DbosExecutor, launch, shutdown
+from tz_ps_durable_runner import (
+    DbosExecutor,
+    DurableConfig,
+    DurableRuntime,
+    launch,
+    shutdown,
+    workflows_url,
+)
 from tz_ps_models import JobId, JobStatus, NetworkModel, SolveResult
 from tz_ps_runner import Runner, SolverRegistry
 
 from tests.support.durable_child import ATTEMPTS, FRAMEWORK, SENTINEL
-from tz_ps_composer.durability import workflows_url
 
 _CHILD = Path(__file__).parent / "support" / "durable_child.py"
 _TIMEOUT_SECONDS = 60.0
@@ -60,7 +66,14 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
             solvers=solvers,
             executor=DbosExecutor(jobs),
         )
-        launch(workflows_url(storage), runner.worker)
+        launch(
+            DurableRuntime(
+                system_database_url=workflows_url(storage),
+                work=runner.worker,
+                completion=runner,
+                config=DurableConfig(),
+            )
+        )
         return runner
 
     yield _relaunch

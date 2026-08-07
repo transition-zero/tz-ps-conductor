@@ -4,10 +4,9 @@ FROM ghcr.io/astral-sh/uv:python3.11-bookworm-slim
 WORKDIR /app
 COPY . /app
 
-# --package selects the API member; its pypsa extra adds the solver and its durable
-# extra the DBOS runtime, so `durable.enabled` is a config change rather than a
-# different image. --frozen needs uv.lock in sync.
-RUN uv sync --frozen --no-dev --package tz-ps-http --extra pypsa --extra durable
+# --package selects the API member; its pypsa extra adds the solver. The DBOS runtime
+# is a core dependency, so it needs no extra. --frozen needs uv.lock in sync.
+RUN uv sync --frozen --no-dev --package tz-ps-http --extra pypsa
 
 # Run the console script straight from the synced venv: `uv run` would sync again at
 # container start, reinstalling the dev group this image dropped. The image ships its

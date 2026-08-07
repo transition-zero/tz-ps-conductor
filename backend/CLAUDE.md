@@ -152,9 +152,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   needs one; the warehouse goes first because building it is what configures logging.
   A dependency that starts something process-wide also gets a `stop_x()`, called from
   the transport's shutdown path and from `reset_dependencies()` — `stop_runner()` is
-  the only one so far. A `stop_x()` reads what the build recorded (`_is_durable`), never
-  the config again: the config may have been re-pointed since, and teardown would then
-  skip a live runtime.
+  the only one so far.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A caller with its own
@@ -162,11 +160,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** Being a deployment
-  decision is not the test: `Runner`'s four collaborators all are. `job_store` and
-  `result_store` are required because the composition root picks the store, so a
-  default here would hard-wire an adapter choice inside the seam; `executor` and
-  `solvers` default because a working in-process one exists. Do not read the asymmetry
-  as an argument for making the other two required.
+  decision is not the test: `Runner`'s four collaborators all are. `job_store`,
+  `result_store` and `executor` are required because the composition root picks each of
+  them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
+  defaults, because an empty registry is a working one. Do not read the asymmetry as an
+  argument for making that one required too.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
@@ -174,20 +172,28 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   filename is a lossy lowercase slug plus a digest of the exact name
   (`_paths.encode_segment`); the authoritative name is in the file body, so listing
   reads bodies rather than filenames. Ports stay fixed, adapters conform.
-- **Durability is opt-in:** `tz_ps_durable_runner` holds a DBOS `Executor` behind the
-  existing ports and is the only package that declares `dbos`. It is the one exception
-  to "a package owns its config": the `durable` section is declared in
-  `src/tz_ps_composer/`, because reading it from the package would import the
-  optional dependency the flag exists to avoid. Every function in `durability.py`
-  imports the package inside its body — keep it that way, or every deployment starts
-  paying for dbos. The service image and `scripts/serve.sh` install the extra, so
-  `enabled` is a config change rather than a rebuild; the laziness is what stops that
-  install costing anything until the flag is set. See [Durable jobs](README.md#durable-jobs). Where the databases live is a
-  separate decision, owned by `tz_ps_datawarehouse.StorageConfig` (`storage` section,
-  a single `root_path` for both the job store and DBOS's checkpoints; a caller needing
-  its own database asks `url_for()` for the URL rather than composing the scheme).
-  Recovering interrupted jobs happens while the runner is built, which is why the HTTP
-  app resolves it in its lifespan instead of leaving it to the first request.
+- **Durability is the only execution path:** `tz_ps_durable_runner` holds a DBOS
+  `Executor` behind the existing ports, is the only package that declares `dbos`, and
+  owns both its `durable` config section and the location of the DBOS system database
+  (`workflows_url`). See [Durable jobs](README.md#durable-jobs). Where the databases
+  live is a separate decision, owned by `tz_ps_datawarehouse.StorageConfig` (`storage`
+  section, a single `root_path` for both the job store and DBOS's checkpoints; a caller
+  needing its own database asks `url_for()` for the URL rather than composing the
+  scheme). The start-up sweep runs while the runner is built, which is why the HTTP app
+  resolves it in its lifespan instead of leaving it to the first request.
+- **Bump `APPLICATION_VERSION` when the workflow's steps change.** DBOS recovers a
+  workflow only when its application version matches, and `runtime.py` pins that version
+  rather than letting DBOS derive it from the workflow source — derived, any unrelated
+  edit would strand every in-flight job. Recovery replays by step position, so adding,
+  removing or reordering a step in `run_solve` without bumping the constant would let a
+  recovered workflow read another step's recorded result. Bumping it strands whatever is
+  in flight at that moment; `fail_stranded_jobs` fails those rather than leaving them in
+  RUNNING for good.
+- **The retry loop lives in the workflow body, not in the step.** Each attempt is a
+  separate `@DBOS.step`, so DBOS checkpoints the failure and replays it, which is what
+  makes the attempt count survive a restart without anything on the job record. Do not
+  turn on `retries_allowed`: that count is an in-process loop, so it neither survives a
+  restart nor composes with the loop — the two multiply.
 - **Idempotent submission:** a caller passes an optional `idempotency_key` to
   `Network.solve` / `Runner.solve`. The claim happens inside `JobStore.create`, in the
   same atomic step as the job record, so concurrent retries cannot both create;

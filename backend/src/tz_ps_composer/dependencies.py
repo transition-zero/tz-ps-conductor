@@ -16,7 +16,6 @@ from typing import TypeVar
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     DurableJobStore,
-    InMemoryResultStore,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkWarehouse,
@@ -24,10 +23,15 @@ from tz_ps_datawarehouse import (
     StorageConfig,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import Config
 from tz_ps_runner import Runner, SolverRegistry
 
-from tz_ps_composer.durability import DurabilityConfig, start_durable_runner, stop_durable_runner
+from tz_ps_composer.durability import (
+    DurableRunnerRequest,
+    start_durable_runner,
+    stop_durable_runner,
+)
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 
@@ -44,9 +48,6 @@ ConfigType = TypeVar("ConfigType", bound=Config)
 _lock = threading.RLock()
 _sections: dict[str, object] | None = None
 _runner: Runner | None = None
-# Set before the attempt, so a half-built runner is still torn down; teardown reads
-# this rather than the config, which the caller may have re-pointed since.
-_is_durable = False
 _warehouse: ComposerWarehouse | None = None
 
 
@@ -69,12 +70,10 @@ def get_runner() -> Runner:
 
 
 def stop_runner() -> None:
-    global _runner, _is_durable
+    global _runner
     with _lock:
-        if _is_durable:
-            stop_durable_runner()
+        stop_durable_runner()
         _runner = None
-        _is_durable = False
 
 
 def get_warehouse() -> ComposerWarehouse:
@@ -95,14 +94,15 @@ def reset_dependencies() -> None:
 
 
 def build_runner() -> Runner:
-    global _is_durable
     storage = get_config(StorageConfig)
-    jobs = build_job_store(storage)
-    solvers = build_solvers()
-    _is_durable = get_config(DurabilityConfig).enabled
-    if not _is_durable:
-        return Runner(job_store=jobs, result_store=InMemoryResultStore(), solvers=solvers)
-    return start_durable_runner(storage, jobs, solvers)
+    return start_durable_runner(
+        DurableRunnerRequest(
+            storage=storage,
+            jobs=build_job_store(storage),
+            solvers=build_solvers(),
+            config=get_config(DurableConfig),
+        )
+    )
 
 
 def build_solvers() -> SolverRegistry:

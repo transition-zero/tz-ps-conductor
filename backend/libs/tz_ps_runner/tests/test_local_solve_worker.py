@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+import pytest
 from tz_ps_datawarehouse import InMemoryResultStore, JobStore
 from tz_ps_models import NetworkModel, SolveResult
+from tz_ps_ports import Executor, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
     JobStatus,
@@ -29,6 +31,8 @@ class _Solver:
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "boom":
             raise RuntimeError("solver crashed")
+        if self._behaviour == "transient":
+            raise TransientSolveError("licence server refused the connection")
         return SolveResult(network=model, objective=1.0)
 
 
@@ -77,12 +81,34 @@ def test_no_solver_for_framework_is_no_solver_found(runner: Runner) -> None:
     assert job.outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
 
+def test_a_transient_failure_escapes_the_worker(runner: Runner) -> None:
+    runner.solvers.register(_Solver("transient"))
+    job_id = runner.jobs.create().job_id
+
+    with pytest.raises(TransientSolveError):
+        runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
+
+
+def test_a_transient_failure_records_no_outcome(runner: Runner) -> None:
+    # Recording here would make the job terminal and there would be nothing left to
+    # retry.
+    runner.solvers.register(_Solver("transient"))
+    job_id = runner.jobs.create().job_id
+
+    with pytest.raises(TransientSolveError):
+        runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
+
+    job = runner.jobs.get(job_id)
+    assert job is not None
+    assert job.outcome is None
+    assert job.status is not JobStatus.FAILED
+
+
 def test_a_malformed_solve_failure_still_reaches_a_terminal_state(runner: Runner) -> None:
-    # worker.run promises never to raise, and it runs on a worker thread where an
-    # escape would go to stderr and nowhere else, stranding the job in RUNNING for
-    # good. A SolveFailure carrying UNKNOWN with no detail is rejected at
-    # construction now, so fake the shape a non-conforming solver could still
-    # produce and check the guarantee holds on its own.
+    # worker.run raises only TransientSolveError; every other escape would leave the
+    # job in RUNNING for good. A SolveFailure carrying UNKNOWN with no detail is
+    # rejected at construction now, so fake the shape a non-conforming solver could
+    # still produce and check the guarantee holds on its own.
     malformed = SolveFailure(FailureReason.INFEASIBLE, detail="placeholder")
     malformed.reason = FailureReason.UNKNOWN
     malformed.detail = None
@@ -109,9 +135,13 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(runner: Runner
 
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(
-    unreachable_job_store: JobStore,
+    unreachable_job_store: JobStore, runner_executor: Executor
 ) -> None:
-    runner = Runner(job_store=unreachable_job_store, result_store=InMemoryResultStore())
+    runner = Runner(
+        job_store=unreachable_job_store,
+        result_store=InMemoryResultStore(),
+        executor=runner_executor,
+    )
     runner.solvers.register(_Solver("ok"))
     job_id = runner.jobs.create().job_id
 

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import pickle
+
 import pytest
 from tz_ps_models import FailureReason
-from tz_ps_ports import SolveFailure
+from tz_ps_ports import SolveFailure, TransientSolveError
 
 
 def test_reason_without_a_detail_reads_as_the_reason() -> None:
@@ -44,3 +46,29 @@ def test_solve_failure_is_catchable_as_an_exception() -> None:
         raise SolveFailure(FailureReason.SOLVER_NOT_PROVISIONED)
 
     assert caught.value.reason is FailureReason.SOLVER_NOT_PROVISIONED
+
+
+def test_transient_solve_error_carries_its_detail() -> None:
+    error = TransientSolveError("licence server refused the connection")
+
+    assert error.detail == "licence server refused the connection"
+    assert str(error) == "licence server refused the connection"
+
+
+def test_transient_solve_error_survives_a_pickle_round_trip() -> None:
+    # DBOS serializes a failed step's exception and rebuilds it on replay, so a
+    # constructor that stops matching `args` would break the durable retry count.
+    restored = pickle.loads(pickle.dumps(TransientSolveError("gone")))
+
+    assert isinstance(restored, TransientSolveError)
+    assert restored.detail == "gone"
+
+
+def test_a_transient_failure_is_not_a_solve_failure() -> None:
+    # A caller retries on one and records the other, so catching SolveFailure must
+    # not catch this.
+    assert not issubclass(TransientSolveError, SolveFailure)
+
+
+def test_retries_exhausted_is_a_failure_reason() -> None:
+    assert FailureReason.RETRIES_EXHAUSTED.value == "retries_exhausted"

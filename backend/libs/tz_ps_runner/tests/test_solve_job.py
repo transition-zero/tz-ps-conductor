@@ -4,11 +4,13 @@ when the completion lands on a different replica."""
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import Mapping
 
 from tz_ps_datawarehouse import InMemoryResultStore, JobStore
 from tz_ps_models import JobId, JobStatus, NetworkModel, Outcome, SolveResult
 from tz_ps_runner import Runner, SolveJob
+from tz_ps_runner.worker import LocalSolveWorker
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
 
@@ -27,6 +29,19 @@ class _Solver:
         return _solved(model.name)
 
 
+class _ThreadedExecutor:
+    """Runs the solve on another thread, so an await genuinely blocks and is woken by
+    the completion event rather than finding the job already finished."""
+
+    def __init__(self) -> None:
+        self.worker: LocalSolveWorker | None = None
+
+    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+        worker = self.worker
+        assert worker is not None
+        threading.Thread(target=worker.run, args=(job_id, model, params), daemon=True).start()
+
+
 class _RemoteQueueExecutor:
     """Accepts the job and computes nothing, as if the work went to a remote queue."""
 
@@ -42,7 +57,10 @@ async def _awaited(job: SolveJob) -> SolveJob:
     return await job
 
 
-def test_await_wakes_on_the_completion_event_without_polling(runner: Runner) -> None:
+def test_await_wakes_on_the_completion_event_without_polling(job_store: JobStore) -> None:
+    executor = _ThreadedExecutor()
+    runner = Runner(job_store=job_store, result_store=InMemoryResultStore(), executor=executor)
+    executor.worker = runner.worker
     runner.solvers.register(_Solver())
 
     async def solve_and_await() -> SolveJob:

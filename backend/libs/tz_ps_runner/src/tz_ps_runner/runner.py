@@ -21,7 +21,6 @@ from tz_ps_models import (
 )
 from tz_ps_ports import Executor
 
-from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
 from tz_ps_runner.errors import JobNotFinishedError
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.worker import LocalSolveWorker
@@ -35,7 +34,7 @@ class Runner:
         *,
         job_store: JobStore,
         result_store: ResultStore,
-        executor: Executor | None = None,
+        executor: Executor,
         solvers: SolverRegistry | None = None,
     ) -> None:
         self.jobs = job_store
@@ -43,11 +42,11 @@ class Runner:
         self.solvers: SolverRegistry = solvers or SolverRegistry()
         self._waiters: dict[JobId, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
-        # The in-process solve use-case; public so inline-executor wiring can reuse it.
+        # Public because the durable runtime takes it as the workflow's SolveWork.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
         self.worker = LocalSolveWorker(self.solvers, self.results, self)
-        self.executor: Executor = executor or InProcessExecutor(self.worker)
+        self.executor = executor
 
     def solve(
         self,

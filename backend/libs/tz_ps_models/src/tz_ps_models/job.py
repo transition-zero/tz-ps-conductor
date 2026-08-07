@@ -32,6 +32,7 @@ class FailureReason(Enum):
     NO_SOLVER_FOUND = "no_solver_found"
     DISPATCH_ERROR = "dispatch_error"
     SOLVER_ERROR = "solver_error"
+    RETRIES_EXHAUSTED = "retries_exhausted"
     UNKNOWN = "unknown"
 
 

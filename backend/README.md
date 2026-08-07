@@ -152,38 +152,42 @@ backend/
 
 ## Durable jobs
 
-Job records are always SQLite-backed (`storage.root_path`, see
-[Configuration](#configuration)), so they survive a restart whether or not the
-`durable` extra is enabled. What it adds instead is a DBOS-backed `Executor`: without
-it, a solve interrupted by a crash stays stuck at its last recorded status; with it,
-the solve is re-run when the process comes back.
+Every solve runs through DBOS. It queues the work, caps how much of it runs at once,
+re-runs a solve interrupted by a crash, and counts retry attempts in a way that
+survives a restart. There is no non-durable path and no flag to set: `dbos` is a core
+dependency.
 
-The service image and `scripts/serve.sh` both install it, so switching it on is a
-config change rather than a rebuild. Installing the library directly, it is an extra:
-
-```bash
-pip install "tz-ps-composer-backend[durable]"
-```
-
-Switch it on with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
+Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 
 ```json
-{"durable": {"enabled": true}, "storage": {"root_path": "~/tz_ps_composer"}}
+{"durable": {"worker_concurrency": 4, "max_attempts": 3}, "storage": {"root_path": "~/tz_ps_composer"}}
 ```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `enabled` | `false` | Build the runner on the DBOS-backed `Executor`. |
+| `worker_concurrency` | `4` | How many solves run at once in this process; the rest queue. |
+| `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
+| `backoff_seconds` | `2.0` | Wait before the second attempt. |
+| `backoff_rate` | `2.0` | Multiplier applied to the wait after each further attempt. |
+
+`worker_concurrency` is fixed when the process launches and cannot be changed without
+restarting it.
 
 Where the databases live is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
 checkpoints) and `jobs.sqlite` (the job records).
 
-Installing the extra costs nothing until the flag is set: the `durable` section is
-declared in `tz_ps_composer.durability` and the package is imported only inside the
-enabled branch, so dbos is loaded only once `enabled` is true. A deployment that omits
-the extra entirely and sets the flag anyway fails with a `ModuleNotFoundError` when
-the runner is first built.
+### Retrying a transient failure
+
+A solve is retried only when the solver says the failure was environmental, by raising
+`TransientSolveError` (in `tz_ps_ports`). Anything else — infeasible, no solver, a bug
+in the adapter — is permanent and is recorded on the first attempt. A solver that
+raises nothing new is never retried, so the mechanism ships inert and each solver
+adopts it separately.
+
+Attempts are counted by DBOS, which records each one, so stopping the service part way
+through does not hand back a fresh allowance. When they run out the job fails with
+reason `retries_exhausted`.
 
 ### Operating notes
 
@@ -199,14 +203,11 @@ the runner is first built.
 - **Results are not durable yet.** `ResultStore` is still in memory, so after a
   restart a job that *completed before* the crash reads `SUCCEEDED` but its
   results are gone. Jobs that DBOS re-runs repopulate them.
-- **Deploys and `dbos` upgrades are handled, not avoided.** DBOS recovers a
-  workflow only when its executor id *and* application version match the current
-  process, and it derives that version from the workflow source plus the dbos
-  library version. So editing the workflow, upgrading dbos, or landing on a host
-  with a different `DBOS__VMID` all put in-flight work outside DBOS's reach.
-  Start-up reconciliation covers the gap: it forks a replacement workflow from
-  step zero, which copies the job's inputs but none of its step checkpoints, so
-  the work re-runs under the current code. Jobs it genuinely cannot re-run — never
-  enqueued, or cancelled, or already exhausted DBOS's retries — are failed with a
-  reason rather than left hanging. Re-running a solve is safe because the inbound
-  seam absorbs a duplicate completion.
+- **The application version is pinned, and bumping it is a deliberate act.** DBOS
+  recovers a workflow only when its executor id *and* application version match the
+  current process. Left derived, that version is a hash of the workflow source, so
+  any unrelated edit would strand every in-flight job. `runtime.py` therefore pins
+  it to a constant. Bump that constant whenever a step is added, removed or
+  reordered in the solve workflow, because recovery replays by step position.
+  Bumping it does strand whatever was in flight; the start-up sweep fails those
+  jobs with a reason rather than leaving them in `RUNNING` for good.

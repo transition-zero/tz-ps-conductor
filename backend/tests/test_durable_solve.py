@@ -30,19 +30,16 @@ _SOLVE_TIMEOUT_SECONDS = 30.0
 
 @pytest.fixture
 def durable_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Runner]:
-    _configure_durability(monkeypatch, tmp_path, enabled=True)
+    _configure_storage(monkeypatch, tmp_path)
 
     yield build_runner()
 
     stop_runner()
 
 
-def _configure_durability(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, enabled: bool
-) -> None:
+def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Config is read once and cached, so point the env var then drop the cache."""
-    section = json.dumps({"durable": {"enabled": enabled}, "storage": {"root_path": str(tmp_path)}})
-    monkeypatch.setenv(ENV_VAR, section)
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(tmp_path)}}))
     reset_dependencies()
 
 
@@ -103,7 +100,7 @@ def test_the_solve_ran_through_the_durable_executor(durable_runner: Runner) -> N
 def test_stop_runner_releases_the_durable_runtime(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _configure_durability(monkeypatch, tmp_path, enabled=True)
+    _configure_storage(monkeypatch, tmp_path)
     get_runner()
 
     stop_runner()
@@ -115,12 +112,15 @@ def test_stop_runner_releases_the_durable_runtime(
         stop_runner()
 
 
-def test_the_default_wiring_is_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _configure_durability(monkeypatch, tmp_path, enabled=False)
+def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _configure_storage(monkeypatch, tmp_path)
 
-    # SQLite either way: where jobs live is a separate decision from how they run.
+    # Where jobs live is a separate decision from how they run, and neither is optional.
     from tz_ps_durable_runner import DbosExecutor
 
     runner = build_runner()
-    assert isinstance(runner.jobs, SqliteJobStore)
-    assert not isinstance(runner.executor, DbosExecutor)
+    try:
+        assert isinstance(runner.jobs, SqliteJobStore)
+        assert isinstance(runner.executor, DbosExecutor)
+    finally:
+        stop_runner()

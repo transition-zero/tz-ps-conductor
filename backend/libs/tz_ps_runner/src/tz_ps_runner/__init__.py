@@ -14,7 +14,6 @@ from tz_ps_models import (
 )
 from tz_ps_ports import Executor, SolveFailure, Solver
 
-from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
 from tz_ps_runner.errors import JobNotFinishedError, UnknownSolverError
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.runner import Runner
@@ -35,7 +34,6 @@ __all__ = [
     "UnknownSolverError",
     "Solver",
     "Executor",
-    "InProcessExecutor",
     "LocalSolveWorker",
     "Runner",
     "SolveJob",
