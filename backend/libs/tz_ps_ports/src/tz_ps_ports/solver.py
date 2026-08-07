@@ -21,5 +21,8 @@ class Solver(Protocol):
 
         Raise ``SolveFailure(reason, detail)`` for a domain failure. ``detail`` is
         optional except for ``FailureReason.UNKNOWN``, which requires one.
+
+        Raise ``TransientSolveError(detail)`` when the failure is environmental and a
+        retry may succeed. Anything else is treated as permanent.
         """
         ...
