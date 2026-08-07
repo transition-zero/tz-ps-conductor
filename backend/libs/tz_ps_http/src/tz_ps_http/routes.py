@@ -46,6 +46,7 @@ def create_run(
     network = Project.using(warehouse).get(project).load_network(name)
     job = network.solve(runner=runner, idempotency_key=idempotency_key)
     response.headers["Location"] = f"/runs/{job.job_id}"
+
     return _to_run(runner.get_job(job.job_id))
 
 
