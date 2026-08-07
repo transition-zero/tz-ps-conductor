@@ -6,8 +6,9 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 
+from tz_ps_datawarehouse import InMemoryJobStore, InMemoryResultStore
 from tz_ps_models import JobId, JobStatus, NetworkModel, Outcome, SolveResult
-from tz_ps_runner import InMemoryJobStore, InMemoryResultStore, Runner, SolveJob
+from tz_ps_runner import Runner, SolveJob
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
 
@@ -41,13 +42,12 @@ async def _awaited(job: SolveJob) -> SolveJob:
     return await job
 
 
-def test_await_wakes_on_the_completion_event_without_polling() -> None:
-    r = Runner()
-    r.solvers.register(_Solver())
+def test_await_wakes_on_the_completion_event_without_polling(runner: Runner) -> None:
+    runner.solvers.register(_Solver())
 
     async def solve_and_await() -> SolveJob:
         # An hour-long poll interval: only the completion event can wake this in time.
-        job = SolveJob(job_id=r.solve(_model(), {}), runner=r, poll_seconds=3600)
+        job = SolveJob(job_id=runner.solve(_model(), {}), runner=runner, poll_seconds=3600)
         return await asyncio.wait_for(_awaited(job), timeout=_AWAIT_TIMEOUT_SECONDS)
 
     job = asyncio.run(solve_and_await())

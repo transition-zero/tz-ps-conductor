@@ -7,17 +7,15 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from tz_ps_runner import (
+from tz_ps_datawarehouse import IdempotencyConflictError, InMemoryJobStore, UnknownJobError
+from tz_ps_models import (
     FailureReason,
-    IdempotencyConflictError,
-    InMemoryJobStore,
     JobId,
     JobStatus,
     NetworkRef,
     Outcome,
     RecordResult,
     ResultRef,
-    UnknownJobError,
 )
 
 

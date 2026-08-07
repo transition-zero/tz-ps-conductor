@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import tz_ps_pypsa
+from tz_ps_datawarehouse import InMemoryJobStore, InMemoryResultStore
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import (
     FailureReason,
@@ -43,19 +44,23 @@ def _network() -> Network:
     return Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
 
 
+def _runner(*, solvers: SolverRegistry | None = None) -> Runner:
+    return Runner(job_store=InMemoryJobStore(), result_store=InMemoryResultStore(), solvers=solvers)
+
+
 def _inline_runner(behaviour: str = "ok") -> Runner:
     # Its own registry: SolverRegistry is first-registration-wins, so a stub added to
     # the shared runner would lose to the discovered PyPSA solver.
     solvers = SolverRegistry()
     solvers.register(_Solver(behaviour))
-    runner = Runner(solvers=solvers)
+    runner = _runner(solvers=solvers)
     runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
     return runner
 
 
 def _bare_runner() -> Runner:
     """No solvers registered, so framework resolution fails."""
-    runner = Runner()
+    runner = _runner()
     runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
     return runner
 
@@ -90,7 +95,7 @@ def test_job_failure_is_a_failed_job_not_an_exception() -> None:
 def test_dispatch_failure_records_a_failed_job() -> None:
     # The executor cannot even accept the work; solve() records DISPATCH_ERROR
     # and returns rather than propagating.
-    runner = Runner()
+    runner = _runner()
     runner.executor = _RaisingExecutor()
 
     job = _network().solve(runner=runner)

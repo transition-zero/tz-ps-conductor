@@ -1,5 +1,3 @@
-"""In-memory JobStore adapter (v1); state lives only for the process lifetime."""
-
 from __future__ import annotations
 
 import logging
@@ -7,7 +5,9 @@ import threading
 import uuid
 
 from tz_ps_models import Job, JobCreateResult, JobId, JobStatus, NetworkRef, Outcome, RecordResult
-from tz_ps_ports import IdempotencyConflictError, JobStore, UnknownJobError
+
+from tz_ps_datawarehouse.errors import IdempotencyConflictError, UnknownJobError
+from tz_ps_datawarehouse.job_store import JobStore
 
 logger = logging.getLogger(__name__)
 

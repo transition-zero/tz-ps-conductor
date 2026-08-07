@@ -14,8 +14,9 @@ import logging
 from collections.abc import Mapping
 from typing import Protocol
 
+from tz_ps_datawarehouse import ResultStore
 from tz_ps_models import FailureReason, JobId, JobStatus, NetworkModel, Outcome, RecordResult
-from tz_ps_ports import ResultStore, SolveFailure, Solver
+from tz_ps_ports import SolveFailure, Solver
 
 from tz_ps_runner.errors import UnknownSolverError
 from tz_ps_runner.registry import SolverRegistry

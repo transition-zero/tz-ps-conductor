@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 
 from fastapi.testclient import TestClient
 from httpx import Response
+from tz_ps_datawarehouse import InMemoryJobStore, InMemoryResultStore
 from tz_ps_models import FailureReason, JobId, NetworkModel, SolveResult
 from tz_ps_ports import SolveFailure
 from tz_ps_runner import InProcessExecutor, Runner, SolverRegistry
@@ -39,16 +40,20 @@ class _NoopExecutor:
         return None
 
 
+def _runner(*, solvers: SolverRegistry | None = None) -> Runner:
+    return Runner(job_store=InMemoryJobStore(), result_store=InMemoryResultStore(), solvers=solvers)
+
+
 def _inline_runner(behaviour: str = "ok") -> Runner:
     solvers = SolverRegistry()
     solvers.register(_StubSolver(behaviour))
-    runner = Runner(solvers=solvers)
+    runner = _runner(solvers=solvers)
     runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
     return runner
 
 
 def _noop_runner() -> Runner:
-    runner = Runner()
+    runner = _runner()
     runner.executor = _NoopExecutor()
     return runner
 
