@@ -229,7 +229,7 @@ class TestImportPypsaNetworkRejectsNonPypsaObjects:
 
     def test_rejects_object_missing_components(self) -> None:
         network = SimpleNamespace(name="n")
-        with pytest.raises(TypeError, match="must have a 'components' property"):
+        with pytest.raises(TypeError, match=r"PyPSA\.Network must have a 'components' property"):
             Network.import_network(FRAMEWORK_NAME, network)
 
     def test_rejects_component_missing_empty(self) -> None:

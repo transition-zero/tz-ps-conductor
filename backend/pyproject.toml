@@ -35,6 +35,7 @@ dev = [
     "nbqa>=1.9",
     "nbclient>=0.10",
     "nbformat>=5.10",
+    "nbstripout>=0.8",
     "pre-commit>=4.6.1",
     "radon>=6",
     "types-pyyaml>=6.0.12.20260724",

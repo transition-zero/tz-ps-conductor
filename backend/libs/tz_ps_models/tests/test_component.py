@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, MetadataValue
+from tz_ps_models.component import (
+    ComponentKey,
+    ComponentModel,
+    ComponentType,
+    MetadataValue,
+    component_type_name,
+)
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import ParameterType, ValueType
@@ -408,3 +414,24 @@ class TestParameterType:
         assert pt.value_type is ValueType.FLOAT
         assert pt.supports_series is True
         assert pt.is_output_field is False
+
+
+class _TypedBus(ComponentModel):
+    component_type: Literal["Bus"] = "Bus"
+
+
+class TestComponentTypeName:
+    def test_reads_the_declared_default(self) -> None:
+        assert component_type_name(_TypedBus) == "Bus"
+
+    def test_class_without_a_default_is_rejected(self) -> None:
+        with pytest.raises(TypeError, match="ComponentModel declares no component_type default"):
+            component_type_name(ComponentModel)
+
+    def test_a_class_that_is_not_a_component_model_is_rejected(self) -> None:
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
+            component_type_name(int)  # type: ignore[arg-type]
+
+    def test_a_non_class_is_rejected(self) -> None:
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass, not 'Bus'"):
+            component_type_name("Bus")  # type: ignore[arg-type]

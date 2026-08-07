@@ -26,7 +26,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | Command | Purpose |
 | --- | --- |
 | `make install` | `uv sync --all-packages --all-extras` + install the pre-commit hook. |
-| `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict), import-linter. |
+| `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict), nbstripout, import-linter. |
 | `make lint-imports` | Package-boundary contracts only (import-linter). |
 | `make test` | `uv run pytest`. |
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
@@ -78,6 +78,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   carry it. **Do not add a new runtime dependency (or change wheel/packaging config)
   without confirming with the user first** — state which dependency group you intend
   to use and why before editing `pyproject.toml`.
+- **Notebooks:** outputs are never committed — the `nbstripout` hook clears them, so a
+  notebook diff is only ever a change to its cells. `tests/test_notebook_e2e.py` runs
+  every cell in a fresh kernel, which is what proves the notebook still works.
 - **Maintainability:** keep functions small and simple; every source file must stay
   at grade A (`make maintainability`).
 - **Package boundaries:** enforced by import-linter (`[tool.importlinter]` in
@@ -103,7 +106,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `src/tz_ps_composer/errors.py` and subclass `ValueError` via `ComposerError`. An
   exception travels with the contract that documents it as raised — `tz_ps_ports` for a
   plug-in seam, `tz_ps_datawarehouse` for a storage contract; otherwise it stays in the
-  library that raises it.
+  library that raises it. `tz_ps_models` errors live in
+  `libs/tz_ps_models/src/tz_ps_models/errors.py` and subclass `ValueError` via
+  `ModelsError`.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start
@@ -128,6 +133,21 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   a different network raises `IdempotencyConflictError` rather than silently running
   something other than what was asked for. Deduplication is per process: the key map
   lives in the `JobStore`, so it does not survive a restart and does not span replicas.
+- **Looking a component up by its class:** `network.get(Bus, "b1")` and
+  `network.of_type(Bus)` sit alongside the string forms as overloads, and return the
+  concrete class. They match on `isinstance`, so a component stored as a plain
+  `ComponentModel` is invisible to them; the string form still returns it. The write
+  path follows the same rule: `remove_component` and `remove_component_if_present`
+  treat such a component as absent, so the first raises `UnknownComponentError` and the
+  second returns `None`. The class is validated against the network's framework, so an
+  undeclared component type raises `ValueError` instead of answering `None` / `[]`.
+  Every variant names its first
+  parameter `component_type`, so a keyword call dispatches; where the variants differ in
+  arity they are separate methods rather than one overload, which is why `NetworkModel`
+  has `get(key)` and `get_of_class(component_class, name)`. The class is not constrained
+  to the network's framework at type-check time: a bound naming one framework's classes
+  would have to be declared in a class that imports both `Network` and that framework,
+  and no package may do that.
 
 ## Coding practices
 
