@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from tz_ps_runner import Runner, SolverRegistry
+
+BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
 
 
 @pytest.fixture(autouse=True)
@@ -16,3 +23,51 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))  # the Windows leg of the CI matrix
     return home
+
+
+@pytest.fixture
+def durable_state_path(tmp_path: Path) -> Path:
+    return tmp_path
+
+
+@pytest.fixture
+def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunner]:
+    """Teardown is unconditional: DBOS is a process-wide singleton, so a leaked one
+    breaks the next test.
+    """
+    # Imported inside the body, not at module scope: this module is a pytest11 plugin
+    # and so loads for every suite in the workspace, including ones with no durable
+    # dependency at all.
+    from tz_ps_datawarehouse import InMemoryResultStore, StorageConfig
+    from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+    from tz_ps_durable_runner import (
+        DbosExecutor,
+        DurableConfig,
+        DurableRuntime,
+        launch,
+        shutdown,
+        workflows_url,
+    )
+    from tz_ps_runner import Runner
+
+    def _build(solvers: SolverRegistry) -> Runner:
+        storage = StorageConfig(root_path=str(durable_state_path))
+        jobs = SqliteJobStore(storage.jobs_url())
+        runner = Runner(
+            job_store=jobs,
+            result_store=InMemoryResultStore(),
+            solvers=solvers,
+            executor=DbosExecutor(jobs),
+        )
+        launch(
+            DurableRuntime(
+                system_database_url=workflows_url(storage),
+                work=runner.worker,
+                completion=runner,
+                config=DurableConfig(backoff_seconds=0.01, backoff_rate=1.0),
+            )
+        )
+        return runner
+
+    yield _build
+    shutdown()

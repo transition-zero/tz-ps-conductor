@@ -2926,14 +2926,12 @@ source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
+    { name = "tz-ps-durable-runner" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-runner" },
 ]
 
 [package.optional-dependencies]
-durable = [
-    { name = "tz-ps-durable-runner" },
-]
 pypsa = [
     { name = "tz-ps-pypsa" },
     { name = "tz-ps-solver-pypsa" },
@@ -2959,7 +2957,6 @@ dev = [
     { name = "radon" },
     { name = "ruff" },
     { name = "types-pyyaml" },
-    { name = "tz-ps-durable-runner" },
     { name = "tz-ps-testing" },
 ]
 registry = [
@@ -2970,13 +2967,13 @@ registry = [
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
-    { name = "tz-ps-durable-runner", marker = "extra == 'durable'", editable = "libs/tz_ps_durable_runner" },
+    { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "tz-ps-solver-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_solver_pypsa" },
 ]
-provides-extras = ["pypsa", "durable"]
+provides-extras = ["pypsa"]
 
 [package.metadata.requires-dev]
 codegen = [{ name = "pyyaml", specifier = ">=6" }]
@@ -2996,7 +2993,6 @@ dev = [
     { name = "radon", specifier = ">=6" },
     { name = "ruff", specifier = ">=0.16.0" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20260724" },
-    { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 registry = [{ name = "pypsa", specifier = "==1.2.4" }]
@@ -3074,9 +3070,6 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-durable = [
-    { name = "tz-ps-composer-backend", extra = ["durable"] },
-]
 pypsa = [
     { name = "tz-ps-composer-backend", extra = ["pypsa"] },
 ]
@@ -3092,14 +3085,13 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "tz-ps-composer-backend", editable = "." },
-    { name = "tz-ps-composer-backend", extras = ["durable"], marker = "extra == 'durable'", editable = "." },
     { name = "tz-ps-composer-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
-provides-extras = ["pypsa", "durable"]
+provides-extras = ["pypsa"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -3199,10 +3191,18 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_testing" }
 dependencies = [
     { name = "pytest" },
+    { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
+    { name = "tz-ps-durable-runner" },
+    { name = "tz-ps-runner" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pytest", specifier = ">=8" }]
+requires-dist = [
+    { name = "pytest", specifier = ">=8" },
+    { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
+    { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
+]
 
 [[package]]
 name = "tzdata"

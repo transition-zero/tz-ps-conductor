@@ -7,7 +7,7 @@ from collections.abc import Mapping
 import pytest
 from tz_ps_datawarehouse import InMemoryResultStore, JobStore
 from tz_ps_models import NetworkModel, SolveResult
-from tz_ps_ports import TransientSolveError
+from tz_ps_ports import Executor, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
     JobStatus,
@@ -135,9 +135,13 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(runner: Runner
 
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(
-    unreachable_job_store: JobStore,
+    unreachable_job_store: JobStore, runner_executor: Executor
 ) -> None:
-    runner = Runner(job_store=unreachable_job_store, result_store=InMemoryResultStore())
+    runner = Runner(
+        job_store=unreachable_job_store,
+        result_store=InMemoryResultStore(),
+        executor=runner_executor,
+    )
     runner.solvers.register(_Solver("ok"))
     job_id = runner.jobs.create().job_id
 

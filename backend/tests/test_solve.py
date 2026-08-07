@@ -10,15 +10,18 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStor
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import (
     FailureReason,
-    InProcessExecutor,
     JobId,
     JobStatus,
     Runner,
     SolveFailure,
     SolverRegistry,
 )
+from tz_ps_runner.solve_job import SolveJob
+from tz_ps_testing.fixtures import BuildDurableRunner
 
 from tz_ps_composer.network import Network
+
+_TIMEOUT_SECONDS = 60.0
 
 
 class _Solver:
@@ -45,33 +48,27 @@ def _network() -> Network:
     return Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
 
 
-def _runner(job_store: SqliteJobStore, *, solvers: SolverRegistry | None = None) -> Runner:
-    return Runner(job_store=job_store, result_store=InMemoryResultStore(), solvers=solvers)
-
-
-def _inline_runner(job_store: SqliteJobStore, behaviour: str = "ok") -> Runner:
+def _durable_runner(build: BuildDurableRunner, behaviour: str = "ok") -> Runner:
     # Its own registry: SolverRegistry is first-registration-wins, so a stub added to
     # the shared runner would lose to the discovered PyPSA solver.
     solvers = SolverRegistry()
     solvers.register(_Solver(behaviour))
-    runner = _runner(job_store, solvers=solvers)
-    runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
-    return runner
+    return build(solvers)
 
 
-def _bare_runner(job_store: SqliteJobStore) -> Runner:
-    """No solvers registered, so framework resolution fails."""
-    runner = _runner(job_store)
-    runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
-    return runner
+def _settled(job: SolveJob) -> SolveJob:
+    """The solve runs on the durable queue, so nothing is terminal until it does."""
+    job.runner.terminal_future(job.job_id).result(timeout=_TIMEOUT_SECONDS)
+    return job
 
 
 def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception(
-    job_store: SqliteJobStore,
+    build_durable_runner: BuildDurableRunner,
 ) -> None:
-    # No solver is wired for osemosys, so this exercises resolution failure. Run
-    # it inline so the job is terminal by the time solve() returns.
-    job = Network(name="n", framework="osemosys").solve(runner=_bare_runner(job_store))
+    # No solver is wired for osemosys, so this exercises resolution failure.
+    runner = build_durable_runner(SolverRegistry())
+
+    job = _settled(Network(name="n", framework="osemosys").solve(runner=runner))
 
     assert job.status() is JobStatus.FAILED
     outcome = job.outcome()
@@ -79,15 +76,19 @@ def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception(
     assert outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
 
-def test_successful_solve_reads_back_results_through_the_job(job_store: SqliteJobStore) -> None:
-    job = _network().solve(runner=_inline_runner(job_store))
+def test_successful_solve_reads_back_results_through_the_job(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    job = _settled(_network().solve(runner=_durable_runner(build_durable_runner)))
 
     assert job.status() is JobStatus.SUCCEEDED
     assert job.result() == SolveResult(network=_network().model, objective=1.23)
 
 
-def test_job_failure_is_a_failed_job_not_an_exception(job_store: SqliteJobStore) -> None:
-    job = _network().solve(runner=_inline_runner(job_store, "infeasible"))
+def test_job_failure_is_a_failed_job_not_an_exception(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    job = _settled(_network().solve(runner=_durable_runner(build_durable_runner, "infeasible")))
 
     assert job.status() is JobStatus.FAILED
     outcome = job.outcome()
@@ -96,10 +97,11 @@ def test_job_failure_is_a_failed_job_not_an_exception(job_store: SqliteJobStore)
 
 
 def test_dispatch_failure_records_a_failed_job(job_store: SqliteJobStore) -> None:
-    # The executor cannot even accept the work; solve() records DISPATCH_ERROR
-    # and returns rather than propagating.
-    runner = _runner(job_store)
-    runner.executor = _RaisingExecutor()
+    # The executor cannot even accept the work; solve() records DISPATCH_ERROR and
+    # returns rather than propagating, so this one is terminal without waiting.
+    runner = Runner(
+        job_store=job_store, result_store=InMemoryResultStore(), executor=_RaisingExecutor()
+    )
 
     job = _network().solve(runner=runner)
 
@@ -109,21 +111,23 @@ def test_dispatch_failure_records_a_failed_job(job_store: SqliteJobStore) -> Non
     assert outcome.failure_reason is FailureReason.DISPATCH_ERROR
 
 
-def test_a_replayed_idempotency_key_solves_once(job_store: SqliteJobStore) -> None:
-    runner = _inline_runner(job_store)
+def test_a_replayed_idempotency_key_solves_once(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    runner = _durable_runner(build_durable_runner)
     network = _network()
 
-    first = network.solve(runner=runner, idempotency_key="retry-me")
+    first = _settled(network.solve(runner=runner, idempotency_key="retry-me"))
     second = network.solve(runner=runner, idempotency_key="retry-me")
 
     assert second.job_id == first.job_id
     assert len(runner.list_jobs()) == 1
 
 
-def test_solve_does_not_mutate_the_network(job_store: SqliteJobStore) -> None:
+def test_solve_does_not_mutate_the_network(build_durable_runner: BuildDurableRunner) -> None:
     n = _network()
     before = n.model_dump()
 
-    n.solve(runner=_inline_runner(job_store))
+    _settled(n.solve(runner=_durable_runner(build_durable_runner)))
 
     assert n.model_dump() == before

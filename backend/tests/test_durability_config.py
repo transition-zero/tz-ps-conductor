@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
+from tz_ps_durable_runner import DurableConfig, workflows_url
 
 from tz_ps_composer.dependencies import ENV_VAR, get_config, reset_dependencies
-from tz_ps_composer.durability import DurabilityConfig, workflows_url
 
 
 @pytest.fixture(autouse=True)
@@ -16,12 +16,12 @@ def _drop_cached_config() -> None:
     reset_dependencies()
 
 
-def test_durability_is_off_when_no_section_is_configured(
+def test_the_defaults_apply_when_no_section_is_configured(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(ENV_VAR, "{}")
 
-    assert not get_config(DurabilityConfig).enabled
+    assert get_config(DurableConfig) == DurableConfig()
 
 
 def test_storage_defaults_to_one_root_for_both_databases(
@@ -38,10 +38,15 @@ def test_storage_defaults_to_one_root_for_both_databases(
     assert workflows_url(storage).endswith("/state/dbos.sqlite")
 
 
-def test_the_section_switches_durability_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_VAR, json.dumps({"durable": {"enabled": True}}))
+def test_the_section_tunes_the_retry_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        ENV_VAR, json.dumps({"durable": {"max_attempts": 5, "worker_concurrency": 2}})
+    )
 
-    assert get_config(DurabilityConfig).enabled
+    config = get_config(DurableConfig)
+
+    assert config.max_attempts == 5
+    assert config.worker_concurrency == 2
 
 
 def test_moving_storage_moves_both_databases(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -54,8 +59,8 @@ def test_moving_storage_moves_both_databases(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_an_unknown_key_in_the_section_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_VAR, json.dumps({"durable": {"enbaled": True}}))
+    monkeypatch.setenv(ENV_VAR, json.dumps({"durable": {"max_attemtps": 5}}))
 
     # `extra="forbid"` on Config is what rejects it; an unclaimed *section* is ignored.
     with pytest.raises(Exception, match="durable"):
-        get_config(DurabilityConfig)
+        get_config(DurableConfig)
