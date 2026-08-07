@@ -1,11 +1,10 @@
 """LocalSolveWorker — the in-process solve use-case: resolve a framework's solver,
 compute, and report the outcome.
 
-It runs ONLY in this process, driven by ``InProcessExecutor``, and reports through
-the same inbound seam as the remote path (``mark_running`` / ``update_job_status``),
-so job completion has exactly one definition. The remote path is a different
-``Executor`` that publishes a 'solve' event and receives a reply event via that
-seam; it never invokes this worker.
+It reports through the same inbound seam as the remote path (``mark_running`` /
+``update_job_status``), so job completion has exactly one definition. The remote path
+is a different ``Executor`` that publishes a 'solve' event and receives a reply event
+via that seam; it never invokes this worker.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ from typing import Protocol
 
 from tz_ps_datawarehouse import ResultStore
 from tz_ps_models import FailureReason, JobId, JobStatus, NetworkModel, Outcome, RecordResult
-from tz_ps_ports import SolveFailure, Solver
+from tz_ps_ports import SolveFailure, Solver, TransientSolveError
 
 from tz_ps_runner.errors import UnknownSolverError
 from tz_ps_runner.registry import SolverRegistry
@@ -41,10 +40,16 @@ class LocalSolveWorker:
         self._lifecycle = lifecycle
 
     def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-        """Compute the solve and report its outcome. Never raises: it runs on a worker
-        thread where an escape would be invisible and strand the job in RUNNING."""
+        """Compute the solve and report its outcome.
+
+        Raises ``TransientSolveError`` without recording anything: the caller owns the
+        retry, and a recorded outcome would make the job terminal. Every other failure
+        is recorded, since an escape would strand the job in RUNNING.
+        """
         try:
             outcome = self._compute(job_id, model, params)
+        except TransientSolveError:
+            raise
         except Exception as exc:
             logger.exception("solver failed for job %r", job_id)
             outcome = Outcome.failure(
@@ -63,6 +68,8 @@ class LocalSolveWorker:
             self._lifecycle.mark_running(job_id)
             results = solver.solve(model, params)
             return Outcome.success(self._results.put(results))
+        except TransientSolveError:
+            raise
         except SolveFailure as failure:
             return Outcome.failure(failure.reason, failure.detail)
         except Exception as exc:
