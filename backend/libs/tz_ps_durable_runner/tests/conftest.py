@@ -10,7 +10,14 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
-from tz_ps_durable_runner import DurableConfig, DurableRuntime, SolveWork, launch, shutdown
+from tz_ps_durable_runner import (
+    DurableConfig,
+    DurableRuntime,
+    JobCompletion,
+    SolveWork,
+    launch,
+    shutdown,
+)
 from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult
 
 _TIMEOUT_SECONDS = 30.0
@@ -68,12 +75,16 @@ class NullCompletion:
 @pytest.fixture
 def runtime_for(workflows_url: str) -> RuntimeFactory:
     def _runtime(
-        work: SolveWork, *, url: str | None = None, config: DurableConfig | None = None
+        work: SolveWork,
+        *,
+        url: str | None = None,
+        config: DurableConfig | None = None,
+        completion: JobCompletion | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
             system_database_url=url or workflows_url,
             work=work,
-            completion=NullCompletion(),
+            completion=completion or NullCompletion(),
             config=config or DurableConfig(),
         )
 

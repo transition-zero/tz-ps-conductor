@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from dbos import DBOS, DBOSConfig, Queue
-from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult
+from tz_ps_models import FailureReason, JobId, NetworkModel, Outcome, RecordResult
+from tz_ps_ports import TransientSolveError
 
 from tz_ps_durable_runner.config import DurableConfig
 from tz_ps_durable_runner.errors import DurableRuntimeNotLaunchedError, SystemDatabaseMismatchError
@@ -128,4 +129,40 @@ def _require_runtime() -> DurableRuntime:
 
 @DBOS.workflow()
 def run_solve(job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    config = _require_runtime().config
+    for attempt in range(config.max_attempts):
+        try:
+            _attempt_solve(job_id, model, params)
+            return
+        except TransientSolveError as failure:
+            _after_transient_failure(job_id, attempt, failure, config)
+
+
+@DBOS.step()
+def _attempt_solve(job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    """One attempt, checkpointed so a replay reads its result instead of re-running it.
+
+    Step-level retries stay off: that count is in-process, so it would not survive a
+    restart and would multiply with the loop above.
+    """
     _require_runtime().work.run(job_id, model, params)
+
+
+@DBOS.step()
+def _record_exhausted(job_id: JobId, detail: str) -> None:
+    _require_runtime().completion.update_job_status(
+        job_id, Outcome.failure(FailureReason.RETRIES_EXHAUSTED, detail=detail)
+    )
+
+
+def _after_transient_failure(
+    job_id: JobId, attempt: int, failure: TransientSolveError, config: DurableConfig
+) -> None:
+    if attempt + 1 >= config.max_attempts:
+        _record_exhausted(job_id, failure.detail)
+        raise failure
+    DBOS.sleep(_backoff_seconds(attempt, config))
+
+
+def _backoff_seconds(attempt: int, config: DurableConfig) -> float:
+    return config.backoff_seconds * (config.backoff_rate**attempt)
