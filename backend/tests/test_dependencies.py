@@ -24,7 +24,6 @@ from tz_ps_composer.dependencies import (
 from tz_ps_composer.errors import InvalidConfigError
 
 _THREAD_COUNT = 8
-_SQLITE_PREFIX = "sqlite:///"
 
 WriteConfig = Callable[[Path, dict[str, object]], Path]
 
@@ -273,10 +272,8 @@ class TestStorageConfig:
         self, monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
     ) -> None:
         _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "/data"}})
-        url = get_config(StorageConfig).jobs_url()
-        assert url.startswith(_SQLITE_PREFIX)
-        # Compared as Paths, not strings: the separator is a backslash on Windows.
-        assert Path(url.removeprefix(_SQLITE_PREFIX)) == Path("/data") / "state" / "jobs.sqlite"
+        config = get_config(StorageConfig)
+        assert config.jobs_url() == "sqlite:////data/state/jobs.sqlite"
 
     def test_the_replaced_warehouse_key_is_refused_by_name(
         self, monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path

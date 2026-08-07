@@ -1,6 +1,6 @@
 """Where stored state lives: one root path, from which every database under it
-derives. A caller needing its own database under the same root builds the URL
-from ``state_path()`` rather than adding a property here."""
+derives. A caller needing its own database under the same root builds the URL from
+``state_path()``, as a posix path, rather than adding a property here."""
 
 from __future__ import annotations
 
@@ -28,4 +28,5 @@ class StorageConfig(Config):
         return self.resolved_root_path() / STATE_DIRECTORY
 
     def jobs_url(self) -> str:
-        return f"sqlite:///{self.state_path() / f'{JOBS_DATABASE}.sqlite'}"
+        # as_posix, or the url carries backslashes on Windows.
+        return f"sqlite:///{(self.state_path() / f'{JOBS_DATABASE}.sqlite').as_posix()}"
