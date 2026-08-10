@@ -147,6 +147,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start
   over and exists for tests. A new dependency gets a `build_x()` and a `get_x()` there.
+  The API builds them all in its FastAPI lifespan, so a bad config or an unopenable
+  storage root stops the process starting rather than failing the first request that
+  needs one; the warehouse goes first because building it is what configures logging.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, or a public entry
   point such as `Project.create`/`get` and `Network.solve`. A caller with its own
