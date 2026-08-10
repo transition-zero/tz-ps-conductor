@@ -41,6 +41,10 @@ AWKWARD_NAMES = [
     "café",
     "日本語",
     "CON",
+    "PRN",
+    "NUL",
+    "COM1",
+    "LPT1",
     "aux.txt",
     "x" * 300,
 ]

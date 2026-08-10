@@ -56,6 +56,11 @@ class TestMigratesUnderTheOriginalNames:
 
         assert GitJSONNetworkWarehouse(tmp_path).list() == [KEY]
 
+    def test_the_network_is_read_back_under_its_original_key(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+
+        assert GitJSONNetworkWarehouse(tmp_path).get(KEY).network_key == KEY
+
     def test_the_project_is_found_by_its_original_name(self, tmp_path: Path) -> None:
         _seed(tmp_path)
 
