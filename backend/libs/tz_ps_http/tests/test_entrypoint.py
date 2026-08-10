@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -32,6 +33,30 @@ def test_the_runner_is_built_at_startup_and_released_at_shutdown(
         assert events == ["built"]
 
     assert events == ["built", "released"]
+
+
+def test_the_runner_is_built_off_the_event_loop_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app_module = sys.modules["tz_ps_http.app"]
+    loop_running: list[bool] = []
+    monkeypatch.setattr(app_module, "get_runner", lambda: loop_running.append(_is_loop_running()))
+    monkeypatch.setattr(app_module, "stop_runner", lambda: loop_running.append(_is_loop_running()))
+
+    with TestClient(app_module.create_app()):
+        pass
+
+    # The DBOS calls the build makes refuse to run where a loop is running, which is
+    # what the start-up sweep hits once a job is left pending.
+    assert loop_running == [False, False]
+
+
+def _is_loop_running() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
 
 
 def test_warehouse_dependency_returns_the_shared_warehouse() -> None:

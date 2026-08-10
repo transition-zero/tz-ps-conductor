@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -91,12 +92,16 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     """Built at startup rather than on the first request: a storage root that cannot be
     opened stops the process instead of failing a run someone has already begun, and
     building the runner is what recovers jobs the previous process left mid-flight.
+
+    The runner is built in a worker thread, not inline: the build calls DBOS's
+    synchronous API, which raises where an event loop is running, and blocks on
+    database work besides.
     """
     # First: it is what configures logging, so a failure below is reported properly.
     get_warehouse()
-    get_runner()
+    await asyncio.to_thread(get_runner)
     yield
-    stop_runner()
+    await asyncio.to_thread(stop_runner)
 
 
 def create_app() -> FastAPI:
