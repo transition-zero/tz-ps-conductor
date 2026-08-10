@@ -996,3 +996,14 @@ def test_timestep_change_misaligning_a_series_is_caught() -> None:
 
     with pytest.raises(ValidationError, match="capacityfactor"):
         NetworkModel.model_validate(network.model_dump())
+
+
+def test_matching_series_length_is_accepted() -> None:
+    """A series with one value per timestep is held unchanged - the rule refuses only mismatches."""
+    network = _network_with_series((0.1, 0.2, 0.3), ("a", "b", "c"))
+
+    restored = NetworkModel.model_validate(network.model_dump())
+
+    held = restored.parameters_for(ComponentKey(name="CSP", component_type="Technology"))
+    assert len(held) == 1
+    assert held[0].values == (0.1, 0.2, 0.3)

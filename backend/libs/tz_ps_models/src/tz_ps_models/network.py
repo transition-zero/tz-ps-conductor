@@ -295,18 +295,31 @@ class NetworkModel(NamedModel):
         if expected == 0:
             return
         mismatches = [
-            f"  {key.component_type} {key.name!r} {parameter.attribute}"
-            f"{' ' + parameter.coordinates_key if parameter.coordinates else ''}: "
-            f"{len(parameter.values)} values"
+            self._describe_mismatch(key, parameter)
             for key, component in self._components.items()
             for parameter in component.parameters
             if len(parameter.values) != expected
         ]
         if mismatches:
             raise SeriesLengthError(
-                f"{len(mismatches)} parameter(s) do not have one value per timestep "
-                f"(network has {expected}):\n" + "\n".join(mismatches)
+                f"{len(mismatches)} of this network's parameters do not have one value per "
+                f"timestep (it has {expected}):\n" + "\n".join(mismatches)
             )
+
+    @staticmethod
+    def _describe_mismatch(key: ComponentKey, parameter: Parameter) -> str:
+        """One line naming a parameter and how many values it holds.
+
+        Every mismatch is reported, not just the first, so a bulk import gives
+        one readable list rather than one failure per run. The coordinates are
+        included where there are any, because several parameters can share an
+        attribute and only the coordinates tell them apart.
+        """
+        coordinates = f" {parameter.coordinates_key}" if parameter.coordinates else ""
+        return (
+            f"  {key.component_type} {key.name!r} {parameter.attribute}{coordinates}: "
+            f"{len(parameter.values)} values"
+        )
 
     def _restore_parameters(self, raw_parameters: Any) -> None:
         # A ValueError (not TypeError) so a malformed ``parameters`` field surfaces
