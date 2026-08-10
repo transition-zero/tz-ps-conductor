@@ -83,10 +83,19 @@ def ensure_repo(root: Path) -> bool:
     root.mkdir(parents=True, exist_ok=True)
     if (root / ".git").exists():
         logger.debug("%s is already a git repository", root)
+        _allow_long_paths(root)
         return False
     logger.info("initializing git repository at %s", root)
     run_git(["init", "--quiet"], cwd=root)
+    _allow_long_paths(root)
     return True
+
+
+def _allow_long_paths(root: Path) -> None:
+    """A ref nests two encoded segments and a 40-character commit id, which
+    passes Windows' 260-character limit on names well short of the length
+    the models allow; git enforces that limit itself unless told not to."""
+    run_git(["config", "core.longpaths", "true"], cwd=root)
 
 
 @dataclass(frozen=True)

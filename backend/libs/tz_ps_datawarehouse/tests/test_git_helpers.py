@@ -44,6 +44,20 @@ class TestEnsureRepo:
         _git.ensure_repo(nested)
         assert (nested / ".git").exists()
 
+    def test_allows_long_paths(self, tmp_path: Path) -> None:
+        # A ref nests an encoded project and network segment plus a 40-char
+        # commit id, which passes 260 characters on names nowhere near the
+        # length the models allow. Windows git refuses those without this.
+        _git.ensure_repo(tmp_path)
+        assert _git._config_value(tmp_path, "core.longpaths") == "true"
+
+    def test_sets_long_paths_on_a_repository_it_did_not_create(self, tmp_path: Path) -> None:
+        _git.run_git(["init", "--quiet"], cwd=tmp_path)
+
+        _git.ensure_repo(tmp_path)
+
+        assert _git._config_value(tmp_path, "core.longpaths") == "true"
+
 
 class TestRunGit:
     def test_returns_stdout_on_success(self, repo: Path) -> None:
