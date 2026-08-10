@@ -24,6 +24,8 @@ _BUSY_TIMEOUT_MS = 5000
 _MIGRATIONS = "_migrations"
 _ALEMBIC_VERSION = "alembic_version"
 _WAL = "wal"
+_MEMORY_DATABASE = ":memory:"
+_MEMORY_MODE = "memory"
 
 
 class SqliteLocation(NamedTuple):
@@ -38,6 +40,18 @@ class PathlessSqliteUrlError(ValueError):
 
     def __init__(self, url: str) -> None:
         super().__init__(f"{url!r} has no file path; SqliteJobStore requires sqlite:///<path>")
+        self.url = url
+
+
+class InMemorySqliteUrlError(ValueError):
+    """SQLAlchemy pools an in-memory database per thread, so each one sees its own empty
+    copy, and the database itself is gone once the last connection closes.
+    """
+
+    def __init__(self, url: str) -> None:
+        super().__init__(
+            f"{url!r} is an in-memory database; SqliteJobStore requires sqlite:///<path>"
+        )
         self.url = url
 
 
@@ -123,7 +137,15 @@ def _locate(url: str) -> SqliteLocation:
         log_and_raise(logger, NonSqliteUrlError(url, parsed.get_backend_name()))
     if not parsed.database:
         log_and_raise(logger, PathlessSqliteUrlError(url))
+    if _is_in_memory(parsed):
+        log_and_raise(logger, InMemorySqliteUrlError(url))
     return SqliteLocation(parsed, Path(parsed.database))
+
+
+def _is_in_memory(parsed: URL) -> bool:
+    # `?mode=memory&uri=true` is the second spelling: the path names a file that is
+    # never created.
+    return parsed.database == _MEMORY_DATABASE or parsed.query.get("mode") == _MEMORY_MODE
 
 
 def _parse(url: str) -> URL:

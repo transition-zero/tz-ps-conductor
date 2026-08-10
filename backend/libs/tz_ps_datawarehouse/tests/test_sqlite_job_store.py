@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import create_engine
 from tz_ps_datawarehouse import DurableJobStore, PendingDispatch, UnknownJobError
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import (
+    InMemorySqliteUrlError,
     NonSqliteUrlError,
     PathlessSqliteUrlError,
     UnusableSqliteUrlError,
@@ -190,6 +191,14 @@ def test_two_stores_racing_a_terminal_write_refuse_the_loser(database_url: str) 
 @pytest.mark.parametrize("url", ["sqlite://", "sqlite:///"])
 def test_a_url_with_no_file_path_is_refused(url: str) -> None:
     with pytest.raises(PathlessSqliteUrlError):
+        SqliteJobStore(url)
+
+
+@pytest.mark.parametrize(
+    "url", ["sqlite:///:memory:", "sqlite:///jobs.sqlite?mode=memory&uri=true"]
+)
+def test_an_in_memory_url_is_refused(url: str) -> None:
+    with pytest.raises(InMemorySqliteUrlError):
         SqliteJobStore(url)
 
 

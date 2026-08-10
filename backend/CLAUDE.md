@@ -115,6 +115,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `alembic.ini` exists for that and nothing reads it at runtime).
   `test_migrations.py` fails if the two disagree. A database written before migrations
   existed has no version row and is refused at construction rather than upgraded.
+- **The jobs database is a file.** `SqliteJobStore` refuses a url with no path, and an
+  in-memory one in either spelling (`:memory:`, `?mode=memory`): SQLAlchemy pools those
+  per thread, so each one gets its own empty database, and it is gone once the last
+  connection closes.
 - **Guarded writes, not read-modify-write:** a SQL adapter changes a record with one
   statement whose WHERE clause carries the precondition, and reads the row back only to
   report what happened. pysqlite emits BEGIN before DML only, so a SELECT inside
