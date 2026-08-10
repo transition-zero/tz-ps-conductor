@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeAlias, TypeGuard, cast
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeAlias, TypeGuard, TypeVar, cast
 
 from pydantic import (
     ConfigDict,
@@ -433,4 +433,27 @@ class ComponentType(NamedModel):
         series and are not solver outputs."""
         return frozenset(
             pt.name for pt in self.parameter_types if pt.supports_series and not pt.is_output_field
+        )
+
+
+ComponentModelType = TypeVar("ComponentModelType", bound=ComponentModel)
+
+
+def component_type_name(component_class: type[ComponentModel]) -> str:
+    """The ``component_type`` a component class declares as its field default."""
+    _require_component_class(component_class)
+    field = component_class.model_fields.get("component_type")
+    default = None if field is None else field.default
+    if not isinstance(default, str) or not default:
+        raise TypeError(
+            f"{component_class.__name__} declares no component_type default, "
+            "so it cannot name a component type"
+        )
+    return default
+
+
+def _require_component_class(component_class: type[ComponentModel]) -> None:
+    if not (isinstance(component_class, type) and issubclass(component_class, ComponentModel)):
+        raise TypeError(
+            f"component class must be a ComponentModel subclass, not {component_class!r}"
         )

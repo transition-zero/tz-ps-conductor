@@ -1,0 +1,341 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+
+from fastapi.testclient import TestClient
+from httpx import Response
+from tz_ps_datawarehouse import InMemoryJobStore, InMemoryResultStore
+from tz_ps_models import FailureReason, JobId, NetworkModel, SolveResult
+from tz_ps_ports import SolveFailure
+from tz_ps_runner import InProcessExecutor, Runner, SolverRegistry
+
+from tz_ps_composer import ComposerWarehouse, Network, Project
+
+MakeClient = Callable[[Runner], TestClient]
+
+_FRAMEWORK = "pypsa"
+_PROJECT = "acme"
+_NETWORK = "baseline"
+
+
+class _StubSolver:
+    framework = _FRAMEWORK
+
+    def __init__(self, behaviour: str = "ok") -> None:
+        self._behaviour = behaviour
+
+    def is_provisioned(self) -> bool:
+        return True
+
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+        if self._behaviour == "infeasible":
+            raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
+        if self._behaviour == "infeasible without a detail":
+            raise SolveFailure(FailureReason.INFEASIBLE)
+        return SolveResult(network=model, objective=1.23)
+
+
+class _NoopExecutor:
+    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+        return None
+
+
+def _runner(*, solvers: SolverRegistry | None = None) -> Runner:
+    return Runner(job_store=InMemoryJobStore(), result_store=InMemoryResultStore(), solvers=solvers)
+
+
+def _inline_runner(behaviour: str = "ok") -> Runner:
+    solvers = SolverRegistry()
+    solvers.register(_StubSolver(behaviour))
+    runner = _runner(solvers=solvers)
+    runner.executor = InProcessExecutor(runner.worker, spawn=lambda work: work())
+    return runner
+
+
+def _noop_runner() -> Runner:
+    runner = _runner()
+    runner.executor = _NoopExecutor()
+    return runner
+
+
+def _store_network(
+    warehouse: ComposerWarehouse, project: str = _PROJECT, name: str = _NETWORK
+) -> str:
+    owner = Project.using(warehouse).create(project)
+    network = Network(name=name, framework=_FRAMEWORK)
+    return str(owner.save_network(network, title="v1").version_id)
+
+
+def _submit(client: TestClient) -> str:
+    run_id: str = client.post(f"/projects/{_PROJECT}/networks/{_NETWORK}/runs").json()["id"]
+    return run_id
+
+
+def _submit_with_key(client: TestClient, key: str) -> Response:
+    response: Response = client.post(
+        f"/projects/{_PROJECT}/networks/{_NETWORK}/runs", headers={"Idempotency-Key": key}
+    )
+    return response
+
+
+def test_submit_returns_202_with_a_location_header(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+
+    response = client.post(f"/projects/{_PROJECT}/networks/{_NETWORK}/runs")
+
+    assert response.status_code == 202
+    assert response.headers["location"] == f"/runs/{response.json()['id']}"
+
+
+def test_a_run_records_the_network_and_version_it_ran(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    version_id = _store_network(warehouse)
+
+    run = client.post(f"/projects/{_PROJECT}/networks/{_NETWORK}/runs").json()
+
+    assert run["network"] == {
+        "project": _PROJECT,
+        "name": _NETWORK,
+        "version_id": version_id,
+    }
+
+
+def test_the_recorded_network_survives_a_later_read(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+
+    run_id = _submit(client)
+
+    assert client.get(f"/runs/{run_id}").json()["network"]["name"] == _NETWORK
+
+
+def test_submitting_for_an_unknown_project_is_404(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+
+    response = client.post("/projects/ghost/networks/baseline/runs")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["title"] == "Project not found"
+
+
+def test_a_warehouse_error_reads_as_plain_prose(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+
+    response = client.post("/projects/ghost/networks/baseline/runs")
+
+    assert response.json()["detail"] == "no project 'ghost'"
+
+
+def test_submitting_for_an_unknown_network_is_404(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    Project.using(warehouse).create(_PROJECT)
+
+    response = client.post(f"/projects/{_PROJECT}/networks/absent/runs")
+
+    assert response.status_code == 404
+    assert response.json()["title"] == "Network not found"
+
+
+def test_a_submitted_run_is_queued_before_execution(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_noop_runner())
+    _store_network(warehouse)
+
+    run_id = _submit(client)
+
+    assert client.get(f"/runs/{run_id}").json()["status"] == "queued"
+
+
+def test_submit_and_poll_reaches_succeeded(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+
+    run_id = _submit(client)
+
+    assert client.get(f"/runs/{run_id}").json()["status"] == "succeeded"
+
+
+def test_results_of_a_succeeded_run(make_client: MakeClient, warehouse: ComposerWarehouse) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+
+    run_id = _submit(client)
+
+    assert client.get(f"/runs/{run_id}/results").json() == {
+        "run_id": run_id,
+        "objective": 1.23,
+        "snapshots": [],
+        "outputs": {},
+    }
+
+
+def test_list_runs_returns_every_submitted_run(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+    _submit(client)
+    _submit(client)
+
+    runs = client.get("/runs").json()
+
+    assert len(runs) == 2
+    assert all(run["status"] == "succeeded" for run in runs)
+
+
+def test_a_failed_run_reports_its_error(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner("infeasible"))
+    _store_network(warehouse)
+
+    run_id = _submit(client)
+
+    run = client.get(f"/runs/{run_id}").json()
+    assert run["status"] == "failed"
+    assert run["error"] == "no feasible dispatch"
+
+
+def test_a_failure_without_a_detail_falls_back_to_its_reason(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner("infeasible without a detail"))
+    _store_network(warehouse)
+
+    run_id = _submit(client)
+
+    assert client.get(f"/runs/{run_id}").json()["error"] == "infeasible"
+
+
+def test_results_before_a_terminal_state_is_409(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_noop_runner())
+    _store_network(warehouse)
+
+    run_id = _submit(client)
+
+    response = client.get(f"/runs/{run_id}/results")
+    assert response.status_code == 409
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["detail"] == f"run '{run_id}' has no results"
+    assert "type" not in body
+
+
+def test_results_of_a_failed_run_is_409(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner("infeasible"))
+    _store_network(warehouse)
+
+    run_id = _submit(client)
+
+    assert client.get(f"/runs/{run_id}/results").status_code == 409
+
+
+def test_an_unknown_run_is_404(make_client: MakeClient) -> None:
+    client = make_client(_noop_runner())
+
+    response = client.get("/runs/does-not-exist")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["detail"] == "no run with id 'does-not-exist'"
+    assert "type" not in body
+
+
+def test_unknown_run_results_is_404(make_client: MakeClient) -> None:
+    client = make_client(_noop_runner())
+
+    assert client.get("/runs/does-not-exist/results").status_code == 404
+
+
+def test_a_replayed_idempotency_key_returns_the_original_run(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    # Replaying the key returns the same run, but the response is built fresh each time
+    # rather than being a saved copy of the first one. `status` will therefore have moved
+    # on if the run progressed in between. Only the id, the network and the Location
+    # header are promised to match, so do not tighten this into comparing whole bodies:
+    # it would pass here only because this runner never advances the job.
+    client = make_client(_noop_runner())
+    _store_network(warehouse)
+
+    first = _submit_with_key(client, "retry-me")
+    second = _submit_with_key(client, "retry-me")
+
+    assert second.status_code == 202
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["network"] == first.json()["network"]
+    assert second.headers["location"] == first.headers["location"]
+
+
+def test_a_replayed_idempotency_key_does_not_queue_a_second_run(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+
+    _submit_with_key(client, "retry-me")
+    _submit_with_key(client, "retry-me")
+
+    assert len(client.get("/runs").json()) == 1
+
+
+def test_submissions_without_an_idempotency_key_are_never_deduplicated(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+
+    _submit(client)
+    _submit(client)
+
+    assert len(client.get("/runs").json()) == 2
+
+
+def test_an_idempotency_key_reused_for_another_network_is_409(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+    owner = Project.using(warehouse).get(_PROJECT)
+    owner.save_network(Network(name="expansion", framework=_FRAMEWORK), title="v1")
+
+    _submit_with_key(client, "retry-me")
+    response = client.post(
+        f"/projects/{_PROJECT}/networks/expansion/runs", headers={"Idempotency-Key": "retry-me"}
+    )
+
+    assert response.status_code == 409
+    assert response.headers["content-type"].startswith("application/problem+json")
+
+
+def test_a_blank_idempotency_key_is_rejected(
+    make_client: MakeClient, warehouse: ComposerWarehouse
+) -> None:
+    client = make_client(_inline_runner())
+    _store_network(warehouse)
+
+    # An empty key is refused rather than ignored. Ignoring it would leave a client that
+    # sent one believing its retries were deduplicated when they were not.
+    assert _submit_with_key(client, "").status_code == 422

@@ -43,8 +43,10 @@ There is **one** pre-commit config, at the repo root (`.pre-commit-config.yaml`)
 git allows a single pre-commit hook per repo and always runs it from the repo
 root, so the config must live there, not in a subproject. Language-specific hooks
 are scoped with `files: ^backend/…` and `cd` into their subproject so `uv run`
-resolves the right project. `make -C backend lint` points pre-commit at this root
-config via `--config`.
+resolves the right project. A hook that takes the filenames pre-commit passes gets
+them repo-relative, so it stays at the root and uses `uv run --project backend`
+instead of `cd`. `make -C backend lint` points pre-commit at this root config via
+`--config`.
 
 ## Secrets
 

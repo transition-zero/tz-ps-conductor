@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from pydantic import ValidationError
@@ -350,10 +350,12 @@ class TestLookup:
 
     def test_of_type_rejects_invalid_type(self, framework: Framework) -> None:
         n = _network()
-        with pytest.raises(TypeError, match="must be str or ComponentType"):
-            n.of_type(123)  # type: ignore[arg-type]
-        with pytest.raises(TypeError, match="must be str or ComponentType"):
-            n.of_type(None)  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="must be str or ComponentType, not 123"):
+            n.of_type(123)  # type: ignore[call-overload]
+        with pytest.raises(TypeError, match="must be str or ComponentType, not None"):
+            n.of_type(None)  # type: ignore[call-overload]
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
+            n.of_type(int)  # type: ignore[type-var]
 
 
 # ---------------------------------------------------------------------------
@@ -749,3 +751,122 @@ class TestTimesteps:
         assert dumped["timesteps"] == ["a", "b", "c"]
         assert isinstance(dumped["timesteps"], list)
         assert '"timesteps":["a","b","c"]' in n.model_dump_json().replace(" ", "")
+
+
+class _Bus(ComponentModel):
+    component_type: Literal["Bus"] = "Bus"
+
+
+class _Line(ComponentModel):
+    component_type: Literal["Line"] = "Line"
+
+
+class TestLookupByClass:
+    def _network(self) -> NetworkModel:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([_Bus(name="b1"), _Bus(name="b2"), _Line(name="l1")])
+        return network
+
+    def test_get_of_class_returns_the_typed_component(self) -> None:
+        found = self._network().get_of_class(_Bus, "b1")
+        assert isinstance(found, _Bus)
+        assert found.name == "b1"
+
+    def test_get_of_class_returns_none_when_absent(self) -> None:
+        assert self._network().get_of_class(_Bus, "nope") is None
+
+    def test_get_by_key_still_works(self) -> None:
+        found = self._network().get(ComponentKey(name="b1", component_type="Bus"))
+        assert found is not None and found.name == "b1"
+
+    def test_get_of_class_returns_none_when_stored_as_a_different_class(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([ComponentModel(name="b1", component_type="Bus")])
+        assert network.get_of_class(_Bus, "b1") is None
+        assert network.get(ComponentKey(name="b1", component_type="Bus")) is not None
+
+    def test_only_the_string_form_finds_a_case_variant_type(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([ComponentModel(name="z1", component_type="bus")])
+        assert [c.name for c in network.of_type("Bus")] == ["z1"]
+        assert network.of_type(_Bus) == []
+        assert network.get_of_class(_Bus, "z1") is None
+        assert network.get(ComponentKey(name="z1", component_type="bus")) is not None
+
+    def test_get_of_class_returns_none_when_the_name_belongs_to_another_type(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([_Line(name="z1")])
+        assert network.get_of_class(_Bus, "z1") is None
+        assert network.get_of_class(_Line, "z1") is not None
+
+    def test_of_type_returns_only_that_class_in_insertion_order(self) -> None:
+        assert [c.name for c in self._network().of_type(_Bus)] == ["b1", "b2"]
+
+    def test_of_type_by_string_still_works(self) -> None:
+        assert [c.name for c in self._network().of_type("Bus")] == ["b1", "b2"]
+
+    def test_of_type_skips_one_stored_as_a_plain_component_model(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([_Bus(name="b1"), ComponentModel(name="b2", component_type="Bus")])
+        assert [c.name for c in network.of_type(_Bus)] == ["b1"]
+        assert [c.name for c in network.of_type("Bus")] == ["b1", "b2"]
+
+    def test_of_type_for_a_class_with_no_components(self) -> None:
+        network = NetworkModel(name="n", framework_name="pypsa")
+        network.set_components([_Bus(name="b1")])
+        assert network.of_type(_Line) == []
+
+    def test_of_type_rejects_a_class_that_is_not_a_component_model(self) -> None:
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
+            self._network().of_type(int)  # type: ignore[type-var]
+
+    def test_get_of_class_rejects_a_class_that_is_not_a_component_model(self) -> None:
+        with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
+            self._network().get_of_class(int, "x")  # type: ignore[type-var]
+
+
+class _BusOnlyFramework(MockFramework):
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return (ComponentType(name="Bus", framework_name=self.name, list_name="buses"),)
+
+
+class TestClassLookupVerifiesTheComponentType:
+    def _network(self) -> NetworkModel:
+        Framework.register(_BusOnlyFramework("bus_fw"))
+        network = NetworkModel(name="n", framework_name="bus_fw")
+        network.set_components([_Bus(name="b1")])
+        return network
+
+    def test_get_accepts_a_declared_class(self) -> None:
+        found = self._network().get_of_class(_Bus, "b1")
+        assert found is not None and found.name == "b1"
+
+    def test_get_rejects_an_undeclared_class(self) -> None:
+        with pytest.raises(ValueError, match="Invalid component type Line"):
+            self._network().get_of_class(_Line, "l1")
+
+    def test_of_type_rejects_an_undeclared_class(self) -> None:
+        with pytest.raises(ValueError, match="Invalid component type Line"):
+            self._network().of_type(_Line)
+
+    def test_an_unregistered_framework_answers_without_raising(self) -> None:
+        network = NetworkModel(name="n", framework_name="not_registered_fw")
+        network.set_components([_Bus(name="b1")])
+        assert network.of_type(_Line) == []
+        assert network.get_of_class(_Line, "l1") is None
+
+
+class TestVerifyComponentType:
+    def test_accepts_a_declared_type(self) -> None:
+        Framework.register(_BusOnlyFramework("bus_fw"))
+        NetworkModel(name="n", framework_name="bus_fw").verify_component_type("Bus")
+
+    def test_rejects_an_undeclared_type(self) -> None:
+        Framework.register(_BusOnlyFramework("bus_fw"))
+        network = NetworkModel(name="n", framework_name="bus_fw")
+        with pytest.raises(ValueError, match="Invalid component type Line"):
+            network.verify_component_type("Line")
+
+    def test_an_unregistered_framework_accepts_any_type(self) -> None:
+        NetworkModel(name="n", framework_name="not_registered_fw").verify_component_type("Line")

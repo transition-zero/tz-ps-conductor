@@ -62,6 +62,29 @@ components:
       required: true
       schema: {type: string, format: uuid}
       description: UUID v7 of a network.
+    ProjectName:
+      name: project
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: Name of the project the network belongs to.
+    NetworkName:
+      name: name
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: Name of the network within its project.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: {type: string, minLength: 1}
+      description: |
+        Client-chosen token that makes a retried submission safe. Replaying it
+        returns the original run instead of queueing a second one. A blank value
+        is rejected rather than read as absent, and reusing a key for a different
+        network is a 409. Deduplication is per process, so it does not survive a
+        redeploy and does not span replicas.
     ComponentType:
       name: type
       in: path
@@ -76,8 +99,8 @@ components:
       name: id
       in: path
       required: true
-      schema: {type: string, format: uuid}
-      description: UUID v7 of a run.
+      schema: {type: string, minLength: 1}
+      description: Opaque id of a run, as returned by create_run.
   schemas:
 
     Error:
@@ -141,26 +164,31 @@ components:
           items:
             $ref: './components.gen.yaml#/ComponentTypeName'
 
-    RunCreate:
+    RunNetwork:
       type: object
+      description: The stored network, at the version, a run was submitted for.
+      required: [project, name]
       properties:
-        description: {type: string}
+        project: {type: string}
+        name: {type: string}
+        version_id: {type: [string, 'null']}
 
     Run:
       type: object
-      required: [id, network_id, status, created_at]
+      required: [id, status]
       properties:
-        id: {type: string, format: uuid}
-        network_id: {type: string, format: uuid}
+        id: {type: string}
         status:
           type: string
           enum: [queued, running, succeeded, failed, cancelled]
-        created_at: {type: string, format: date-time}
-        finished_at: {type: string, format: date-time, nullable: true}
         error:
-          type: string
-          nullable: true
+          type: [string, 'null']
           description: Failure detail (set when status is `failed`).
+        network:
+          oneOf:
+            - $ref: '#/components/schemas/RunNetwork'
+            - type: 'null'
+          description: Null for a run submitted from a network that was never saved.
 
     RunResults:
       type: object
@@ -171,7 +199,7 @@ components:
         series is aligned to the `snapshots` array.
       required: [run_id, objective, snapshots, outputs]
       properties:
-        run_id: {type: string, format: uuid}
+        run_id: {type: string}
         objective:
           type: number
           description: Objective value of the optimisation.
@@ -326,9 +354,13 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ComponentTypesResponse'}
 
-  /networks/{id}/runs:
+  # Project-qualified: the warehouse keys a network on (project, name). The
+  # /networks/{id} paths above are not implemented yet and still carry the skeleton's
+  # uuid id; whoever builds them settles the public network identity then.
+  /projects/{project}/networks/{name}/runs:
     parameters:
-      - $ref: '#/components/parameters/NetworkId'
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
     post:
       tags: [runs]
       operationId: create_run
@@ -337,11 +369,13 @@ paths:
         Queues an optimisation run for the network and returns
         immediately with a job reference. Poll GET /runs/{id} until the
         status is terminal, then retrieve GET /runs/{id}/results.
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/RunCreate'}
+
+        Send an Idempotency-Key to make a retry safe: a replay returns 202 and
+        the original run rather than queueing a second one. The body carries
+        that run's current status, so a replay is not a byte-for-byte repeat of
+        the first response.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '202':
           description: Accepted. Location header points at the run resource.
@@ -356,11 +390,32 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
-        '422':
-          description: The network is not runnable (e.g. no components).
+        '409':
+          description: The Idempotency-Key was already used for a different network.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The network is not runnable (e.g. no components), or the
+            Idempotency-Key was blank.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs:
+    get:
+      tags: [runs]
+      operationId: list_runs
+      summary: List every run this deployment is tracking.
+      responses:
+        '200':
+          description: The runs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Run'}
 
   /runs/{id}:
     parameters:

@@ -7,19 +7,20 @@ import threading
 from collections.abc import Mapping
 from concurrent.futures import Future
 
+from tz_ps_datawarehouse import JobStore, ResultStore, UnknownJobError
 from tz_ps_models import (
     FailureReason,
     Job,
     JobId,
     JobStatus,
     NetworkModel,
+    NetworkRef,
     Outcome,
     RecordResult,
+    SolveResult,
 )
-from tz_ps_ports import Executor, JobStore, ResultStore, UnknownJobError
+from tz_ps_ports import Executor
 
-from tz_ps_runner.adapters.outbound.in_memory_job_store import InMemoryJobStore
-from tz_ps_runner.adapters.outbound.in_memory_result_store import InMemoryResultStore
 from tz_ps_runner.adapters.outbound.inprocess_executor import InProcessExecutor
 from tz_ps_runner.errors import JobNotFinishedError
 from tz_ps_runner.registry import SolverRegistry
@@ -32,13 +33,13 @@ class Runner:
     def __init__(
         self,
         *,
-        job_store: JobStore | None = None,
-        result_store: ResultStore | None = None,
+        job_store: JobStore,
+        result_store: ResultStore,
         executor: Executor | None = None,
         solvers: SolverRegistry | None = None,
     ) -> None:
-        self.jobs: JobStore = job_store or InMemoryJobStore()
-        self.results: ResultStore = result_store or InMemoryResultStore()
+        self.jobs = job_store
+        self.results = result_store
         self.solvers: SolverRegistry = solvers or SolverRegistry()
         self._waiters: dict[JobId, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
@@ -48,12 +49,25 @@ class Runner:
         self.worker = LocalSolveWorker(self.solvers, self.results, self)
         self.executor: Executor = executor or InProcessExecutor(self.worker)
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> JobId:
+    def solve(
+        self,
+        model: NetworkModel,
+        params: Mapping[str, object],
+        *,
+        network: NetworkRef | None = None,
+        idempotency_key: str | None = None,
+    ) -> JobId:
         """Create a job, hand it to the executor, and return its id.
 
         Callers read the job back by calling status/outcome/result on this runner, so
-        the stores stay hidden inside it."""
-        job_id = self.jobs.create()
+        the stores stay hidden inside it. ``network`` records which stored network the
+        run is for, and is None for a model that was never saved. ``idempotency_key``
+        makes a retried submission return the first job instead of queueing a second;
+        it raises IdempotencyConflictError if the key was used for another network."""
+        claim = self.jobs.create(network, idempotency_key=idempotency_key)
+        if not claim.is_new:
+            return claim.job_id
+        job_id = claim.job_id
         try:
             self.executor.solve(job_id, model, params)
         except Exception as exc:
@@ -67,6 +81,12 @@ class Runner:
             )
         return job_id
 
+    def get_job(self, job_id: JobId) -> Job:
+        return self._require_job(job_id)
+
+    def list_jobs(self) -> list[Job]:
+        return self.jobs.list_jobs()
+
     def status(self, job_id: JobId) -> JobStatus:
         """The current lifecycle status of a job."""
         return self._require_job(job_id).status
@@ -75,7 +95,7 @@ class Runner:
         """The terminal outcome of a job, or None until it finishes."""
         return self._require_job(job_id).outcome
 
-    def result(self, job_id: JobId) -> object:
+    def result(self, job_id: JobId) -> SolveResult:
         """The solved results; raises JobNotFinishedError unless the job has succeeded."""
         outcome = self.outcome(job_id)
         if outcome is None or not outcome.is_success or outcome.result_ref is None:
@@ -124,14 +144,3 @@ class Runner:
         record_result = self.jobs.record_outcome(job_id, outcome)
         self._notify_waiter(job_id)
         return record_result
-
-    def reset(self) -> None:
-        """Restore fresh stores, registry, worker, and the default executor. For tests."""
-        self.jobs = InMemoryJobStore()
-        self.results = InMemoryResultStore()
-        self.solvers = SolverRegistry()
-        with self._waiters_lock:
-            self._waiters = {}
-        # Rebuild the worker: it captured the previous stores by reference.
-        self.worker = LocalSolveWorker(self.solvers, self.results, self)
-        self.executor = InProcessExecutor(self.worker)

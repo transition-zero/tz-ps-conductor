@@ -76,6 +76,17 @@ repos:
         files: ^backend/.*\.ipynb$
         pass_filenames: false
 
+      # A stored output is a rerun of the notebook rather than a change to it, so it
+      # would otherwise dominate the diff; tests/test_notebook_e2e.py executes the
+      # notebook in a fresh kernel, so nothing depends on the outputs being committed.
+      # Takes the filenames pre-commit passes, so it covers a notebook added later; they
+      # are repo-relative, so this one resolves the project with --project instead of cd.
+      - id: backend-nbstripout
+        name: backend nbstripout (no notebook outputs)
+        entry: uv run --project backend nbstripout
+        language: system
+        files: ^backend/.*\.ipynb$
+
       - id: backend-import-linter
         name: backend import-linter (package boundaries)
         entry: bash -c 'cd backend && exec uv run lint-imports'

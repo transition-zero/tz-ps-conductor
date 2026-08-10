@@ -1,18 +1,13 @@
-"""The Runner composition root: solve delegates, handlers record, reset is fresh."""
+"""The Runner composition root: solve delegates and the handlers record."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 
+import pytest
+from tz_ps_datawarehouse import InMemoryJobStore, InMemoryResultStore, UnknownJobError
 from tz_ps_models import NetworkModel
-from tz_ps_runner import (
-    FailureReason,
-    JobId,
-    JobStatus,
-    Outcome,
-    ResultRef,
-    Runner,
-)
+from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, ResultRef, Runner
 
 
 class _RecordingExecutor:
@@ -23,45 +18,79 @@ class _RecordingExecutor:
         self.calls.append(job_id)
 
 
+def _runner_dispatching_to(executor: Executor) -> Runner:
+    return Runner(
+        job_store=InMemoryJobStore(), result_store=InMemoryResultStore(), executor=executor
+    )
+
+
 def test_solve_creates_a_job_and_delegates_to_the_executor() -> None:
     executor = _RecordingExecutor()
-    r = Runner(executor=executor)
+    runner = _runner_dispatching_to(executor)
 
-    job_id = r.solve(NetworkModel(name="n", framework_name="pypsa"), {})
+    job_id = runner.solve(NetworkModel(name="n", framework_name="pypsa"), {})
 
     assert executor.calls == [job_id]
-    assert r.jobs.get(job_id) is not None
+    assert runner.jobs.get(job_id) is not None
 
 
-def test_update_job_status_records_the_outcome() -> None:
-    r = Runner()
-    job_id = r.jobs.create()
+def test_a_replayed_idempotency_key_returns_the_first_job() -> None:
+    runner = _runner_dispatching_to(_RecordingExecutor())
+    model = NetworkModel(name="n", framework_name="pypsa")
 
-    r.update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
+    first = runner.solve(model, {}, idempotency_key="retry-me")
+    second = runner.solve(model, {}, idempotency_key="retry-me")
 
-    job = r.jobs.get(job_id)
+    assert second == first
+
+
+def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time() -> None:
+    executor = _RecordingExecutor()
+    runner = _runner_dispatching_to(executor)
+    model = NetworkModel(name="n", framework_name="pypsa")
+
+    job_id = runner.solve(model, {}, idempotency_key="retry-me")
+    runner.solve(model, {}, idempotency_key="retry-me")
+
+    assert executor.calls == [job_id]
+
+
+def test_get_job_returns_the_tracked_job(runner: Runner) -> None:
+    job_id = runner.jobs.create().job_id
+
+    assert runner.get_job(job_id).job_id == job_id
+
+
+def test_get_job_raises_for_an_unknown_job(runner: Runner) -> None:
+    with pytest.raises(UnknownJobError):
+        runner.get_job(JobId("nope"))
+
+
+def test_list_jobs_returns_every_tracked_job(runner: Runner) -> None:
+    first = runner.jobs.create().job_id
+    second = runner.jobs.create().job_id
+
+    assert {job.job_id for job in runner.list_jobs()} == {first, second}
+
+
+def test_update_job_status_records_the_outcome(runner: Runner) -> None:
+    job_id = runner.jobs.create().job_id
+
+    runner.update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
+
+    job = runner.jobs.get(job_id)
     assert job is not None
     assert job.status is JobStatus.FAILED
 
 
-def test_update_job_status_is_idempotent() -> None:
-    r = Runner()
-    job_id = r.jobs.create()
+def test_update_job_status_is_idempotent(runner: Runner) -> None:
+    job_id = runner.jobs.create().job_id
     first = Outcome.success(ResultRef(key="results/first"))
 
-    r.update_job_status(job_id, first)
+    runner.update_job_status(job_id, first)
     # A redelivery of the same terminal status is a no-op; first write wins.
-    r.update_job_status(job_id, Outcome.success(ResultRef(key="results/second")))
+    runner.update_job_status(job_id, Outcome.success(ResultRef(key="results/second")))
 
-    job = r.jobs.get(job_id)
+    job = runner.jobs.get(job_id)
     assert job is not None
     assert job.outcome == first
-
-
-def test_reset_gives_fresh_state() -> None:
-    r = Runner()
-    job_id = r.jobs.create()
-
-    r.reset()
-
-    assert r.jobs.get(job_id) is None

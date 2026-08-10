@@ -6,14 +6,16 @@ a separate registry; solve() reports its absence as a failed job rather than rai
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    ComponentModelType,
     ComponentType,
     Framework,
     NetworkModel,
+    NetworkRef,
     VersionId,
     VersionInfo,
 )
@@ -174,11 +176,7 @@ class Network:
         return component
 
     def _verify_component_type(self, component_type: str) -> None:
-        """Raise ValueError if component_type isn't declared by this network's
-        framework. No-op when the framework isn't registered — permissive,
-        matching _create_component's fallback for unregistered frameworks."""
-        if self.framework_is_registered():
-            self.framework.require_component_type(component_type)
+        self._model.verify_component_type(component_type)
 
     @property
     def components(self) -> tuple[ComponentModel, ...]:
@@ -193,11 +191,27 @@ class Network:
         """
         self._model.set_components(components)
 
-    def get(self, component_type: str, name: str) -> ComponentModel | None:
+    @overload
+    def get(self, component_type: str, name: str) -> ComponentModel | None: ...
+
+    @overload
+    def get(
+        self, component_type: type[ComponentModelType], name: str
+    ) -> ComponentModelType | None: ...
+
+    def get(self, component_type: str | type[ComponentModel], name: str) -> ComponentModel | None:
         """The component of that type and name, or None."""
+        if isinstance(component_type, type):
+            return self._model.get_of_class(component_type, name)
         return self._model.get(ComponentKey(component_type=component_type, name=name))
 
-    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]:
+    @overload
+    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
+
+    @overload
+    def of_type(self, component_type: type[ComponentModelType]) -> list[ComponentModelType]: ...
+
+    def of_type(self, component_type: str | ComponentType | type[ComponentModel]) -> list[Any]:
         """All components of one type, in insertion order."""
         return self._model.of_type(component_type)
 
@@ -210,7 +224,7 @@ class Network:
         component = self._create_component(component_type, name, attributes)
         return self.add_component(component)
 
-    def add_component(self, component: ComponentModel) -> ComponentModel:
+    def add_component(self, component: ComponentModelType) -> ComponentModelType:
         """Attach an already-constructed component.
 
         Raises ValueError if component_type isn't declared by this network's
@@ -269,12 +283,13 @@ class Network:
         """
         return self._model.remove_if_present(ComponentKey(component_type=component_type, name=name))
 
-    def remove_component(self, component: ComponentModel) -> ComponentModel:
+    def remove_component(self, component: ComponentModelType) -> ComponentModelType:
         """Detach an attached component (the typed route).
 
-        Raises ValueError if the component isn't present, or if it isn't
-        present and its component_type isn't declared by this network's
-        framework.
+        Raises UnknownComponentError if the component isn't present, which
+        includes one under the same key stored as a different class. An absent
+        component whose component_type isn't declared by this network's framework
+        raises ValueError instead, from the type check.
         """
         result = self.remove_component_if_present(component)
         if result is None:
@@ -283,20 +298,26 @@ class Network:
             )
         return result
 
-    def remove_component_if_present(self, component: ComponentModel) -> ComponentModel | None:
+    def remove_component_if_present(
+        self, component: ComponentModelType
+    ) -> ComponentModelType | None:
         """Detach an attached component if present, or return None (the typed route).
 
-        A component already attached (e.g. via the ``components`` setter,
-        which bypasses type validation) is always removable regardless of
-        whether its type is declared — presence is what matters for removal.
-        Only when the component isn't found does an undeclared type raise,
-        to distinguish "invalid type" from a legitimate "not found".
+        Present means the same key holds an instance of the component's own
+        class, matching what ``get`` and ``of_type`` report; one stored as a
+        different class is absent here too. A component already attached (e.g.
+        via the ``components`` setter, which bypasses type validation) is
+        removable regardless of whether its type is declared. Only when the
+        component isn't found does an undeclared type raise, to distinguish
+        "invalid type" from a legitimate "not found".
         """
         key = ComponentKey(component_type=component.component_type, name=component.name)
-        if self._model.get(key) is None:
+        stored = self._model.get(key)
+        if stored is None or not isinstance(stored, type(component)):
             self._verify_component_type(component.component_type)
             return None
-        return self._model.remove_if_present(key)
+        self._model.remove_if_present(key)
+        return stored
 
     # -- timesteps -----------------------------------------------------------
 
@@ -322,12 +343,25 @@ class Network:
         *,
         params: Mapping[str, object] | None = None,
         runner: Runner | None = None,
+        idempotency_key: str | None = None,
     ) -> SolveJob:
         """Trigger a solve and return a SolveJob without waiting; awaiting the job
-        suspends until the completion callback records a terminal outcome. Never
-        raises: every failure (no solver, unprovisioned runtime, infeasible model)
-        arrives as a failed outcome on the job — awaited or not. Omit ``runner`` to use
-        the shared one."""
+        suspends until the completion callback records a terminal outcome. Every solve
+        failure (no solver, unprovisioned runtime, infeasible model) arrives as a failed
+        outcome on the job rather than an exception — awaited or not. Omit ``runner`` to
+        use the shared one. ``idempotency_key`` makes a retried submission return the
+        first job instead of solving again; unlike a solve failure it does raise,
+        IdempotencyConflictError, when the key was used for another network."""
         resolved = runner or get_runner()
-        job_id = resolved.solve(self._model, params or {})
+        job_id = resolved.solve(
+            self._model,
+            params or {},
+            network=self._network_ref(),
+            idempotency_key=idempotency_key,
+        )
         return SolveJob(job_id, resolved)
+
+    def _network_ref(self) -> NetworkRef | None:
+        if self._version is None:
+            return None
+        return NetworkRef(project=self.project_name, name=self.name, version_id=self._version)
