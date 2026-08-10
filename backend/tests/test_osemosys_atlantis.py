@@ -32,8 +32,6 @@ from tz_ps_models.parameter import Parameter, ValueKind
 DATA_FILE = Path(__file__).parent / "data" / "osemosys" / "Atlantis_BAU.txt"
 FRAMEWORK = "OSeMOSYS"
 
-# OSeMOSYS sets whose members are the framework's "components". Everything else
-# (region, timeslice, mode, year, ...) is a coordinate, not a component.
 # Parameters indexed by none of the entity sets below (YearSplit, ReserveMargin, the
 # Conversion look-up tables) belong to no entity. They attach to one model-level
 # component per network, under a fixed name: region-scoped globals are told apart by
@@ -42,6 +40,8 @@ FRAMEWORK = "OSeMOSYS"
 MODEL_COMPONENT_TYPE = "model"
 MODEL_COMPONENT_NAME = "MODEL"
 
+# OSeMOSYS sets whose members are the framework's "components". Everything else
+# (region, timeslice, mode, year, ...) is a coordinate, not a component.
 COMPONENT_SET_TYPE = {
     "TECHNOLOGY": "Technology",
     "FUEL": "Fuel",
@@ -222,6 +222,8 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
     static_params: list[str] = []
     ownerless: dict[tuple[tuple[tuple[str, str], ...], str], dict[str, float]] = {}
     ownerless_constants: dict[tuple[tuple[tuple[str, str], ...], str], float] = {}
+    ownerless_year_params: set[str] = set()
+    ownerless_non_year_params: set[str] = set()
     componentless_year: list[str] = []
     structural: list[str] = []
     default_only: list[str] = []
@@ -251,8 +253,10 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
             else:
                 ownerless_constants[(coordinates, attr)] = cell.value
                 category.add("structural")
-        # componentless_year and structural cells now attach to the model-level
-        # component, so neither leaves anything without a home.
+        if "componentless_year" in category:
+            ownerless_year_params.add(param.name)
+        if "structural" in category:
+            ownerless_non_year_params.add(param.name)
         if "static" in category:
             static_params.append(param.name)
 
@@ -335,6 +339,16 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
     # year-varying series, e.g. CapacityFactor counts once even though it produced
     # six series for CSP (one per time slice, see the multidimensional-collapse test).
     year_varying_params = len({key[3] for key in series})
+    # What is still without a home: a source parameter that produced ownerless cells but
+    # whose attribute did not end up on the model component. Measured rather than assumed,
+    # so the acceptance test fails if the attachment above ever stops working.
+    model_component = network.get(
+        ComponentKey(name=MODEL_COMPONENT_NAME, component_type=MODEL_COMPONENT_TYPE)
+    )
+    homed = {p.attribute for p in model_component.parameters} if model_component else set()
+    componentless_year = sorted(n for n in ownerless_year_params if n.lower() not in homed)
+    structural = sorted(n for n in ownerless_non_year_params if n.lower() not in homed)
+
     return LoadReport(
         network=network,
         defaults=defaults,
@@ -549,7 +563,7 @@ def test_a_framework_can_declare_capability_without_a_registry(report: LoadRepor
     assert resolve_series_fields(component, FRAMEWORK) != frozenset()
 
 
-def test_ownerless_data_gets_the_model_component(report: LoadReport) -> None:
+def test_ownerless_parameter_gets_the_model_component(report: LoadReport) -> None:
     """Data naming no technology, fuel, emission or storage attaches to one model component.
 
     YearSplit and ReserveMargin vary over the year; the Conversion tables do not and are
@@ -563,3 +577,68 @@ def test_ownerless_data_gets_the_model_component(report: LoadReport) -> None:
     held = {p.attribute for p in model.parameters}
     assert {"yearsplit", "reservemargin"} <= held
     assert {"conversionld", "conversionlh", "conversionls"} <= held
+
+
+def test_one_model_component_per_network(report: LoadReport) -> None:
+    """Every ownerless parameter attaches to the same single component."""
+    model_components = [c for c in report.network.components if c.component_type == "model"]
+    assert len(model_components) == 1
+    assert len(model_components[0].parameters) > 1
+
+
+def test_region_scoped_globals_differ_by_coordinate(report: LoadReport) -> None:
+    """Region-scoped globals share one component and are told apart by their region."""
+    model = report.network.get(
+        ComponentKey(name=MODEL_COMPONENT_NAME, component_type=MODEL_COMPONENT_TYPE)
+    )
+    assert model is not None
+    margins = [p for p in model.parameters if p.attribute == "reservemargin"]
+    assert len(margins) >= 1
+    assert all("region" in dict(p.coordinates) for p in margins)
+
+
+def test_yearless_ownerless_data_is_a_constant(report: LoadReport) -> None:
+    """The Conversion tables name no year, so each entry is a constant, not a series."""
+    model = report.network.get(
+        ComponentKey(name=MODEL_COMPONENT_NAME, component_type=MODEL_COMPONENT_TYPE)
+    )
+    assert model is not None
+    conversions = [p for p in model.parameters if p.attribute.startswith("conversion")]
+    assert conversions
+    assert all(p.value_kind is ValueKind.CONSTANT for p in conversions)
+    assert all(len(p.values) == 1 for p in conversions)
+
+
+def test_model_component_appears_in_read_views(report: LoadReport) -> None:
+    """The model component is an ordinary component: listed, and its parameters readable."""
+    key = ComponentKey(name=MODEL_COMPONENT_NAME, component_type=MODEL_COMPONENT_TYPE)
+    assert any(c.component_key == key for c in report.network.components)
+    first = report.network.parameters_for(key)
+    assert first
+    assert [p.coordinates_key for p in first] == [
+        p.coordinates_key for p in report.network.parameters_for(key)
+    ]
+
+
+def test_model_component_round_trips(report: LoadReport) -> None:
+    """A network holding a model component survives a dump and restore."""
+    key = ComponentKey(name=MODEL_COMPONENT_NAME, component_type=MODEL_COMPONENT_TYPE)
+    restored = NetworkModel.model_validate(report.network.model_dump())
+
+    before = {(p.attribute, p.coordinates_key) for p in report.network.parameters_for(key)}
+    assert {(p.attribute, p.coordinates_key) for p in restored.parameters_for(key)} == before
+
+
+def test_existing_model_component_is_not_replaced() -> None:
+    """Attaching ownerless data to a component that already exists keeps what it held."""
+    network = NetworkModel(name="n", framework_name=FRAMEWORK, timesteps=("2014", "2015"))
+    model = ComponentModel(name=MODEL_COMPONENT_NAME, component_type=MODEL_COMPONENT_TYPE)
+    network.set_components([model])
+    model.set_parameter(Parameter(attribute="existing", values=(1.0, 2.0)), check_capability=False)
+
+    model.set_parameter(
+        Parameter(attribute="yearsplit", values=(0.5, 0.5), coordinates=(("timeslice", "ID"),)),
+        check_capability=False,
+    )
+
+    assert {p.attribute for p in model.parameters} == {"existing", "yearsplit"}
