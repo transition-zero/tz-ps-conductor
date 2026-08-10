@@ -34,6 +34,14 @@ FRAMEWORK = "OSeMOSYS"
 
 # OSeMOSYS sets whose members are the framework's "components". Everything else
 # (region, timeslice, mode, year, ...) is a coordinate, not a component.
+# Parameters indexed by none of the entity sets below (YearSplit, ReserveMargin, the
+# Conversion look-up tables) belong to no entity. They attach to one model-level
+# component per network, under a fixed name: region-scoped globals are told apart by
+# their region coordinate rather than by a component per region, because YearSplit
+# names no region at all and a per-region component would have nowhere to put it.
+MODEL_COMPONENT_TYPE = "model"
+MODEL_COMPONENT_NAME = "MODEL"
+
 COMPONENT_SET_TYPE = {
     "TECHNOLOGY": "Technology",
     "FUEL": "Fuel",
@@ -212,6 +220,8 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
     series: dict[SeriesKey, dict[str, float]] = {}
     metadata: dict[ComponentKey, dict[str, float]] = {}
     static_params: list[str] = []
+    ownerless: dict[tuple[tuple[tuple[str, str], ...], str], dict[str, float]] = {}
+    ownerless_constants: dict[tuple[tuple[tuple[str, str], ...], str], float] = {}
     componentless_year: list[str] = []
     structural: list[str] = []
     default_only: list[str] = []
@@ -231,6 +241,7 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
                 series.setdefault((ctype, cname, coordinates, attr), {})[year] = cell.value
                 category.add("series")
             elif year is not None:
+                ownerless.setdefault((coordinates, attr), {})[year] = cell.value
                 category.add("componentless_year")
             elif component is not None:
                 ctype, cname = component
@@ -238,13 +249,12 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
                 metadata.setdefault(key, {})[attr] = cell.value
                 category.add("static")
             else:
+                ownerless_constants[(coordinates, attr)] = cell.value
                 category.add("structural")
-        if "componentless_year" in category:
-            componentless_year.append(param.name)
+        # componentless_year and structural cells now attach to the model-level
+        # component, so neither leaves anything without a home.
         if "static" in category:
             static_params.append(param.name)
-        if "structural" in category:
-            structural.append(param.name)
 
     # Build components (with any static metadata) and set the single YEAR axis.
     network = NetworkModel(name="Atlantis_BAU", framework_name=FRAMEWORK)
@@ -256,8 +266,40 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
         for member in members:
             meta = metadata.get(ComponentKey(name=member, component_type=ctype), {})
             components.append(ComponentModel(name=member, component_type=ctype, **meta))
+    if ownerless or ownerless_constants:
+        components.append(
+            ComponentModel(name=MODEL_COMPONENT_NAME, component_type=MODEL_COMPONENT_TYPE)
+        )
     network.set_components(components)
     network.timesteps = tuple(years)
+
+    # Data that names no entity attaches to the model-level component. A year in the
+    # cell means a series over the timesteps; no year means a single constant value.
+    if ownerless or ownerless_constants:
+        model = network.get(
+            ComponentKey(name=MODEL_COMPONENT_NAME, component_type=MODEL_COMPONENT_TYPE)
+        )
+        assert model is not None
+        for (coordinates, attr), by_year in ownerless.items():
+            default_value = float(defaults[_source_name(attr, defaults)])
+            model.set_parameter(
+                Parameter(
+                    attribute=attr,
+                    values=tuple(by_year.get(year, default_value) for year in years),
+                    coordinates=coordinates,
+                ),
+                check_capability=False,
+            )
+        for (coordinates, attr), value in ownerless_constants.items():
+            model.set_parameter(
+                Parameter(
+                    attribute=attr,
+                    values=(value,),
+                    coordinates=coordinates,
+                    value_kind=ValueKind.CONSTANT,
+                ),
+                check_capability=False,
+            )
 
     # Attach each source series on its REAL attribute (no encoding). The model holds
     # one series per (component, attribute); a second series for the same slot
@@ -281,7 +323,14 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
         ):
             displaced += 1
 
-    representable = len(network.parameters)
+    # Count only the entity-owned series, so this stays comparable with the 211 distinct
+    # source series counted above. The model-level component's parameters are additional
+    # data that had no home at all before, and are counted by their own assertions.
+    representable = sum(
+        len(component.parameters)
+        for component in network.components
+        if component.component_type != MODEL_COMPONENT_TYPE
+    )
     # Distinct source parameters (attributes) that contributed at least one
     # year-varying series, e.g. CapacityFactor counts once even though it produced
     # six series for CSP (one per time slice, see the multidimensional-collapse test).
@@ -429,11 +478,6 @@ def test_year_and_timeslice_can_both_vary(report: LoadReport) -> None:
     assert all(len(p.values) == 27 for p in held)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Some data belongs to no component (YearSplit, ReserveMargin, the Conversion "
-    "tables), so there is nowhere to attach it and it is dropped.",
-)
 def test_data_belonging_to_no_component_has_a_home(report: LoadReport) -> None:
     # These belong to no component today and should gain a home: YearSplit (the length
     # of each time slice), ReserveMargin, and the Conversion look-up tables between
@@ -503,3 +547,19 @@ def test_a_framework_can_declare_capability_without_a_registry(report: LoadRepor
     # none. A framework should be able to declare that by hand, so this should not be empty.
     component = report.network.of_type("Technology")[0]
     assert resolve_series_fields(component, FRAMEWORK) != frozenset()
+
+
+def test_ownerless_data_gets_the_model_component(report: LoadReport) -> None:
+    """Data naming no technology, fuel, emission or storage attaches to one model component.
+
+    YearSplit and ReserveMargin vary over the year; the Conversion tables do not and are
+    held as constants. Region-scoped globals are told apart by their region coordinate
+    rather than by a component each, because YearSplit names no region at all.
+    """
+    model = report.network.get(ComponentKey(name=MODEL_COMPONENT_NAME, component_type="model"))
+    assert model is not None
+    assert len([c for c in report.network.components if c.component_type == "model"]) == 1
+
+    held = {p.attribute for p in model.parameters}
+    assert {"yearsplit", "reservemargin"} <= held
+    assert {"conversionld", "conversionlh", "conversionls"} <= held
