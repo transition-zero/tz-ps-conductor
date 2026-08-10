@@ -106,13 +106,14 @@ class TestParameter:
     def test_values_are_held_as_a_tuple(self) -> None:
         assert _param(values=[0.1, 0.2, 0.3]).values == (0.1, 0.2, 0.3)
 
-    def test_parameter_is_identified_by_attribute_alone(self) -> None:
+    def test_parameter_carries_its_attribute(self) -> None:
         assert _param().attribute == "p_max_pu"
 
     def test_parameter_carries_no_component_identity(self) -> None:
         # component_type / component_name are not fields on Parameter; identity
-        # lives on the owning component.
-        assert set(Parameter.model_fields) == {"attribute", "values"}
+        # lives on the owning component. Within that component a parameter is
+        # identified by its attribute plus its coordinates.
+        assert set(Parameter.model_fields) == {"attribute", "values", "coordinates"}
 
     def test_non_finite_values_use_the_extended_float_sentinels(self) -> None:
         assert _param(values=["NaN", "Infinity", -1.0]).values == ("NaN", "Infinity", -1.0)
@@ -545,3 +546,170 @@ class TestRoundTrip:
         restored = NetworkModel.model_validate(network.model_dump())  # must not raise
         assert restored.parameters == network.parameters
         assert restored.effective_value(_solar_key(), "p_max_pu") == (0.1, 0.2)
+
+
+# ---------------------------------------------------------------------------
+# Coordinated parameters - many per attribute on one component
+# ---------------------------------------------------------------------------
+
+
+def test_two_coordinated_parameters_are_both_held() -> None:
+    """Two parameters for one attribute both survive."""
+    generator = _Gen(name="solar", component_type="Generator")
+    day = Parameter(attribute="p_max_pu", values=(0.1, 0.2), coordinates=(("timeslice", "ID"),))
+    night = Parameter(attribute="p_max_pu", values=(0.3, 0.4), coordinates=(("timeslice", "IN"),))
+
+    assert generator.set_parameter(day) is None
+    assert generator.set_parameter(night) is None
+
+    held = [p for p in generator.parameters if p.attribute == "p_max_pu"]
+    assert len(held) == 2
+    assert {p.coordinates_key for p in held} == {day.coordinates_key, night.coordinates_key}
+
+
+def test_uncoordinated_parameter_wire_body_unchanged() -> None:
+    """A parameter with no coordinates serializes as it did before they existed."""
+    network = _registered_network()
+    _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+
+    body = network.model_dump()["parameters"][0]
+
+    assert "coordinates" not in body
+    assert list(body.keys()) == ["component_type", "component_name", "attribute", "values"]
+
+
+def _coord(attribute: str = "p_max_pu", *, slice_: str, values: Any = (0.1, 0.2)) -> Parameter:
+    return Parameter(attribute=attribute, values=values, coordinates=(("timeslice", slice_),))
+
+
+def test_same_identity_replaces_and_returns_displaced() -> None:
+    """Attaching a parameter whose identity is already present replaces it."""
+    generator = _Gen(name="solar", component_type="Generator")
+    generator.set_parameter(_coord(slice_="ID", values=(0.1, 0.2)))
+
+    displaced = generator.set_parameter(_coord(slice_="ID", values=(0.3, 0.4)))
+
+    assert displaced is not None
+    assert displaced.values == (0.1, 0.2)
+    held = [p for p in generator.parameters if p.attribute == "p_max_pu"]
+    assert len(held) == 1
+    assert held[0].values == (0.3, 0.4)
+
+
+def test_removing_one_coordinated_parameter_leaves_siblings() -> None:
+    """Removing one parameter leaves its siblings attached."""
+    generator = _Gen(name="solar", component_type="Generator")
+    generator.set_parameter(_coord(slice_="ID"))
+    generator.set_parameter(_coord(slice_="IN", values=(0.3, 0.4)))
+
+    removed = generator.remove_series("p_max_pu", coordinates=(("timeslice", "ID"),))
+
+    assert removed is not None
+    assert removed.coordinates == (("timeslice", "ID"),)
+    held = [p for p in generator.parameters if p.attribute == "p_max_pu"]
+    assert len(held) == 1
+    assert held[0].coordinates == (("timeslice", "IN"),)
+
+
+def test_coordinated_and_uncoordinated_coexist() -> None:
+    """A coordinated and an uncoordinated parameter for one attribute coexist."""
+    generator = _Gen(name="solar", component_type="Generator")
+    generator.set_parameter(Parameter(attribute="p_max_pu", values=(0.1, 0.2)))
+
+    assert generator.set_parameter(_coord(slice_="ID", values=(0.7, 0.8))) is None
+
+    held = [p for p in generator.parameters if p.attribute == "p_max_pu"]
+    assert len(held) == 2
+    plain = [p for p in held if not p.coordinates]
+    assert len(plain) == 1
+    assert plain[0].values == (0.1, 0.2)
+
+
+def test_coordinated_parameter_is_not_metadata() -> None:
+    """A coordinated parameter is not component metadata, in memory or on the wire."""
+    generator = _Gen(name="solar", component_type="Generator", capital_cost=100.0)  # type: ignore[call-arg]
+    generator.set_parameter(_coord(slice_="ID"))
+
+    assert "capital_cost" in generator.metadata
+    assert "p_max_pu" not in generator.metadata
+    assert "capital_cost" in generator.wire_body()
+    assert "p_max_pu" not in generator.wire_body()
+
+
+def test_effective_value_ignores_coordinated_parameters() -> None:
+    """The value in force is the plain one; coordinated parameters do not shadow it."""
+    with_scalar = _Gen(name="solar", component_type="Generator", p_max_pu=0.5)  # type: ignore[call-arg]
+    with_scalar.set_parameter(_coord(slice_="ID"))
+    assert with_scalar.effective_value("p_max_pu") == 0.5
+
+    without = _Gen(name="wind", component_type="Generator")
+    without.set_parameter(_coord(slice_="ID"))
+    assert without.effective_value("p_max_pu") is None
+
+
+def test_coordinated_parameter_still_checks_capability() -> None:
+    """A coordinated parameter on a non-series-capable attribute is rejected."""
+    generator = _Gen(name="solar", component_type="Generator")
+    incapable = Parameter(
+        attribute="capacityfactor", values=(0.1,), coordinates=(("timeslice", "ID"),)
+    )
+
+    with pytest.raises(ValueError, match="capacityfactor"):
+        generator.set_parameter(incapable)
+
+    assert [p for p in generator.parameters if p.attribute == "capacityfactor"] == []
+
+
+def test_parameters_for_returns_every_coordinated_parameter() -> None:
+    """The network view returns every parameter a component holds, stably."""
+    network = _registered_network()
+    for slice_ in ("ID", "IN", "SD"):
+        _solar(network).set_parameter(_coord(slice_=slice_))
+
+    first = network.parameters_for(_solar_key())
+    second = network.parameters_for(_solar_key())
+
+    assert len(first) == 3
+    assert [p.coordinates_key for p in first] == [p.coordinates_key for p in second]
+
+
+def test_coordinated_parameters_round_trip() -> None:
+    """A network with coordinated parameters survives a dump and restore."""
+    network = _registered_network()
+    _solar(network).set_parameter(_coord(slice_="ID", values=(0.1, 0.2)))
+    _solar(network).set_parameter(_coord(slice_="IN", values=(0.3, 0.4)))
+
+    restored = NetworkModel.model_validate(network.model_dump())
+
+    held = restored.parameters_for(_solar_key())
+    assert len(held) == 2
+    assert {(p.coordinates, p.values) for p in held} == {
+        ((("timeslice", "ID"),), (0.1, 0.2)),
+        ((("timeslice", "IN"),), (0.3, 0.4)),
+    }
+
+
+def test_payload_without_coordinates_still_restores() -> None:
+    """A stored network written before coordinates existed still restores."""
+    network = _registered_network()
+    _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+    payload = network.model_dump()
+    assert "coordinates" not in payload["parameters"][0]
+
+    restored = NetworkModel.model_validate(payload)
+
+    held = restored.parameters_for(_solar_key())
+    assert len(held) == 1
+    assert held[0].coordinates == ()
+    assert restored == NetworkModel.model_validate(network.model_dump())
+
+
+def test_duplicate_coordinated_parameter_is_rejected() -> None:
+    """Two entries with the same identity in one payload are rejected."""
+    network = _registered_network()
+    _solar(network).set_parameter(_coord(slice_="ID"))
+    payload = network.model_dump()
+    payload["parameters"].append(dict(payload["parameters"][0]))
+
+    with pytest.raises(ValidationError, match="duplicate parameter"):
+        NetworkModel.model_validate(payload)

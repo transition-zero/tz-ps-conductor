@@ -7,9 +7,10 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentModel
+from tz_ps_models.errors import CoordinateCollisionError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
-from tz_ps_models.parameter import ParameterType, ValueType
+from tz_ps_models.parameter import Parameter, ParameterType, ValueType
 
 
 class _MockFramework(Framework):
@@ -115,3 +116,69 @@ def test_framework_raises_for_unregistered_framework() -> None:
     p = _parameter_type(framework_name="unknown")
     with pytest.raises(KeyError, match="not registered"):
         _ = p.framework
+
+
+# ---------------------------------------------------------------------------
+# Parameter - coordinates and their canonical key
+# ---------------------------------------------------------------------------
+
+
+def test_uncoordinated_parameter_keys_empty() -> None:
+    """A parameter with no coordinates keeps the identity it has today."""
+    plain = Parameter(attribute="p_max_pu", values=(0.1, 0.2))
+    explicit = Parameter(attribute="p_max_pu", values=(0.1, 0.2), coordinates=())
+
+    assert plain.coordinates == ()
+    assert explicit.coordinates == ()
+    assert plain.coordinates_key == ""
+    assert explicit.coordinates_key == ""
+    assert plain == explicit
+    assert {plain: "usable as a dict key"}[explicit] == "usable as a dict key"
+
+
+def test_different_coordinates_key_differently() -> None:
+    """Parameters differing only in their coordinates are distinct."""
+    id_slice = Parameter(
+        attribute="capacityfactor", values=(0.1,), coordinates=(("timeslice", "ID"),)
+    )
+    in_slice = Parameter(
+        attribute="capacityfactor", values=(0.1,), coordinates=(("timeslice", "IN"),)
+    )
+
+    assert id_slice.coordinates_key != in_slice.coordinates_key
+    assert id_slice.coordinates_key != ""
+    assert in_slice.coordinates_key != ""
+    assert len({id_slice, in_slice}) == 2
+
+
+def test_coordinates_key_is_order_independent() -> None:
+    """The key does not depend on the order the pairs were given."""
+    one_way = Parameter(
+        attribute="inputactivityratio", values=(1.0,), coordinates=(("fuel", "DSL"), ("mode", "1"))
+    )
+    other_way = Parameter(
+        attribute="inputactivityratio", values=(1.0,), coordinates=(("mode", "1"), ("fuel", "DSL"))
+    )
+
+    assert one_way.coordinates_key == other_way.coordinates_key
+    assert one_way == other_way
+
+
+def test_coordinates_key_is_collision_safe() -> None:
+    """Members containing the key's own punctuation do not collide.
+
+    A ``k=v|k=v`` join would flatten both of these to ``a=x|b=y``.
+    """
+    joined = Parameter(attribute="cf", values=(1.0,), coordinates=(("a", "x|b=y"),))
+    split = Parameter(attribute="cf", values=(1.0,), coordinates=(("a", "x"), ("b", "y")))
+
+    assert joined.coordinates_key != split.coordinates_key
+
+
+def test_case_colliding_coordinate_names_are_rejected() -> None:
+    """Names differing only in case are rejected, not merged."""
+    with pytest.raises(ValidationError) as excinfo:
+        Parameter(attribute="cf", values=(1.0,), coordinates=(("Fuel", "DSL"), ("fuel", "NG")))
+
+    assert isinstance(excinfo.value.errors()[0]["ctx"]["error"], CoordinateCollisionError)
+    assert "Fuel" in str(excinfo.value)

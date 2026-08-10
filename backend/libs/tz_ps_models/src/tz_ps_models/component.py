@@ -14,9 +14,11 @@ from pydantic import (
 )
 
 from tz_ps_models.parameter import (
+    CoordinatesInput,
     Parameter,
     ParameterType,
     _finite_or_sentinel,
+    coordinates_key,
 )
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
@@ -111,6 +113,24 @@ class ComponentModel(NamedModel):
     displaces any scalar there. Remembering it lets ``remove_series`` revert
     the field to that scalar (its default behaviour) instead of leaving it unset.
     Recorded once, when the first series overwrites a scalar."""
+
+    _coordinated: dict[tuple[str, str], Parameter] = PrivateAttr(default_factory=dict)
+    """Parameters carrying coordinates, keyed by (attribute, coordinates_key).
+
+    An attribute's own field slot holds one value, which is why a second series
+    for the same attribute used to overwrite the first. A parameter that carries
+    coordinates lives here instead, so many can share one attribute.
+
+    In the OSeMOSYS Atlantis model, technology CSP has one capacity factor per
+    time slice - six series that would otherwise collide on one attribute. They
+    are held here as six entries::
+
+        ("capacityfactor", '{"region":"Atlantis_00A","timeslice":"ID"}')
+        ("capacityfactor", '{"region":"Atlantis_00A","timeslice":"IN"}')
+        ...four more, one per time slice
+
+    Empty for every PyPSA component - none of their parameters carry coordinates
+    - so the field-slot path below is unchanged for them."""
 
     @property
     def component_key(self) -> ComponentKey:
@@ -262,12 +282,38 @@ class ComponentModel(NamedModel):
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
             )
-        displaced = self.get_parameter(parameter.attribute)
-        self._store_series(parameter.attribute, parameter.values)
+        displaced = self._get(parameter.attribute, parameter.coordinates)
+        if parameter.coordinates:
+            self._coordinated[self._identity(parameter.attribute, parameter.coordinates)] = (
+                parameter
+            )
+        else:
+            self._store_series(parameter.attribute, parameter.values)
         return displaced
 
-    def get_parameter(self, attribute: str) -> Parameter | None:
-        """The series attached to this attribute, or None."""
+    def get_parameter(
+        self, attribute: str, *, coordinates: CoordinatesInput = ()
+    ) -> Parameter | None:
+        """The parameter identified by (attribute, coordinates), or None.
+
+        With no coordinates this is the attribute's own field slot - the
+        uncoordinated series - which is what every PyPSA caller wants.
+        """
+        return self._get(attribute, coordinates)
+
+    # -- the two stores, resolved in one place ------------------------------
+    # A parameter lives either in its attribute's own field slot (no
+    # coordinates) or in ``_coordinated`` (coordinates). Every read goes
+    # through ``_get`` and every mutation through ``_identity``, so a member
+    # added later cannot handle one store and silently miss the other.
+
+    @staticmethod
+    def _identity(attribute: str, coordinates: CoordinatesInput) -> tuple[str, str]:
+        return (attribute, coordinates_key(coordinates))
+
+    def _get(self, attribute: str, coordinates: CoordinatesInput) -> Parameter | None:
+        if coordinates:
+            return self._coordinated.get(self._identity(attribute, coordinates))
         value = getattr(self, attribute, None)
         if not _is_series_value(value):
             return None
@@ -286,14 +332,22 @@ class ComponentModel(NamedModel):
         return _as_extended_float(getattr(self, attribute, None))
 
     def remove_series(
-        self, attribute: str, *, mode: SeriesRemoval = SeriesRemoval.REVERT_TO_STATIC
+        self,
+        attribute: str,
+        *,
+        coordinates: CoordinatesInput = (),
+        mode: SeriesRemoval = SeriesRemoval.REVERT_TO_STATIC,
     ) -> Parameter | None:
-        """Remove and return this attribute's series, or None if absent.
+        """Remove and return the parameter identified by (attribute, coordinates).
 
         ``mode`` decides what the field becomes: ``REVERT_TO_STATIC`` (the
         default) restores the scalar the field held before the series (``None``
-        if there was none); ``CLEAR`` leaves the field unset either way.
+        if there was none); ``CLEAR`` leaves the field unset either way. It
+        applies only when ``coordinates`` is empty: a coordinated parameter never
+        occupied the field slot, so there is no scalar behind it to revert to.
         """
+        if coordinates:
+            return self._coordinated.pop(self._identity(attribute, coordinates), None)
         displaced = self.get_parameter(attribute)
         if displaced is None:
             return None
@@ -306,7 +360,8 @@ class ComponentModel(NamedModel):
     def parameters(self) -> tuple[Parameter, ...]:
         """This component's attached parameters, one per series-valued attribute.
 
-        Ordered by attribute so the network's assembled list is deterministic.
+        Both stores, ordered by (attribute, coordinates key) so the network's
+        assembled list is deterministic.
         """
         projected: list[Parameter] = []
         for attribute in self._series_field_names():
@@ -314,7 +369,8 @@ class ComponentModel(NamedModel):
             if not _is_series_value(value):
                 continue
             projected.append(Parameter(attribute=attribute, values=tuple(value)))
-        return tuple(sorted(projected, key=lambda p: p.attribute))
+        projected.extend(self._coordinated.values())
+        return tuple(sorted(projected, key=lambda p: (p.attribute, p.coordinates_key)))
 
     @property
     def has_parameters(self) -> bool:
@@ -333,13 +389,19 @@ class ComponentModel(NamedModel):
         """Reconstruct a parameter from its wire body and attach it (restore path).
 
         ``body`` is one serialized parameter with its component identity already
-        stripped. Rejects a second series for the same attribute (a duplicate in
-        the payload) and trusts the write-time capability validation.
+        stripped. Rejects a second parameter with the same identity - attribute
+        *and* coordinates - which is a duplicate in the payload. Two parameters
+        sharing an attribute but differing in coordinates are siblings, not
+        duplicates: CSP's six Atlantis ``capacityfactor`` entries all name that
+        attribute and must all be attached, whereas two entries both claiming
+        time slice ``"ID"`` mean the payload is malformed. Trusts the write-time
+        capability validation.
         """
         parameter = Parameter.model_validate(body)
-        if self.get_parameter(parameter.attribute) is not None:
+        if self._get(parameter.attribute, parameter.coordinates) is not None:
             raise ValueError(
-                f"duplicate parameter for attribute {parameter.attribute!r} on "
+                f"duplicate parameter for attribute {parameter.attribute!r} "
+                f"with coordinates {dict(parameter.coordinates)} on "
                 f"component {self.name!r}"
             )
         self.set_parameter(parameter, check_capability=False)

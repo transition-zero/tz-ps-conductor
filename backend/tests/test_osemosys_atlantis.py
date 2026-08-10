@@ -160,8 +160,8 @@ class LoadReport:
     default_only: list[str]
 
 
-def _selector_key(token: str, index: int, reverse: dict[str, list[str]]) -> str:
-    """A stable selector key: the set name if unambiguous, else positional."""
+def _coordinate_name(token: str, index: int, reverse: dict[str, list[str]]) -> str:
+    """A stable coordinate name: the set name if unambiguous, else positional."""
     names = reverse.get(token, [])
     return names[0].lower() if len(names) == 1 else f"dim{index}"
 
@@ -172,26 +172,25 @@ def _classify_cell(
     component_type_of: dict[str, str],
     reverse: dict[str, list[str]],
 ) -> tuple[tuple[str, str] | None, str | None, tuple[tuple[str, str], ...]]:
-    """Split a cell into (component, year, selectors).
+    """Split a cell into (component, year, coordinates).
 
     The component is the first coordinate that is a component-set member; the
-    year is the coordinate in the YEAR set; every other coordinate becomes a
-    selector (a pinned fixed coordinate).
+    year is the axis it varies along; every other coordinate pins it down.
     """
     component: tuple[str, str] | None = None
     year: str | None = None
-    selectors: list[tuple[str, str]] = []
+    coordinates: list[tuple[str, str]] = []
     for index, token in enumerate(cell.coords):
         if token in years:
             year = token
         elif component is None and token in component_type_of:
             component = (component_type_of[token], token)
         else:
-            selectors.append((_selector_key(token, index, reverse), token))
-    return component, year, tuple(sorted(selectors))
+            coordinates.append((_coordinate_name(token, index, reverse), token))
+    return component, year, tuple(sorted(coordinates))
 
 
-SeriesKey = tuple[str, str, tuple[tuple[str, str], ...], str]  # ctype, cname, selectors, attr
+SeriesKey = tuple[str, str, tuple[tuple[str, str], ...], str]  # ctype, cname, coordinates, attr
 
 
 def load_atlantis(parsed: ParsedFile) -> LoadReport:
@@ -224,10 +223,12 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
         attr = param.name.lower()
         category: set[str] = set()
         for cell in param.cells:
-            component, year, selectors = _classify_cell(cell, year_set, component_type_of, reverse)
+            component, year, coordinates = _classify_cell(
+                cell, year_set, component_type_of, reverse
+            )
             if year is not None and component is not None:
                 ctype, cname = component
-                series.setdefault((ctype, cname, selectors, attr), {})[year] = cell.value
+                series.setdefault((ctype, cname, coordinates, attr), {})[year] = cell.value
                 category.add("series")
             elif year is not None:
                 category.add("componentless_year")
@@ -264,7 +265,7 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
     # it is counted here rather than described.
     per_slot_source_count: dict[tuple[str, str, str], int] = {}
     displaced = 0
-    for (ctype, cname, _selectors, attr), by_year in series.items():
+    for (ctype, cname, _coordinates, attr), by_year in series.items():
         slot = (ctype, cname, attr)
         per_slot_source_count[slot] = per_slot_source_count.get(slot, 0) + 1
         default_value = float(defaults[_source_name(attr, defaults)])
@@ -272,7 +273,10 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
         target = network.get(ComponentKey(name=cname, component_type=ctype))
         assert target is not None  # every series' component was built above
         if (
-            target.set_parameter(Parameter(attribute=attr, values=values), check_capability=False)
+            target.set_parameter(
+                Parameter(attribute=attr, values=values, coordinates=_coordinates),
+                check_capability=False,
+            )
             is not None
         ):
             displaced += 1
@@ -400,22 +404,12 @@ def test_the_source_holds_211_distinct_series(report: LoadReport) -> None:
     assert report.year_varying_params == 16
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Atlantis has 211 distinct source series, but the model can hold only 124; "
-    "the other 87 are lost because a component keeps only one series per attribute.",
-)
 def test_atlantis_loads_without_loss(report: LoadReport) -> None:
     # The headline: every source series should be representable, nothing lost.
     assert report.unrepresentable == 0
     assert report.representable == report.source_series
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="A component keeps one series per attribute, so CSP's six source CapacityFactor "
-    "series (one per time slice) collapse into one and five are lost.",
-)
 def test_multidimensional_parameters_are_all_held(report: LoadReport) -> None:
     # CSP has six CapacityFactor series in the source (one per time slice); all six
     # should survive on the component, not collapse to one.
@@ -425,12 +419,6 @@ def test_multidimensional_parameters_are_all_held(report: LoadReport) -> None:
     assert len(held) == 6
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Data varying over both the year and the within-year time slice collapses onto the "
-    "year axis: CSP's six per-time-slice CapacityFactor series (each spanning 27 years) are not "
-    "all held.",
-)
 def test_year_and_timeslice_can_both_vary(report: LoadReport) -> None:
     # CSP's CapacityFactor varies over both axes: six time slices, each a full 27-year series.
     # Both axes should survive - all six held, none collapsed, each still 27 long - rather than

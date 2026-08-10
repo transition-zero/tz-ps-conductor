@@ -2,8 +2,8 @@
 # tests/steps/pypsa_time_series.py and run by tests/test_features.py.
 #
 # Vocabulary: a Parameter carries a component's per-timestep values for one
-# attribute; selectors identify the fixed coordinates distinguishing multiple
-# values for the same attribute, and the PyPSA case has no selectors. TIME_SERIES
+# attribute; coordinates are the fixed index members distinguishing multiple
+# values for the same attribute, and the PyPSA case has none. TIME_SERIES
 # is the one-dimensional dense indexed case over the network's timesteps.
 
 Feature: Per-timestep time series in the framework models

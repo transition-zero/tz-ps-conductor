@@ -1,7 +1,8 @@
 """The Parameter value type: a per-timestep series attached to a component.
 
 A Parameter carries a component's per-timestep values for one attribute; within
-its component it is identified by that attribute alone.
+its component it is identified by that attribute plus the ``coordinates`` that
+pin it, so several parameters can share one attribute without colliding.
 
 Every varying value aligns to the network's timesteps; a per-timestep series is
 the only representation supported today. Other representations (a constant, or a
@@ -13,16 +14,82 @@ Framework-neutral: no pandas/pypsa import.
 
 from __future__ import annotations
 
+import json
 import math
+from collections.abc import Mapping
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_serializer,
+    field_validator,
+    model_serializer,
+)
 
+from tz_ps_models.errors import CoordinateCollisionError
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
 if TYPE_CHECKING:
     from tz_ps_models.framework import Framework
+
+Coordinates: TypeAlias = tuple[tuple[str, str], ...]
+"""A parameter's pinning index members, as ordered (name, member) pairs.
+
+For the OSeMOSYS Atlantis model, technology CSP's capacity factor for the
+in-season day time slice is ``(("region", "Atlantis_00A"), ("timeslice", "ID"))``.
+A PyPSA parameter needs none, so it is ``()``."""
+
+CoordinatesInput: TypeAlias = "Mapping[str, str] | Coordinates"
+"""What a caller may pass as coordinates: a mapping, or already-ordered pairs."""
+
+
+def normalise_coordinates(value: Any) -> Coordinates:
+    """Coordinates in canonical form: names lower-cased, pairs sorted.
+
+    Normalising here rather than when the key is computed is what makes identity
+    independent of the order and casing a caller happened to write. Two names
+    that match once lower-cased are rejected, because keeping only one of them
+    would silently drop a coordinate (see ``CoordinateCollisionError``).
+
+    OSeMOSYS set names are upper-case in the source datafile, so Atlantis's
+    ``{"TIMESLICE": "ID", "REGION": "Atlantis_00A"}`` normalises to
+    ``(("region", "Atlantis_00A"), ("timeslice", "ID"))``. Only the names are
+    lower-cased; the members are stored exactly as given, because ``"ID"``
+    (in-season day) and ``"id"`` would be different time slices.
+    """
+    if not value:
+        return ()
+    pairs = tuple(value.items() if isinstance(value, Mapping) else value)
+    normalised = {str(name).lower(): member for name, member in pairs}
+    if len(normalised) != len(pairs):
+        raise CoordinateCollisionError(
+            "coordinate names collide once lower-cased; rename one rather than "
+            f"losing it: {sorted(str(name) for name, _ in pairs)}"
+        )
+    return tuple(sorted(normalised.items()))
+
+
+def coordinates_key(value: CoordinatesInput) -> str:
+    """Coordinates as one canonical string; ``""`` when there are none.
+
+    Extends parameter identity from ``attribute`` to
+    ``(attribute, coordinates_key)``. Atlantis's CSP capacity factor for the
+    in-season day time slice keys to
+    ``'{"region":"Atlantis_00A","timeslice":"ID"}'``; its five siblings differ
+    only in the time slice, which is what keeps all six on one attribute.
+
+    JSON rather than a ``k=v|k=v`` join, because the join is ambiguous:
+    ``{"a": "x|b=y"}`` and ``{"a": "x", "b": "y"}`` would both flatten to
+    ``a=x|b=y`` and collide.
+    """
+    normalised = normalise_coordinates(value)
+    if not normalised:
+        return ""
+    return json.dumps(dict(normalised), sort_keys=True, separators=(",", ":"))
 
 
 def _finite_or_sentinel(value: Any) -> Any:
@@ -106,6 +173,29 @@ class Parameter(BaseModel):
 
     attribute: str
     values: tuple[ExtendedFloat, ...]
+    coordinates: Coordinates = ()
+    """The index members that pin this parameter down, beyond its attribute.
+
+    A PyPSA parameter needs none: a generator's ``p_max_pu`` is fully identified
+    by its component and attribute. In OSeMOSYS Atlantis, technology CSP's
+    ``capacityfactor`` needs the time slice it applies to
+    (``(("region", "Atlantis_00A"), ("timeslice", "ID"))``), and
+    ``inputactivityratio`` needs the fuel and mode of operation as well
+    (``(("fuel", "DS"), ("region", "Atlantis_00A"), ...)``).
+
+    Stored as a tuple of pairs rather than a mapping so a frozen Parameter stays
+    hashable.
+    """
+
+    @field_validator("coordinates", mode="before")
+    @classmethod
+    def _normalise_coordinates(cls, value: Any) -> Any:
+        return normalise_coordinates(value)
+
+    @property
+    def coordinates_key(self) -> str:
+        """This parameter's coordinates as one canonical string; ``""`` if none."""
+        return coordinates_key(self.coordinates)
 
     @field_validator("values", mode="before")
     @classmethod
@@ -120,3 +210,17 @@ class Parameter(BaseModel):
     @field_serializer("values")
     def _serialize_values(self, data: tuple[ExtendedFloat, ...]) -> list[ExtendedFloat]:
         return list(data)
+
+    @model_serializer(mode="wrap")
+    def _serialize_model(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Omit empty coordinates entirely, so a parameter that carries none
+        # serializes exactly as it did before coordinates existed and a stored
+        # network's wire shape is unchanged. The rule lives here rather than as
+        # an exclude_* flag at each call site, so it still holds as this type
+        # gains fields. Coordinates go out as an object, not a list of pairs,
+        # because that is what reads well and what a warehouse column holds.
+        data: dict[str, Any] = handler(self)
+        coordinates = data.pop("coordinates", ())
+        if coordinates:
+            data["coordinates"] = dict(coordinates)
+        return data
