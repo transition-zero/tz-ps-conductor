@@ -9,15 +9,9 @@ from collections.abc import Callable, Generator
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 
 from tz_ps_composer import logging_config
 from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies
-
-
-@pytest.fixture
-def job_store(tmp_path: Path) -> SqliteJobStore:
-    return SqliteJobStore(f"sqlite:///{tmp_path / 'jobs.sqlite'}")
 
 
 @pytest.fixture

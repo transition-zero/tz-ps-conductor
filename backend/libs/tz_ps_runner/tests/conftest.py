@@ -5,8 +5,6 @@ across them picks up a different package's conftest.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from tz_ps_datawarehouse import InMemoryResultStore, JobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
@@ -20,19 +18,10 @@ class UnreachableJobStore(SqliteJobStore):
 
 
 @pytest.fixture
-def job_store(tmp_path: Path) -> JobStore:
-    return SqliteJobStore(_database_url(tmp_path))
-
-
-@pytest.fixture
-def unreachable_job_store(tmp_path: Path) -> UnreachableJobStore:
-    return UnreachableJobStore(_database_url(tmp_path))
+def unreachable_job_store(database_url: str) -> UnreachableJobStore:
+    return UnreachableJobStore(database_url)
 
 
 @pytest.fixture
 def runner(job_store: JobStore) -> Runner:
     return Runner(job_store=job_store, result_store=InMemoryResultStore())
-
-
-def _database_url(tmp_path: Path) -> str:
-    return f"sqlite:///{tmp_path / 'jobs.sqlite'}"
