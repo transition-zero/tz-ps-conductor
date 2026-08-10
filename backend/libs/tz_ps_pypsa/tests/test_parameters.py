@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 from tz_ps_models.component import ComponentModel, ComponentType
+from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import ValueType
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
 from tz_ps_pypsa.models import Bus, Generator, Line
@@ -132,3 +134,18 @@ def test_model_class_for_rejects_a_component_type_with_no_generated_model() -> N
     missing = ComponentType(name="NoSuchComponent", framework_name=FRAMEWORK_NAME, list_name="x")
     with pytest.raises(ValueError, match="No generated model for component type"):
         _model_class_for(missing)
+
+
+def test_pypsa_import_validates_under_the_length_rule() -> None:
+    """A PyPSA import produces series aligned to its snapshots, so it stays valid."""
+    pypsa = pytest.importorskip("pypsa")
+    source = pypsa.Network()
+    source.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
+    source.add("Bus", "b")
+    source.add("Generator", "solar", bus="b", p_max_pu=[0.1, 0.5, 0.9])
+
+    network = PyPSAFramework().import_network(source)
+
+    restored = NetworkModel.model_validate(network.model_dump())
+    assert len(restored.timesteps) == 3
+    assert all(len(p.values) == 3 for p in restored.parameters)

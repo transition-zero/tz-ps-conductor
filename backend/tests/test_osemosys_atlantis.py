@@ -447,11 +447,6 @@ def test_data_belonging_to_no_component_has_a_home(report: LoadReport) -> None:
     assert report.structural_non_year == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Nothing checks that a series has one value per timestep, so a 162-value series on "
-    "a 27-timestep network survives re-validation at the network boundary.",
-)
 def test_series_length_is_validated_against_timesteps() -> None:
     # A component cannot catch a wrong-length series - it does not know the timesteps - so the
     # check belongs at the network boundary. Re-validating the serialized network (its own

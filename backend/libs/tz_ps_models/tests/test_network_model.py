@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkKey, NetworkModel
+from tz_ps_models.parameter import Parameter
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -870,3 +871,128 @@ class TestVerifyComponentType:
 
     def test_an_unregistered_framework_accepts_any_type(self) -> None:
         NetworkModel(name="n", framework_name="not_registered_fw").verify_component_type("Line")
+
+
+# ---------------------------------------------------------------------------
+# Series length against the network's timesteps
+# ---------------------------------------------------------------------------
+
+
+def _network_with_series(values: tuple[float, ...], timesteps: tuple[str, ...]) -> NetworkModel:
+    network = NetworkModel(name="n", framework_name="test", timesteps=timesteps)
+    component = ComponentModel(name="CSP", component_type="Technology")
+    network.set_components([component])
+    component.set_parameter(
+        Parameter(attribute="capacityfactor", values=values), check_capability=False
+    )
+    return network
+
+
+def test_over_long_series_is_rejected() -> None:
+    """A series longer than the timesteps is refused at the network boundary."""
+    network = _network_with_series(tuple(0.0 for _ in range(162)), tuple(str(y) for y in range(27)))
+
+    with pytest.raises(ValidationError):
+        NetworkModel.model_validate(network.model_dump())
+
+
+def test_short_series_is_rejected() -> None:
+    """A series shorter than the timesteps is refused too, not only a longer one."""
+    network = _network_with_series((0.1, 0.2, 0.3), tuple(str(y) for y in range(27)))
+
+    with pytest.raises(ValidationError):
+        NetworkModel.model_validate(network.model_dump())
+
+
+def test_length_error_names_component_attribute_and_counts() -> None:
+    """The error identifies which parameter did not line up, and by how much."""
+    network = _network_with_series(tuple(0.0 for _ in range(162)), tuple(str(y) for y in range(27)))
+
+    with pytest.raises(ValidationError) as excinfo:
+        NetworkModel.model_validate(network.model_dump())
+
+    message = str(excinfo.value)
+    assert "CSP" in message
+    assert "capacityfactor" in message
+    assert "162" in message
+    assert "27" in message
+
+
+def test_static_scalar_is_not_length_checked() -> None:
+    """A static scalar is not a series, so the length rule leaves it alone."""
+    network = NetworkModel(name="n", framework_name="test", timesteps=("a", "b"))
+    network.set_components(
+        [ComponentModel(name="CSP", component_type="Technology", capital_cost=100.0)]  # type: ignore[call-arg]
+    )
+
+    restored = NetworkModel.model_validate(network.model_dump())
+
+    component = restored.get(ComponentKey(name="CSP", component_type="Technology"))
+    assert component is not None
+    assert component.metadata["capital_cost"] == 100.0
+
+
+def test_coordinated_parameters_of_right_length_accepted() -> None:
+    """Two parameters for one attribute, each matching the timesteps, are accepted."""
+    network = NetworkModel(name="n", framework_name="test", timesteps=("a", "b"))
+    component = ComponentModel(name="CSP", component_type="Technology")
+    network.set_components([component])
+    for slice_ in ("ID", "IN"):
+        component.set_parameter(
+            Parameter(
+                attribute="capacityfactor",
+                values=(0.1, 0.2),
+                coordinates=(("timeslice", slice_),),
+            ),
+            check_capability=False,
+        )
+
+    restored = NetworkModel.model_validate(network.model_dump())
+
+    assert len(restored.parameters_for(ComponentKey(name="CSP", component_type="Technology"))) == 2
+
+
+def test_coordinated_parameter_of_wrong_length_rejected() -> None:
+    """The rule measures a coordinated parameter exactly as it measures a plain one."""
+    network = NetworkModel(name="n", framework_name="test", timesteps=("a", "b"))
+    component = ComponentModel(name="CSP", component_type="Technology")
+    network.set_components([component])
+    component.set_parameter(
+        Parameter(
+            attribute="capacityfactor",
+            values=(0.1, 0.2, 0.3, 0.4, 0.5),
+            coordinates=(("timeslice", "ID"),),
+        ),
+        check_capability=False,
+    )
+
+    with pytest.raises(ValidationError, match="capacityfactor"):
+        NetworkModel.model_validate(network.model_dump())
+
+
+def test_network_without_timesteps_is_exempt() -> None:
+    """No timesteps means no timeline to align to, so the rule does not apply."""
+    network = _network_with_series((0.1, 0.2, 0.3), ())
+
+    restored = NetworkModel.model_validate(network.model_dump())
+
+    held = restored.parameters_for(ComponentKey(name="CSP", component_type="Technology"))
+    assert held[0].values == (0.1, 0.2, 0.3)
+
+
+@pytest.mark.parametrize("timesteps", [("a", "b"), ()])
+def test_network_without_parameters_is_accepted(timesteps: tuple[str, ...]) -> None:
+    """A network carrying no series is valid whether or not it has a timeline."""
+    network = NetworkModel(name="n", framework_name="test", timesteps=timesteps)
+    network.set_components([ComponentModel(name="CSP", component_type="Technology")])
+
+    assert NetworkModel.model_validate(network.model_dump()).timesteps == timesteps
+
+
+def test_timestep_change_misaligning_a_series_is_caught() -> None:
+    """Replacing the timesteps under an attached series is caught when the network is validated."""
+    network = _network_with_series((0.1, 0.2), ("a", "b"))
+    network.timesteps = ("a", "b", "c", "d", "e")
+
+    with pytest.raises(ValidationError, match="capacityfactor"):
+        NetworkModel.model_validate(network.model_dump())

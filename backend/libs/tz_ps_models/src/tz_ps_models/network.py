@@ -27,6 +27,7 @@ from tz_ps_models.component import (
     ComponentType,
     component_type_name,
 )
+from tz_ps_models.errors import SeriesLengthError
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import Parameter
 from tz_ps_models.types import ExtendedFloat, NamedModel
@@ -51,9 +52,9 @@ class NetworkModel(NamedModel):
     (``component.set_parameter`` or ``component.attribute = [...]``); the network
     only projects those series into the wire ``parameters`` list and offers
     read-only views (``parameters_for``, ``effective_value``). A series must have
-    one value per timestep, but because a series is set on a component that does
-    not know the timesteps, that length check is deferred to a future validation
-    step at the network boundary rather than enforced on assignment.
+    one value per timestep. A component cannot check that - it does not know the
+    timesteps - so the check runs when the network is validated, not when a series
+    is assigned.
     """
 
     framework_name: str = Field(description="Name of the framework the network is built upon.")
@@ -222,10 +223,9 @@ class NetworkModel(NamedModel):
 
     def __setattr__(self, name: str, value: Any) -> None:
         # Canonicalise once (the raw value may be a one-shot iterable) and hand
-        # the tuple to pydantic. A series aligns to timestep values, so changing
-        # the timesteps while series are attached can misalign them; that
-        # alignment is validated at the network boundary (a later step), not
-        # guarded here.
+        # the tuple to pydantic. Changing the timesteps while series are attached
+        # can misalign them; that is caught when the network is next validated,
+        # deliberately not here, so a caller can build a network in any order.
         if name == "timesteps":
             value = self._canonicalise_timesteps(value)
         super().__setattr__(name, value)
@@ -279,8 +279,34 @@ class NetworkModel(NamedModel):
         # Restore series last, once the components they attach to exist, routing
         # each onto its owning component.
         result._restore_parameters(raw_parameters)
+        # Only now are both halves of the comparison in hand: the timesteps, and
+        # every parameter routed onto its owning component.
+        result._validate_series_lengths()
 
         return result
+
+    def _validate_series_lengths(self) -> None:
+        """Raise if any attached parameter is not one value per timestep.
+
+        Skipped entirely when the network has no timesteps: the timeline is not
+        set yet, so there is nothing for a series to align to.
+        """
+        expected = len(self.timesteps)
+        if expected == 0:
+            return
+        mismatches = [
+            f"  {key.component_type} {key.name!r} {parameter.attribute}"
+            f"{' ' + parameter.coordinates_key if parameter.coordinates else ''}: "
+            f"{len(parameter.values)} values"
+            for key, component in self._components.items()
+            for parameter in component.parameters
+            if len(parameter.values) != expected
+        ]
+        if mismatches:
+            raise SeriesLengthError(
+                f"{len(mismatches)} parameter(s) do not have one value per timestep "
+                f"(network has {expected}):\n" + "\n".join(mismatches)
+            )
 
     def _restore_parameters(self, raw_parameters: Any) -> None:
         # A ValueError (not TypeError) so a malformed ``parameters`` field surfaces
