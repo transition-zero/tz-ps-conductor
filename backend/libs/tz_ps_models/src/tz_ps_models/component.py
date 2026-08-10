@@ -115,12 +115,14 @@ class ComponentModel(NamedModel):
     the field to that scalar (its default behaviour) instead of leaving it unset.
     Recorded once, when the first series overwrites a scalar."""
 
-    _coordinated: dict[tuple[str, str], Parameter] = PrivateAttr(default_factory=dict)
-    """Parameters carrying coordinates, keyed by (attribute, coordinates_key).
+    _kept_whole: dict[tuple[str, str], Parameter] = PrivateAttr(default_factory=dict)
+    """Parameters kept as objects, keyed by (attribute, coordinates_key).
 
-    An attribute's own field slot holds one value, which is why a second series
-    for the same attribute used to overwrite the first. A parameter that carries
-    coordinates lives here instead, so many can share one attribute.
+    An attribute's field slot holds a bare tuple of values. That is enough for
+    one plain series and nothing more: it has nowhere to record a kind or
+    coordinates, and nowhere to put a second parameter for the same attribute.
+    A parameter carrying coordinates, or one that is not a series, is kept whole
+    here instead, so many can share one attribute.
 
     In the OSeMOSYS Atlantis model, technology CSP has one capacity factor per
     time slice - six series that would otherwise collide on one attribute. They
@@ -285,9 +287,7 @@ class ComponentModel(NamedModel):
             )
         displaced = self._get(parameter.attribute, parameter.coordinates, parameter.value_kind)
         if self._needs_the_keyed_store(parameter):
-            self._coordinated[self._identity(parameter.attribute, parameter.coordinates)] = (
-                parameter
-            )
+            self._kept_whole[self._identity(parameter.attribute, parameter.coordinates)] = parameter
         else:
             self._store_series(parameter.attribute, parameter.values)
         return displaced
@@ -300,11 +300,11 @@ class ComponentModel(NamedModel):
         With no coordinates this is the attribute's own field slot - the
         uncoordinated series - which is what every PyPSA caller wants.
         """
-        return self._get(attribute, coordinates)
+        return self._get(attribute, coordinates, ValueKind.SERIES)
 
     # -- the two stores, resolved in one place ------------------------------
     # A parameter lives either in its attribute's own field slot (no
-    # coordinates) or in ``_coordinated`` (coordinates). Every read goes
+    # coordinates) or in ``_kept_whole`` (coordinates). Every read goes
     # through ``_get`` and every mutation through ``_identity``, so a member
     # added later cannot handle one store and silently miss the other.
 
@@ -324,13 +324,12 @@ class ComponentModel(NamedModel):
         return bool(parameter.coordinates) or parameter.value_kind is not ValueKind.SERIES
 
     def _get(
-        self,
-        attribute: str,
-        coordinates: CoordinatesInput,
-        value_kind: ValueKind = ValueKind.SERIES,
+        self, attribute: str, coordinates: CoordinatesInput, value_kind: ValueKind
     ) -> Parameter | None:
+        # value_kind has no default on purpose: a caller that forgets it would
+        # silently get the field-slot path and miss anything in the keyed store.
         if coordinates or value_kind is not ValueKind.SERIES:
-            return self._coordinated.get(self._identity(attribute, coordinates))
+            return self._kept_whole.get(self._identity(attribute, coordinates))
         value = getattr(self, attribute, None)
         if not _is_series_value(value):
             return None
@@ -364,7 +363,7 @@ class ComponentModel(NamedModel):
         occupied the field slot, so there is no scalar behind it to revert to.
         """
         if coordinates:
-            return self._coordinated.pop(self._identity(attribute, coordinates), None)
+            return self._kept_whole.pop(self._identity(attribute, coordinates), None)
         displaced = self.get_parameter(attribute)
         if displaced is None:
             return None
@@ -386,7 +385,7 @@ class ComponentModel(NamedModel):
             if not _is_series_value(value):
                 continue
             projected.append(Parameter(attribute=attribute, values=tuple(value)))
-        projected.extend(self._coordinated.values())
+        projected.extend(self._kept_whole.values())
         return tuple(sorted(projected, key=lambda p: (p.attribute, p.coordinates_key)))
 
     @property
@@ -415,7 +414,7 @@ class ComponentModel(NamedModel):
         capability validation.
         """
         parameter = Parameter.model_validate(body)
-        if self._get(parameter.attribute, parameter.coordinates) is not None:
+        if self._get(parameter.attribute, parameter.coordinates, parameter.value_kind) is not None:
             raise ValueError(
                 f"duplicate parameter for attribute {parameter.attribute!r} "
                 f"with coordinates {dict(parameter.coordinates)} on "

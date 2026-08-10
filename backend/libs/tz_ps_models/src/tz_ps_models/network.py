@@ -27,7 +27,7 @@ from tz_ps_models.component import (
     ComponentType,
     component_type_name,
 )
-from tz_ps_models.errors import SeriesLengthError
+from tz_ps_models.errors import ValueCountError
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import ExtendedFloat, NamedModel
@@ -301,7 +301,7 @@ class NetworkModel(NamedModel):
             if not self._holds_the_right_number(parameter)
         ]
         if mismatches:
-            raise SeriesLengthError(
+            raise ValueCountError(
                 f"{len(mismatches)} of this network's parameters hold the wrong number of "
                 f"values (it has {len(self.timesteps)} timesteps):\n" + "\n".join(mismatches)
             )

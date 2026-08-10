@@ -1075,3 +1075,19 @@ def test_constant_can_carry_coordinates() -> None:
     held = restored.parameters_for(ComponentKey(name="MODEL", component_type="model"))
     assert len(held) == 2
     assert all(p.value_kind == "constant" for p in held)
+
+
+def test_duplicate_constant_in_a_payload_is_rejected() -> None:
+    """Two entries with the same identity are a malformed payload, constants included."""
+    network = NetworkModel(name="n", framework_name="test", timesteps=("a", "b"))
+    component = ComponentModel(name="M", component_type="model")
+    network.set_components([component])
+    component.set_parameter(
+        Parameter(attribute="x", values=(1.0,), value_kind="constant"),  # type: ignore[arg-type]
+        check_capability=False,
+    )
+    payload = network.model_dump()
+    payload["parameters"].append(dict(payload["parameters"][0]))
+
+    with pytest.raises(ValidationError, match="duplicate parameter"):
+        NetworkModel.model_validate(payload)

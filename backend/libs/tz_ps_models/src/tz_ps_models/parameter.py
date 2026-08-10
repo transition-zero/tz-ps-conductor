@@ -205,8 +205,8 @@ class Parameter(BaseModel):
     value_kind: ValueKind = ValueKind.SERIES
     """How many values this parameter holds - one per timestep, or just one.
 
-    Defaults to a series, so a parameter that says nothing behaves exactly as it
-    did before kinds existed."""
+    Defaults to a series: a parameter that does not say otherwise holds one
+    value per timestep."""
 
     @field_validator("coordinates", mode="before")
     @classmethod
@@ -234,9 +234,9 @@ class Parameter(BaseModel):
 
     @model_serializer(mode="wrap")
     def _serialize_model(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        # Omit empty coordinates entirely, so a parameter that carries none
-        # serializes exactly as it did before coordinates existed and a stored
-        # network's wire shape is unchanged. The rule lives here rather than as
+        # A parameter carrying no coordinates emits just its attribute and
+        # values, so a network's wire shape does not depend on fields it does
+        # not use. The rule lives here rather than as
         # an exclude_* flag at each call site, so it still holds as this type
         # gains fields. Coordinates go out as an object, not a list of pairs,
         # because that is what reads well and what a warehouse column holds.

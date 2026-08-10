@@ -4,13 +4,14 @@ from __future__ import annotations
 class ModelsError(ValueError): ...
 
 
-class SeriesLengthError(ModelsError):
-    """A parameter holds a different number of values than the network has timesteps.
+class ValueCountError(ModelsError):
+    """A parameter holds the wrong number of values for its kind.
 
     A series is one value per timestep, so a mismatch means the two no longer
-    line up and there is no way to say which timestep a value belongs to. The
-    component cannot catch this itself - it does not know the timesteps - so it
-    is caught when the network is validated.
+    line up and there is no way to say which timestep a value belongs to. A
+    constant holds exactly one. The component cannot catch either case itself -
+    it does not know the timesteps - so it is caught when the network is
+    validated.
     """
 
 
