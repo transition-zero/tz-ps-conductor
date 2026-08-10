@@ -1,6 +1,10 @@
 """Tests for migrate_if_needed(): importing an existing JSON-warehouse
 directory into git the first time a GIT-configured warehouse is pointed
 at it.
+
+Every fixture here seeds the directory through the real JSON adapter. Its
+filenames are lossy slugs, so hand-written paths would not exercise the
+name a lookup actually uses.
 """
 
 from __future__ import annotations
@@ -8,87 +12,164 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+from tz_ps_datawarehouse import (
+    CorruptRecordError,
+    GitJSONNetworkWarehouse,
+    GitJSONProjectWarehouse,
+    JsonNetworkWarehouse,
+    JsonProjectWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound import _git, _migration
+from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+
+PROJECT = "acme"
+NETWORK = "baseline"
+KEY = NetworkKey(project=PROJECT, name=NETWORK)
 
 
-def _write_wrapped_network(
-    root: Path, project: str, name: str, *, title: str, description: str = ""
-) -> None:
-    path = root / "networks" / project / f"{name}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "version": {
-            "version_id": "old-id",
-            "version_number": 3,
-            "title": title,
-            "description": description,
-            "created_at": "2024-05-01T12:00:00+00:00",
-            "parent_version_id": None,
-        },
-        "network": {"name": name, "project_name": project, "framework_name": "pypsa"},
-    }
-    path.write_text(json.dumps(payload), encoding="utf-8")
+@pytest.fixture(autouse=True)
+def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
 
 
-def _write_bare_project(root: Path, name: str) -> None:
-    path = root / "projects" / f"{name}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"name": name, "description": ""}), encoding="utf-8")
+def _seed(root: Path, *, project: str = PROJECT, names: tuple[str, ...] = (NETWORK,)) -> None:
+    networks = JsonNetworkWarehouse(root)
+    projects = JsonProjectWarehouse(root, networks)
+    projects.create(ProjectModel(name=project, description="seeded"))
+    for name in names:
+        projects.add_network(
+            NetworkModel(project_name=project, name=name, framework_name="pypsa"),
+            title=f"created {name}",
+            description="from the json warehouse",
+        )
 
 
-class TestMigrateIfNeeded:
+class TestMigratesUnderTheOriginalNames:
+    def test_the_network_is_found_by_its_original_key(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+
+        assert GitJSONNetworkWarehouse(tmp_path).exists(KEY)
+
+    def test_the_network_is_listed_under_its_original_key(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+
+        assert GitJSONNetworkWarehouse(tmp_path).list() == [KEY]
+
+    def test_the_project_is_found_by_its_original_name(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+
+        networks = GitJSONNetworkWarehouse(tmp_path)
+        projects = GitJSONProjectWarehouse(tmp_path, networks)
+
+        assert projects.get(PROJECT).description == "seeded"
+        assert projects.list_networks(PROJECT) == [KEY]
+
+    def test_a_name_that_needs_encoding_survives(self, tmp_path: Path) -> None:
+        awkward = "a name/with:everything*"
+        _seed(tmp_path, project=awkward, names=(awkward,))
+
+        warehouse = GitJSONNetworkWarehouse(tmp_path)
+
+        assert warehouse.list() == [NetworkKey(project=awkward, name=awkward)]
+
+    def test_the_stored_version_metadata_is_preserved(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+
+        history = GitJSONNetworkWarehouse(tmp_path).get_history(KEY)
+
+        assert [(info.title, info.description) for info in history] == [
+            ("created baseline", "from the json warehouse")
+        ]
+
+    def test_the_migrated_file_still_holds_a_readable_record(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+        GitJSONNetworkWarehouse(tmp_path)
+
+        assert JsonNetworkWarehouse(tmp_path).get(KEY).network_key == KEY
+
+    def test_the_migrated_file_names_the_version_git_now_holds(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+
+        git_version = GitJSONNetworkWarehouse(tmp_path).get_history(KEY)[0].version_id
+
+        assert JsonNetworkWarehouse(tmp_path).get_history(KEY)[0].version_id == git_version
+
+
+class TestResume:
+    def test_a_failure_part_way_through_leaves_the_rest_for_a_later_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _seed(tmp_path, names=("a", "b", "c"))
+        migrate_one = _migration._migrate_network_file
+        seen: list[Path] = []
+
+        def fails_on_the_second(root: Path, path: Path) -> None:
+            seen.append(path)
+            if len(seen) == 2:
+                raise RuntimeError("interrupted")
+            migrate_one(root, path)
+
+        monkeypatch.setattr(_migration, "_migrate_network_file", fails_on_the_second)
+        with pytest.raises(RuntimeError):
+            GitJSONNetworkWarehouse(tmp_path)
+        monkeypatch.undo()
+
+        assert GitJSONNetworkWarehouse(tmp_path).list() == [
+            NetworkKey(project=PROJECT, name=name) for name in ("a", "b", "c")
+        ]
+
+    def test_an_interrupted_run_records_no_completion_marker(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _seed(tmp_path, names=("a", "b"))
+
+        def always_fails(root: Path, path: Path) -> None:
+            raise RuntimeError("interrupted")
+
+        monkeypatch.setattr(_migration, "_migrate_network_file", always_fails)
+        with pytest.raises(RuntimeError):
+            GitJSONNetworkWarehouse(tmp_path)
+
+        assert _git.resolve_ref(tmp_path, _git.migration_marker_ref()) is None
+
+    def test_a_completed_run_records_a_marker(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+
+        GitJSONNetworkWarehouse(tmp_path)
+
+        assert _git.resolve_ref(tmp_path, _git.migration_marker_ref()) is not None
+
+    def test_a_completed_migration_is_not_run_again(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        warehouse.delete(KEY)
+
+        assert not GitJSONNetworkWarehouse(tmp_path).exists(KEY)
+
+    def test_an_already_imported_record_is_not_imported_twice(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+        GitJSONNetworkWarehouse(tmp_path)
+        _git.delete_ref(tmp_path, _git.migration_marker_ref())
+
+        assert len(GitJSONNetworkWarehouse(tmp_path).get_history(KEY)) == 1
+
+
+class TestNothingToDo:
     def test_does_nothing_for_an_empty_new_repo(self, tmp_path: Path) -> None:
         _git.ensure_repo(tmp_path)
+
         _migration.migrate_if_needed(tmp_path)
+
         assert _git.list_refs(tmp_path, "refs/tz-ps-warehouse/") == []
 
-    def test_imports_an_existing_network_using_its_embedded_version_info(
-        self, tmp_path: Path
-    ) -> None:
-        _write_wrapped_network(tmp_path, "acme", "baseline", title="v3", description="third")
-        _git.ensure_repo(tmp_path)
+    def test_a_file_that_is_not_a_record_stops_the_import(self, tmp_path: Path) -> None:
+        # Matches what the JSON adapter does with the same file: neither
+        # backend passes over it, and no marker claims a finished import.
+        _seed(tmp_path)
+        stray = tmp_path / "networks" / "acme-822b33ad87c1" / "stray-000000000000.json"
+        stray.write_text(json.dumps({"not": "a record"}), encoding="utf-8")
 
-        _migration.migrate_if_needed(tmp_path)
-
-        current_sha = _git.resolve_ref(tmp_path, _git.network_current_ref("acme", "baseline"))
-        assert current_sha is not None
-        meta = _git.read_commit_metadata(tmp_path, current_sha)
-        assert meta.title == "v3"
-        assert meta.description == "third"
-        assert meta.version_number == 3
-        assert meta.parent_sha is None
-        assert meta.created_at.isoformat() == "2024-05-01T12:00:00+00:00"
-
-    def test_rewrites_the_network_file_to_the_bare_format(self, tmp_path: Path) -> None:
-        _write_wrapped_network(tmp_path, "acme", "baseline", title="v1")
-        _git.ensure_repo(tmp_path)
-
-        _migration.migrate_if_needed(tmp_path)
-
-        rewritten = json.loads((tmp_path / "networks" / "acme" / "baseline.json").read_text())
-        assert rewritten == {"name": "baseline", "project_name": "acme", "framework_name": "pypsa"}
-
-    def test_imports_an_existing_project_with_a_generic_message(self, tmp_path: Path) -> None:
-        _write_bare_project(tmp_path, "acme")
-        _git.ensure_repo(tmp_path)
-
-        _migration.migrate_if_needed(tmp_path)
-
-        current_sha = _git.resolve_ref(tmp_path, _git.project_current_ref("acme"))
-        assert current_sha is not None
-        assert _git.read_blob_at_path(tmp_path, current_sha, "acme.json") == json.dumps(
-            {"name": "acme", "description": ""}
-        ).encode("utf-8")
-
-    def test_is_a_no_op_when_version_refs_already_exist(self, tmp_path: Path) -> None:
-        _git.ensure_repo(tmp_path)
-        identity = _git.resolve_commit_identity(tmp_path)
-        blob_sha = _git.hash_object(tmp_path, b"{}")
-        tree_sha = _git.write_single_entry_tree(tmp_path, "x.json", blob_sha)
-        commit_sha = _git.commit_tree(tmp_path, tree_sha, None, "v1", "", 1, identity)
-        _git.update_ref(tmp_path, _git.network_current_ref("acme", "x"), commit_sha)
-        _write_wrapped_network(tmp_path, "other", "unrelated", title="should not import")
-
-        _migration.migrate_if_needed(tmp_path)
-
-        assert _git.resolve_ref(tmp_path, _git.network_current_ref("other", "unrelated")) is None
+        with pytest.raises(CorruptRecordError):
+            GitJSONNetworkWarehouse(tmp_path)
+        assert _git.resolve_ref(tmp_path, _git.migration_marker_ref()) is None

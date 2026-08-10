@@ -1,13 +1,14 @@
 """Git-backed NetworkWarehouse adapter: one git repository per warehouse
 root, one pair of ref namespaces per network
-(refs/tz-ps-warehouse/networks/<project>/<name>/{current,versions/<id>}).
+(refs/tz-ps-warehouse/networks/<project>/<name>/{current,versions/<id>},
+where each segment is _paths' one-way encoding of the name).
 
 Git is the sole source of truth for content - every Protocol method reads
-via git plumbing, never the on-disk mirror file. The mirror
-(networks/<project>/<name>.json, written via atomic_write after each
-successful commit) exists purely so "the same files as the JSON
-warehouse" holds literally for human inspection; this adapter never reads
-it back.
+via git plumbing, never the on-disk mirror file. The mirror is the
+JsonNetworkWarehouse record for the current version, at the path that
+adapter would use, so a warehouse written here stays readable if git goes
+away; it holds no older version, and a write made through that adapter is
+invisible here.
 
 A new version can derive from any existing version, not just the current
 one (see update()'s parent_version_id) - the old, bypassed tip stays
@@ -18,6 +19,7 @@ silently loses history.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, VersionId, VersionInfo
@@ -26,9 +28,12 @@ from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._migration import migrate_if_needed
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
+    encode_segment,
     log_and_raise,
     project_name,
+    project_segment,
 )
+from tz_ps_datawarehouse.adapters.outbound._records import dump_network_record
 from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
     LastVersionError,
@@ -39,6 +44,18 @@ from tz_ps_datawarehouse.errors import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _Save:
+    network: NetworkModel
+    title: str
+    description: str
+    parent_sha: str | None
+
+
+def _segments_for(key: NetworkKey) -> tuple[str, str]:
+    return project_segment(key.project), encode_segment(key.name)
 
 
 def _to_version_info(commit_sha: str, meta: _git.CommitMetadata) -> VersionInfo:
@@ -63,32 +80,43 @@ class GitJSONNetworkWarehouse:
     def _mirror_path_for(self, project: str, name: str) -> Path:
         return self._mirror_root / project / f"{name}.json"
 
-    def _write_version(
-        self,
-        key: NetworkKey,
-        network: NetworkModel,
-        *,
-        title: str,
-        description: str,
-        parent_sha: str | None,
-    ) -> VersionInfo:
-        project = _git.git_project_segment(key.project)
-        name = _git.git_name_segment(key.name)
-        content = network.model_dump_json(indent=2) + "\n"
-
-        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
-        tree_sha = _git.write_single_entry_tree(self._root, f"{name}.json", blob_sha)
-        version_number = 1
-        if parent_sha is not None:
-            version_number = _git.read_commit_metadata(self._root, parent_sha).version_number + 1
-        identity = _git.resolve_commit_identity(self._root)
-        commit_sha = _git.commit_tree(
-            self._root, tree_sha, parent_sha, title, description, version_number, identity
+    def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
+        project, name = _segments_for(key)
+        commit_sha = self._commit_network(name, save)
+        _git.update_refs(
+            self._root,
+            [
+                (_git.network_version_ref(project, name, commit_sha), commit_sha),
+                (_git.network_current_ref(project, name), commit_sha),
+            ],
         )
-        _git.update_ref(self._root, _git.network_version_ref(project, name, commit_sha), commit_sha)
-        _git.update_ref(self._root, _git.network_current_ref(project, name), commit_sha)
-        atomic_write(self._mirror_path_for(project, name), content)
-        return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
+        info = _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
+        self._write_mirror(project, name, info, save.network)
+        return info
+
+    def _commit_network(self, name_segment: str, save: _Save) -> str:
+        content = save.network.model_dump_json(indent=2) + "\n"
+        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
+        tree_sha = _git.write_single_entry_tree(self._root, f"{name_segment}.json", blob_sha)
+        version_number = 1
+        if save.parent_sha is not None:
+            meta = _git.read_commit_metadata(self._root, save.parent_sha)
+            version_number = meta.version_number + 1
+        identity = _git.resolve_commit_identity(self._root)
+        return _git.commit_tree(
+            self._root,
+            tree_sha,
+            save.parent_sha,
+            save.title,
+            save.description,
+            version_number,
+            identity,
+        )
+
+    def _write_mirror(
+        self, project: str, name: str, info: VersionInfo, network: NetworkModel
+    ) -> None:
+        atomic_write(self._mirror_path_for(project, name), dump_network_record(info, network))
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
@@ -99,13 +127,10 @@ class GitJSONNetworkWarehouse:
         mirrors JsonNetworkWarehouse._insert.
         """
         key = network.network_key
-        project = _git.git_project_segment(key.project)
-        name = _git.git_name_segment(key.name)
+        project, name = _segments_for(key)
         if _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is not None:
             log_and_raise(logger, NetworkAlreadyExistsError(key))
-        info = self._write_version(
-            key, network, title=title, description=description, parent_sha=None
-        )
+        info = self._write_version(key, _Save(network, title, description, parent_sha=None))
         logger.info(
             "created network %r (project %r) version %d", key.name, key.project, info.version_number
         )
@@ -120,8 +145,7 @@ class GitJSONNetworkWarehouse:
         parent_version_id: VersionId | None = None,
     ) -> VersionInfo:
         key = network.network_key
-        project = _git.git_project_segment(key.project)
-        name = _git.git_name_segment(key.name)
+        project, name = _segments_for(key)
         current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
@@ -132,9 +156,7 @@ class GitJSONNetworkWarehouse:
             version_ref = _git.network_version_ref(project, name, parent_sha)
             if _git.resolve_ref(self._root, version_ref) is None:
                 log_and_raise(logger, UnknownVersionError(key, parent_version_id))
-        info = self._write_version(
-            key, network, title=title, description=description, parent_sha=parent_sha
-        )
+        info = self._write_version(key, _Save(network, title, description, parent_sha))
         logger.info(
             "updated network %r (project %r) to version %d",
             key.name,
@@ -144,8 +166,7 @@ class GitJSONNetworkWarehouse:
         return info
 
     def get(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkModel:
-        project = _git.git_project_segment(key.project)
-        name = _git.git_name_segment(key.name)
+        project, name = _segments_for(key)
         current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
@@ -187,8 +208,7 @@ class GitJSONNetworkWarehouse:
         )
 
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
-        project = _git.git_project_segment(key.project)
-        name = _git.git_name_segment(key.name)
+        project, name = _segments_for(key)
         if _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is None:
             log_and_raise(logger, UnknownNetworkError(key))
         refs = _git.list_refs(self._root, _git.network_versions_prefix(project, name))
@@ -205,8 +225,7 @@ class GitJSONNetworkWarehouse:
         return infos
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
-        project = _git.git_project_segment(key.project)
-        name = _git.git_name_segment(key.name)
+        project, name = _segments_for(key)
         current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
@@ -235,23 +254,17 @@ class GitJSONNetworkWarehouse:
         )
 
     def delete(self, key: NetworkKey) -> None:
-        project = _git.git_project_segment(key.project)
-        name = _git.git_name_segment(key.name)
+        project, name = _segments_for(key)
         current_ref = _git.network_current_ref(project, name)
         if _git.resolve_ref(self._root, current_ref) is None:
             log_and_raise(logger, UnknownNetworkError(key))
-        for ref, _ in _git.list_refs(self._root, _git.network_versions_prefix(project, name)):
-            _git.delete_ref(self._root, ref)
-        _git.delete_ref(self._root, current_ref)
+        version_refs = _git.list_refs(self._root, _git.network_versions_prefix(project, name))
+        _git.delete_refs(self._root, [*(ref for ref, _ in version_refs), current_ref])
         self._mirror_path_for(project, name).unlink(missing_ok=True)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def exists(self, key: NetworkKey) -> bool:
-        try:
-            project = _git.git_project_segment(key.project)
-            name = _git.git_name_segment(key.name)
-        except ValueError:
-            return False
+        project, name = _segments_for(key)
         found = _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is not None
         logger.debug("exists check for network %r (project %r): %s", key.name, key.project, found)
         return found
@@ -267,25 +280,18 @@ class GitJSONNetworkWarehouse:
         return keys
 
     def _list_all(self) -> list[NetworkKey]:  # type: ignore[valid-type]
-        refs = _git.list_refs(self._root, _git.network_ref_glob_prefix())
-        return sorted(
-            self._key_from_current_ref(ref) for ref, _ in refs if ref.endswith("/current")
-        )
+        return self._keys_under(_git.network_ref_glob_prefix())
 
     def _list_for_project(self, name: str) -> list[NetworkKey]:  # type: ignore[valid-type]
-        try:
-            project = _git.git_project_segment(name)
-        except ValueError:
-            return []
-        prefix = f"{_git.network_ref_glob_prefix()}{project}/"
-        refs = _git.list_refs(self._root, prefix)
-        return sorted(
-            self._key_from_current_ref(ref) for ref, _ in refs if ref.endswith("/current")
-        )
+        return self._keys_under(f"{_git.network_ref_glob_prefix()}{project_segment(name)}/")
 
-    @staticmethod
-    def _key_from_current_ref(ref: str) -> NetworkKey:
-        # refs/tz-ps-warehouse/networks/<project>/<name>/current
-        parts = ref.split("/")
-        project_seg, name_seg = parts[-3], parts[-2]
-        return NetworkKey(project=_git.git_project_name_from_segment(project_seg), name=name_seg)
+    def _keys_under(self, prefix: str) -> list[NetworkKey]:  # type: ignore[valid-type]
+        refs = _git.list_refs(self._root, prefix)
+        return sorted(self._key_at(ref, sha) for ref, sha in refs if ref.endswith("/current"))
+
+    def _key_at(self, ref: str, commit_sha: str) -> NetworkKey:
+        """The segments in a ref are one-way, so the key comes from the
+        stored network, not from the ref path."""
+        name_segment = ref.split("/")[-2]
+        content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
+        return NetworkModel.model_validate_json(content).network_key

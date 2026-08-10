@@ -238,6 +238,57 @@ class TestRefs:
         assert refs == [("refs/tz-ps-warehouse/x", "abc"), ("refs/tz-ps-warehouse/y", "def")]
 
 
+class TestRefTransactions:
+    def _commit(self, repo: Path) -> str:
+        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+        blob_sha = _git.hash_object(repo, b"{}")
+        tree_sha = _git.write_single_entry_tree(repo, "x.json", blob_sha)
+        return _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity)
+
+    def test_update_refs_writes_every_ref(self, repo: Path) -> None:
+        commit_sha = self._commit(repo)
+        refs = ["refs/tz-ps-warehouse/a", "refs/tz-ps-warehouse/b"]
+
+        _git.update_refs(repo, [(ref, commit_sha) for ref in refs])
+
+        assert [_git.resolve_ref(repo, ref) for ref in refs] == [commit_sha, commit_sha]
+
+    def test_update_refs_writes_nothing_when_one_ref_is_rejected(self, repo: Path) -> None:
+        commit_sha = self._commit(repo)
+        good = "refs/tz-ps-warehouse/good"
+
+        with pytest.raises(GitCommandError):
+            _git.update_refs(
+                repo, [(good, commit_sha), ("refs/tz-ps-warehouse/bad name", commit_sha)]
+            )
+
+        assert _git.resolve_ref(repo, good) is None
+
+    def test_delete_refs_removes_every_ref(self, repo: Path) -> None:
+        commit_sha = self._commit(repo)
+        refs = ["refs/tz-ps-warehouse/a", "refs/tz-ps-warehouse/b"]
+        _git.update_refs(repo, [(ref, commit_sha) for ref in refs])
+
+        _git.delete_refs(repo, refs)
+
+        assert [_git.resolve_ref(repo, ref) for ref in refs] == [None, None]
+
+    def test_delete_refs_removes_nothing_when_one_ref_is_rejected(self, repo: Path) -> None:
+        commit_sha = self._commit(repo)
+        present = "refs/tz-ps-warehouse/present"
+        _git.update_refs(repo, [(present, commit_sha)])
+
+        with pytest.raises(GitCommandError):
+            _git.delete_refs(repo, [present, "refs/tz-ps-warehouse/bad name"])
+
+        assert _git.resolve_ref(repo, present) == commit_sha
+
+    def test_deleting_an_absent_ref_is_not_an_error(self, repo: Path) -> None:
+        # git verifies an old value only when one is given, so a delete of
+        # something already gone succeeds - relied on when a delete retries.
+        _git.delete_refs(repo, ["refs/tz-ps-warehouse/absent"])
+
+
 class TestRefPathBuilders:
     def test_network_refs_are_namespaced_by_project_and_name(self) -> None:
         assert (

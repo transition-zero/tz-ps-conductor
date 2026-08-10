@@ -89,7 +89,7 @@ def build_warehouse() -> ComposerWarehouse:
     configure_logging(get_config(LoggingConfig))
     config = get_config(WarehouseConfig)
     root = config.resolved_root_path()
-    if config.resolved_kind() == "GIT":
+    if config.kind == "GIT":
         git_networks = GitJSONNetworkWarehouse(root)
         return ComposerWarehouse(
             networks=git_networks, projects=GitJSONProjectWarehouse(root, git_networks)

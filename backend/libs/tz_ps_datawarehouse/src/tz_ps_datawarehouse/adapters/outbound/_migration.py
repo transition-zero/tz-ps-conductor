@@ -2,10 +2,14 @@
 first time a GIT-configured warehouse is pointed at it.
 
 Called from both GitJSONNetworkWarehouse's and GitJSONProjectWarehouse's
-constructors. Guarded by "no refs/tz-ps-warehouse/* ref exists yet" rather
-than "was `git init` just run": both warehouse classes call this on
-construction, and whichever one is constructed first must not leave the
-other's files unmigrated.
+constructors, so whichever is constructed first must not leave the other's
+files unmigrated.
+
+Each record is checked and imported independently, and the completion
+marker ref is written only once every one has succeeded: an interrupted
+run therefore resumes on the next construction instead of being mistaken
+for a finished one. Once the marker exists no file is read again, so a
+write made through the JSON adapter afterwards stays invisible to git.
 """
 
 from __future__ import annotations
@@ -15,8 +19,20 @@ import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
+from tz_ps_models import NetworkModel, ProjectModel, VersionId, VersionInfo
+
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound._paths import atomic_write
+from tz_ps_datawarehouse.adapters.outbound._paths import (
+    atomic_write,
+    encode_segment,
+    log_and_raise,
+    project_segment,
+)
+from tz_ps_datawarehouse.adapters.outbound._records import (
+    dump_network_record,
+    parse_network_record,
+)
+from tz_ps_datawarehouse.errors import CorruptRecordError
 
 logger = logging.getLogger(__name__)
 
@@ -24,18 +40,22 @@ _GENERIC_PROJECT_TITLE = "Imported from existing warehouse"
 
 
 def migrate_if_needed(root: Path) -> None:
-    if _git.list_refs(root, "refs/tz-ps-warehouse/"):
-        logger.debug("warehouse already has version refs; skipping migration")
+    if _git.resolve_ref(root, _git.migration_marker_ref()) is not None:
+        logger.debug("warehouse migration already complete; skipping")
         return
-
-    networks_root = root / "networks"
-    projects_root = root / "projects"
-    network_files = sorted(networks_root.glob("*/*.json")) if networks_root.is_dir() else []
-    project_files = sorted(projects_root.glob("*.json")) if projects_root.is_dir() else []
+    network_files = _record_files(root / "networks", "*/*.json")
+    project_files = _record_files(root / "projects", "*.json")
     if not network_files and not project_files:
         logger.debug("no pre-existing warehouse files to migrate")
         return
+    _migrate_all(root, network_files, project_files)
 
+
+def _record_files(directory: Path, pattern: str) -> list[Path]:
+    return sorted(directory.glob(pattern)) if directory.is_dir() else []
+
+
+def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path]) -> None:
     logger.info(
         "migrating existing JSON warehouse at %s: %d network(s), %d project(s)",
         root,
@@ -46,45 +66,93 @@ def migrate_if_needed(root: Path) -> None:
         _migrate_network_file(root, path)
     for path in project_files:
         _migrate_project_file(root, path)
+    _mark_migrated(root, len(network_files), len(project_files))
 
 
 def _migrate_network_file(root: Path, path: Path) -> None:
-    project_segment = path.parent.name
-    name = path.stem
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    version = raw["version"]
-    network = raw["network"]
-    content = json.dumps(network, indent=2) + "\n"
+    info, network = _read_record(path)
+    key = network.network_key
+    project, name = project_segment(key.project), encode_segment(key.name)
+    if _git.resolve_ref(root, _git.network_current_ref(project, name)) is not None:
+        logger.debug("network %r (project %r) is already imported", key.name, key.project)
+        return
+    commit_sha = _commit_network(root, name, info, network)
+    _git.update_refs(
+        root,
+        [
+            (_git.network_version_ref(project, name, commit_sha), commit_sha),
+            (_git.network_current_ref(project, name), commit_sha),
+        ],
+    )
+    _rewrite_mirror(path, info, commit_sha, network)
+    logger.info("imported network %r (project %r)", key.name, key.project)
 
-    blob_sha = _git.hash_object(root, content.encode("utf-8"))
-    tree_sha = _git.write_single_entry_tree(root, f"{name}.json", blob_sha)
-    identity = _git.resolve_commit_identity(root)
-    created_at = datetime.fromisoformat(version["created_at"])
-    commit_sha = _git.commit_tree(
+
+def _read_record(path: Path) -> tuple[VersionInfo, NetworkModel]:
+    """The names a lookup uses live in the body; the filename is a lossy slug."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        return parse_network_record(raw)
+    except (KeyError, TypeError):
+        log_and_raise(logger, CorruptRecordError(path))
+
+
+def _commit_network(root: Path, name_segment: str, info: VersionInfo, network: NetworkModel) -> str:
+    content = network.model_dump_json(indent=2) + "\n"
+    tree_sha = _write_tree(root, f"{name_segment}.json", content)
+    return _git.commit_tree(
         root,
         tree_sha,
         None,
-        version["title"],
-        version.get("description", ""),
-        version["version_number"],
-        identity,
-        author_date=created_at,
+        info.title,
+        info.description,
+        info.version_number,
+        _git.resolve_commit_identity(root),
+        author_date=info.created_at,
     )
-    _git.update_ref(root, _git.network_version_ref(project_segment, name, commit_sha), commit_sha)
-    _git.update_ref(root, _git.network_current_ref(project_segment, name), commit_sha)
-    atomic_write(path, content)
-    logger.info("imported network %r (project %r)", name, network.get("project_name", ""))
+
+
+def _rewrite_mirror(path: Path, info: VersionInfo, commit_sha: str, network: NetworkModel) -> None:
+    """Only the version identity changes: the commit now holds the version
+    the pre-migration id named, and it has no ancestor in git."""
+    migrated = info.model_copy(
+        update={"version_id": VersionId(commit_sha), "parent_version_id": None}
+    )
+    atomic_write(path, dump_network_record(migrated, network))
 
 
 def _migrate_project_file(root: Path, path: Path) -> None:
-    name = path.stem
-    content = path.read_text(encoding="utf-8")
-    blob_sha = _git.hash_object(root, content.encode("utf-8"))
-    tree_sha = _git.write_single_entry_tree(root, f"{name}.json", blob_sha)
-    identity = _git.resolve_commit_identity(root)
-    author_date = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
-    commit_sha = _git.commit_tree(
-        root, tree_sha, None, _GENERIC_PROJECT_TITLE, "", 1, identity, author_date=author_date
+    project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
+    segment = project_segment(project.name)
+    if _git.resolve_ref(root, _git.project_current_ref(segment)) is not None:
+        logger.debug("project %r is already imported", project.name)
+        return
+    commit_sha = _commit_project(root, segment, project, path.stat().st_mtime)
+    _git.update_ref(root, _git.project_current_ref(segment), commit_sha)
+    logger.info("imported project %r", project.name)
+
+
+def _commit_project(root: Path, segment: str, project: ProjectModel, mtime: float) -> str:
+    content = project.model_dump_json(indent=2) + "\n"
+    tree_sha = _write_tree(root, f"{segment}.json", content)
+    return _git.commit_tree(
+        root,
+        tree_sha,
+        None,
+        _GENERIC_PROJECT_TITLE,
+        "",
+        1,
+        _git.resolve_commit_identity(root),
+        author_date=datetime.fromtimestamp(mtime, tz=UTC),
     )
-    _git.update_ref(root, _git.project_current_ref(name), commit_sha)
-    logger.info("imported project %r", name)
+
+
+def _write_tree(root: Path, entry_name: str, content: str) -> str:
+    blob_sha = _git.hash_object(root, content.encode("utf-8"))
+    return _git.write_single_entry_tree(root, entry_name, blob_sha)
+
+
+def _mark_migrated(root: Path, network_count: int, project_count: int) -> None:
+    note = f"migrated {network_count} network(s) and {project_count} project(s)\n"
+    blob_sha = _git.hash_object(root, note.encode("utf-8"))
+    _git.update_ref(root, _git.migration_marker_ref(), blob_sha)

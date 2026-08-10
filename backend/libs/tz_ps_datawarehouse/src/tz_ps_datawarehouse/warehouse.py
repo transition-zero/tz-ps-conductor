@@ -4,14 +4,15 @@ title + description on every save, and for the projects networks are filed
 under, kept as plain metadata with no version history of its own.
 
 Adapters: a JSON-file backend with no version history of its own (see
-JsonNetworkWarehouse/JsonProjectWarehouse), with git-backed history planned
-for when the warehouse root is a git repository.
+JsonNetworkWarehouse/JsonProjectWarehouse), and a git-backed one that keeps
+a version per commit (see GitJSONNetworkWarehouse/GitJSONProjectWarehouse).
 
 Names: an adapter accepts every name a NamedModel can serialize, stores it
 verbatim, and returns it unchanged — never normalised, case-folded, or
-refused — so the same names are legal whichever adapter is in use. The JSON
-adapter's filenames are a lossy, human-readable slug; the authoritative name
-lives in the file body, which is where listing reads it from.
+refused — so the same names are legal whichever adapter is in use. Both
+adapters put a lossy, human-readable slug in the path they store under (a
+filename for one, a ref for the other); the authoritative name lives in the
+stored body, which is where listing reads it from.
 """
 
 from __future__ import annotations

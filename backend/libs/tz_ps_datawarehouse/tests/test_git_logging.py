@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
     VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.adapters.outbound import (
+    _migration,
     git_json_network_warehouse,
     git_json_project_warehouse,
 )
@@ -225,12 +226,14 @@ class TestGitNotInstalledLogsWarning:
 
 
 class TestNoBareRaises:
-    """Every domain-error raise in these two modules must go through
+    """Every domain-error raise in these modules must go through
     log_and_raise, not a bare `raise` - otherwise it silently loses its
     WARNING log, and the caplog spot-checks above wouldn't catch a
     regression in a raise site they don't happen to exercise."""
 
-    @pytest.mark.parametrize("module", [git_json_network_warehouse, git_json_project_warehouse])
+    @pytest.mark.parametrize(
+        "module", [git_json_network_warehouse, git_json_project_warehouse, _migration]
+    )
     def test_no_bare_domain_error_raises(self, module: types.ModuleType) -> None:
         source = inspect.getsource(module)
         bare_raises = re.findall(r"^\s*raise \w+Error\(", source, re.MULTILINE)

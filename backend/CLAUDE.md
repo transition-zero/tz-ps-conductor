@@ -122,10 +122,32 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
-  verbatim, and never normalises, case-folds, or refuses one. The JSON adapter's
-  filename is a lossy lowercase slug plus a digest of the exact name
-  (`_paths.encode_segment`); the authoritative name is in the file body, so listing
-  reads bodies rather than filenames. Ports stay fixed, adapters conform.
+  verbatim, and never normalises, case-folds, or refuses one. Both adapters put a
+  lossy lowercase slug plus a digest of the exact name (`_paths.encode_segment`) in
+  the path they store under — a filename for the JSON adapter, a ref path segment for
+  the git one. The authoritative name is in the stored body, so listing reads bodies
+  rather than paths. `_paths.project_segment` maps `""` to the reserved
+  `_unassigned`; every other name goes through the digest, so a project actually
+  named `_unassigned` cannot collide with it. Ports stay fixed, adapters conform.
+- **Choosing a warehouse backend:** `WarehouseConfig.kind` defaults to `JSON` and is
+  never inferred from the machine. Selecting `GIT` imports the directory into git,
+  which is one-way, so it is opted into in config or not at all.
+- **The git adapter's on-disk mirror:** every successful commit also writes the
+  current version as a `JsonNetworkWarehouse`/`JsonProjectWarehouse` record, at the
+  path that adapter would use (`_records.dump_network_record` is shared so the two
+  shapes cannot drift). That keeps a git-backed warehouse readable after a switch
+  back to `JSON`. It is one-way: git never reads the mirror, holds no older version
+  there, and a write made through the JSON adapter is invisible to git.
+- **Migrating an existing warehouse into git:** `_migration` reads each record's
+  names from its body, skips any record whose refs already exist, and writes the
+  `refs/tz-ps-warehouse/meta/migrated` marker only once every record has succeeded —
+  so an interrupted import resumes instead of being mistaken for a finished one. A
+  file it cannot parse raises `CorruptRecordError`, matching what the JSON adapter
+  does with the same file, rather than being skipped past the marker.
+- **Refs that mean something only together** — a version ref and the `current` ref
+  naming it — are written or deleted in one `git update-ref --stdin` transaction
+  (`_git.update_refs`/`delete_refs`), never a call each, so they are never
+  observable apart.
 - **Idempotent submission:** a caller passes an optional `idempotency_key` to
   `Network.solve` / `Runner.solve`. The claim happens inside `JobStore.create`, in the
   same atomic step as the job record, so concurrent retries cannot both create;

@@ -12,9 +12,12 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import (
     CurrentVersionCannotBeDeletedError,
+    GitCommandError,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
     GitNotInstalledError,
+    JsonNetworkWarehouse,
+    JsonProjectWarehouse,
     LastVersionError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
@@ -30,6 +33,10 @@ from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionId
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
     return NetworkModel(project_name=project, name=name, framework_name="pypsa")
+
+
+def _json_projects(root: Path) -> JsonProjectWarehouse:
+    return JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
 
 
 @pytest.fixture(autouse=True)
@@ -91,16 +98,34 @@ class TestInsert:
         assert info.parent_version_id is None
         assert warehouse.get(_network().network_key) == _network()
 
-    def test_insert_writes_a_disk_mirror(
+    def test_insert_writes_a_mirror_the_json_adapter_can_read(
         self, tmp_path: Path, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         warehouse._insert(_network(), title="v1")
-        assert (tmp_path / "networks" / "acme" / "baseline.json").is_file()
+        assert JsonNetworkWarehouse(tmp_path).exists(_network().network_key)
 
     def test_insert_twice_raises_already_exists(self, warehouse: GitJSONNetworkWarehouse) -> None:
         warehouse._insert(_network(), title="v1")
         with pytest.raises(NetworkAlreadyExistsError):
             warehouse._insert(_network(), title="v1")
+
+
+class TestRefWritesAreAtomic:
+    def test_a_rejected_ref_write_leaves_no_half_created_network(
+        self, tmp_path: Path, warehouse: GitJSONNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A version ref without its current ref would read as an absent
+        # network whose data is still on disk, so the pair goes in together.
+        def rejected(root: Path, updates: list[tuple[str, str]]) -> None:
+            raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
+
+        monkeypatch.setattr(_git, "update_refs", rejected)
+
+        with pytest.raises(GitCommandError):
+            warehouse._insert(_network(), title="v1")
+
+        monkeypatch.undo()
+        assert _git.list_refs(tmp_path, _git.network_ref_glob_prefix()) == []
 
 
 class TestUpdate:
@@ -238,7 +263,7 @@ class TestDelete:
         warehouse._insert(_network(), title="v1")
         warehouse.delete(_network().network_key)
         assert not warehouse.exists(_network().network_key)
-        assert not (tmp_path / "networks" / "acme" / "baseline.json").exists()
+        assert not JsonNetworkWarehouse(tmp_path).exists(_network().network_key)
 
     def test_delete_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
         with pytest.raises(UnknownNetworkError):
@@ -313,11 +338,11 @@ class TestProjectCreate:
         project_warehouse.create(_project(description="Acme's networks"))
         assert project_warehouse.get("acme").description == "Acme's networks"
 
-    def test_create_writes_a_disk_mirror(
+    def test_create_writes_a_mirror_the_json_adapter_can_read(
         self, tmp_path: Path, project_warehouse: GitJSONProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        assert (tmp_path / "projects" / "acme.json").is_file()
+        assert _json_projects(tmp_path).exists("acme")
 
     def test_create_twice_raises_already_exists(
         self, project_warehouse: GitJSONProjectWarehouse
@@ -364,7 +389,7 @@ class TestProjectDelete:
         project_warehouse.create(_project())
         project_warehouse.delete("acme")
         assert not project_warehouse.exists("acme")
-        assert not (tmp_path / "projects" / "acme.json").exists()
+        assert not _json_projects(tmp_path).exists("acme")
 
     def test_delete_unknown_project_raises(
         self, project_warehouse: GitJSONProjectWarehouse

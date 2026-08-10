@@ -68,7 +68,7 @@ class TestGetConfig:
 
         config = get_config(WarehouseConfig)
 
-        assert (config.kind, config.root_path) == (None, DEFAULT_ROOT_PATH)
+        assert (config.kind, config.root_path) == ("JSON", DEFAULT_ROOT_PATH)
 
     def test_reads_the_values_under_its_key(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -95,7 +95,7 @@ class TestGetConfig:
         # Deliberate: no package sees the whole file, so nothing can police its keys.
         _use_config(monkeypatch, write_config, tmp_path, {"solver": {"kind": "highs"}})
 
-        assert get_config(WarehouseConfig).kind is None
+        assert get_config(WarehouseConfig).kind == "JSON"
 
     def test_reads_the_default_path_when_the_env_var_is_unset(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -137,30 +137,23 @@ class TestGetConfig:
         assert get_config(WarehouseConfig).root_path == "/inline"
 
 
-class TestResolvedKind:
-    def test_honours_an_explicit_kind_even_when_git_is_available(
+class TestWarehouseKind:
+    def test_an_installed_git_does_not_change_the_backend(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/git")
-        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"kind": "JSON"}})
-
-        assert get_config(WarehouseConfig).resolved_kind() == "JSON"
-
-    def test_defaults_to_git_when_unspecified_and_git_is_available(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
-    ) -> None:
+        # Selecting GIT migrates the directory, so it is opted into, never
+        # inferred from the machine the process happens to run on.
         monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/git")
         _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"root_path": "/data"}})
 
-        assert get_config(WarehouseConfig).resolved_kind() == "GIT"
+        assert get_config(WarehouseConfig).kind == "JSON"
 
-    def test_defaults_to_json_when_unspecified_and_git_is_unavailable(
+    def test_honours_an_explicit_git_kind(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        monkeypatch.setattr(shutil, "which", lambda _name: None)
-        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"root_path": "/data"}})
+        _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"kind": "GIT"}})
 
-        assert get_config(WarehouseConfig).resolved_kind() == "JSON"
+        assert get_config(WarehouseConfig).kind == "GIT"
 
 
 class TestInvalidConfig:
