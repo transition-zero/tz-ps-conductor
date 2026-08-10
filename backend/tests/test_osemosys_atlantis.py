@@ -27,7 +27,7 @@ from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel
 from tz_ps_models.framework import resolve_series_fields
 from tz_ps_models.network import NetworkModel
-from tz_ps_models.parameter import Parameter
+from tz_ps_models.parameter import Parameter, ValueKind
 
 DATA_FILE = Path(__file__).parent / "data" / "osemosys" / "Atlantis_BAU.txt"
 FRAMEWORK = "OSeMOSYS"
@@ -463,15 +463,22 @@ def test_series_length_is_validated_against_timesteps() -> None:
         NetworkModel.model_validate(network.model_dump())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="A parameter cannot say it holds a constant or a yes/no flag; every value "
-    "becomes a float series or static metadata. Whether to change this is an open question.",
-)
 def test_constants_and_flags_are_represented_as_themselves() -> None:
-    # A parameter should be able to declare its value type (a yes/no flag as a bool, a
-    # constant as a scalar) rather than every value being a float series.
-    assert "value_type" in Parameter.model_fields
+    # A value that does not vary should be storable as what it is, rather than padded
+    # into a series of identical numbers. A parameter says so with its value kind, and
+    # is then measured against one value rather than one per timestep.
+    #
+    # Yes/no flags are deliberately not covered here: the datatype of a value is
+    # ParameterType.value_type, which a framework registry already declares, so a flag
+    # needs no new field on Parameter.
+    constant = Parameter(attribute="capacitytoactivityunit", values=(31.536,))
+    assert constant.value_kind is ValueKind.SERIES
+
+    constant = Parameter(
+        attribute="capacitytoactivityunit", values=(31.536,), value_kind=ValueKind.CONSTANT
+    )
+    assert constant.value_kind is ValueKind.CONSTANT
+    assert len(constant.values) == 1
 
 
 @pytest.mark.xfail(

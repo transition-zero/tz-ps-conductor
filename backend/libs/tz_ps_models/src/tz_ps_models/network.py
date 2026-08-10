@@ -29,7 +29,7 @@ from tz_ps_models.component import (
 )
 from tz_ps_models.errors import SeriesLengthError
 from tz_ps_models.framework import Framework
-from tz_ps_models.parameter import Parameter
+from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
 
@@ -281,30 +281,37 @@ class NetworkModel(NamedModel):
         result._restore_parameters(raw_parameters)
         # Only now are both halves of the comparison in hand: the timesteps, and
         # every parameter routed onto its owning component.
-        result._validate_series_lengths()
+        result._validate_value_counts()
 
         return result
 
-    def _validate_series_lengths(self) -> None:
-        """Raise if any attached parameter is not one value per timestep.
+    def _validate_value_counts(self) -> None:
+        """Raise if any attached parameter holds the wrong number of values.
 
-        Skipped entirely when the network has no timesteps: the timeline is not
-        set yet, so there is nothing for a series to align to.
+        How many is right depends on the parameter's kind: a constant holds one,
+        a series holds one per timestep. A series in a network with no timesteps
+        is not checked - the timeline is not set yet, so there is nothing to
+        align to - but a constant is checked either way, because one does not
+        depend on a timeline.
         """
-        expected = len(self.timesteps)
-        if expected == 0:
-            return
         mismatches = [
             self._describe_mismatch(key, parameter)
             for key, component in self._components.items()
             for parameter in component.parameters
-            if len(parameter.values) != expected
+            if not self._holds_the_right_number(parameter)
         ]
         if mismatches:
             raise SeriesLengthError(
-                f"{len(mismatches)} of this network's parameters do not have one value per "
-                f"timestep (it has {expected}):\n" + "\n".join(mismatches)
+                f"{len(mismatches)} of this network's parameters hold the wrong number of "
+                f"values (it has {len(self.timesteps)} timesteps):\n" + "\n".join(mismatches)
             )
+
+    def _holds_the_right_number(self, parameter: Parameter) -> bool:
+        if parameter.value_kind is ValueKind.CONSTANT:
+            return len(parameter.values) == 1
+        if not self.timesteps:
+            return True
+        return len(parameter.values) == len(self.timesteps)
 
     @staticmethod
     def _describe_mismatch(key: ComponentKey, parameter: Parameter) -> str:

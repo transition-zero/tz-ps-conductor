@@ -114,6 +114,21 @@ def _finite_or_sentinel(value: Any) -> Any:
     return value
 
 
+class ValueKind(StrEnum):
+    """How many values a parameter holds.
+
+    ``SERIES`` is one value per network timestep; ``CONSTANT`` is a single value
+    that does not vary over time - an OSeMOSYS ``CapacityToActivityUnit``, say.
+
+    Distinct from ``ValueType`` below, which says whether a value is a bool, an
+    int, a float or a string: a constant can be any of those. Kind is how many,
+    type is what.
+    """
+
+    SERIES = "series"
+    CONSTANT = "constant"
+
+
 class ValueType(StrEnum):
     """The scalar data type of a parameter's value.
 
@@ -187,6 +202,12 @@ class Parameter(BaseModel):
     hashable.
     """
 
+    value_kind: ValueKind = ValueKind.SERIES
+    """How many values this parameter holds - one per timestep, or just one.
+
+    Defaults to a series, so a parameter that says nothing behaves exactly as it
+    did before kinds existed."""
+
     @field_validator("coordinates", mode="before")
     @classmethod
     def _normalise_coordinates(cls, value: Any) -> Any:
@@ -223,4 +244,8 @@ class Parameter(BaseModel):
         coordinates = data.pop("coordinates", ())
         if coordinates:
             data["coordinates"] = dict(coordinates)
+        # Same rule for the kind: a series is the default, so omitting it keeps
+        # a stored network's bytes unchanged.
+        if data.pop("value_kind", ValueKind.SERIES) != ValueKind.SERIES:
+            data["value_kind"] = self.value_kind.value
         return data

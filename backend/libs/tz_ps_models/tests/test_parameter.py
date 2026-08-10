@@ -182,3 +182,21 @@ def test_case_colliding_coordinate_names_are_rejected() -> None:
 
     assert isinstance(excinfo.value.errors()[0]["ctx"]["error"], CoordinateCollisionError)
     assert "Fuel" in str(excinfo.value)
+
+
+# ---------------------------------------------------------------------------
+# Value kind - how many values a parameter holds
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [
+        ({}, "series"),
+        ({"value_kind": "series"}, "series"),
+        ({"value_kind": "constant"}, "constant"),
+    ],
+)
+def test_kind_defaults_to_series(declared: dict[str, Any], expected: str) -> None:
+    """A parameter is a series unless it says otherwise."""
+    assert Parameter(attribute="cf", values=(0.1,), **declared).value_kind == expected

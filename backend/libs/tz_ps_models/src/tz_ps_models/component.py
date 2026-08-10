@@ -17,6 +17,7 @@ from tz_ps_models.parameter import (
     CoordinatesInput,
     Parameter,
     ParameterType,
+    ValueKind,
     _finite_or_sentinel,
     coordinates_key,
 )
@@ -282,8 +283,8 @@ class ComponentModel(NamedModel):
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
             )
-        displaced = self._get(parameter.attribute, parameter.coordinates)
-        if parameter.coordinates:
+        displaced = self._get(parameter.attribute, parameter.coordinates, parameter.value_kind)
+        if self._needs_the_keyed_store(parameter):
             self._coordinated[self._identity(parameter.attribute, parameter.coordinates)] = (
                 parameter
             )
@@ -311,8 +312,24 @@ class ComponentModel(NamedModel):
     def _identity(attribute: str, coordinates: CoordinatesInput) -> tuple[str, str]:
         return (attribute, coordinates_key(coordinates))
 
-    def _get(self, attribute: str, coordinates: CoordinatesInput) -> Parameter | None:
-        if coordinates:
+    @staticmethod
+    def _needs_the_keyed_store(parameter: Parameter) -> bool:
+        """Whether this parameter cannot live in its attribute's field slot.
+
+        The field slot holds a bare tuple of values, so it can only represent a
+        plain series with no coordinates - anything else about the parameter
+        would be lost on read-back. A parameter carrying coordinates, or one that
+        is not a series, is kept whole in the keyed store instead.
+        """
+        return bool(parameter.coordinates) or parameter.value_kind is not ValueKind.SERIES
+
+    def _get(
+        self,
+        attribute: str,
+        coordinates: CoordinatesInput,
+        value_kind: ValueKind = ValueKind.SERIES,
+    ) -> Parameter | None:
+        if coordinates or value_kind is not ValueKind.SERIES:
             return self._coordinated.get(self._identity(attribute, coordinates))
         value = getattr(self, attribute, None)
         if not _is_series_value(value):

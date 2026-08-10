@@ -113,7 +113,7 @@ class TestParameter:
         # component_type / component_name are not fields on Parameter; identity
         # lives on the owning component. Within that component a parameter is
         # identified by its attribute plus its coordinates.
-        assert set(Parameter.model_fields) == {"attribute", "values", "coordinates"}
+        assert set(Parameter.model_fields) == {"attribute", "values", "coordinates", "value_kind"}
 
     def test_non_finite_values_use_the_extended_float_sentinels(self) -> None:
         assert _param(values=["NaN", "Infinity", -1.0]).values == ("NaN", "Infinity", -1.0)
@@ -713,3 +713,16 @@ def test_duplicate_coordinated_parameter_is_rejected() -> None:
 
     with pytest.raises(ValidationError, match="duplicate parameter"):
         NetworkModel.model_validate(payload)
+
+
+def test_payload_without_kind_still_restores() -> None:
+    """A network stored before kinds existed restores with every parameter a series."""
+    network = _registered_network()
+    _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+    payload = network.model_dump()
+    assert "value_kind" not in payload["parameters"][0]
+
+    restored = NetworkModel.model_validate(payload)
+
+    held = restored.parameters_for(_solar_key())
+    assert [p.value_kind for p in held] == ["series"]

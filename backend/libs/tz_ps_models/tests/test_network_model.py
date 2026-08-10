@@ -1007,3 +1007,71 @@ def test_matching_series_length_is_accepted() -> None:
     held = restored.parameters_for(ComponentKey(name="CSP", component_type="Technology"))
     assert len(held) == 1
     assert held[0].values == (0.1, 0.2, 0.3)
+
+
+def _network_with_kind(
+    values: tuple[float, ...], kind: str, timesteps: tuple[str, ...]
+) -> NetworkModel:
+    network = NetworkModel(name="n", framework_name="test", timesteps=timesteps)
+    component = ComponentModel(name="CSP", component_type="Technology")
+    network.set_components([component])
+    component.set_parameter(
+        Parameter(attribute="capacityfactor", values=values, value_kind=kind),  # type: ignore[arg-type]
+        check_capability=False,
+    )
+    return network
+
+
+@pytest.mark.parametrize(
+    ("kind", "count", "accepted"),
+    [("series", 27, True), ("series", 162, False), ("constant", 1, True)],
+)
+def test_length_rule_by_value_kind(kind: str, count: int, accepted: bool) -> None:
+    """A parameter must hold as many values as its kind requires."""
+    steps = tuple(str(y) for y in range(27))
+    network = _network_with_kind(tuple(0.0 for _ in range(count)), kind, steps)
+
+    if accepted:
+        assert NetworkModel.model_validate(network.model_dump()) is not None
+    else:
+        with pytest.raises(ValidationError):
+            NetworkModel.model_validate(network.model_dump())
+
+
+def test_constant_holds_exactly_one_value() -> None:
+    """A constant holds one value, even where the series rule would have accepted it.
+
+    Three values against three timesteps satisfies the series rule, so this only
+    fails if the constant is measured against its own expectation of one.
+    """
+    network = _network_with_kind((0.1, 0.2, 0.3), "constant", ("a", "b", "c"))
+
+    with pytest.raises(ValidationError, match="capacityfactor"):
+        NetworkModel.model_validate(network.model_dump())
+
+
+def test_constant_can_carry_coordinates() -> None:
+    """Two constants for one attribute, told apart by coordinates, are both held.
+
+    This is what the ownerless-data work needs: a lookup table has many entries
+    under one attribute and no timeline to align them to.
+    """
+    network = NetworkModel(name="n", framework_name="test", timesteps=("a", "b", "c"))
+    component = ComponentModel(name="MODEL", component_type="model")
+    network.set_components([component])
+    for day_type in ("1", "2"):
+        component.set_parameter(
+            Parameter(
+                attribute="conversionld",
+                values=(1.0,),
+                coordinates=(("daytype", day_type),),
+                value_kind="constant",  # type: ignore[arg-type]
+            ),
+            check_capability=False,
+        )
+
+    restored = NetworkModel.model_validate(network.model_dump())
+
+    held = restored.parameters_for(ComponentKey(name="MODEL", component_type="model"))
+    assert len(held) == 2
+    assert all(p.value_kind == "constant" for p in held)

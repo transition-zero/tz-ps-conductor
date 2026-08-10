@@ -149,3 +149,18 @@ def test_pypsa_import_validates_under_the_length_rule() -> None:
     restored = NetworkModel.model_validate(network.model_dump())
     assert len(restored.timesteps) == 3
     assert all(len(p.values) == 3 for p in restored.parameters)
+
+
+def test_series_wire_body_unchanged_by_kinds() -> None:
+    """A series parameter serialises exactly as it did before kinds existed."""
+    pypsa = pytest.importorskip("pypsa")
+    source = pypsa.Network()
+    source.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
+    source.add("Bus", "b")
+    source.add("Generator", "solar", bus="b", p_max_pu=[0.1, 0.5, 0.9])
+
+    network = PyPSAFramework().import_network(source)
+
+    body = network.model_dump()["parameters"][0]
+    assert "value_kind" not in body
+    assert list(body.keys()) == ["component_type", "component_name", "attribute", "values"]
