@@ -371,3 +371,76 @@ def test_resolver_falls_back_to_the_instance_when_framework_lacks_metadata() -> 
 
     generator = _TypedGenerator(name="solar", component_type="Generator")
     assert resolve_series_fields(generator, "unregistered") == frozenset({"p_max_pu"})
+
+
+# ---------------------------------------------------------------------------
+# Declaring series capability without a generated registry
+# ---------------------------------------------------------------------------
+
+
+def test_hand_declared_capability() -> None:
+    """A framework can say which attributes may vary, without a generated registry."""
+    from tz_ps_models.component import series_capable_types
+
+    types = series_capable_types("osemosys", {"Technology": ["capacityfactor", "capex"]})
+
+    by_name = {ct.name: ct for ct in types}
+    assert set(by_name) == {"Technology"}
+    assert by_name["Technology"].series_fields == frozenset({"capacityfactor", "capex"})
+
+
+def test_declared_attribute_accepts_a_series() -> None:
+    """A series on a declared attribute is accepted with the capability check on."""
+    from tz_ps_models.component import ComponentModel, series_capable_types
+    from tz_ps_models.parameter import Parameter
+
+    class _Declared(Framework):
+        @property
+        def name(self) -> str:
+            return "osemosys"
+
+        @property
+        def component_types(self) -> tuple[ComponentType, ...]:
+            return series_capable_types("osemosys", {"Technology": ["capacityfactor"]})
+
+        def make_component(self, data: dict[str, Any]) -> ComponentModel:
+            raise NotImplementedError
+
+        def import_network(self, network: Any) -> NetworkModel:
+            raise NotImplementedError
+
+    Framework.register(_Declared())
+    component = ComponentModel(name="CSP", component_type="Technology")
+    capable = resolve_series_fields(component, "osemosys")
+    assert capable == frozenset({"capacityfactor"})
+
+    # the declaration must be usable, not merely readable: attaching with the
+    # capability check on is what the loader needs to stop bypassing it.
+    component.set_parameter(Parameter(attribute="capacityfactor", values=(0.1,)), capable=capable)
+
+    assert component.get_parameter("capacityfactor") is not None
+
+
+def test_undeclared_attribute_refuses_a_series() -> None:
+    """An attribute the framework does not declare is not series-capable."""
+    from tz_ps_models.component import ComponentModel, series_capable_types
+
+    class _Declared2(Framework):
+        @property
+        def name(self) -> str:
+            return "osemosys2"
+
+        @property
+        def component_types(self) -> tuple[ComponentType, ...]:
+            return series_capable_types("osemosys2", {"Technology": ["capacityfactor"]})
+
+        def make_component(self, data: dict[str, Any]) -> ComponentModel:
+            raise NotImplementedError
+
+        def import_network(self, network: Any) -> NetworkModel:
+            raise NotImplementedError
+
+    Framework.register(_Declared2())
+    component = ComponentModel(name="CSP", component_type="Technology")
+
+    assert "operationallife" not in resolve_series_fields(component, "osemosys2")

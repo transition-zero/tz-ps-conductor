@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeAlias, TypeGuard, TypeVar, cast
 
@@ -16,6 +16,7 @@ from pydantic import (
 from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
+    ValueType,
     _finite_or_sentinel,
 )
 from tz_ps_models.types import ExtendedFloat, NamedModel
@@ -244,7 +245,11 @@ class ComponentModel(NamedModel):
     # -- parameters (per-timestep series) -----------------------------------
 
     def set_parameter(
-        self, parameter: Parameter, *, check_capability: bool = True
+        self,
+        parameter: Parameter,
+        *,
+        check_capability: bool = True,
+        capable: frozenset[str] | None = None,
     ) -> Parameter | None:
         """Attach a series to its attribute, replacing any already there.
 
@@ -258,7 +263,13 @@ class ComponentModel(NamedModel):
         validation (restore of a generic component whose ``series_fields`` may be
         empty even though the attribute was capable when written).
         """
-        if check_capability and parameter.attribute not in type(self).series_fields:
+        # ``capable`` is the caller's resolved capability, for a framework that
+        # declares it rather than shipping generated component classes: the
+        # component itself cannot reach its framework, so a caller that can must
+        # pass what it resolved. Falling back to the class attribute keeps every
+        # existing caller unchanged.
+        declared = type(self).series_fields if capable is None else capable
+        if check_capability and parameter.attribute not in declared:
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
             )
@@ -457,3 +468,40 @@ def _require_component_class(component_class: type[ComponentModel]) -> None:
         raise TypeError(
             f"component class must be a ComponentModel subclass, not {component_class!r}"
         )
+
+
+def series_capable_types(
+    framework_name: str, capable: Mapping[str, Iterable[str]]
+) -> tuple[ComponentType, ...]:
+    """Component types declaring which attributes may carry a per-timestep series.
+
+    ``capable`` maps a component type name to the attributes that may vary, which
+    is all a framework without a generated registry has to say. Everything else a
+    ComponentType needs is filled in: the list name is the type name pluralised,
+    and each attribute becomes a float ParameterType that supports a series and is
+    not a solver output.
+
+    A framework that needs anything other than those conventions - a real list
+    name, a non-float value type, an output field - builds its component types
+    directly. This is a shortcut for declaring capability, not a way to describe a
+    framework fully.
+    """
+    return tuple(
+        ComponentType(
+            name=type_name,
+            framework_name=framework_name,
+            list_name=f"{type_name.lower()}s",
+            parameter_types=tuple(
+                ParameterType(
+                    name=attribute,
+                    framework_name=framework_name,
+                    value_type=ValueType.FLOAT,
+                    display_name=attribute,
+                    supports_series=True,
+                    is_output_field=False,
+                )
+                for attribute in attributes
+            ),
+        )
+        for type_name, attributes in capable.items()
+    )

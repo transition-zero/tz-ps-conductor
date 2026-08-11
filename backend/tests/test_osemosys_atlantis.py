@@ -21,11 +21,17 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models.component import ComponentKey, ComponentModel
-from tz_ps_models.framework import resolve_series_fields
+from tz_ps_models.component import (
+    ComponentKey,
+    ComponentModel,
+    ComponentType,
+    series_capable_types,
+)
+from tz_ps_models.framework import Framework, resolve_series_fields
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import Parameter
 
@@ -194,6 +200,33 @@ def _classify_cell(
 SeriesKey = tuple[str, str, tuple[tuple[str, str], ...], str]  # ctype, cname, selectors, attr
 
 
+class _OsemosysFramework(Framework):
+    """OSeMOSYS declaring its series-capable attributes by hand.
+
+    OSeMOSYS ships no generated component registry, so capability is declared from
+    the attributes the datafile actually varies over the year.
+    """
+
+    def __init__(self, capable: set[str]) -> None:
+        self._capable = capable
+
+    @property
+    def name(self) -> str:
+        return FRAMEWORK
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return series_capable_types(
+            FRAMEWORK, {ctype: sorted(self._capable) for ctype in COMPONENT_SET_TYPE.values()}
+        )
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel(name=data["name"], component_type=data["component_type"])
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError
+
+
 def load_atlantis(parsed: ParsedFile) -> LoadReport:
     years = parsed.sets["YEAR"]
     year_set = set(years)
@@ -245,6 +278,10 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
         if "structural" in category:
             structural.append(param.name)
 
+    # OSeMOSYS ships no generated registry, so the framework declares by hand which
+    # attributes may vary over time: every attribute the datafile varies by year.
+    Framework.register(_OsemosysFramework({key[3] for key in series}))
+
     # Build components (with any static metadata) and set the single YEAR axis.
     network = NetworkModel(name="Atlantis_BAU", framework_name=FRAMEWORK)
     components: list[ComponentModel] = []
@@ -271,8 +308,9 @@ def load_atlantis(parsed: ParsedFile) -> LoadReport:
         values = tuple(by_year.get(year, default_value) for year in years)
         target = network.get(ComponentKey(name=cname, component_type=ctype))
         assert target is not None  # every series' component was built above
+        capable = resolve_series_fields(target, FRAMEWORK)
         if (
-            target.set_parameter(Parameter(attribute=attr, values=values), check_capability=False)
+            target.set_parameter(Parameter(attribute=attr, values=values), capable=capable)
             is not None
         ):
             displaced += 1
@@ -503,11 +541,6 @@ def test_per_parameter_defaults_have_a_home(report: LoadReport) -> None:
     assert report.network.effective_value(diesel, "capacityfactor") == 1.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="For PyPSA the model has a generated list of which values may vary; OSeMOSYS "
-    "has none, and there is no way to declare it by hand, so the model refuses them all.",
-)
 def test_a_framework_can_declare_capability_without_a_registry(report: LoadReport) -> None:
     # For PyPSA the model has a generated list of which values may vary; OSeMOSYS has
     # none. A framework should be able to declare that by hand, so this should not be empty.
