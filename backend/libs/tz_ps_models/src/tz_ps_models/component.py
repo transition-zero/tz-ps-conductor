@@ -262,6 +262,11 @@ class ComponentModel(NamedModel):
         resolved capability (framework-first on replacement) or trusts write-time
         validation (restore of a generic component whose ``series_fields`` may be
         empty even though the attribute was capable when written).
+
+        ``capable`` is the caller's already-resolved capable set, used instead of
+        the component's own. A component cannot reach its framework, so a
+        framework that declares capability rather than shipping component classes
+        needs a caller that can resolve it to pass the answer in.
         """
         # ``capable`` is the caller's resolved capability, for a framework that
         # declares it rather than shipping generated component classes: the

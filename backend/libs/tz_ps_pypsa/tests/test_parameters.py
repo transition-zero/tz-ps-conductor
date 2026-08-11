@@ -132,3 +132,17 @@ def test_model_class_for_rejects_a_component_type_with_no_generated_model() -> N
     missing = ComponentType(name="NoSuchComponent", framework_name=FRAMEWORK_NAME, list_name="x")
     with pytest.raises(ValueError, match="No generated model for component type"):
         _model_class_for(missing)
+
+
+def test_generated_registry_capability_unchanged() -> None:
+    """PyPSA's capability still comes from its generated registry, not a declaration."""
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.framework import Framework, resolve_series_fields
+
+    Framework.register(PyPSAFramework())
+    generator = ComponentModel(name="solar", component_type="Generator")
+
+    capable = resolve_series_fields(generator, FRAMEWORK_NAME)
+
+    assert "p_max_pu" in capable
+    assert len(capable) > 1
