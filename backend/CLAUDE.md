@@ -43,6 +43,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   Format with `ruff format`.
 - **Typing:** mypy `strict = true`. New code must type-check clean.
 - **Tests:** pytest. Put shared fixtures in `tests/conftest.py`, not in test modules.
+  A fixture more than one member needs goes in `libs/tz_ps_testing`, which registers
+  itself as a plugin through a `pytest11` entry point — `--import-mode=importlib`
+  resolves every `tests/` directory to the bare module `tests`, so no member can import
+  another's conftest. Consumers put `tz-ps-testing` in a dev group, never in
+  `[project.dependencies]`; import-linter enforces that no shipped module imports it.
 - **BDD acceptance tests:** use executable Gherkin for app-level behaviour that crosses
   components or represents a user-visible workflow. Describe the behaviour before
   implementing it.
@@ -86,13 +91,39 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Package boundaries:** enforced by import-linter (`[tool.importlinter]` in
   `pyproject.toml`), where one `layers` contract *is* the architecture: a package may
   import the layers below it, and `|` marks siblings that must not import each other.
-  A new package must be given a position in that list or it is unconstrained. Run
+  A new package must be given a position in that list or it is unconstrained.
+  `tz_ps_datawarehouse` owns the warehouse and job-store contracts plus their adapters
+  and depends only on `tz_ps_models`; `tz_ps_runner` and `tz_ps_http` depend on it for
+  those contracts alone, so its database driver is an optional extra (`sqlite`). Run
   `make lint-imports`.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
   `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
   by depending on the storage package — never by re-export through a consumer.
   `tz_ps_ports` holds the compute and execution seams, `Solver` and `Executor`.
+- **Contracts at the package root, driver-backed adapters at their module path:** the
+  root `tz_ps_datawarehouse` re-exports contracts, errors, and the stdlib-only JSON
+  warehouses; anything behind an optional extra is reached at its full path
+  (`tz_ps_datawarehouse.adapters.outbound.sqlite_job_store`). Importing a contract must
+  not pull sqlalchemy in, and the import path is what says so — there is no lazy
+  attribute machinery. A composition root naming an adapter by its full path is normal.
+- **Schema changes are migrations.** The jobs table is only ever created or changed by
+  the alembic revisions in `tz_ps_datawarehouse/adapters/outbound/_migrations`, which
+  `SqliteJobStore.__init__` runs to head; there is no `create_all`. Change
+  `_sqlite_schema.py` and add a revision in the same commit, with
+  `uv run alembic revision --autogenerate -m "..."` from `backend/` (the root
+  `alembic.ini` exists for that and nothing reads it at runtime).
+  `test_migrations.py` fails if the two disagree. A database written before migrations
+  existed has no version row and is refused at construction rather than upgraded.
+- **The jobs database is a file.** `SqliteJobStore` refuses a url with no path, and an
+  in-memory one in either spelling (`:memory:`, `?mode=memory`): SQLAlchemy pools those
+  per thread, so each one gets its own empty database, and it is gone once the last
+  connection closes.
+- **Guarded writes, not read-modify-write:** a SQL adapter changes a record with one
+  statement whose WHERE clause carries the precondition, and reads the row back only to
+  report what happened. pysqlite emits BEGIN before DML only, so a SELECT inside
+  `engine.begin()` runs outside the transaction and a read-then-write is last-write-wins
+  across processes however it is locked in Python.
 - **Config:** one JSON document, one top-level key per package. A package owns the config
   it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
   from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole
@@ -100,7 +131,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   misspelt *field*. `TZ_PS_COMPOSER_CONFIG` holds the JSON inline or a path to a file,
   falling back to `~/tz_ps_composer/config.json`, then to each package's defaults, and is
   read once per process. Individual environment variables never override it; a
-  deployment ships its own file.
+  deployment ships its own file. `storage` replaced the old `warehouse` key when the
+  job store merged into `tz_ps_datawarehouse`; because an unclaimed key is otherwise
+  silently ignored, the composer rejects `warehouse` by name rather than let a stale
+  config file go quiet.
 - **Errors:** each package raises its own typed errors, never a bare `ValueError`, so a
   transport can map them to status codes. The composer's live in
   `src/tz_ps_composer/errors.py` and subclass `ValueError` via `ComposerError`. An
@@ -113,12 +147,21 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start
   over and exists for tests. A new dependency gets a `build_x()` and a `get_x()` there.
+  The API builds them all in its FastAPI lifespan, so a bad config or an unopenable
+  storage root stops the process starting rather than failing the first request that
+  needs one; the warehouse goes first because building it is what configures logging.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, or a public entry
   point such as `Project.create`/`get` and `Network.solve`. A caller with its own
   instance goes through a factory holding it — `Project.using(warehouse)` — rather than
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
+- **A collaborator is required only when no default could work.** Being a deployment
+  decision is not the test: `Runner`'s four collaborators all are. `job_store` and
+  `result_store` are required because the composition root picks the store, so a
+  default here would hard-wire an adapter choice inside the seam; `executor` and
+  `solvers` default because a working in-process one exists. Do not read the asymmetry
+  as an argument for making the other two required.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
@@ -126,13 +169,18 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   filename is a lossy lowercase slug plus a digest of the exact name
   (`_paths.encode_segment`); the authoritative name is in the file body, so listing
   reads bodies rather than filenames. Ports stay fixed, adapters conform.
+
 - **Idempotent submission:** a caller passes an optional `idempotency_key` to
   `Network.solve` / `Runner.solve`. The claim happens inside `JobStore.create`, in the
   same atomic step as the job record, so concurrent retries cannot both create;
   `JobCreateResult.is_new` is what stops `Runner.solve` dispatching twice. A key reused for
   a different network raises `IdempotencyConflictError` rather than silently running
-  something other than what was asked for. Deduplication is per process: the key map
-  lives in the `JobStore`, so it does not survive a restart and does not span replicas.
+  something other than what was asked for; an empty string raises
+  `EmptyIdempotencyKeyError` instead, since a caller wanting no deduplication passes
+  `None`, not `""`. How far deduplication reaches is the store's
+  property, not the caller's: the SQLite backend keeps the key in a unique column, so a
+  claim survives a restart and is shared by whatever shares the database, and that
+  uniqueness — not a lock — is what settles two concurrent claims.
 - **Looking a component up by its class:** `network.get(Bus, "b1")` and
   `network.of_type(Bus)` sit alongside the string forms as overloads, and return the
   concrete class. They match on `isinstance`, so a component stored as a plain

@@ -15,14 +15,15 @@ from typing import TypeVar
 
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
-    InMemoryJobStore,
+    DurableJobStore,
     InMemoryResultStore,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
-    WarehouseConfig,
+    StorageConfig,
 )
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_models import Config
 from tz_ps_runner import Runner, SolverRegistry
 
@@ -32,6 +33,9 @@ from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
 DEFAULT_CONFIG_DIRECTORY = "~/tz_ps_composer"
 DEFAULT_CONFIG_FILENAME = "config.json"
+# Delete once no deployment still ships a config predating the `storage` rename.
+REPLACED_KEY = "warehouse"
+REPLACEMENT_KEY = "storage"
 
 ConfigType = TypeVar("ConfigType", bound=Config)
 
@@ -80,12 +84,22 @@ def reset_dependencies() -> None:
 def build_runner() -> Runner:
     solvers = SolverRegistry()
     solvers.discover()
-    return Runner(job_store=InMemoryJobStore(), result_store=InMemoryResultStore(), solvers=solvers)
+    return Runner(
+        job_store=build_job_store(get_config(StorageConfig)),
+        result_store=InMemoryResultStore(),
+        solvers=solvers,
+    )
+
+
+def build_job_store(storage: StorageConfig) -> DurableJobStore:
+    """The one place a storage backend is named; `kind` gains a branch when a
+    second one exists."""
+    return SqliteJobStore(storage.jobs_url())
 
 
 def build_warehouse() -> ComposerWarehouse:
     configure_logging(get_config(LoggingConfig))
-    root = get_config(WarehouseConfig).resolved_root_path()
+    root = get_config(StorageConfig).resolved_root_path()
     networks = JsonNetworkWarehouse(root)
     return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
 
@@ -106,12 +120,12 @@ def _raw_sections() -> dict[str, object]:
 
 def _read_sections() -> dict[str, object]:
     raw = os.environ.get(ENV_VAR)
-    return _read_default_file() if raw is None else _as_mapping(_parse(raw))
+    return _read_default_file() if raw is None else _validated_sections(_parse(raw))
 
 
 def _read_default_file() -> dict[str, object]:
     path = Path(DEFAULT_CONFIG_DIRECTORY).expanduser() / DEFAULT_CONFIG_FILENAME
-    return _as_mapping(_read_json_file(path, str(path))) if path.is_file() else {}
+    return _validated_sections(_read_json_file(path, str(path))) if path.is_file() else {}
 
 
 def _parse(raw: str) -> object:
@@ -137,7 +151,11 @@ def _read_json_file(path: Path, raw: str) -> object:
         ) from exc
 
 
-def _as_mapping(parsed: object) -> dict[str, object]:
+def _validated_sections(parsed: object) -> dict[str, object]:
     if not isinstance(parsed, dict):
         raise InvalidConfigError(f"{ENV_VAR} must resolve to a mapping of config keys")
+    # An unclaimed key is ignored by design, so a stale section would silently fall
+    # back to defaults and move where the service reads and writes.
+    if REPLACED_KEY in parsed:
+        raise InvalidConfigError(f"config key {REPLACED_KEY!r} was replaced by {REPLACEMENT_KEY!r}")
     return parsed

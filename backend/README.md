@@ -43,7 +43,7 @@ and ignores the rest; a key no package claims is ignored.
 
 ```json
 {
-  "warehouse": {"kind": "JSON", "root_path": "~/tz_ps_composer"},
+  "storage": {"kind": "local", "root_path": "~/tz_ps_composer"},
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
@@ -53,9 +53,9 @@ A package declares its own config by subclassing `Config` (`tz_ps_models`), nami
 
 ```python
 from tz_ps_composer import get_config
-from tz_ps_datawarehouse import WarehouseConfig
+from tz_ps_datawarehouse import StorageConfig
 
-root = get_config(WarehouseConfig).resolved_root_path()
+root = get_config(StorageConfig).resolved_root_path()
 ```
 
 ## HTTP API
@@ -144,7 +144,7 @@ backend/
 - `tz_ps_models` — the base layer: network, component, framework, and job/outcome models; imports no sibling package.
 - `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
-- `tz_ps_datawarehouse` — persistence for networks, projects, jobs and results: the `NetworkWarehouse`, `ProjectWarehouse`, `JobStore` and `ResultStore` contracts plus their JSON file and in-memory adapters.
+- `tz_ps_datawarehouse` — persistence for networks, projects, jobs and results: the `NetworkWarehouse`, `ProjectWarehouse`, `JobStore` and `ResultStore` contracts plus their JSON, SQLite and in-memory adapters.
 - `tz_ps_runner` — the solve seam: submits jobs, dispatches to solvers via the registry, and records outcomes; ships the in-process executor.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.

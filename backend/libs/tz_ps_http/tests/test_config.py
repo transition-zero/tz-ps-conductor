@@ -19,7 +19,7 @@ def _use_config(
 
 
 def test_defaults_when_its_key_is_absent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _use_config(monkeypatch, tmp_path, {"warehouse": {"kind": "JSON"}})
+    _use_config(monkeypatch, tmp_path, {"solver": {"kind": "highs"}})
 
     config = get_config(HttpServerConfig)
 

@@ -119,7 +119,11 @@ class UnknownJobError(KeyError):
         self.job_id = job_id
 
 
-class IdempotencyConflictError(Exception):
+class IdempotencyConflictError(RuntimeError):
+    """Deliberately not a KeyError: the key is known and present — the operation is
+    refused by a state precondition, not a missing or duplicate key.
+    """
+
     def __init__(self, idempotency_key: str) -> None:
         super().__init__(f"idempotency key {idempotency_key!r} was used for another network")
         self.idempotency_key = idempotency_key
@@ -129,3 +133,8 @@ class UnknownResultError(KeyError):
     def __init__(self, ref: ResultRef) -> None:
         super().__init__(f"no results stored for ref {ref.key!r}")
         self.ref = ref
+
+
+class EmptyIdempotencyKeyError(ValueError):
+    def __init__(self) -> None:
+        super().__init__("idempotency_key must be non-empty; pass None for no deduplication")

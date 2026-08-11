@@ -4,6 +4,15 @@ version = "0.1.0"
 requires-python = ">=3.11,<3.14"
 dependencies = ["pydantic>=2.7", "tz-ps-models"]
 
+[project.optional-dependencies]
+# The SQLite job-store adapter. Contracts import nothing from here, so a consumer
+# that only needs a Protocol installs the bare distribution.
+sqlite = ["sqlalchemy>=2", "alembic>=1.13"]
+
+[dependency-groups]
+# Its own tests exercise SqliteJobStore, so they need the driver back.
+dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -13,6 +22,7 @@ packages = ["src/tz_ps_datawarehouse"]
 
 [tool.uv.sources]
 tz-ps-models = { workspace = true }
+tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]
 # Isolated-run config; the suite fills up in Phase 4 (warehouse).
