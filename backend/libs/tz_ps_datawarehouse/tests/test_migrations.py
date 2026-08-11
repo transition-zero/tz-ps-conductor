@@ -11,7 +11,9 @@ from pathlib import Path
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import Engine, create_engine, inspect
+from sqlalchemy.exc import OperationalError
+from tz_ps_datawarehouse.adapters.outbound import _sqlite_engine
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import (
     UnmanagedJobsDatabaseError,
     build_engine,
@@ -115,3 +117,58 @@ def test_a_connection_opens_against_a_locked_database_not_yet_in_wal(tmp_path: P
     finally:
         holder.rollback()
         holder.close()
+
+
+def _disk_io_error() -> OperationalError:
+    driver_error = sqlite3.OperationalError("disk I/O error")
+    driver_error.sqlite_errorcode = sqlite3.SQLITE_IOERR
+    return OperationalError("PRAGMA journal_mode", (), driver_error)
+
+
+def test_a_disk_io_error_on_the_first_open_is_retried(
+    monkeypatch: pytest.MonkeyPatch, database_url: str
+) -> None:
+    """Restarting straight after a crash: on Windows the killed process has not yet
+    released the file, and the open a moment later succeeds."""
+    migrate_once = _sqlite_engine._migrate_once
+    attempts: list[Engine] = []
+
+    def fail_once(engine: Engine) -> None:
+        attempts.append(engine)
+        if len(attempts) == 1:
+            raise _disk_io_error()
+        migrate_once(engine)
+
+    monkeypatch.setattr(_sqlite_engine, "_migrate_once", fail_once)
+
+    assert SqliteJobStore(database_url).list_jobs() == []
+    assert len(attempts) == 2
+
+
+def test_a_disk_io_error_that_never_clears_is_raised(
+    monkeypatch: pytest.MonkeyPatch, database_url: str
+) -> None:
+    def always_fail(_engine: Engine) -> None:
+        raise _disk_io_error()
+
+    monkeypatch.setattr(_sqlite_engine, "_IO_ERROR_RETRY_SECONDS", 0.05)
+    monkeypatch.setattr(_sqlite_engine, "_migrate_once", always_fail)
+
+    with pytest.raises(OperationalError, match="disk I/O error"):
+        SqliteJobStore(database_url)
+
+
+def test_a_failure_that_is_not_a_disk_io_error_is_raised_at_once(
+    monkeypatch: pytest.MonkeyPatch, database_url: str
+) -> None:
+    attempts: list[Engine] = []
+
+    def always_fail(engine: Engine) -> None:
+        attempts.append(engine)
+        raise OperationalError("BEGIN", (), sqlite3.OperationalError("database is locked"))
+
+    monkeypatch.setattr(_sqlite_engine, "_migrate_once", always_fail)
+
+    with pytest.raises(OperationalError, match="database is locked"):
+        SqliteJobStore(database_url)
+    assert len(attempts) == 1

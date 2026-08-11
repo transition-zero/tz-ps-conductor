@@ -118,7 +118,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **The jobs database is a file.** `SqliteJobStore` refuses a url with no path, and an
   in-memory one in either spelling (`:memory:`, `?mode=memory`): SQLAlchemy pools those
   per thread, so each one gets its own empty database, and it is gone once the last
-  connection closes.
+  connection closes. Opening it retries a SQLite I/O error for a few seconds and any
+  other failure not at all: a process killed mid-write does not release the file
+  straight away on Windows, so the restart after a crash can meet an error that clears
+  on its own.
 - **Guarded writes, not read-modify-write:** a SQL adapter changes a record with one
   statement whose WHERE clause carries the precondition, and reads the row back only to
   report what happened. pysqlite emits BEGIN before DML only, so a SELECT inside
