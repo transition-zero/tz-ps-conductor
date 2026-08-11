@@ -1,5 +1,5 @@
 """Child process for the crash-recovery test: submit a solve, then block inside it
-so the parent can SIGKILL this process mid-flight.
+so the parent can kill this process mid-flight.
 
 Run: python durable_child.py <state_dir>
 

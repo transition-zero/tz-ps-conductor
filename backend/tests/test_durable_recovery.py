@@ -1,11 +1,10 @@
-"""The child is SIGKILLed while its solver is genuinely mid-solve — no cleanup, no
-teardown, nothing flushed — and a second runtime is then launched in this process
+"""The child is killed outright while its solver is genuinely mid-solve — no cleanup,
+no teardown, nothing flushed — and a second runtime is then launched in this process
 against the same SQLite files.
 """
 
 from __future__ import annotations
 
-import signal
 import subprocess
 import sys
 import time
@@ -93,11 +92,9 @@ def _kill_child_mid_solve(state_dir: Path) -> JobId:
     child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir)])
     try:
         _wait_until((state_dir / SENTINEL).exists)
-    except AssertionError:
+    finally:
+        # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
         child.kill()
-        raise
-    # SIGKILL, not terminate: no handler runs, nothing is flushed on the way out.
-    child.send_signal(signal.SIGKILL)
     child.wait(timeout=_TIMEOUT_SECONDS)
     return JobId((state_dir / "job_id.txt").read_text())
 
