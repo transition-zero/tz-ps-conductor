@@ -15,9 +15,9 @@ from pathlib import Path
 
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionInfo
 
+from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
-    log_and_raise,
     project_name,
     project_segment,
 )
@@ -27,11 +27,12 @@ from tz_ps_datawarehouse.errors import (
     ProjectHasNetworksError,
     UnknownProjectError,
 )
+from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 
 logger = logging.getLogger(__name__)
 
 
-class JsonProjectWarehouse:
+class JsonProjectWarehouse(ProjectWarehouse):
     def __init__(self, root: Path, networks: JsonNetworkWarehouse) -> None:
         self._root = root / "projects"
         self._networks = networks

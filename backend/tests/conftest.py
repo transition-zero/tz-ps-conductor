@@ -25,15 +25,11 @@ def write_config() -> Callable[[Path, dict[str, object]], Path]:
 
 
 @pytest.fixture(autouse=True)
-def isolated_dependencies(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """One fixture, not two: the config is read once, so the reset must follow the env
-    var rather than race it across two autouse fixtures."""
-    root = tmp_path / "warehouse"
-    config_file = tmp_path / "config.json"
-    config_file.write_text(json.dumps({"warehouse": {"root_path": str(root)}}), encoding="utf-8")
-    monkeypatch.setenv(ENV_VAR, str(config_file))
+def isolated_dependencies(isolated_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The env var must be cleared, not just left to a test's own value: a developer
+    running the suite locally may have it set for a real deployment."""
+    monkeypatch.delenv(ENV_VAR, raising=False)
     reset_dependencies()
-    return root
 
 
 @pytest.fixture(autouse=True)

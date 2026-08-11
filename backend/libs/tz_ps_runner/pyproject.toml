@@ -4,6 +4,11 @@ version = "0.1.0"
 requires-python = ">=3.11,<3.14"
 dependencies = ["pydantic>=2.7", "tz-ps-models", "tz-ps-ports", "tz-ps-datawarehouse"]
 
+[dependency-groups]
+# Its tests run against the real SqliteJobStore; the runtime dependency above is on
+# the bare package for the JobStore contract alone.
+dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -15,6 +20,7 @@ packages = ["src/tz_ps_runner"]
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]
 # Lets this member run in isolation — `uv run --directory libs/tz_ps_runner

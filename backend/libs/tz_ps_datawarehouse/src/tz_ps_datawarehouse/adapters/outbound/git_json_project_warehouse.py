@@ -16,11 +16,11 @@ from pathlib import Path
 
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionInfo
 
+from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._migration import migrate_if_needed
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
-    log_and_raise,
     project_name,
     project_segment,
 )
@@ -32,11 +32,12 @@ from tz_ps_datawarehouse.errors import (
     ProjectHasNetworksError,
     UnknownProjectError,
 )
+from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 
 logger = logging.getLogger(__name__)
 
 
-class GitJSONProjectWarehouse:
+class GitJSONProjectWarehouse(ProjectWarehouse):
     def __init__(self, root: Path, networks: GitJSONNetworkWarehouse) -> None:
         _git.assert_git_installed()
         _git.ensure_repo(root)

@@ -4,6 +4,8 @@ The value types that are stored (NetworkModel, ProjectModel, Job, VersionInfo,
 NetworkDiff, ...) live in tz_ps_models, not here.
 """
 
+from __future__ import annotations
+
 import logging
 
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
@@ -12,14 +14,14 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
     GitJSONProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.in_memory_job_store import InMemoryJobStore
 from tz_ps_datawarehouse.adapters.outbound.in_memory_result_store import InMemoryResultStore
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
-from tz_ps_datawarehouse.config import WarehouseConfig
+from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
+    EmptyIdempotencyKeyError,
     GitCommandError,
     GitNotInstalledError,
     IdempotencyConflictError,
@@ -34,37 +36,48 @@ from tz_ps_datawarehouse.errors import (
     UnknownVersionError,
     VersionHasDerivedVersionsError,
 )
-from tz_ps_datawarehouse.job_store import JobStore
+from tz_ps_datawarehouse.job_store import DurableJobStore, JobStore, PendingDispatch
 from tz_ps_datawarehouse.result_store import ResultStore
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
+
+# The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
+# importing it here would put sqlalchemy in every consumer of a contract. Reach it at
+# `tz_ps_datawarehouse.adapters.outbound.sqlite_job_store`.
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
-    "WarehouseConfig",
+    # config
+    "StorageConfig",
+    "WarehouseKind",
+    # contracts
+    "DurableJobStore",
     "JobStore",
-    "ResultStore",
     "NetworkWarehouse",
+    "PendingDispatch",
     "ProjectWarehouse",
-    "InMemoryJobStore",
+    "ResultStore",
+    # adapters
+    "GitJSONNetworkWarehouse",
+    "GitJSONProjectWarehouse",
     "InMemoryResultStore",
     "JsonNetworkWarehouse",
-    "GitJSONNetworkWarehouse",
     "JsonProjectWarehouse",
-    "GitJSONProjectWarehouse",
+    # errors
     "CorruptRecordError",
-    "IdempotencyConflictError",
-    "UnknownJobError",
-    "UnknownResultError",
-    "NetworkAlreadyExistsError",
-    "UnknownNetworkError",
-    "UnknownVersionError",
-    "ProjectAlreadyExistsError",
-    "UnknownProjectError",
-    "ProjectHasNetworksError",
-    "VersionHasDerivedVersionsError",
     "CurrentVersionCannotBeDeletedError",
-    "LastVersionError",
-    "GitNotInstalledError",
+    "EmptyIdempotencyKeyError",
     "GitCommandError",
+    "GitNotInstalledError",
+    "IdempotencyConflictError",
+    "LastVersionError",
+    "NetworkAlreadyExistsError",
+    "ProjectAlreadyExistsError",
+    "ProjectHasNetworksError",
+    "UnknownJobError",
+    "UnknownNetworkError",
+    "UnknownProjectError",
+    "UnknownResultError",
+    "UnknownVersionError",
+    "VersionHasDerivedVersionsError",
 ]

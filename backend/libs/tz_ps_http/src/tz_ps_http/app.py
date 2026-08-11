@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Protocol, cast
 
@@ -18,6 +19,8 @@ from tz_ps_composer import (
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
+    get_runner,
+    get_warehouse,
 )
 from tz_ps_http.routes import router
 
@@ -82,8 +85,21 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
 }
 
 
+@asynccontextmanager
+async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
+    """Built at startup rather than on the first request, so a storage root that cannot
+    be opened stops the process instead of failing a run someone has already begun.
+    """
+    # First: it is what configures logging, so a failure below is reported properly.
+    get_warehouse()
+    get_runner()
+    yield
+
+
 def create_app() -> FastAPI:
-    app = FastAPI(title="TransitionZero Open Core API", version="0.1.0")
+    app = FastAPI(
+        title="TransitionZero Open Core API", version="0.1.0", lifespan=_build_dependencies
+    )
     app.include_router(router)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
         app.add_exception_handler(error_type, problem.handler())

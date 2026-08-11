@@ -24,12 +24,12 @@ from pathlib import Path
 
 from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, VersionId, VersionInfo
 
+from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._migration import migrate_if_needed
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     encode_segment,
-    log_and_raise,
     project_name,
     project_segment,
 )
@@ -42,6 +42,7 @@ from tz_ps_datawarehouse.errors import (
     UnknownVersionError,
     VersionHasDerivedVersionsError,
 )
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ def _to_version_info(commit_sha: str, meta: _git.CommitMetadata) -> VersionInfo:
     )
 
 
-class GitJSONNetworkWarehouse:
+class GitJSONNetworkWarehouse(NetworkWarehouse):
     def __init__(self, root: Path) -> None:
         _git.assert_git_installed()
         _git.ensure_repo(root)

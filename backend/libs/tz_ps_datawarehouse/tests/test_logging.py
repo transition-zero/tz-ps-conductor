@@ -1,5 +1,5 @@
-"""Tests for the JSON warehouse adapters' logging: activity at INFO/DEBUG,
-and a WARNING record paired with every domain error they raise.
+"""Adapter logging: activity at INFO/DEBUG, and a WARNING record paired with every
+domain error raised.
 """
 
 from __future__ import annotations
@@ -8,21 +8,36 @@ import logging
 from pathlib import Path
 
 import pytest
+from sqlalchemy.exc import ArgumentError, NoSuchModuleError
 from tz_ps_datawarehouse import (
+    JobStore,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     LastVersionError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    UnknownJobError,
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
 )
-from tz_ps_models import NetworkModel, ProjectModel, VersionId
+from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import UnusableSqliteUrlError
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_models import (
+    FailureReason,
+    JobId,
+    NetworkModel,
+    Outcome,
+    ProjectModel,
+    ResultRef,
+    VersionId,
+)
 
 _NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_network_warehouse"
 _PROJECT_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_project_warehouse"
+_JOB_STORE_LOGGER = "tz_ps_datawarehouse.adapters.outbound.sqlite_job_store"
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -416,7 +431,84 @@ class TestProjectErrorLogging:
         _assert_warning_logged(caplog)
 
 
+class TestJobStoreLogging:
+    def test_creating_a_job_logs_at_info(
+        self, caplog: pytest.LogCaptureFixture, job_store: JobStore
+    ) -> None:
+        with caplog.at_level(logging.INFO, logger=_JOB_STORE_LOGGER):
+            job_id = job_store.create().job_id
+        assert any(job_id in record.getMessage() for record in caplog.records)
+
+    def test_reading_a_job_logs_at_debug(
+        self, caplog: pytest.LogCaptureFixture, job_store: JobStore
+    ) -> None:
+        job_id = job_store.create().job_id
+        with caplog.at_level(logging.DEBUG, logger=_JOB_STORE_LOGGER):
+            job_store.get(job_id)
+        assert any(
+            record.levelno == logging.DEBUG and "read job" in record.message
+            for record in caplog.records
+        )
+
+    def test_an_unknown_job_logs_a_warning_with_its_error(
+        self, caplog: pytest.LogCaptureFixture, job_store: JobStore
+    ) -> None:
+        with (
+            caplog.at_level(logging.WARNING, logger=_JOB_STORE_LOGGER),
+            pytest.raises(UnknownJobError),
+        ):
+            job_store.mark_running(JobId("nope"))
+        assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+    def test_a_refused_conflicting_outcome_stays_at_error(
+        self, caplog: pytest.LogCaptureFixture, job_store: JobStore
+    ) -> None:
+        """A refusal that does not raise cannot go through log_and_raise, and it is a
+        genuine fault rather than an expected miss, so it keeps its own ERROR record."""
+        job_id = job_store.create().job_id
+        job_store.record_outcome(job_id, Outcome.success(ResultRef(key="k")))
+        with caplog.at_level(logging.ERROR, logger=_JOB_STORE_LOGGER):
+            job_store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE, "no"))
+        assert [record.levelno for record in caplog.records] == [logging.ERROR]
+
+
 class TestPackageLogger:
     def test_has_a_null_handler_by_default(self) -> None:
         handlers = logging.getLogger("tz_ps_datawarehouse").handlers
         assert any(isinstance(handler, logging.NullHandler) for handler in handlers)
+
+
+class TestExceptionChaining:
+    """log_and_raise moves the raise out of the caller's except block, where ruff's
+    B904 cannot see it, so these stand in for the rule."""
+
+    def test_a_cause_is_recorded_as_the_direct_cause(self) -> None:
+        cause = ValueError("underlying")
+
+        with pytest.raises(RuntimeError) as raised:
+            log_and_raise(logging.getLogger(__name__), RuntimeError("wrapper"), cause)
+
+        assert raised.value.__cause__ is cause
+
+    def test_omitting_a_cause_leaves_the_implicit_context_intact(self) -> None:
+        with pytest.raises(RuntimeError) as raised:
+            try:
+                raise ValueError("underlying")
+            except ValueError:
+                log_and_raise(logging.getLogger(__name__), RuntimeError("wrapper"))
+
+        assert raised.value.__suppress_context__ is False
+        assert isinstance(raised.value.__context__, ValueError)
+
+
+@pytest.mark.parametrize(
+    ("url", "cause"),
+    [("not a url", ArgumentError), ("sqlite+bogusdriver:///x.db", NoSuchModuleError)],
+)
+def test_a_url_sqlalchemy_rejects_names_its_rejection_as_the_cause(
+    url: str, cause: type[Exception]
+) -> None:
+    with pytest.raises(UnusableSqliteUrlError) as raised:
+        SqliteJobStore(url)
+
+    assert isinstance(raised.value.__cause__, cause)

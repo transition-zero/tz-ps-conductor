@@ -1,8 +1,10 @@
-"""The JobStore outbound (driven) port: the domain's record of a run, keyed by job id."""
+"""The JobStore outbound (driven) port: the domain's record of a run, keyed by job id,
+and the dispatch tracking a durable executor needs on top of it.
+"""
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from tz_ps_models import Job, JobCreateResult, JobId, JobStatus, NetworkRef, Outcome, RecordResult
 
@@ -21,9 +23,9 @@ class JobStore(Protocol):
 
         - key None — always a fresh job, ``is_new`` True, and nothing recorded against
           any key.
-        - key "" — raises ValueError. That is what an unset or defaulted config value
-          looks like, and claiming it would collapse unrelated submissions onto one job.
-          A caller wanting no deduplication passes None.
+        - key "" — raises EmptyIdempotencyKeyError. That is what an unset or defaulted
+          config value looks like, and claiming it would collapse unrelated submissions
+          onto one job. A caller wanting no deduplication passes None.
         - key unseen — a fresh job, ``is_new`` True, with the key recorded *in the same
           atomic step* as the job. Two concurrent claims on one key must not both create.
         - key seen, same ``network`` — the existing job id, ``is_new`` False.
@@ -55,3 +57,24 @@ class JobStore(Protocol):
         should alert on and ack, never retry. Raises UnknownJobError if absent.
         """
         ...
+
+
+class PendingDispatch(NamedTuple):
+    """A non-terminal job and the workflow last dispatched for it, if any."""
+
+    job_id: JobId
+    workflow_id: str | None
+
+
+class DurableJobStore(JobStore, Protocol):
+    def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
+        """Note the workflow now carrying this job.
+
+        Written before the workflow is enqueued: a crash in between leaves an id
+        whose workflow does not exist, which reconciliation can see and fail. The
+        reverse order would leave a live workflow the store cannot find. Raises
+        UnknownJobError if the job is absent.
+        """
+        ...
+
+    def pending_dispatches(self) -> list[PendingDispatch]: ...

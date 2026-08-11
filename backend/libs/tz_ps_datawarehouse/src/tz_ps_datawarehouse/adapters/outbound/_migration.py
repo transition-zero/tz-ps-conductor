@@ -21,11 +21,11 @@ from pathlib import Path
 
 from tz_ps_models import NetworkModel, ProjectModel, VersionId, VersionInfo
 
+from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     encode_segment,
-    log_and_raise,
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._records import (

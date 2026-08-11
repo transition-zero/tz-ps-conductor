@@ -1,10 +1,10 @@
-"""Tests for the NetworkWarehouse error classes."""
-
 from __future__ import annotations
 
 from tz_ps_datawarehouse import (
+    EmptyIdempotencyKeyError,
     GitCommandError,
     GitNotInstalledError,
+    IdempotencyConflictError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
@@ -121,3 +121,13 @@ class TestGitCommandError:
         assert error.args_ == ["git", "cat-file", "-p", "abc123"]
         assert error.returncode == 128
         assert error.stderr == "fatal: not a valid object"
+
+
+def test_an_idempotency_conflict_is_a_state_precondition_not_a_key_miss() -> None:
+    error = IdempotencyConflictError("retry-me")
+    assert isinstance(error, RuntimeError)
+    assert not isinstance(error, KeyError)
+
+
+def test_an_empty_idempotency_key_error_stays_catchable_as_a_value_error() -> None:
+    assert isinstance(EmptyIdempotencyKeyError(), ValueError)

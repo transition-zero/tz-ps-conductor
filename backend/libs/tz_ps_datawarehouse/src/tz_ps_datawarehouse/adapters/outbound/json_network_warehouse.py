@@ -24,10 +24,10 @@ from typing import Any
 
 from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, VersionId, VersionInfo
 
+from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     encode_segment,
-    log_and_raise,
     project_name,
     project_segment,
 )
@@ -43,11 +43,12 @@ from tz_ps_datawarehouse.errors import (
     UnknownNetworkError,
     UnknownVersionError,
 )
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse
 
 logger = logging.getLogger(__name__)
 
 
-class JsonNetworkWarehouse:
+class JsonNetworkWarehouse(NetworkWarehouse):
     def __init__(self, root: Path) -> None:
         self._root = root / "networks"
 

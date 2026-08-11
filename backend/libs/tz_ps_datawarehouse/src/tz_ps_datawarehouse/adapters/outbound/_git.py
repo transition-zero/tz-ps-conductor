@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tz_ps_datawarehouse.adapters.outbound._paths import log_and_raise
+from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 
 logger = logging.getLogger(__name__)

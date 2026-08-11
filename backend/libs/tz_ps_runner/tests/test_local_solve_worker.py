@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from tz_ps_datawarehouse import InMemoryJobStore, InMemoryResultStore
+from tz_ps_datawarehouse import InMemoryResultStore, JobStore
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import (
     FailureReason,
-    JobId,
     JobStatus,
     Outcome,
-    RecordResult,
     Runner,
     SolveFailure,
 )
@@ -110,12 +108,10 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(runner: Runner
     assert job.outcome.failure_reason is FailureReason.SOLVER_ERROR
 
 
-def test_a_store_that_cannot_record_does_not_kill_the_caller() -> None:
-    class _BrokenStore(InMemoryJobStore):
-        def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
-            raise RuntimeError("store unreachable")
-
-    runner = Runner(job_store=_BrokenStore(), result_store=InMemoryResultStore())
+def test_a_store_that_cannot_record_does_not_kill_the_caller(
+    unreachable_job_store: JobStore,
+) -> None:
+    runner = Runner(job_store=unreachable_job_store, result_store=InMemoryResultStore())
     runner.solvers.register(_Solver("ok"))
     job_id = runner.jobs.create().job_id
 
