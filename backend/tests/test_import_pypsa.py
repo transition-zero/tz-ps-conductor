@@ -382,3 +382,53 @@ class TestImportClassifiesLineAndTransformerTypes:
 
         stored = {c.name for c in network.of_type("TransformerType")}
         assert stored == {STD_TRAFO}
+
+
+def _pypsa_with_a_series() -> pypsa.Network:
+    """A PyPSA network carrying a time-varying value, which the example does not."""
+    n = _pypsa_example_1()
+    n.set_snapshots(list(pd.date_range("2025-01-01", periods=3, freq="h")))
+    n.generators_t.p_max_pu["gen_1"] = [0.9, 0.8, 0.7]
+    return n
+
+
+class TestPypsaIsUnaffectedByCoordinates:
+    """PyPSA parameters carry no coordinates and no explicit value kind, so the
+    changes made for OSeMOSYS must leave its behaviour and its wire format
+    exactly as they were."""
+
+    def test_a_pypsa_network_gains_no_singleton_components(self) -> None:
+        # OSeMOSYS creates one model and one time_definition component per
+        # network for data belonging to no entity. PyPSA has no such data and
+        # must gain neither.
+        network = Network.import_network(FRAMEWORK_NAME, _pypsa_example_1())
+
+        types = {component.component_type for component in network.model.components}
+        assert "model" not in types
+        assert "time_definition" not in types
+
+    def test_a_pypsa_network_survives_a_round_trip_unchanged(self) -> None:
+        from tz_ps_models.network import NetworkModel
+
+        network = Network.import_network(FRAMEWORK_NAME, _pypsa_example_1())
+        before = network.model.model_dump()
+
+        reloaded = NetworkModel.model_validate(before)
+
+        assert reloaded.model_dump() == before
+        assert len(reloaded.components) == len(network.model.components)
+        assert reloaded.timesteps == network.model.timesteps
+
+    def test_a_pypsa_parameter_leaves_the_new_fields_at_their_defaults(self) -> None:
+        from tz_ps_models.parameter import ValueKind
+
+        network = Network.import_network(FRAMEWORK_NAME, _pypsa_with_a_series())
+        parameters = [p for c in network.model.components for p in c.parameters]
+        assert parameters, "the fixture carries at least one series"
+
+        assert all(p.coordinates == () for p in parameters)
+        assert all(p.value_kind is ValueKind.SERIES for p in parameters)
+        # And neither field reaches the wire, so a stored PyPSA network is
+        wire = network.model.model_dump()["parameters"]
+        assert all("coordinates" not in entry for entry in wire)
+        assert all("value_kind" not in entry for entry in wire)

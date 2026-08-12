@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 from tz_ps_models.component import ComponentModel, ComponentType
 from tz_ps_models.parameter import ValueType
@@ -132,3 +134,52 @@ def test_model_class_for_rejects_a_component_type_with_no_generated_model() -> N
     missing = ComponentType(name="NoSuchComponent", framework_name=FRAMEWORK_NAME, list_name="x")
     with pytest.raises(ValueError, match="No generated model for component type"):
         _model_class_for(missing)
+
+
+def test_pypsa_capability_still_comes_from_its_generated_registry() -> None:
+    # A guard: OSeMOSYS declares capability from its own registry and hands it to
+    # set_parameter. PyPSA must keep getting it from its generated component
+    # classes, with no framework registered and nothing handed in.
+    from tz_ps_models.framework import resolve_series_fields
+    from tz_ps_pypsa.models import Generator
+
+    generator = Generator(name="g1", bus="b1")
+    capable = resolve_series_fields(generator, "pypsa")
+
+    assert capable == Generator.series_fields
+    assert "p_max_pu" in capable
+
+
+def test_a_rejected_series_does_not_change_what_removal_reverts_to() -> None:
+    # The scalar behind a series is recorded as part of the write. A write that
+    # pydantic rejects must not record anything, or a later removal reverts to a
+    # value the caller replaced long ago.
+    from pydantic import ValidationError
+    from tz_ps_pypsa.models import Generator
+
+    generator = Generator(name="g1", bus="b1", p_max_pu=0.5)
+    with pytest.raises(ValidationError):
+        # cast: the annotation forbids this, which is the point - the write has
+        # to fail, and wire data is not type-checked on the way in.
+        generator.p_max_pu = cast(Any, ["not-a-number"])
+
+    generator.p_max_pu = 0.7
+    generator.p_max_pu = [1.0, 2.0, 3.0]
+    generator.remove_series("p_max_pu")
+
+    assert generator.effective_value("p_max_pu") == 0.7
+
+
+def test_a_declared_field_counts_as_a_spelling_already_held() -> None:
+    from tz_ps_models.errors import AttributeCollisionError
+    from tz_ps_models.parameter import Parameter
+    from tz_ps_pypsa.models import Generator
+
+    generator = Generator(name="g1", bus="b1", p_max_pu=0.5)
+
+    # p_max_pu is a declared field holding a scalar, so it is held even though
+    # nothing has attached a series to it.
+    with pytest.raises(AttributeCollisionError, match="p_max_pu"):
+        generator.set_parameter(
+            Parameter(attribute="P_max_pu", values=(0.1, 0.2)), check_capability=False
+        )
