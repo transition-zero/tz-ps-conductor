@@ -909,3 +909,32 @@ def test_two_spellings_given_at_construction_are_refused() -> None:
             "capitalcost": 7.0,
         }
         ComponentModel(**data)
+
+
+def test_a_series_evicts_the_constant_sharing_its_slot() -> None:
+    """At no coordinates the component field and the explicit entry are one slot.
+
+    Without the eviction the attribute holds two parameters of identical
+    identity: the network still saves, and fails to load.
+    """
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_models.parameter import Parameter, ValueKind
+
+    component = ComponentModel(name="COAL", component_type="technology")
+    component.set_parameter(
+        Parameter(attribute="capital_cost", value_kind=ValueKind.CONSTANT, values=(5.0,)),
+        check_capability=False,
+    )
+    component.set_parameter(
+        Parameter(attribute="capital_cost", values=(1.0, 2.0)), check_capability=False
+    )
+
+    held = component.parameters
+    assert len(held) == 1
+    assert held[0].value_kind is ValueKind.SERIES
+
+    network = NetworkModel(name="n", framework_name="pypsa", timesteps=("a", "b"))
+    network.add_or_replace(component)
+    reloaded = NetworkModel.model_validate(network.model_dump())
+    assert len(reloaded.parameters) == 1
