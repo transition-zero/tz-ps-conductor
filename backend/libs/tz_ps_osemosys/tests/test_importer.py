@@ -89,6 +89,28 @@ def test_the_imported_network_validates(imported: ImportResult) -> None:
     imported.network.validate_values()
 
 
+def test_a_mathprog_datafile_imports_the_same_as_its_csv_form() -> None:
+    # Published OSeMOSYS models are distributed as a single MathProg datafile
+    # rather than a CSV folder, so this is the entry point for a model obtained
+    # from outside the platform.
+    from tz_ps_osemosys.io import import_datafile
+
+    result = import_datafile(
+        DATA / "two-region.txt", DATA / "config.yaml", name="two-region-datafile"
+    )
+
+    assert result.network.timesteps == ("2025", "2030")
+    gas = _component(result, "PWR_GAS", "technology")
+    by_region = {dict(p.coordinates)["region"]: p.values for p in gas.parameters_for("CapitalCost")}
+    assert by_region["REG1"] == (1000.0, 900.0)
+    assert by_region["REG2"] == (1200.0, 1000.0)
+
+    solar = _component(result, "PWR_SOL", "technology")
+    assert len(solar.parameters_for("CapacityFactor")) == 2
+
+    result.network.validate_values()
+
+
 def test_a_trade_route_keeps_both_of_its_regions(imported: ImportResult) -> None:
     # OSeMOSYS indexes TradeRoute by region twice - a from/to pair drawn from one
     # set. Keyed by set name alone the second would overwrite the first and half
@@ -103,6 +125,22 @@ def test_a_trade_route_keeps_both_of_its_regions(imported: ImportResult) -> None
     # OSeMOSYS and must be declared both ways to trade in both.
     assert len(routes) == 2
     assert all(p.values == (1.0, 1.0) for p in routes)
+
+
+def test_trade_survives_the_datafile_path_too() -> None:
+    # The CSV path reads a _REGION column that already exists. This proves the
+    # pair survives conversion from the published form, where OSeMOSYS names
+    # only one region set.
+    from tz_ps_osemosys.io import import_datafile
+
+    result = import_datafile(DATA / "two-region.txt", DATA / "config.yaml", name="trade")
+    trade = _component(result, "ELC", "trade")
+
+    ends = {
+        (dict(p.coordinates)["region"], dict(p.coordinates)["linked_region"])
+        for p in trade.parameters_for("TradeRoute")
+    }
+    assert ends == {("REG1", "REG2"), ("REG2", "REG1")}
 
 
 def test_a_model_declaring_no_region_is_refused(tmp_path: Path) -> None:
@@ -364,6 +402,34 @@ def test_an_empty_set_is_fine_until_something_names_a_member_of_it(
     )
     with pytest.raises(UndeclaredMemberError, match="ELC"):
         import_folder(csv_dir, config, name="fuel-named")
+
+
+def test_a_datafile_that_cannot_be_read_fails_as_this_packages_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Reading a model file is otoole's job, so its failures arrived as amply and
+    # pyparsing exceptions naming nothing a caller could act on - and a truncated
+    # file printed the whole model to stdout on the way out.
+    from tz_ps_osemosys.errors import UnreadableDatafileError
+    from tz_ps_osemosys.io import import_datafile
+
+    source = (DATA / "two-region.txt").read_text()
+    truncated = tmp_path / "truncated.txt"
+    truncated.write_text(source[: source.index("param CapacityFactor") + 60])
+
+    with pytest.raises(UnreadableDatafileError, match="truncated.txt"):
+        import_datafile(truncated, DATA / "config.yaml", name="truncated")
+
+    printed = capsys.readouterr()
+    assert "set REGION" not in printed.out, "the model file was printed to stdout"
+
+
+def test_a_datafile_that_is_not_there_fails_as_this_packages_error(tmp_path: Path) -> None:
+    from tz_ps_osemosys.errors import UnreadableDatafileError
+    from tz_ps_osemosys.io import import_datafile
+
+    with pytest.raises(UnreadableDatafileError, match="absent.txt"):
+        import_datafile(tmp_path / "absent.txt", DATA / "config.yaml", name="absent")
 
 
 def test_a_lossy_declaration_is_refused_only_when_it_would_lose_something(
