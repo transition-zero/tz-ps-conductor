@@ -1,0 +1,326 @@
+"""Writing a network back out as otoole CSVs."""
+
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+import pytest
+
+DATA = Path(__file__).parent / "data"
+
+
+def _rows(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def test_a_series_is_written_back_one_row_per_year(tmp_path: Path) -> None:
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    imported = import_folder(DATA / "csv", config, name="two-region")
+
+    export_folder(imported.network, config, tmp_path)
+
+    rows = _rows(tmp_path / "CapitalCost.csv")
+    assert [c for c in rows[0]] == ["REGION", "TECHNOLOGY", "YEAR", "VALUE"]
+    stated = {(r["REGION"], r["TECHNOLOGY"], r["YEAR"]): float(r["VALUE"]) for r in rows}
+    assert stated[("REG1", "PWR_GAS", "2025")] == 1000.0
+    assert stated[("REG2", "PWR_GAS", "2030")] == 1000.0
+
+
+def test_a_constant_is_written_back_as_one_row(tmp_path: Path) -> None:
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    imported = import_folder(DATA / "csv", config, name="two-region")
+
+    export_folder(imported.network, config, tmp_path)
+
+    rows = _rows(tmp_path / "OperationalLife.csv")
+    assert [c for c in rows[0]] == ["REGION", "TECHNOLOGY", "VALUE"]
+    assert len(rows) == 2
+    assert all(float(r["VALUE"]) == 30.0 for r in rows)
+
+
+def test_exporting_another_frameworks_network_is_refused(tmp_path: Path) -> None:
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import WrongFrameworkError
+    from tz_ps_osemosys.exporter import export_folder
+
+    network = NetworkModel(name="a-pypsa-network", framework_name="pypsa")
+
+    with pytest.raises(WrongFrameworkError, match="pypsa"):
+        export_folder(network, load_config(DATA / "config.yaml"), tmp_path)
+
+
+def _as_sets(csv_dir: Path) -> dict[str, list[str]]:
+    """Every set file in a folder, as {set name: members}.
+
+    A parameter file has index columns beside VALUE; a set file has VALUE alone.
+    """
+    sets: dict[str, list[str]] = {}
+    for path in sorted(csv_dir.glob("*.csv")):
+        with path.open(newline="") as handle:
+            header = next(csv.reader(handle), [])
+        # Read from the header, not the rows: a parameter file with no rows still
+        # declares its index columns, and treating it as a set would compare the
+        # wrong thing.
+        if header == ["VALUE"]:
+            sets[path.stem] = sorted(row["VALUE"] for row in _rows(path))
+    return sets
+
+
+def _as_cells(csv_dir: Path) -> dict[tuple[str, ...], float]:
+    """Every parameter cell in a folder, as {(parameter, *index): value}.
+
+    Order-independent and format-independent, so a difference is a difference in
+    the data rather than in how it was written down.
+    """
+    cells: dict[tuple[str, ...], float] = {}
+    for path in sorted(csv_dir.glob("*.csv")):
+        rows = _rows(path)
+        if not rows or "VALUE" not in rows[0]:
+            continue
+        keys = [c for c in rows[0] if c != "VALUE"]
+        if not keys:
+            continue  # a set, not a parameter
+        for row in rows:
+            cells[(path.stem, *(row[key] for key in keys))] = float(row["VALUE"])
+    return cells
+
+
+def test_a_parameter_missing_a_coordinate_the_model_indexes_by_is_refused(
+    tmp_path: Path,
+) -> None:
+    # A network built through the model API rather than the importer need not
+    # carry every coordinate the configuration indexes by.
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_models.parameter import Parameter
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MissingCoordinateError
+    from tz_ps_osemosys.exporter import export_folder
+
+    network = NetworkModel(name="hand-built", framework_name="OSeMOSYS", timesteps=("2025",))
+    technology = ComponentModel(name="PWR_GAS", component_type="technology")
+    technology.set_parameter(
+        Parameter(attribute="CapitalCost", values=(1.0,)), check_capability=False
+    )
+    network.add_or_replace(technology)
+
+    with pytest.raises(MissingCoordinateError, match="region"):
+        export_folder(network, load_config(DATA / "config.yaml"), tmp_path)
+
+
+def test_the_two_region_model_round_trips_including_trade(tmp_path: Path) -> None:
+    """The Atlantis round trip cannot see trade - that model has none.
+
+    Swapping the two ends of a trade link on the way out is invisible without
+    this: the import side pins direction, the export side did not.
+    """
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    imported = import_folder(DATA / "csv", config, name="two-region")
+    ours = export_folder(imported.network, config, tmp_path / "ours")
+
+    assert _as_sets(ours) == _as_sets(DATA / "csv")
+    assert _as_cells(ours) == _as_cells(DATA / "csv")
+
+    # And directly: the link's two ends must not have swapped.
+    routes = {(row["REGION"], row["_REGION"]) for row in _rows(ours / "TradeRoute.csv")}
+    assert routes == {("REG1", "REG2"), ("REG2", "REG1")}
+
+
+def test_a_second_export_does_not_leave_the_first_ones_data_behind(tmp_path: Path) -> None:
+    # A parameter with no rows is simply not written, so without clearing, data
+    # the network no longer holds survives - and re-importing resurrects it.
+    from tz_ps_models.component import ComponentKey
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    imported = import_folder(DATA / "csv", config, name="two-region")
+    out = tmp_path / "out"
+    export_folder(imported.network, config, out)
+    assert (out / "YearSplit.csv").exists()
+
+    time_definition = imported.network.get(
+        ComponentKey(name="TIME_DEFINITION", component_type="time_definition")
+    )
+    assert time_definition is not None
+    for held in time_definition.parameters_for("YearSplit"):
+        time_definition.remove_series("YearSplit", coordinates=held.coordinates)
+
+    export_folder(imported.network, config, out)
+
+    assert not (out / "YearSplit.csv").exists()
+    again = import_folder(out, config, name="again")
+    reloaded = again.network.get(
+        ComponentKey(name="TIME_DEFINITION", component_type="time_definition")
+    )
+    assert reloaded is not None
+    assert reloaded.parameters_for("YearSplit") == ()
+
+
+def test_a_parameter_the_configuration_cannot_express_is_refused(tmp_path: Path) -> None:
+    # Skipping it silently loses data the network holds; the configuration
+    # decides what a model contains, so a mismatch is the caller's to resolve.
+    from tz_ps_models.component import ComponentKey
+    from tz_ps_models.parameter import Parameter, normalise_coordinates
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UnwritableParameterError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    imported = import_folder(DATA / "csv", config, name="two-region")
+    gas = imported.network.get(ComponentKey(name="PWR_GAS", component_type="technology"))
+    assert gas is not None
+    gas.set_parameter(
+        Parameter(
+            attribute="VariableCost",
+            coordinates=normalise_coordinates({"region": "REG1"}),
+            values=(5.0, 6.0),
+        ),
+        check_capability=False,
+    )
+
+    with pytest.raises(UnwritableParameterError, match="VariableCost"):
+        export_folder(imported.network, config, tmp_path / "out")
+
+
+def test_a_coordinate_the_configuration_cannot_write_is_refused(tmp_path: Path) -> None:
+    # A trade link is identified by both its regions. A configuration indexing
+    # TradeRoute by one of them has nowhere to put the other, so writing it would
+    # produce rows that look complete and name no destination.
+    import yaml
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UnwritableCoordinateError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="trade").network
+
+    declared = yaml.safe_load((DATA / "config.yaml").read_text(encoding="utf-8"))
+    declared["TradeRoute"]["indices"] = ["REGION", "FUEL", "YEAR"]
+    lossy = tmp_path / "lossy.yaml"
+    lossy.write_text(yaml.safe_dump(declared), encoding="utf-8")
+
+    with pytest.raises(UnwritableCoordinateError, match="linked_region"):
+        export_folder(network, load_config(lossy), tmp_path / "out")
+
+
+def test_a_network_that_does_not_validate_is_refused_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    # CapitalCost varies over year, so a constant loses the axis and exports as a
+    # row with a blank YEAR. The check belongs before the first file is written,
+    # or an invalid model leaves a half-written folder behind.
+    from tz_ps_models.errors import ValueKindError
+    from tz_ps_models.framework import Framework
+    from tz_ps_models.parameter import Parameter, ValueKind
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.framework import OsemosysFramework
+    from tz_ps_osemosys.importer import import_folder
+
+    # The kind check reads what the framework declares, and this member's suite
+    # runs with an empty registry, so without registering it the check has no
+    # opinion to apply.
+    Framework.register(OsemosysFramework())
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="two-region").network
+    technology = next(c for c in network.components if c.component_type == "technology")
+    technology.set_parameter(
+        Parameter(
+            attribute="CapitalCost",
+            value_kind=ValueKind.CONSTANT,
+            values=(42.0,),
+            coordinates=(("region", "REG1"),),
+        )
+    )
+
+    out = tmp_path / "out"
+    with pytest.raises(ValueKindError):
+        export_folder(network, config, out)
+    assert not out.exists()
+
+
+# OSeMOSYS removed this in 2015 and the importer drops it, so it is the one
+# parameter the round trip cannot return. Named here rather than filtered by a
+# pattern, so adding a second dropped parameter has to be a deliberate edit.
+
+
+def test_a_kind_that_contradicts_the_configuration_is_refused(tmp_path: Path) -> None:
+    """The check must not depend on a framework being registered.
+
+    A library caller has an empty framework registry, so `validate_values` finds
+    nothing to contradict and the kind check does not fire. The configuration
+    says whether a parameter is indexed by year, and that is enough on its own.
+    """
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_models.parameter import Parameter, ValueKind
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import KindContradictsConfigError
+    from tz_ps_osemosys.exporter import export_folder
+
+    config = load_config(DATA / "config.yaml")
+
+    # CapitalCost is indexed by YEAR, so a constant has nowhere to put the axis
+    # and previously exported as a row with a blank YEAR.
+    network = NetworkModel(name="h", framework_name="OSeMOSYS", timesteps=("2025", "2030"))
+    technology = ComponentModel(name="PWR_GAS", component_type="technology")
+    technology.set_parameter(
+        Parameter(
+            attribute="CapitalCost",
+            value_kind=ValueKind.CONSTANT,
+            values=(42.0,),
+            coordinates=(("region", "REG1"),),
+        ),
+        check_capability=False,
+    )
+    network.add_or_replace(technology)
+
+    out = tmp_path / "constant"
+    with pytest.raises(KindContradictsConfigError, match="CapitalCost"):
+        export_folder(network, config, out)
+
+
+def test_a_series_on_an_attribute_with_no_year_axis_is_refused(tmp_path: Path) -> None:
+    # The mirror case, which escaped as a bare ValueError out of csv after
+    # several files had already been written.
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_models.parameter import Parameter
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import KindContradictsConfigError
+    from tz_ps_osemosys.exporter import export_folder
+
+    network = NetworkModel(name="h", framework_name="OSeMOSYS", timesteps=("2025", "2030"))
+    technology = ComponentModel(name="PWR_GAS", component_type="technology")
+    technology.set_parameter(
+        Parameter(
+            attribute="OperationalLife",
+            values=(30.0, 30.0),
+            coordinates=(("region", "REG1"),),
+        ),
+        check_capability=False,
+    )
+    network.add_or_replace(technology)
+
+    with pytest.raises(KindContradictsConfigError, match="OperationalLife"):
+        export_folder(network, load_config(DATA / "config.yaml"), tmp_path / "series")
