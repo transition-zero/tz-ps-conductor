@@ -11,6 +11,13 @@ fi
 # Run from the backend workspace root regardless of where the script is invoked.
 cd "$(dirname "$0")/.."
 
+# Store under this checkout rather than the shared default in the home directory: two
+# checkouts on either side of a change to a stored vocabulary cannot read each other's
+# records, and every worktree on this machine would otherwise write the same folder.
+if [[ -z "${TZ_PS_COMPOSER_CONFIG:-}" ]]; then
+  export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
+fi
+
 # --package selects the API member; its pypsa extra adds the solver. The DBOS runtime
 # is a core dependency. Keep the extras in step with the Dockerfile.
 uv sync --package tz-ps-http --extra pypsa

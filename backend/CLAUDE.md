@@ -134,6 +134,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   report what happened. pysqlite emits BEGIN before DML only, so a SELECT inside
   `engine.begin()` runs outside the transaction and a read-then-write is last-write-wins
   across processes however it is locked in Python.
+- **A record the models cannot read costs its own row, not the query.** The stored
+  models forbid unknown fields and unknown enum members, so a row written by a newer
+  vocabulary fails to validate; `_load` in `sqlite_job_store.py` logs it with the stored
+  value and reports it as absent, rather than letting one row fail a listing of every
+  job. The status column is authoritative for what replaces an unreadable outcome: a
+  FAILED row still reports a failure, with `UNKNOWN` and fixed wording, and a SUCCEEDED
+  row reports no outcome, since the reference to its results is what was lost. The stored
+  value stays in the log, as it does for an unmapped error.
 - **Config:** one JSON document, one top-level key per package. A package owns the config
   it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
   from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole
@@ -144,7 +152,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   deployment ships its own file. `storage` replaced the old `warehouse` key when the
   job store merged into `tz_ps_datawarehouse`; because an unclaimed key is otherwise
   silently ignored, the composer rejects `warehouse` by name rather than let a stale
-  config file go quiet.
+  config file go quiet. `scripts/serve.sh` sets the variable to a workspace-local
+  `root_path` when it is unset, so parallel checkouts do not write one warehouse and one
+  jobs database; setting it yourself turns that off. Only that script does this — the
+  default in `StorageConfig` is what a deployment gets.
 - **A closed set of values is a `StrEnum`, not a `Literal`:** a field whose value comes
   from a fixed vocabulary — `WarehouseKind`, `RunStatus`, `ValueType` — declares that
   vocabulary as a `StrEnum`, and callers compare with `is` against a member rather than
