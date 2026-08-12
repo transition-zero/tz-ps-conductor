@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tz_ps_models.component import ComponentModel
@@ -697,6 +698,106 @@ def test_utopia_holds_an_emission_owned_parameter_and_atlantis_does_not() -> Non
 
     assert "impact" in utopia - atlantis
     assert {"technology", "commodity", "model", "time_definition"} <= atlantis & utopia
+
+
+TRADE_STORAGE = DATA / "trade-storage"
+
+
+@pytest.fixture
+def trade_storage() -> ImportResult:
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.importer import import_folder
+
+    return import_folder(
+        TRADE_STORAGE, load_config(DATA / "osemosys-full.yaml"), name="trade-storage"
+    )
+
+
+def test_a_storage_holds_its_own_parameters(trade_storage: ImportResult) -> None:
+    """Storage as a parameter owner, which no published fixture here exercises.
+
+    Atlantis and UTOPIA both declare a STORAGE set, but the only storage-related
+    values they carry are TechnologyToStorage and TechnologyFromStorage - owned by
+    the technology. Nothing had ever landed on a storage component.
+    """
+    from tz_ps_models.parameter import ValueKind
+
+    battery = _component(trade_storage, "BAT", "storage")
+
+    assert {p.attribute for p in battery.parameters} == {
+        "CapitalCostStorage",
+        "MinStorageCharge",
+        "OperationalLifeStorage",
+        "ResidualStorageCapacity",
+        "StorageLevelStart",
+        "StorageMaxChargeRate",
+        "StorageMaxDischargeRate",
+    }
+
+    # One storage, three regions: the region is a coordinate, so the values do not
+    # collide the way they would if the attribute alone identified a parameter.
+    costs = battery.parameters_for("CapitalCostStorage")
+    assert {dict(p.coordinates)["region"] for p in costs} == {"R1", "R2", "R3"}
+    assert {dict(p.coordinates)["region"]: p.values for p in costs}["R1"] == (900.0, 800.0)
+
+    # Both kinds land on the same component: a cost per year, a life that does not vary.
+    life = battery.parameters_for("OperationalLifeStorage")
+    assert all(p.value_kind is ValueKind.CONSTANT for p in life)
+    assert all(p.value_kind is ValueKind.SERIES for p in costs)
+
+
+def test_a_trade_component_holds_every_link_across_three_regions(
+    trade_storage: ImportResult,
+) -> None:
+    # Three regions with R2 in the middle: R1<->R2 and R2<->R3 both exist, R1<->R3
+    # does not. One commodity, so all four directed links land on one component and
+    # stay distinct only because both regions are coordinates.
+    link = _component(trade_storage, "ELC", "trade")
+    routes = link.parameters_for("TradeRoute")
+
+    ends = {(dict(p.coordinates)["region"], dict(p.coordinates)["linked_region"]) for p in routes}
+    assert ends == {("R1", "R2"), ("R2", "R1"), ("R2", "R3"), ("R3", "R2")}
+    assert len(routes) == 4
+    assert ("R1", "R3") not in ends
+
+
+def test_a_parameter_can_be_pinned_by_three_coordinates(trade_storage: ImportResult) -> None:
+    # TechnologyToStorage is indexed by region, technology, storage and mode. The
+    # technology names the component and there is no year axis, so three
+    # coordinates remain - one more than any parameter in the two-region fixture.
+    charger = _component(trade_storage, "STO_BAT", "technology")
+    to_storage = charger.parameters_for("TechnologyToStorage")
+
+    assert len(to_storage) == 3
+    assert all(
+        sorted(dict(p.coordinates)) == ["mode_of_operation", "region", "storage"]
+        for p in to_storage
+    )
+    by_region = {dict(p.coordinates)["region"]: p for p in to_storage}
+    assert dict(by_region["R2"].coordinates)["mode_of_operation"] == "1"
+
+
+def test_the_trade_and_storage_model_reads_the_same_from_its_published_form() -> None:
+    # The datafile is generated from the CSVs by otoole, so a difference here is
+    # ours rather than the fixture's.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.importer import import_folder
+    from tz_ps_osemosys.io import import_datafile
+
+    from_file = import_datafile(
+        DATA / "trade-storage.txt", DATA / "osemosys-full.yaml", name="datafile"
+    )
+    from_csv = import_folder(TRADE_STORAGE, load_config(DATA / "osemosys-full.yaml"), name="csv")
+
+    def held(result: ImportResult) -> set[tuple[Any, ...]]:
+        return {
+            (c.component_type, c.name, p.attribute, tuple(sorted(p.coordinates)), p.values)
+            for c in result.network.components
+            for p in c.parameters
+        }
+
+    assert held(from_file) == held(from_csv)
+    from_file.network.validate_values()
 
 
 def test_a_repeated_header_column_is_refused(tmp_path: Path) -> None:
