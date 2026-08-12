@@ -31,6 +31,11 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_name,
     project_segment,
 )
+from tz_ps_datawarehouse.adapters.outbound._records import (
+    dump_network_record,
+    parse_network_key,
+    parse_network_record,
+)
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     LastVersionError,
@@ -59,28 +64,19 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _read(self, path: Path) -> tuple[VersionInfo, NetworkModel]:
         raw = self._load(path)
         try:
-            return (
-                VersionInfo.model_validate(raw["version"]),
-                NetworkModel.model_validate(raw["network"]),
-            )
+            return parse_network_record(raw)
         except (KeyError, TypeError) as exc:
             raise CorruptRecordError(path) from exc
 
     def _key_in(self, path: Path) -> NetworkKey:
-        """The filename is a lossy slug and cannot be turned back into a name."""
         raw = self._load(path)
         try:
-            network = raw["network"]
-            return NetworkKey(project=network["project_name"], name=network["name"])
+            return parse_network_key(raw)
         except (KeyError, TypeError) as exc:
             raise CorruptRecordError(path) from exc
 
     def _write(self, path: Path, info: VersionInfo, network: NetworkModel) -> None:
-        payload = {
-            "version": info.model_dump(mode="json"),
-            "network": network.model_dump(mode="json"),
-        }
-        atomic_write(path, json.dumps(payload, indent=2) + "\n")
+        atomic_write(path, dump_network_record(info, network))
 
     def _new_version(
         self,

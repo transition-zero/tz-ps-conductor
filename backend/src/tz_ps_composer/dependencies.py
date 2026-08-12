@@ -16,11 +16,14 @@ from typing import TypeVar
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     DurableJobStore,
+    GitJSONNetworkWarehouse,
+    GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
     StorageConfig,
+    WarehouseKind,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_durable_runner import DurableConfig
@@ -119,7 +122,19 @@ def build_job_store(storage: StorageConfig) -> DurableJobStore:
 
 def build_warehouse() -> ComposerWarehouse:
     configure_logging(get_config(LoggingConfig))
-    root = get_config(StorageConfig).resolved_root_path()
+    storage = get_config(StorageConfig)
+    root = storage.resolved_root_path()
+    if storage.warehouse_kind is WarehouseKind.GIT:
+        return _build_git_warehouse(root)
+    return _build_non_versioned_warehouse(root)
+
+
+def _build_git_warehouse(root: Path) -> ComposerWarehouse:
+    networks = GitJSONNetworkWarehouse(root)
+    return ComposerWarehouse(networks=networks, projects=GitJSONProjectWarehouse(root, networks))
+
+
+def _build_non_versioned_warehouse(root: Path) -> ComposerWarehouse:
     networks = JsonNetworkWarehouse(root)
     return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
 
