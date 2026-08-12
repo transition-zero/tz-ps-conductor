@@ -21,6 +21,7 @@ dev = ["tz-ps-ports", "tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
 # The deployment surface: `uv sync --package tz-ps-http --extra pypsa`.
 [project.optional-dependencies]
 pypsa = ["tz-ps-composer-backend[pypsa]"]
+osemosys = ["tz-ps-composer-backend[osemosys]"]
 
 [project.scripts]
 tz-ps-http = "tz_ps_http.__main__:main"

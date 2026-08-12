@@ -18,6 +18,8 @@ dependencies = [
 [project.optional-dependencies]
 # The PyPSA framework and solver (adds the pypsa runtime).
 pypsa = ["tz-ps-pypsa", "tz-ps-solver-pypsa"]
+# The OSeMOSYS framework (adds otoole, and pandas through it).
+osemosys = ["tz-ps-osemosys"]
 # No `http` extra: tz-ps-http depends on this package, so an extra here would make
 # the two depend on each other. Install the API with `uv sync --package tz-ps-http`.
 
@@ -208,6 +210,7 @@ forbidden_modules = [
     "tz_ps_http",
     "tz_ps_solver_pypsa",
     "tz_ps_pypsa",
+    "tz_ps_osemosys",
 ]
 
 [tool.coverage.run]

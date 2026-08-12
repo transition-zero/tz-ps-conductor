@@ -50,7 +50,11 @@ def import_datafile(datafile: str | Path, config_path: str | Path, *, name: str)
             with redirect_stdout(noise):
                 convert(str(config_path), "datafile", "csv", str(datafile), str(csv_dir))
         except Exception as exc:
+            # The tail only: the parser prints the whole model on failure, and
+            # the last of it is where it stopped.
+            printed = noise.getvalue()[-2000:].strip()
+            detail = f" The parser printed:\n{printed}" if printed else ""
             raise UnreadableDatafileError(
-                f"{datafile} could not be read as a GNU MathProg model: {exc}"
+                f"{datafile} could not be read as a GNU MathProg model: {exc}.{detail}"
             ) from exc
         return import_folder(csv_dir, config, name=name)

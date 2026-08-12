@@ -37,9 +37,8 @@ MetadataValue: TypeAlias = bool | int | float | str
 def _is_series_without_coordinates(parameter: Parameter) -> bool:
     """Whether a component field can represent this parameter directly.
 
-    A field holds a sequence of values and nothing else. A parameter with
-    coordinates needs one slot per combination, and a constant needs somewhere to
-    record that its single value does not vary - neither of which a field can say.
+    A field carrying a series carries the values alone, with nowhere to record
+    coordinates or a kind.
     """
     return parameter.value_kind is ValueKind.SERIES and not parameter.has_coordinates
 
@@ -120,14 +119,14 @@ class ComponentModel(NamedModel):
     override it with the capable attributes for their type."""
 
     _static_behind_series: dict[str, MetadataValue] = PrivateAttr(default_factory=dict)
-    """The scalar a field held before a series overwrote it, keyed by attribute.
+    """The scalar a field held before a parameter overwrote it, keyed by attribute.
 
     A memory of this session only: it is not on the wire, because a field the
     series overwrote has nowhere to be written down. A reloaded network reverts
     to nothing rather than to the scalar the original started with.
 
-    A series and a static scalar share one field slot, so attaching a series
-    displaces any scalar there. Remembering it lets ``remove_series`` revert
+    A parameter at no coordinates and a static scalar share one field slot, so
+    attaching one displaces any scalar there. Remembering it lets ``remove_series`` revert
     the field to that scalar (its default behaviour) instead of leaving it unset.
     Recorded once, when the first series overwrites a scalar."""
 
@@ -136,9 +135,7 @@ class ComponentModel(NamedModel):
     ``(attribute, coordinates_key)``.
 
     A series without coordinates is encoded in its component field instead, and
-    projected back into a ``Parameter`` on read - which is why PyPSA's path is
-    untouched: OSeMOSYS's ``CapacityFactor`` needs one series per region and
-    timeslice, PyPSA's ``p_max_pu`` needs one."""
+    projected back into a ``Parameter`` on read."""
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         """A copy with its own parameter stores.
@@ -168,6 +165,7 @@ class ComponentModel(NamedModel):
         # write: pydantic validates during the write, so doing it first would let
         # a rejected assignment take the attribute's previous value with it.
         if _is_series_value(value):
+            self._reject_a_second_spelling(name)
             if name not in type(self).series_fields:
                 raise ValueError(f"attribute {name!r} is not series-capable for this component")
             if len(value) == 0:
@@ -179,6 +177,10 @@ class ComponentModel(NamedModel):
             self._release_explicit_slot(name)
             return
 
+        # Assignment is the other write path into an attribute, and without this
+        # a second spelling is accepted here, saved, and refused only on reload.
+        if name not in ("name", "component_type"):
+            self._reject_a_second_spelling(name)
         replaced_a_series = _is_series_value(getattr(self, name, None))
         super().__setattr__(name, value)
         displaced_a_constant = self._release_explicit_slot(name)
@@ -271,6 +273,17 @@ class ComponentModel(NamedModel):
             items = [(info.field_name, value[info.field_name])] if info.field_name in value else []
         else:
             items = list(value.items())
+            # Construction is the third write path. Two spellings given together
+            # would both be stored, and the component saves and then cannot be
+            # loaded, so they are refused here rather than on the way back.
+            named = [k for k, _ in items if k not in ("name", "component_type")]
+            lowered = sorted(k.lower() for k in named)
+            repeated = {k for k in lowered if lowered.count(k) > 1}
+            if repeated:
+                raise ValueError(
+                    f"attributes {', '.join(sorted(repeated))} are given more than once, "
+                    f"differing only by case, so the two would each hold half the data."
+                )
         for k, v in items:
             if k in ("name", "component_type") or v is None:
                 continue
@@ -303,7 +316,8 @@ class ComponentModel(NamedModel):
 
         Returns the displaced parameter, or None. A series without coordinates
         goes in the component field; anything else is kept as an explicit
-        parameter. Refuses an attribute a held one differs from only by case.
+        parameter, unless it holds no values, which removes it. Refuses an
+        attribute a held one differs from only by case.
 
         ``check_capability`` rejects a series on an attribute this component's own
         ``series_fields`` does not list - the same local check ``__setattr__``

@@ -614,8 +614,8 @@ def test_an_empty_series_at_coordinates_means_no_series() -> None:
     )
     generator.set_parameter(Parameter(attribute="p_max_pu", coordinates=coordinates, values=()))
 
-    # The field path clears for an empty series; the
-    # coordinated path must mean the same thing rather than hold an empty one.
+    # An empty series clears the field; at coordinates it must mean the same
+    # rather than store a parameter holding nothing.
     assert generator.parameters_for("p_max_pu") == ()
     assert generator.has_parameters is False
 
@@ -871,3 +871,41 @@ def test_the_scalar_behind_a_series_is_a_session_memory() -> None:
     assert solar.effective_value("p_max_pu") == 0.5
     assert restored.remove_series("p_max_pu", mode=SeriesRemoval.REVERT_TO_STATIC) is not None
     assert restored.effective_value("p_max_pu") is None
+
+
+def test_a_second_spelling_is_refused_on_assignment_too() -> None:
+    # set_parameter refuses it, so a network could only reach this state through
+    # assignment - and it saves cleanly, then fails to load. One such component
+    # makes every network in the project unlistable, because listing validates
+    # each one to read its key.
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.errors import AttributeCollisionError
+    from tz_ps_models.parameter import Parameter, ValueKind
+
+    component = ComponentModel(name="COAL", component_type="technology")
+    component.set_parameter(
+        Parameter(
+            attribute="CapitalCost",
+            coordinates=(("region", "R1"),),
+            value_kind=ValueKind.CONSTANT,
+            values=(5.0,),
+        ),
+        check_capability=False,
+    )
+
+    with pytest.raises(AttributeCollisionError, match="CapitalCost"):
+        component.capitalcost = 7.0
+
+
+def test_two_spellings_given_at_construction_are_refused() -> None:
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.errors import AttributeCollisionError
+
+    with pytest.raises((AttributeCollisionError, ValueError), match="only by case"):
+        data: dict[str, Any] = {
+            "name": "COAL",
+            "component_type": "technology",
+            "CapitalCost": 5.0,
+            "capitalcost": 7.0,
+        }
+        ComponentModel(**data)

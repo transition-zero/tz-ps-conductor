@@ -19,6 +19,7 @@ from tz_ps_osemosys.config import OsemosysConfig
 from tz_ps_osemosys.errors import (
     KindContradictsConfigError,
     MissingCoordinateError,
+    UnwritableComponentError,
     UnwritableCoordinateError,
     UnwritableParameterError,
     WrongFrameworkError,
@@ -29,7 +30,7 @@ from tz_ps_osemosys.importer import (
     YEAR_SET,
     component_type_for_set,
 )
-from tz_ps_osemosys.mapping import placement
+from tz_ps_osemosys.mapping import SINGLETON_TYPES, placement
 
 CsvFile = tuple[str, list[str], list[dict[str, str]] | None]
 
@@ -89,6 +90,16 @@ def _set_files(network: NetworkModel, config: OsemosysConfig) -> list[CsvFile]:
         else:
             members = sorted(by_type.get(component_type_for_set(set_name), []))
         built.append((set_name, [VALUE_COLUMN], [{VALUE_COLUMN: member} for member in members]))
+
+    # Every other way of losing data here raises, and a component no set covers
+    # is written nowhere: the re-import comes back with one fewer member.
+    covered = {component_type_for_set(s) for s in config.sets} | set(SINGLETON_TYPES) | {"trade"}
+    stray = sorted(set(by_type) - covered)
+    if stray:
+        raise UnwritableComponentError(
+            f"{', '.join(stray)} component(s) belong to no set this configuration "
+            f"declares, so they would be written nowhere."
+        )
     return built
 
 

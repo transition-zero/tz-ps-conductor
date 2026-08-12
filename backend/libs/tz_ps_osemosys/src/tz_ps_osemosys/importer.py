@@ -1,4 +1,4 @@
-"""An otoole CSV model, read into components and coordinated parameters.
+"""An otoole CSV model, read into components and parameters at coordinates.
 
 No OSeMOSYS-specific model classes are created: every set member becomes a plain
 ``ComponentModel`` and every parameter row is placed by the rule in ``mapping``.

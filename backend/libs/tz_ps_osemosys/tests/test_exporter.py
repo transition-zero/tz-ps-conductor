@@ -500,3 +500,21 @@ def test_nothing_is_written_when_the_configuration_disagrees(tmp_path: Path) -> 
     with pytest.raises(KindContradictsConfigError):
         export_folder(network, load_config(DATA / "config.yaml"), out)
     assert not out.exists()
+
+
+def test_a_component_no_declared_set_covers_is_refused(tmp_path: Path) -> None:
+    # Every other way of losing data through this exporter raises. A component
+    # whose type the configuration declares no set for is written nowhere, and a
+    # re-import comes back with one fewer member.
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UnwritableComponentError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="two-region").network
+    network.add_or_replace(ComponentModel(name="ID", component_type="daytype"))
+
+    with pytest.raises(UnwritableComponentError, match="daytype"):
+        export_folder(network, config, tmp_path / "out")

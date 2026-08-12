@@ -881,3 +881,22 @@ def test_a_set_file_with_a_column_the_model_does_not_declare_is_refused(tmp_path
 
     with pytest.raises(MalformedRowError, match="DESCRIPTION"):
         import_folder(csv_dir, load_config(DATA / "config.yaml"), name="surplus-set")
+
+
+def test_an_unreadable_datafile_says_which_record_the_parser_objected_to(
+    tmp_path: Path,
+) -> None:
+    # The parser names the offending record on stdout and nothing else does, so
+    # discarding it leaves the caller an error naming only the file - useless in
+    # a model of several megabytes.
+    from tz_ps_osemosys.errors import UnreadableDatafileError
+    from tz_ps_osemosys.io import import_datafile
+
+    source = (DATA / "two-region.txt").read_text(encoding="utf-8")
+    truncated = tmp_path / "truncated.txt"
+    truncated.write_text(source[: source.index("param CapacityFactor") + 60], encoding="utf-8")
+
+    with pytest.raises(UnreadableDatafileError) as raised:
+        import_datafile(truncated, DATA / "config.yaml", name="truncated")
+
+    assert "CapacityFactor" in str(raised.value)

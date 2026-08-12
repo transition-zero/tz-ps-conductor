@@ -81,8 +81,9 @@ class Network:
         A network never persisted (version is None) is created; one already
         persisted is updated at its currently-held version. Raises
         UnknownProjectError if self.project doesn't name an existing,
-        created project, and ValueCountError if any series does not hold one
-        value per timestep - a network is validated before it is stored.
+        created project. A network is validated before it is stored, so a
+        parameter whose kind contradicts the framework raises ValueKindError and
+        a wrong value count raises ValueCountError.
         """
         self._model.validate_values()
         project = self.project
@@ -354,8 +355,9 @@ class Network:
         use the shared one. ``idempotency_key`` makes a retried submission return the
         first job instead of solving again; unlike a solve failure it does raise,
         IdempotencyConflictError, when the key was used for another network. It also
-        raises ValueCountError if any series does not hold one value per timestep:
-        the network is validated before anything is submitted."""
+        validates the network before anything is submitted, so a parameter whose
+        kind contradicts the framework raises ValueKindError and a wrong value
+        count raises ValueCountError."""
         self._model.validate_values()
         resolved = runner or get_runner()
         job_id = resolved.solve(

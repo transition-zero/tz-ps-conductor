@@ -407,7 +407,7 @@ class NetworkModel(NamedModel):
         self._components[key] = component
         return result
 
-    # -- parameters (per-timestep series) -----------------------------------
+    # -- parameters ---------------------------------------------------------
 
     def validate_values(self) -> None:
         """Check every held parameter against what its framework declares.
