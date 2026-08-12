@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from tz_ps_datawarehouse import DurableJobStore, InMemoryResultStore, StorageConfig
+from tz_ps_durable_runner import (
+    DbosExecutor,
+    DurableConfig,
+    DurableRuntime,
+    fail_stranded_jobs,
+    launch,
+    shutdown,
+    workflows_url,
+)
+from tz_ps_runner import Runner, SolverRegistry
+
+
+@dataclass(frozen=True)
+class DurableRunnerRequest:
+    storage: StorageConfig
+    jobs: DurableJobStore
+    solvers: SolverRegistry
+    config: DurableConfig
+
+
+def start_durable_runner(request: DurableRunnerRequest) -> Runner:
+    """Starting also fails whatever the previous process left with no workflow to run
+    it, which is what a bump of the pinned application version leaves behind."""
+    runner = Runner(
+        job_store=request.jobs,
+        result_store=InMemoryResultStore(),
+        solvers=request.solvers,
+        executor=DbosExecutor(request.jobs, request.config.retry_policy()),
+    )
+    launch(
+        DurableRuntime(
+            system_database_url=workflows_url(request.storage),
+            work=runner.worker,
+            completion=runner,
+            config=request.config,
+        )
+    )
+    fail_stranded_jobs(request.jobs, runner)
+    return runner
+
+
+def stop_durable_runner() -> None:
+    shutdown()

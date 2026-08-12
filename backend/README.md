@@ -148,3 +148,70 @@ backend/
 - `tz_ps_runner` — the solve seam: submits jobs, dispatches to solvers via the registry, and records outcomes; ships the in-process executor.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
+- `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
+
+## Durable jobs
+
+Every solve runs through DBOS. It queues the work, caps how much of it runs at once,
+re-runs a solve interrupted by a crash, and counts retry attempts in a way that
+survives a restart. There is no non-durable path and no flag to set: `dbos` is a core
+dependency.
+
+Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
+
+```json
+{"durable": {"worker_concurrency": 4, "max_attempts": 3}, "storage": {"root_path": "~/tz_ps_composer"}}
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `worker_concurrency` | `4` | How many solves run at once in this process; the rest queue. |
+| `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
+| `backoff_seconds` | `2.0` | Wait before the second attempt. |
+| `backoff_rate` | `2.0` | Multiplier applied to the wait after each further attempt. |
+
+The three retry fields are read when a job is submitted and travel with it. Changing
+them affects jobs submitted afterwards; a job already in flight keeps the policy it
+started with, including across a restart.
+
+`worker_concurrency` is fixed when the process launches and cannot be changed without
+restarting it.
+
+Where the databases live is a separate decision: `storage.root_path` (see
+[Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
+checkpoints) and `jobs.sqlite` (the job records).
+
+### Retrying a transient failure
+
+A solve is retried only when the solver says the failure was environmental, by raising
+`TransientSolveError` (in `tz_ps_ports`). Anything else — infeasible, no solver, a bug
+in the adapter — is permanent and is recorded on the first attempt. A solver that
+raises nothing new is never retried, so the mechanism ships inert and each solver
+adopts it separately.
+
+Attempts are counted by DBOS, which records each one, so stopping the service part way
+through does not hand back a fresh allowance. When they run out the job fails with
+reason `retries_exhausted`.
+
+### Operating notes
+
+- **Recovery happens at startup, not on first request.** The HTTP app's lifespan
+  builds the runner when the process starts and releases it on shutdown, so a
+  service that restarts overnight gets its interrupted solves moving again without
+  waiting for traffic.
+- **Run a single process.** A SQLite system database is a file on one machine, so
+  the process that owns it must be the only one launching DBOS — `--workers 1`.
+  Moving to Postgres is a connection-string change. This constrains DBOS only:
+  because completion travels the runner's inbound seam rather than `DBOS.recv`, a
+  future webhook or queue consumer reporting outcomes need not share that database.
+- **Results are not durable yet.** `ResultStore` is still in memory, so after a
+  restart a job that *completed before* the crash reads `SUCCEEDED` but its
+  results are gone. Jobs that DBOS re-runs repopulate them.
+- **The application version is pinned, and bumping it is a deliberate act.** DBOS
+  recovers a workflow only when its executor id *and* application version match the
+  current process. Left derived, that version is a hash of the workflow source, so
+  any unrelated edit would strand every in-flight job. `runtime.py` therefore pins
+  it to a constant. Bump that constant whenever a step is added, removed or
+  reordered in the solve workflow, because recovery replays by step position.
+  Bumping it does strand whatever was in flight; the start-up sweep fails those
+  jobs with a reason rather than leaving them in `RUNNING` for good.

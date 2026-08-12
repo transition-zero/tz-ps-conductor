@@ -5,6 +5,8 @@ no ``create_all`` anywhere.
 from __future__ import annotations
 
 import logging
+import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -26,6 +28,11 @@ _ALEMBIC_VERSION = "alembic_version"
 _WAL = "wal"
 _MEMORY_DATABASE = ":memory:"
 _MEMORY_MODE = "memory"
+_IO_ERROR_RETRY_SECONDS = 5.0
+_IO_ERROR_POLL_SECONDS = 0.05
+_SQLITE_IOERR = 10
+# An extended result code carries its primary code in the low byte.
+_PRIMARY_CODE_MASK = 0xFF
 
 
 class SqliteLocation(NamedTuple):
@@ -86,6 +93,37 @@ def build_engine(url: str) -> Engine:
 
 
 def migrate(engine: Engine) -> None:
+    _retry_on_io_error(lambda: _migrate_once(engine))
+
+
+def migration_config() -> Config:
+    configuration = Config()
+    configuration.set_main_option("script_location", str(Path(__file__).parent / _MIGRATIONS))
+    return configuration
+
+
+def _retry_on_io_error(work: Callable[[], None]) -> None:
+    """A process killed mid-write does not release the database file straight away on
+    Windows, so the first open after a crash can report an I/O error that the same open
+    a moment later will not.
+    """
+    deadline = time.monotonic() + _IO_ERROR_RETRY_SECONDS
+    while True:
+        try:
+            work()
+            return
+        except OperationalError as failure:
+            if not _is_io_error(failure) or time.monotonic() >= deadline:
+                raise
+            time.sleep(_IO_ERROR_POLL_SECONDS)
+
+
+def _is_io_error(failure: OperationalError) -> bool:
+    code: object = getattr(failure.orig, "sqlite_errorcode", None)
+    return isinstance(code, int) and code & _PRIMARY_CODE_MASK == _SQLITE_IOERR
+
+
+def _migrate_once(engine: Engine) -> None:
     with engine.connect() as connection:
         _enable_wal(connection)
         # Takes the write lock before alembic reads alembic_version. pysqlite emits
@@ -95,12 +133,6 @@ def migrate(engine: Engine) -> None:
         _refuse_an_unmanaged_database(connection, engine.url)
         _upgrade_to_head(connection)
         connection.commit()
-
-
-def migration_config() -> Config:
-    configuration = Config()
-    configuration.set_main_option("script_location", str(Path(__file__).parent / _MIGRATIONS))
-    return configuration
 
 
 def _refuse_an_unmanaged_database(connection: Connection, url: URL) -> None:

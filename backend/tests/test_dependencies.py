@@ -28,6 +28,7 @@ from tz_ps_composer.dependencies import (
     get_runner,
     get_warehouse,
     reset_dependencies,
+    stop_runner,
 )
 from tz_ps_composer.errors import InvalidConfigError
 
@@ -237,6 +238,16 @@ class TestGetRunner:
 
     def test_get_runner_is_memoised(self) -> None:
         assert get_runner() is get_runner()
+
+    def test_stop_runner_drops_the_memoised_runner(self) -> None:
+        before = get_runner()
+
+        stop_runner()
+
+        assert get_runner() is not before
+
+    def test_stop_runner_is_harmless_before_anything_is_built(self) -> None:
+        stop_runner()
 
     def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
         before = get_runner()

@@ -17,6 +17,7 @@ from tz_ps_composer.dependencies import (
     get_config,
     get_runner,
     get_warehouse,
+    stop_runner,
 )
 from tz_ps_composer.errors import (
     ComposerError,
@@ -39,6 +40,7 @@ __all__ = [
     "get_runner",
     "get_warehouse",
     "get_config",
+    "stop_runner",
     "ComposerWarehouse",
     "ComponentKey",
     "ComponentModel",

@@ -18,7 +18,6 @@ from tz_ps_datawarehouse import (
     DurableJobStore,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
-    InMemoryResultStore,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkWarehouse,
@@ -27,9 +26,15 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import Config
 from tz_ps_runner import Runner, SolverRegistry
 
+from tz_ps_composer.durability import (
+    DurableRunnerRequest,
+    start_durable_runner,
+    stop_durable_runner,
+)
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 
@@ -67,6 +72,13 @@ def get_runner() -> Runner:
         return _runner
 
 
+def stop_runner() -> None:
+    global _runner
+    with _lock:
+        stop_durable_runner()
+        _runner = None
+
+
 def get_warehouse() -> ComposerWarehouse:
     global _warehouse
     with _lock:
@@ -77,21 +89,29 @@ def get_warehouse() -> ComposerWarehouse:
 
 def reset_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _runner, _warehouse
+    global _sections, _warehouse
     with _lock:
+        stop_runner()
         _sections = None
-        _runner = None
         _warehouse = None
 
 
 def build_runner() -> Runner:
+    storage = get_config(StorageConfig)
+    return start_durable_runner(
+        DurableRunnerRequest(
+            storage=storage,
+            jobs=build_job_store(storage),
+            solvers=build_solvers(),
+            config=get_config(DurableConfig),
+        )
+    )
+
+
+def build_solvers() -> SolverRegistry:
     solvers = SolverRegistry()
     solvers.discover()
-    return Runner(
-        job_store=build_job_store(get_config(StorageConfig)),
-        result_store=InMemoryResultStore(),
-        solvers=solvers,
-    )
+    return solvers
 
 
 def build_job_store(storage: StorageConfig) -> DurableJobStore:

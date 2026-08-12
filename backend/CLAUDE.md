@@ -93,9 +93,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   import the layers below it, and `|` marks siblings that must not import each other.
   A new package must be given a position in that list or it is unconstrained.
   `tz_ps_datawarehouse` owns the warehouse and job-store contracts plus their adapters
-  and depends only on `tz_ps_models`; `tz_ps_runner` and `tz_ps_http` depend on it for
-  those contracts alone, so its database driver is an optional extra (`sqlite`). Run
-  `make lint-imports`.
+  and depends only on `tz_ps_models`; `tz_ps_runner`, `tz_ps_durable_runner` and
+  `tz_ps_http` depend on it for those contracts alone, so its database driver is an
+  optional extra (`sqlite`). Run `make lint-imports`.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
   `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
@@ -118,7 +118,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **The jobs database is a file.** `SqliteJobStore` refuses a url with no path, and an
   in-memory one in either spelling (`:memory:`, `?mode=memory`): SQLAlchemy pools those
   per thread, so each one gets its own empty database, and it is gone once the last
-  connection closes.
+  connection closes. Opening it retries a SQLite I/O error for a few seconds and any
+  other failure not at all: a process killed mid-write does not release the file
+  straight away on Windows, so the restart after a crash can meet an error that clears
+  on its own.
 - **Guarded writes, not read-modify-write:** a SQL adapter changes a record with one
   statement whose WHERE clause carries the precondition, and reads the row back only to
   report what happened. pysqlite emits BEGIN before DML only, so a SELECT inside
@@ -157,18 +160,21 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   The API builds them all in its FastAPI lifespan, so a bad config or an unopenable
   storage root stops the process starting rather than failing the first request that
   needs one; the warehouse goes first because building it is what configures logging.
+  A dependency that starts something process-wide also gets a `stop_x()`, called from
+  the transport's shutdown path and from `reset_dependencies()` — `stop_runner()` is
+  the only one so far.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
-  root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, or a public entry
-  point such as `Project.create`/`get` and `Network.solve`. A caller with its own
+  root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
+  lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A caller with its own
   instance goes through a factory holding it — `Project.using(warehouse)` — rather than
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** Being a deployment
-  decision is not the test: `Runner`'s four collaborators all are. `job_store` and
-  `result_store` are required because the composition root picks the store, so a
-  default here would hard-wire an adapter choice inside the seam; `executor` and
-  `solvers` default because a working in-process one exists. Do not read the asymmetry
-  as an argument for making the other two required.
+  decision is not the test: `Runner`'s four collaborators all are. `job_store`,
+  `result_store` and `executor` are required because the composition root picks each of
+  them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
+  defaults, because an empty registry is a working one. Do not read the asymmetry as an
+  argument for making that one required too.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
@@ -200,6 +206,35 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`), never a call each, so they are never
   observable apart.
+- **Durability is the only execution path:** `tz_ps_durable_runner` holds a DBOS
+  `Executor` behind the existing ports, is the only package that declares `dbos`, and
+  owns both its `durable` config section and the location of the DBOS system database
+  (`workflows_url`). See [Durable jobs](README.md#durable-jobs). Where the databases
+  live is a separate decision, owned by `tz_ps_datawarehouse.StorageConfig` (`storage`
+  section, a single `root_path` for both the job store and DBOS's checkpoints; a caller
+  needing its own database asks `url_for()` for the URL rather than composing the
+  scheme). The start-up sweep runs while the runner is built, which is why the HTTP app
+  resolves it in its lifespan instead of leaving it to the first request.
+- **Bump `APPLICATION_VERSION` when the workflow's steps or its parameters change.** DBOS recovers a
+  workflow only when its application version matches, and `runtime.py` pins that version
+  rather than letting DBOS derive it from the workflow source — derived, any unrelated
+  edit would strand every in-flight job. Recovery replays by step position, so adding,
+  removing or reordering a step in `run_solve` without bumping the constant would let a
+  recovered workflow read another step's recorded result. Bumping it strands whatever is
+  in flight at that moment; `fail_stranded_jobs` fails those rather than leaving them in
+  RUNNING for good. A parameter added to or removed from `run_solve` is the same class of
+  change: recovery deserializes the recorded arguments, so a stored three-argument input
+  replayed into a four-argument function is a `TypeError`.
+- **The retry loop lives in the workflow body, not in the step.** Each attempt is a
+  separate `@DBOS.step`, so DBOS checkpoints the failure and replays it, which is what
+  makes the attempt count survive a restart without anything on the job record. Do not
+  turn on `retries_allowed`: that count is an in-process loop, so it neither survives a
+  restart nor composes with the loop — the two multiply. The policy itself is an
+  argument, not a config read: `DbosExecutor` resolves `DurableConfig.retry_policy()`
+  once at submission and enqueues it with the workflow, so a replay keeps the policy the
+  job started with. Reading `max_attempts` inside the workflow body would make the
+  recorded step count depend on config, and a config change between a crash and the
+  restart then lands the replay on the wrong step.
 - **Idempotent submission:** a caller passes an optional `idempotency_key` to
   `Network.solve` / `Runner.solve`. The claim happens inside `JobStore.create`, in the
   same atomic step as the job record, so concurrent retries cannot both create;

@@ -1,0 +1,32 @@
+[project]
+name = "tz-ps-durable-runner"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+# The only package that declares dbos; the contracts alone, so installing durability
+# does not pull the runner in.
+dependencies = [
+    "tz-ps-models",
+    "tz-ps-ports",
+    "tz-ps-datawarehouse",
+    "dbos>=2.28,<3",
+]
+
+[dependency-groups]
+# Its own tests construct a SqliteJobStore, so they need the driver back.
+dev = ["tz-ps-datawarehouse[sqlite]"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_durable_runner"]
+
+[tool.uv.sources]
+tz-ps-models = { workspace = true }
+tz-ps-ports = { workspace = true }
+tz-ps-datawarehouse = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]

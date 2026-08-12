@@ -14,6 +14,14 @@ from tz_ps_composer import logging_config
 from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies
 
 
+@pytest.fixture(autouse=True)
+def _release_the_ambient_runner() -> Generator[None, None, None]:
+    """DBOS is a process-wide singleton and the ambient runner always launches one, so
+    a test that reaches for it would otherwise strand it and break the next suite."""
+    yield
+    reset_dependencies()
+
+
 @pytest.fixture
 def write_config() -> Callable[[Path, dict[str, object]], Path]:
     def _write(directory: Path, sections: dict[str, object]) -> Path:
