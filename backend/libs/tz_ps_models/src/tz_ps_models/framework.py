@@ -4,8 +4,8 @@ from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import ComponentModel, ComponentType
-from tz_ps_models.parameter import ParameterType
-from tz_ps_models.types import NamedModel
+from tz_ps_models.parameter import ParameterType, ValueKind
+from tz_ps_models.types import ExtendedFloat, NamedModel
 
 if TYPE_CHECKING:
     from tz_ps_models.network import NetworkModel
@@ -200,3 +200,52 @@ def resolve_series_fields(component: ComponentModel, framework_name: str) -> fro
         if NamedModel.normalise_name(component_type.name, "component type") == target:
             return component_type.series_fields
     return type(component).series_fields
+
+
+def _find_parameter_type(
+    component_type: str, attribute: str, framework_name: str
+) -> ParameterType | None:
+    """The framework's ``ParameterType`` for an attribute of a component type.
+
+    Both names are matched normalised, so a framework whose component type or
+    parameter names differ in case from the stored ones still resolves.
+    """
+    framework = get_framework_or_fallback(framework_name)
+    target = NamedModel.normalise_name(component_type, "component type")
+    wanted = NamedModel.normalise_name(attribute, "attribute")
+    for candidate in framework.component_types:
+        if NamedModel.normalise_name(candidate.name, "component type") != target:
+            continue
+        for parameter_type in candidate.parameter_types:
+            if NamedModel.normalise_name(parameter_type.name, "attribute") == wanted:
+                return parameter_type
+    return None
+
+
+def resolve_default(
+    component_type: str, attribute: str, framework_name: str
+) -> ExtendedFloat | None:
+    """The framework's declared default for an attribute, or None.
+
+    Lives here rather than on the component because only something holding the
+    framework name can resolve a framework fact, and a component has no route to
+    its framework.
+    """
+    found = _find_parameter_type(component_type, attribute, framework_name)
+    return None if found is None else found.default
+
+
+def resolve_declared_kind(
+    component_type: str, attribute: str, framework_name: str
+) -> ValueKind | None:
+    """The kind a framework says an attribute has, or None if it says nothing.
+
+    ``None`` is the answer for an attribute the framework does not declare - it
+    cannot contradict what it has no opinion about - and is why this is separate
+    from ``resolve_series_fields``, where "not capable" and "not declared" are
+    the same empty answer.
+    """
+    found = _find_parameter_type(component_type, attribute, framework_name)
+    if found is None:
+        return None
+    return ValueKind.SERIES if found.supports_series else ValueKind.CONSTANT

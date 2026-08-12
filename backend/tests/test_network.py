@@ -522,3 +522,34 @@ class TestSave:
         n.save(title="v1")
         info = n.save(title="v2")
         assert info.version_number == 2
+
+
+class TestValidationOnSaveAndSolve:
+    """A network with a series of the wrong length must not reach storage or a
+    solver: both entry points validate first."""
+
+    def _misaligned(self) -> Network:
+        network = Network(name="misaligned", framework="acme-fw")
+        network.model.timesteps = ("2025", "2030", "2035")
+        bus = ComponentModel(name="b1", component_type="bus")
+        network.model.add_or_replace(bus)
+        generator = _SeriesBus(name="g1", component_type="bus")
+        generator.p_max_pu = (0.5, 0.5)
+        network.model.add_or_replace(generator)
+        return network
+
+    def test_saving_validates_first(self) -> None:
+        from tz_ps_models.errors import ValueCountError
+
+        with pytest.raises(ValueCountError, match="2 values.*3 timesteps"):
+            self._misaligned().save(title="should not persist")
+
+    def test_solving_validates_first(self) -> None:
+        from tz_ps_models.errors import ValueCountError
+
+        with pytest.raises(ValueCountError, match="2 values.*3 timesteps"):
+            self._misaligned().solve()
+
+
+class _SeriesBus(ComponentModel):
+    series_fields = frozenset({"p_max_pu"})
