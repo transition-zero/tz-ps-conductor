@@ -184,19 +184,26 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   needing its own database asks `url_for()` for the URL rather than composing the
   scheme). The start-up sweep runs while the runner is built, which is why the HTTP app
   resolves it in its lifespan instead of leaving it to the first request.
-- **Bump `APPLICATION_VERSION` when the workflow's steps change.** DBOS recovers a
+- **Bump `APPLICATION_VERSION` when the workflow's steps or its parameters change.** DBOS recovers a
   workflow only when its application version matches, and `runtime.py` pins that version
   rather than letting DBOS derive it from the workflow source — derived, any unrelated
   edit would strand every in-flight job. Recovery replays by step position, so adding,
   removing or reordering a step in `run_solve` without bumping the constant would let a
   recovered workflow read another step's recorded result. Bumping it strands whatever is
   in flight at that moment; `fail_stranded_jobs` fails those rather than leaving them in
-  RUNNING for good.
+  RUNNING for good. A parameter added to or removed from `run_solve` is the same class of
+  change: recovery deserializes the recorded arguments, so a stored three-argument input
+  replayed into a four-argument function is a `TypeError`.
 - **The retry loop lives in the workflow body, not in the step.** Each attempt is a
   separate `@DBOS.step`, so DBOS checkpoints the failure and replays it, which is what
   makes the attempt count survive a restart without anything on the job record. Do not
   turn on `retries_allowed`: that count is an in-process loop, so it neither survives a
-  restart nor composes with the loop — the two multiply.
+  restart nor composes with the loop — the two multiply. The policy itself is an
+  argument, not a config read: `DbosExecutor` resolves `DurableConfig.retry_policy()`
+  once at submission and enqueues it with the workflow, so a replay keeps the policy the
+  job started with. Reading `max_attempts` inside the workflow body would make the
+  recorded step count depend on config, and a config change between a crash and the
+  restart then lands the replay on the wrong step.
 - **Idempotent submission:** a caller passes an optional `idempotency_key` to
   `Network.solve` / `Runner.solve`. The claim happens inside `JobStore.create`, in the
   same atomic step as the job record, so concurrent retries cannot both create;

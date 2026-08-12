@@ -170,6 +170,10 @@ Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
 | `backoff_rate` | `2.0` | Multiplier applied to the wait after each further attempt. |
 
+The three retry fields are read when a job is submitted and travel with it. Changing
+them affects jobs submitted afterwards; a job already in flight keeps the policy it
+started with, including across a restart.
+
 `worker_concurrency` is fixed when the process launches and cannot be changed without
 restarting it.
 
