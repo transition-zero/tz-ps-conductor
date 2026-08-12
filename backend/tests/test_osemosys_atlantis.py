@@ -491,11 +491,6 @@ def test_constants_and_flags_are_represented_as_themselves() -> None:
     assert "value_type" in Parameter.model_fields
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="A parameter has nowhere to record its default, so default-only tables are "
-    "dropped and a missing value reads back as nothing instead of the default.",
-)
 def test_per_parameter_defaults_have_a_home(report: LoadReport) -> None:
     # DIESEL_GEN has no CapacityFactor in the source; a read should return the
     # OSeMOSYS default of 1, not None.
@@ -503,11 +498,6 @@ def test_per_parameter_defaults_have_a_home(report: LoadReport) -> None:
     assert report.network.effective_value(diesel, "capacityfactor") == 1.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="For PyPSA the model has a generated list of which values may vary; OSeMOSYS "
-    "has none, and there is no way to declare it by hand, so the model refuses them all.",
-)
 def test_a_framework_can_declare_capability_without_a_registry(report: LoadReport) -> None:
     # For PyPSA the model has a generated list of which values may vary; OSeMOSYS has
     # none. A framework should be able to declare that by hand, so this should not be empty.

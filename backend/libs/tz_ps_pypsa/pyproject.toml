@@ -8,6 +8,12 @@ dependencies = [
     "tz-ps-models",
 ]
 
+# The composer resolves a network's framework from a registry keyed by name and
+# may not import this package - the import-linter contracts forbid it - so the
+# composition root discovers it here instead.
+[project.entry-points."tz_ps_composer.frameworks"]
+tz-ps-pypsa = "tz_ps_pypsa:PyPSAFramework"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
