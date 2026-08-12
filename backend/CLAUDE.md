@@ -34,6 +34,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
+| `make osemosys-registry` | Regenerate the OSeMOSYS registry in an ephemeral environment. |
+| `make osemosys-registry-check` | Verify the committed OSeMOSYS registry matches its pinned source. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_example.py`.
 
@@ -96,6 +98,23 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   and depends only on `tz_ps_models`; `tz_ps_runner`, `tz_ps_durable_runner` and
   `tz_ps_http` depend on it for those contracts alone, so its database driver is an
   optional extra (`sqlite`). Run `make lint-imports`.
+- **A framework advertises itself by entry point; the composition root discovers it.**
+  Each framework package declares `[project.entry-points."tz_ps_composer.frameworks"]`, and
+  `dependencies.discover_frameworks()` loads them once per process, logging and skipping one
+  that fails. A framework installed but never discovered is the failure to watch for: its
+  defaults read as nothing and no error says why.
+- **Each framework is its own package.** `tz_ps_pypsa` and `tz_ps_osemosys` are siblings in the
+  import-linter layers: neither may import the other, and nothing above may name either. PyPSA
+  generates a typed class per component; OSeMOSYS keeps generic `ComponentModel`s keyed by
+  attribute and coordinates.
+- **OSeMOSYS's registry is generated from tz-osemosys and vendored**, never hand-edited. It
+  answers what a data file cannot: which entity owns a parameter, its index columns, and its
+  default. tz-osemosys pins a conflicting solver stack, so the generator runs in an ephemeral
+  environment and CI checks the artefact for drift (`make osemosys-registry-check`).
+- **Reading an OSeMOSYS model needs a configuration as well as the registry.** otoole's
+  `config.yaml` says what a data file's columns mean, and it can disagree with the registry, so
+  it is checked when loaded. Which *sets* index a parameter is compared, never their order -
+  the configuration is authoritative for order.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
   `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
@@ -175,6 +194,22 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
   defaults, because an empty registry is a working one. Do not read the asymmetry as an
   argument for making that one required too.
+- **A parameter is identified by its attribute *and* its coordinates.** One attribute may hold
+  several series - `CapacityFactor` is one per region and timeslice. Coordinates are canonical:
+  names lower-cased and sorted, values left as written. Two coordinate names, or two attribute
+  spellings, differing only by case are refused rather than one silently winning.
+- **At no coordinates, a parameter's field and the keyed store are one slot.** Writing either
+  empties the other, or the attribute would hold two parameters with the same identity.
+- **A series holds one value per timestep, a constant exactly one, and a parameter's kind must
+  match what its framework declares.** All three are checked by `NetworkModel.validate_values()`,
+  called explicitly and by save and solve - not when a parameter is attached, because a
+  component cannot see the network's timesteps.
+- **Framework defaults resolve on read, and are never stored**, which is what keeps a sparse
+  model sparse. Absence is asked with `holds_a_value`, never inferred from `None`. An attribute
+  held at coordinates raises rather than answering: there is no single value in force.
+- **A component cannot reach its framework.** `resolve_default` and `resolve_series_fields`
+  live in `framework.py` and take the framework name; `set_parameter` takes an optional
+  `capable` set so a caller that has already resolved capability can hand it in.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
