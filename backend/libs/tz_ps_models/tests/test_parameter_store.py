@@ -938,3 +938,25 @@ def test_a_series_evicts_the_constant_sharing_its_slot() -> None:
     network.add_or_replace(component)
     reloaded = NetworkModel.model_validate(network.model_dump())
     assert len(reloaded.parameters) == 1
+
+
+def test_a_series_without_coordinates_is_held_in_the_component_field() -> None:
+    """The routing rule, asserted from outside.
+
+    Route this to the explicit store instead and the wire is identical - the
+    parameter still projects. What changes is that the attribute stops
+    answering, which is how a caller would meet it.
+    """
+    from tz_ps_models.parameter import Parameter
+
+    generator = _Gen(name="g1", component_type="Generator")
+    generator.set_parameter(Parameter(attribute="p_max_pu", values=(0.1, 0.5, 0.9)))
+
+    assert getattr(generator, "p_max_pu", None) == (0.1, 0.5, 0.9)
+    assert generator.get_parameter("p_max_pu") is not None
+    assert len(generator.parameters) == 1
+
+    # Direct assignment is the other way in, and must land in the same place.
+    generator.p_max_pu = (0.2, 0.4)
+    assert getattr(generator, "p_max_pu", None) == (0.2, 0.4)
+    assert len(generator.parameters) == 1

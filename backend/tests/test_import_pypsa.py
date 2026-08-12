@@ -431,3 +431,32 @@ class TestPypsaIsUnaffectedByCoordinates:
         wire = network.model.model_dump()["parameters"]
         assert all("coordinates" not in entry for entry in wire)
         assert all("value_kind" not in entry for entry in wire)
+
+    def test_a_pypsa_series_stays_readable_through_its_own_attribute(self) -> None:
+        """The storage half of the same guarantee.
+
+        A series with no coordinates is held in the component's own field, so
+        reading the attribute returns it. Route it to the explicit store instead
+        and the wire is unchanged - only the attribute goes quiet, which is how
+        this would reach a caller.
+        """
+        network = Network.import_network(FRAMEWORK_NAME, _pypsa_with_a_series())
+
+        read_back = {
+            (component.component_type, component.name, parameter.attribute): getattr(
+                component, parameter.attribute, None
+            )
+            for component in network.model.components
+            for parameter in component.parameters
+        }
+        assert read_back, "the fixture carries at least one series"
+        for (component_type, name, attribute), value in read_back.items():
+            assert isinstance(value, tuple), (
+                f"{component_type} {name!r} holds {attribute} as a parameter but the "
+                f"attribute reads {value!r}: it is no longer in the component field."
+            )
+
+        # And the values agree with what the parameter projects.
+        for component in network.model.components:
+            for parameter in component.parameters:
+                assert getattr(component, parameter.attribute) == parameter.values
