@@ -79,11 +79,21 @@ def discover_frameworks() -> None:
     with _lock:
         if _frameworks_discovered:
             return
-        for entry_point in importlib.metadata.entry_points(group=FRAMEWORK_ENTRY_POINT_GROUP):
+        found = list(importlib.metadata.entry_points(group=FRAMEWORK_ENTRY_POINT_GROUP))
+        for entry_point in found:
             try:
                 Framework.register(entry_point.load()())
             except Exception:
                 logger.exception("skipping framework plugin %r", entry_point.name)
+        if not found:
+            # A plugin that fails to load is logged by the except above. One that
+            # was never installed reaches neither, and the symptom is the same:
+            # every default resolves to nothing and the value-kind check stops.
+            logger.warning(
+                "no framework packages found under %r: a network naming one will "
+                "resolve its defaults to nothing",
+                FRAMEWORK_ENTRY_POINT_GROUP,
+            )
         _frameworks_discovered = True
 
 

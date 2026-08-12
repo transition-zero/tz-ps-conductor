@@ -898,10 +898,13 @@ def test_a_second_spelling_is_refused_on_assignment_too() -> None:
 
 
 def test_two_spellings_given_at_construction_are_refused() -> None:
+    # Pydantic wraps whatever a validator raises, so this path reports a
+    # ValidationError where the other two report AttributeCollisionError. A
+    # caller catching the typed error catches two of the three write paths.
+    from pydantic import ValidationError
     from tz_ps_models.component import ComponentModel
-    from tz_ps_models.errors import AttributeCollisionError
 
-    with pytest.raises((AttributeCollisionError, ValueError), match="only by case"):
+    with pytest.raises(ValidationError, match="only by case"):
         data: dict[str, Any] = {
             "name": "COAL",
             "component_type": "technology",
@@ -960,3 +963,20 @@ def test_a_series_without_coordinates_is_held_in_the_component_field() -> None:
     generator.p_max_pu = (0.2, 0.4)
     assert getattr(generator, "p_max_pu", None) == (0.2, 0.4)
     assert len(generator.parameters) == 1
+
+
+def test_a_second_spelling_is_refused_when_a_series_is_assigned() -> None:
+    # The series branch of __setattr__ is a third way in, and the guard must come
+    # before the series-capability check or the collision is reported as the
+    # wrong fault.
+    from tz_ps_models.errors import AttributeCollisionError
+    from tz_ps_models.parameter import Parameter
+
+    generator = _Gen(name="solar", component_type="Generator")
+    generator.set_parameter(
+        Parameter(attribute="P_max_pu", coordinates=(("region", "R1"),), values=(1.0, 2.0)),
+        check_capability=False,
+    )
+
+    with pytest.raises(AttributeCollisionError, match="P_max_pu"):
+        generator.p_max_pu = [3.0, 4.0]

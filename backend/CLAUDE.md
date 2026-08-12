@@ -178,7 +178,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   over and exists for tests. A new dependency gets a `build_x()` and a `get_x()` there.
   The API builds them all in its FastAPI lifespan, so a bad config or an unopenable
   storage root stops the process starting rather than failing the first request that
-  needs one; the warehouse goes first because building it is what configures logging.
+  needs one; the warehouse goes first so an unopenable storage root stops startup
+  before the runner recovers in-flight jobs against it.
   A dependency that starts something process-wide also gets a `stop_x()`, called from
   the transport's shutdown path and from `reset_dependencies()` — `stop_runner()` is
   the only one so far.

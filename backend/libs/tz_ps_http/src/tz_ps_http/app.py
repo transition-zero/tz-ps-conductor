@@ -97,7 +97,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     synchronous API, which raises where an event loop is running, and blocks on
     database work besides.
     """
-    # First: it is what configures logging, so a failure below is reported properly.
+    # First: an unopenable storage root should stop startup before the runner
+    # recovers in-flight jobs against it.
     get_warehouse()
     await asyncio.to_thread(get_runner)
     yield

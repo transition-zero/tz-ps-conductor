@@ -11,13 +11,19 @@ from __future__ import annotations
 import importlib.metadata
 import logging
 import logging.handlers
+import threading
 from pathlib import Path
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, field_validator
 from tz_ps_models import Config
 
-_OWN_LOGGER_NAMES = ("tz_ps_datawarehouse", "tz_ps_composer")
+_OWN_LOGGER_NAMES = (
+    "tz_ps_datawarehouse",
+    "tz_ps_composer",
+    "tz_ps_runner",
+    "tz_ps_durable_runner",
+)
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
 
 
@@ -75,45 +81,52 @@ class LoggingConfig(Config):
 
 
 _last_applied: LoggingConfig | None = None
+_lock = threading.Lock()
 
 
 def configure_logging(config: LoggingConfig) -> None:
-    """Idempotent: re-applying the same config does not reopen the log file."""
+    """Idempotent: re-applying the same config does not reopen the log file.
+
+    Locked because the caller is not: two cold-start threads could otherwise
+    both pass the check and each attach a handler to the same file, and at
+    midnight one rotator deletes what the other just rotated out.
+    """
     global _last_applied
-    effective = config
-    if effective == _last_applied:
-        return
+    with _lock:
+        effective = config
+        if effective == _last_applied:
+            return
 
-    formatter = logging.Formatter(_FORMAT)
+        formatter = logging.Formatter(_FORMAT)
 
-    console_handler = logging.StreamHandler()
-    console_handler.setLevel(effective.console_level)
-    console_handler.setFormatter(formatter)
-    handlers: list[logging.Handler] = [console_handler]
+        console_handler = logging.StreamHandler()
+        console_handler.setLevel(effective.console_level)
+        console_handler.setFormatter(formatter)
+        handlers: list[logging.Handler] = [console_handler]
 
-    if effective.file is not None:
-        file_path = Path(effective.file.path).expanduser()
-        file_path.parent.mkdir(parents=True, exist_ok=True)
-        # One handler shared by every logger: one per logger would open the same
-        # file three times and rotate it three times a night.
-        file_handler = logging.handlers.TimedRotatingFileHandler(
-            file_path, when="midnight", encoding="utf-8"
-        )
-        file_handler.setLevel(effective.file.level)
-        file_handler.setFormatter(formatter)
-        handlers.append(file_handler)
+        if effective.file is not None:
+            file_path = Path(effective.file.path).expanduser()
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            # One handler shared by every logger: one per logger would open the same
+            # file three times and rotate it three times a night.
+            file_handler = logging.handlers.TimedRotatingFileHandler(
+                file_path, when="midnight", encoding="utf-8"
+            )
+            file_handler.setLevel(effective.file.level)
+            file_handler.setFormatter(formatter)
+            handlers.append(file_handler)
 
-    for name in _logger_names():
-        logger = logging.getLogger(name)
-        for handler in list(logger.handlers):
-            logger.removeHandler(handler)
-            handler.close()
-        logger.propagate = False
-        logger.setLevel(logging.DEBUG)
-        for handler in handlers:
-            logger.addHandler(handler)
+        for name in _logger_names():
+            logger = logging.getLogger(name)
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()
+            logger.propagate = False
+            logger.setLevel(logging.DEBUG)
+            for handler in handlers:
+                logger.addHandler(handler)
 
-    _last_applied = effective
+        _last_applied = effective
 
 
 def reset_for_tests() -> None:
