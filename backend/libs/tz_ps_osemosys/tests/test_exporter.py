@@ -349,6 +349,70 @@ def test_utopia_round_trips_against_an_independent_conversion(tmp_path: Path) ->
     assert not {k for k in produced if k[0] == DROPPED_BY_DESIGN}
 
 
+TRADE_STORAGE = DATA / "trade-storage"
+
+
+def test_trade_and_storage_round_trip(tmp_path: Path) -> None:
+    """The first round trip in which storage owns data and trade spans three regions.
+
+    Atlantis has no trade at all and neither published model puts values on a
+    storage component, so this is the only cover for both write paths.
+    """
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "osemosys-full.yaml")
+    imported = import_folder(TRADE_STORAGE, config, name="trade-storage")
+    ours = export_folder(imported.network, config, tmp_path / "ours")
+
+    assert _as_sets(ours) == _as_sets(TRADE_STORAGE)
+    assert _as_cells(ours) == _as_cells(TRADE_STORAGE)
+
+    # Catches one link's ends being swapped: with R2 on two links, swapping a
+    # single link collides with an existing one and a route is lost. Swapping
+    # *every* link is invisible here, and harmlessly so - OSeMOSYS requires the
+    # trade matrix to be symmetric, so the set maps onto itself.
+    routes = {
+        (row["REGION"], row["_REGION"], row["FUEL"]) for row in _rows(ours / "TradeRoute.csv")
+    }
+    assert routes == {
+        ("R1", "R2", "ELC"),
+        ("R2", "R1", "ELC"),
+        ("R2", "R3", "ELC"),
+        ("R3", "R2", "ELC"),
+    }
+
+    # A storage-owned series and a storage-owned constant, written back into
+    # different shapes of file.
+    costs = _rows(ours / "CapitalCostStorage.csv")
+    assert [c for c in costs[0]] == ["REGION", "STORAGE", "YEAR", "VALUE"]
+    assert len(costs) == 6
+    lives = _rows(ours / "OperationalLifeStorage.csv")
+    assert [c for c in lives[0]] == ["REGION", "STORAGE", "VALUE"]
+    assert len(lives) == 3
+
+
+def test_a_three_coordinate_parameter_survives_the_round_trip(tmp_path: Path) -> None:
+    # Every coordinate has to reach the right column: with three of them, a
+    # mix-up still produces a plausible-looking row.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "osemosys-full.yaml")
+    imported = import_folder(TRADE_STORAGE, config, name="trade-storage")
+    ours = export_folder(imported.network, config, tmp_path / "ours")
+
+    rows = _rows(ours / "TechnologyToStorage.csv")
+    assert [c for c in rows[0]] == ["REGION", "TECHNOLOGY", "STORAGE", "MODE_OF_OPERATION", "VALUE"]
+    assert {(r["REGION"], r["TECHNOLOGY"], r["STORAGE"], r["MODE_OF_OPERATION"]) for r in rows} == {
+        ("R1", "STO_BAT", "BAT", "1"),
+        ("R2", "STO_BAT", "BAT", "1"),
+        ("R3", "STO_BAT", "BAT", "1"),
+    }
+
+
 def test_a_kind_that_contradicts_the_configuration_is_refused(tmp_path: Path) -> None:
     """The check must not depend on a framework being registered.
 
