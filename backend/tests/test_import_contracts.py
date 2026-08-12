@@ -49,5 +49,48 @@ def test_nothing_above_a_framework_may_name_the_osemosys_package() -> None:
     for name in (
         "the runner does not know about frameworks",
         "tz_ps_http must not import the framework or solver packages",
+        "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, "
+        "and tz_ps_datawarehouse",
     ):
         assert "tz_ps_osemosys" in _forbidden(config, name)["forbidden_modules"]
+
+
+def test_every_framework_package_is_installed_by_the_deployment() -> None:
+    """A framework installed but never discovered reads as having no component
+    types at all: defaults resolve to nothing and no error says why.
+
+    CI syncs every extra, so it cannot catch a framework the deployment does not
+    install. This reads the extras the Dockerfile actually passes.
+    """
+    import re
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
+    synced = set(re.findall(r"--extra\s+([\w-]+)", dockerfile))
+    assert synced, "no --extra found in the Dockerfile; this test needs updating"
+
+    with (root / "pyproject.toml").open("rb") as handle:
+        extras = tomllib.load(handle)["project"]["optional-dependencies"]
+    installed = {
+        requirement.split("[")[0].strip()
+        for extra in synced
+        for requirement in extras.get(extra, [])
+    }
+
+    # Every workspace member advertising a framework must be reachable from them.
+    for member in sorted((root / "libs").iterdir()):
+        pyproject = member / "pyproject.toml"
+        if not pyproject.is_file():
+            continue
+        with pyproject.open("rb") as handle:
+            data = tomllib.load(handle)
+        entry_points = data.get("project", {}).get("entry-points", {})
+        if "tz_ps_composer.frameworks" not in entry_points:
+            continue
+        distribution = data["project"]["name"]
+        assert distribution in installed, (
+            f"{distribution} declares a framework entry point but the Dockerfile's "
+            f"extras ({', '.join(sorted(synced))}) do not install it, so a deployed "
+            f"service would silently have no such framework."
+        )

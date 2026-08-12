@@ -233,11 +233,7 @@ class Parameter(BaseModel):
 
     @model_serializer(mode="wrap")
     def _serialize_model(self, handler: Any) -> dict[str, Any]:
-        """Omit coordinates and value kind from the wire when they are the default.
-
-        A framework that uses neither - PyPSA - serialises exactly as it did
-        so a framework using neither serialises unchanged.
-        """
+        """Omit coordinates and value kind from the wire when they are the default."""
         data: dict[str, Any] = handler(self)
         if not self.has_coordinates:
             data.pop("coordinates", None)

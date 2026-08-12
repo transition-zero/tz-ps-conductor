@@ -3078,6 +3078,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+osemosys = [
+    { name = "tz-ps-osemosys" },
+]
 pypsa = [
     { name = "tz-ps-pypsa" },
     { name = "tz-ps-solver-pypsa" },
@@ -3116,12 +3119,13 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
+    { name = "tz-ps-osemosys", marker = "extra == 'osemosys'", editable = "libs/tz_ps_osemosys" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "tz-ps-solver-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_solver_pypsa" },
 ]
-provides-extras = ["pypsa"]
+provides-extras = ["pypsa", "osemosys"]
 
 [package.metadata.requires-dev]
 codegen = [{ name = "pyyaml", specifier = ">=6" }]
@@ -3224,6 +3228,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+osemosys = [
+    { name = "tz-ps-composer-backend", extra = ["osemosys"] },
+]
 pypsa = [
     { name = "tz-ps-composer-backend", extra = ["pypsa"] },
 ]
@@ -3239,13 +3246,14 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "tz-ps-composer-backend", editable = "." },
+    { name = "tz-ps-composer-backend", extras = ["osemosys"], marker = "extra == 'osemosys'", editable = "." },
     { name = "tz-ps-composer-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
-provides-extras = ["pypsa"]
+provides-extras = ["pypsa", "osemosys"]
 
 [package.metadata.requires-dev]
 dev = [
