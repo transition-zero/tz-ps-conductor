@@ -210,6 +210,10 @@ class Parameter(BaseModel):
         return type(self).model_validate({**dict(self), **dict(update)})
 
     @property
+    def has_coordinates(self) -> bool:
+        return bool(self.coordinates)
+
+    @property
     def coordinates_key(self) -> str:
         return coordinates_key(self.coordinates)
 
@@ -235,7 +239,7 @@ class Parameter(BaseModel):
         so a framework using neither serialises unchanged.
         """
         data: dict[str, Any] = handler(self)
-        if not self.coordinates:
+        if not self.has_coordinates:
             data.pop("coordinates", None)
         if self.value_kind is ValueKind.SERIES:
             data.pop("value_kind", None)

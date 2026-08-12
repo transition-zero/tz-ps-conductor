@@ -580,11 +580,11 @@ def test_an_attribute_with_several_coordinate_combinations_returns_them_all() ->
         )
 
     assert len(generator.parameters_for("p_max_pu")) == 3
-    # A bare lookup must not answer with one of the three.
+    # A lookup by attribute alone must not answer with one of the three.
     assert generator.get_parameter("p_max_pu") is None
 
 
-def test_coordinated_parameters_survive_a_network_round_trip() -> None:
+def test_parameters_with_coordinates_survive_a_network_round_trip() -> None:
     network = _registered_network()
     for timeslice in ("DAY", "NIGHT"):
         _solar(network).set_parameter(
@@ -606,7 +606,7 @@ def test_coordinated_parameters_survive_a_network_round_trip() -> None:
     assert len(_solar(restored).parameters_for("p_max_pu")) == 2
 
 
-def test_an_empty_coordinated_series_means_no_series() -> None:
+def test_an_empty_series_at_coordinates_means_no_series() -> None:
     generator = _Gen(name="g1", component_type="generator")
     coordinates = normalise_coordinates({"region": "R1"})
     generator.set_parameter(
@@ -614,7 +614,7 @@ def test_an_empty_coordinated_series_means_no_series() -> None:
     )
     generator.set_parameter(Parameter(attribute="p_max_pu", coordinates=coordinates, values=()))
 
-    # The uncoordinated path clears the field for an empty series; the
+    # The field path clears for an empty series; the
     # coordinated path must mean the same thing rather than hold an empty one.
     assert generator.parameters_for("p_max_pu") == ()
     assert generator.has_parameters is False
@@ -735,7 +735,7 @@ def test_removing_a_constant_can_clear_the_slot_instead() -> None:
     assert component.effective_value("operating_life") is None
 
 
-def test_a_component_holding_only_coordinated_values_holds_a_value() -> None:
+def test_a_component_holding_only_values_at_coordinates_holds_a_value() -> None:
     generator = _Gen(name="g1", component_type="generator")
     generator.set_parameter(
         Parameter(

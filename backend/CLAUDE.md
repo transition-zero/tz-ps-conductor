@@ -198,8 +198,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   several series - `CapacityFactor` is one per region and timeslice. Coordinates are canonical:
   names lower-cased and sorted, values left as written. Two coordinate names, or two attribute
   spellings, differing only by case are refused rather than one silently winning.
-- **At no coordinates, a parameter's field and the keyed store are one slot.** Writing either
-  empties the other, or the attribute would hold two parameters with the same identity.
+- **A series without coordinates is encoded in its component field; every other parameter is
+  kept as an explicit `Parameter`.** At no coordinates those two are one logical slot: writing
+  either empties the other, or the attribute would hold two parameters with the same identity.
 - **A series holds one value per timestep, a constant exactly one, and a parameter's kind must
   match what its framework declares.** All three are checked by `NetworkModel.validate_values()`,
   called explicitly and by save and solve - not when a parameter is attached, because a

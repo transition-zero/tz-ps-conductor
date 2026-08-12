@@ -34,15 +34,14 @@ if TYPE_CHECKING:
 MetadataValue: TypeAlias = bool | int | float | str
 
 
-def _needs_the_keyed_store(parameter: Parameter) -> bool:
-    """Whether a parameter must go in the keyed store rather than its field.
+def _is_series_without_coordinates(parameter: Parameter) -> bool:
+    """Whether a component field can represent this parameter directly.
 
-    A field holds a bare sequence of values and nothing else, so it can only
-    carry the plain case: a series, at no coordinates. A parameter with
-    coordinates needs a slot per combination, and a constant needs somewhere to
+    A field holds a sequence of values and nothing else. A parameter with
+    coordinates needs one slot per combination, and a constant needs somewhere to
     record that its single value does not vary - neither of which a field can say.
     """
-    return bool(parameter.coordinates) or parameter.value_kind is not ValueKind.SERIES
+    return parameter.value_kind is ValueKind.SERIES and not parameter.has_coordinates
 
 
 def _is_series_value(value: Any) -> TypeGuard[list[Any] | tuple[Any, ...]]:
@@ -132,15 +131,14 @@ class ComponentModel(NamedModel):
     the field to that scalar (its default behaviour) instead of leaving it unset.
     Recorded once, when the first series overwrites a scalar."""
 
-    _coordinated: dict[tuple[str, str], Parameter] = PrivateAttr(default_factory=dict)
-    """Parameters a field cannot hold, keyed by ``(attribute, coordinates_key)``.
+    _explicit_parameters: dict[tuple[str, str], Parameter] = PrivateAttr(default_factory=dict)
+    """Parameters kept as explicit ``Parameter`` objects, keyed by
+    ``(attribute, coordinates_key)``.
 
-    A field holds a bare sequence of values, so it carries only the plain case: a
-    series, at no coordinates. Anything with coordinates needs a slot per
-    combination, and a constant needs somewhere to record that its one value does
-    not vary. A plain series keeps its own field, which is why PyPSA's path is
+    A series without coordinates is encoded in its component field instead, and
+    projected back into a ``Parameter`` on read - which is why PyPSA's path is
     untouched: OSeMOSYS's ``CapacityFactor`` needs one series per region and
-    timeslice, PyPSA's ``p_max_pu`` needs one full stop."""
+    timeslice, PyPSA's ``p_max_pu`` needs one."""
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         """A copy with its own parameter stores.
@@ -151,7 +149,7 @@ class ComponentModel(NamedModel):
         model, so that is the path most likely to hit it.
         """
         copied = super().model_copy(update=update, deep=deep)
-        copied._coordinated = dict(self._coordinated)
+        copied._explicit_parameters = dict(self._explicit_parameters)
         copied._static_behind_series = dict(self._static_behind_series)
         return copied
 
@@ -178,12 +176,12 @@ class ComponentModel(NamedModel):
                 displaced = getattr(self, name, None)
                 super().__setattr__(name, value)
                 self._remember_displaced_static(name, displaced)
-            self._release_keyed_slot(name)
+            self._release_explicit_slot(name)
             return
 
         replaced_a_series = _is_series_value(getattr(self, name, None))
         super().__setattr__(name, value)
-        displaced_a_constant = self._release_keyed_slot(name)
+        displaced_a_constant = self._release_explicit_slot(name)
         if replaced_a_series or displaced_a_constant:
             # The scalar remembered behind whatever was there is now obsolete:
             # this value is the field's static one, so a later remove_series must
@@ -292,7 +290,7 @@ class ComponentModel(NamedModel):
         """Check if a value is valid for this model."""
         return isinstance(value, (bool, int, float, str))
 
-    # -- parameters (per-timestep series) -----------------------------------
+    # -- parameters ---------------------------------------------------------
 
     def set_parameter(
         self,
@@ -303,9 +301,9 @@ class ComponentModel(NamedModel):
     ) -> Parameter | None:
         """Attach a parameter, replacing any at the same attribute and coordinates.
 
-        Returns the displaced parameter, or None. A plain series at no
-        coordinates goes in the attribute's own field; anything else goes in the
-        keyed store. Refuses an attribute a held one differs from only by case.
+        Returns the displaced parameter, or None. A series without coordinates
+        goes in the component field; anything else is kept as an explicit
+        parameter. Refuses an attribute a held one differs from only by case.
 
         ``check_capability`` rejects a series on an attribute this component's own
         ``series_fields`` does not list - the same local check ``__setattr__``
@@ -328,29 +326,29 @@ class ComponentModel(NamedModel):
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
             )
         displaced = self.get_parameter(parameter.attribute, parameter.coordinates)
-        if _needs_the_keyed_store(parameter):
+        if _is_series_without_coordinates(parameter):
+            self._release_explicit_slot(parameter.attribute)
+            self._store_series(parameter.attribute, parameter.values)
+        else:
             key = self._key(parameter.attribute, parameter.coordinates)
-            # An empty series means "no series" on the field path too, so it
+            # An empty series means "no series" in the component field too, so it
             # removes the entry rather than storing a parameter holding nothing.
             if parameter.values:
-                self._coordinated[key] = parameter
+                self._explicit_parameters[key] = parameter
             else:
-                self._coordinated.pop(key, None)
-            if not parameter.coordinates:
-                # The field is the other half of this slot: empty it, remembering
-                # the scalar it held so removal can revert to it.
+                self._explicit_parameters.pop(key, None)
+            if not parameter.has_coordinates:
+                # The component field is the other half of this slot: empty it,
+                # remembering the scalar it held so removal can revert to it.
                 self._remember_displaced_static(
                     parameter.attribute, getattr(self, parameter.attribute, None)
                 )
                 self._write_field(parameter.attribute, None)
-        else:
-            self._release_keyed_slot(parameter.attribute)
-            self._store_series(parameter.attribute, parameter.values)
         return displaced
 
     def _reject_a_second_spelling(self, attribute: str) -> None:
         held = (
-            {name for name, _ in self._coordinated}
+            {name for name, _ in self._explicit_parameters}
             | set(type(self).model_fields)
             | set(self.__pydantic_extra__ or {})
         )
@@ -364,12 +362,12 @@ class ComponentModel(NamedModel):
                 f"only by case, so the two would each hold half the data."
             )
 
-    def _release_keyed_slot(self, attribute: str) -> bool:
-        # At no coordinates an attribute's field and its keyed-store entry are
-        # one slot, so writing either must empty the other, or the attribute
+    def _release_explicit_slot(self, attribute: str) -> bool:
+        # At no coordinates the component field and the explicit entry are one
+        # logical slot, so writing either must empty the other, or the attribute
         # holds two parameters with identical identity and the network saves but
         # cannot be reloaded. Reports whether an entry was there.
-        return self._coordinated.pop(self._key(attribute, ()), None) is not None
+        return self._explicit_parameters.pop(self._key(attribute, ()), None) is not None
 
     @staticmethod
     def _key(attribute: str, coordinates: Coordinates) -> tuple[str, str]:
@@ -380,9 +378,9 @@ class ComponentModel(NamedModel):
 
     def get_parameter(self, attribute: str, coordinates: Coordinates = ()) -> Parameter | None:
         """The parameter attached to this attribute at these coordinates, or None."""
-        keyed = self._coordinated.get(self._key(attribute, coordinates))
-        if keyed is not None:
-            return keyed
+        found = self._explicit_parameters.get(self._key(attribute, coordinates))
+        if found is not None:
+            return found
         if coordinates:
             return None
         value = getattr(self, attribute, None)
@@ -393,15 +391,15 @@ class ComponentModel(NamedModel):
     def parameters_for(self, attribute: str) -> tuple[Parameter, ...]:
         """Every parameter held for an attribute, across all of its coordinates.
 
-        A bare attribute lookup cannot answer with one parameter once several
+        A lookup by attribute alone cannot answer with one parameter once several
         coordinate combinations exist, and answering with an arbitrary one would
         lose data as silently as holding only one did.
         """
-        held = [p for (name, _), p in self._coordinated.items() if name == attribute]
-        if not any(not p.coordinates for p in held):
-            uncoordinated = self.get_parameter(attribute)
-            if uncoordinated is not None:
-                held.append(uncoordinated)
+        held = [p for (name, _), p in self._explicit_parameters.items() if name == attribute]
+        if not any(not p.has_coordinates for p in held):
+            without_coordinates = self.get_parameter(attribute)
+            if without_coordinates is not None:
+                held.append(without_coordinates)
         return tuple(sorted(held, key=lambda p: p.coordinates_key))
 
     def effective_value(self, attribute: str) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
@@ -437,7 +435,7 @@ class ComponentModel(NamedModel):
         for name in (*type(self).model_fields, *(self.__pydantic_extra__ or {})):
             if name.lower() == wanted:
                 return name
-        for name, _ in self._coordinated:
+        for name, _ in self._explicit_parameters:
             if name.lower() == wanted:
                 return name
         return None
@@ -471,8 +469,8 @@ class ComponentModel(NamedModel):
         At coordinates the field is untouched and ``mode`` does not apply.
         """
         if coordinates:
-            return self._coordinated.pop(self._key(attribute, coordinates), None)
-        removed = self._coordinated.pop(self._key(attribute, ()), None)
+            return self._explicit_parameters.pop(self._key(attribute, coordinates), None)
+        removed = self._explicit_parameters.pop(self._key(attribute, ()), None)
         if removed is None:
             removed = self.get_parameter(attribute)
         if removed is None:
@@ -495,13 +493,13 @@ class ComponentModel(NamedModel):
             Parameter(attribute=attribute, values=tuple(getattr(self, attribute)))
             for attribute in self._series_field_names()
         ]
-        projected += self._coordinated.values()
+        projected += self._explicit_parameters.values()
         return tuple(sorted(projected, key=lambda p: (p.attribute, p.coordinates_key)))
 
     @property
     def has_parameters(self) -> bool:
         """Whether any parameter is attached, in either store."""
-        return bool(self._series_field_names()) or bool(self._coordinated)
+        return bool(self._series_field_names()) or bool(self._explicit_parameters)
 
     def parameter_wire_bodies(self) -> list[dict[str, Any]]:
         """Each attached parameter as a wire dict, in attribute order.
