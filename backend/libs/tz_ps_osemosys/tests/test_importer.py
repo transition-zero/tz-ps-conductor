@@ -611,6 +611,94 @@ def test_a_column_the_configuration_does_not_declare_is_refused(tmp_path: Path) 
         import_folder(csv_dir, load_config(DATA / "config.yaml"), name="surplus")
 
 
+def test_a_parameter_the_current_model_no_longer_has_is_dropped(tmp_path: Path) -> None:
+    """A published datafile can carry a parameter OSeMOSYS itself has removed.
+
+    TechWithCapacityNeededToMeetPeakTS was taken out of the model in 2015 because
+    it silently caused CapacityFactor to be ignored; what survives in older files
+    is an unused declaration. The solver that reads such a file ignores it, so it
+    is dropped rather than refused - and named in the report, because a drop
+    nobody is told about is the loss this package exists to prevent.
+    """
+    import yaml
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "TechWithCapacityNeededToMeetPeakTS.csv").write_text(
+        "REGION,TECHNOLOGY,VALUE\nREG1,PWR_GAS,1\n", encoding="utf-8"
+    )
+    declared = yaml.safe_load((DATA / "config.yaml").read_text(encoding="utf-8"))
+    declared["TechWithCapacityNeededToMeetPeakTS"] = {
+        "indices": ["REGION", "TECHNOLOGY"],
+        "type": "param",
+        "dtype": "float",
+        "default": 0,
+    }
+    config_path = tmp_path / "with-deprecated.yaml"
+    config_path.write_text(yaml.safe_dump(declared), encoding="utf-8")
+
+    imported = import_folder(csv_dir, load_config(config_path), name="deprecated")
+
+    assert imported.report.unrecognised_parameters == ["TechWithCapacityNeededToMeetPeakTS"]
+    gas = _component(imported, "PWR_GAS", "technology")
+    assert not gas.parameters_for("TechWithCapacityNeededToMeetPeakTS")
+    # The rest of the model is unaffected by the one that was dropped.
+    assert {dict(p.coordinates)["region"] for p in gas.parameters_for("CapitalCost")} == {
+        "REG1",
+        "REG2",
+    }
+
+
+UTOPIA = Path(__file__).parents[3] / "tests" / "data" / "osemosys" / "utopia.txt"
+
+
+def test_the_utopia_reference_model_imports() -> None:
+    """A second published model, of a different vintage and provenance.
+
+    UTOPIA is the OSeMOSYS training case study. It matters here for one thing
+    Atlantis does not have: EmissionsPenalty is owned by the emission entity, so
+    this is the only dataset under which an `impact` component holds data.
+    """
+    from tz_ps_models.framework import Framework
+    from tz_ps_osemosys.framework import OsemosysFramework
+    from tz_ps_osemosys.io import import_datafile
+
+    Framework.register(OsemosysFramework())
+    result = import_datafile(UTOPIA, DATA / "osemosys-full.yaml", name="utopia")
+
+    assert len(result.network.timesteps) == 21
+    assert result.report.regions == ["UTOPIA"]
+    result.network.validate_values()
+
+    # The parameter OSeMOSYS removed in 2015: read, dropped, and reported.
+    assert result.report.unrecognised_parameters == ["TechWithCapacityNeededToMeetPeakTS"]
+
+    penalty = _component(result, "CO2", "impact")
+    values = penalty.parameters_for("EmissionsPenalty")
+    assert len(values) == 1
+    assert len(values[0].values) == 21
+
+
+def test_utopia_holds_an_emission_owned_parameter_and_atlantis_does_not() -> None:
+    # Between them they still reach only five of the registry's eight owning
+    # entities; storage and trade are what the trade-storage fixture adds.
+    from tz_ps_osemosys.io import import_datafile
+
+    def owners(path: Path, name: str) -> set[str]:
+        result = import_datafile(path, DATA / "osemosys-full.yaml", name=name)
+        return {
+            component.component_type
+            for component in result.network.components
+            if any(component.parameters)
+        }
+
+    atlantis, utopia = owners(ATLANTIS, "a"), owners(UTOPIA, "u")
+
+    assert "impact" in utopia - atlantis
+    assert {"technology", "commodity", "model", "time_definition"} <= atlantis & utopia
+
+
 def test_a_repeated_header_column_is_refused(tmp_path: Path) -> None:
     # csv.DictReader keeps the last cell of a repeated header and discards the
     # rest, so this corrupts rather than loses: the first region's values are
@@ -644,3 +732,35 @@ def test_a_set_file_with_the_wrong_header_is_reported_as_this_packages_error(
 
     with pytest.raises(MalformedRowError, match="TIMESLICE"):
         import_folder(csv_dir, load_config(DATA / "config.yaml"), name="badset")
+
+
+def test_dropping_a_parameter_says_how_much_was_dropped(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The report names what was dropped but not how much, so a caller who reads
+    # it still cannot tell one stale row from fifty thousand.
+    import logging
+
+    import yaml
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "TechWithCapacityNeededToMeetPeakTS.csv").write_text(
+        "REGION,TECHNOLOGY,VALUE\nREG1,PWR_GAS,1\nREG2,PWR_GAS,1\n", encoding="utf-8"
+    )
+    declared = yaml.safe_load((DATA / "config.yaml").read_text(encoding="utf-8"))
+    declared["TechWithCapacityNeededToMeetPeakTS"] = {
+        "indices": ["REGION", "TECHNOLOGY"],
+        "type": "param",
+        "dtype": "float",
+        "default": 0,
+    }
+    config_path = tmp_path / "with-deprecated.yaml"
+    config_path.write_text(yaml.safe_dump(declared), encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger="tz_ps_osemosys.importer"):
+        import_folder(csv_dir, load_config(config_path), name="loud")
+
+    assert "TechWithCapacityNeededToMeetPeakTS" in caplog.text
+    assert "2" in caplog.text
