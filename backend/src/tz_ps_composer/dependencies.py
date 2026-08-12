@@ -97,6 +97,9 @@ def get_config(config_type: type[ConfigType]) -> ConfigType:
 
 def get_runner() -> Runner:
     global _runner
+    # Logging first: a framework that fails to load is reported by
+    # discover_frameworks, and would otherwise go to bare stderr.
+    configure_logging(get_config(LoggingConfig))
     discover_frameworks()
     # Sync FastAPI endpoints resolve this from a threadpool, so without the lock two
     # cold-start requests each build a Runner and one of them loses its jobs.
@@ -115,6 +118,9 @@ def stop_runner() -> None:
 
 def get_warehouse() -> ComposerWarehouse:
     global _warehouse
+    # Logging first: a framework that fails to load is reported by
+    # discover_frameworks, and would otherwise go to bare stderr.
+    configure_logging(get_config(LoggingConfig))
     discover_frameworks()
     with _lock:
         if _warehouse is None:

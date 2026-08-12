@@ -357,3 +357,37 @@ class TestStorageConfig:
         _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"root_path": "/data"}})
         with pytest.raises(InvalidConfigError, match="'warehouse'.*'storage'"):
             get_config(StorageConfig)
+
+
+def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> None:
+    """The importer's dropped-parameter warning is the only signal that data was
+    discarded, and the framework-load traceback the only signal a framework is
+    missing. Both must reach the configured sink, not Python's lastResort stderr.
+    """
+    import logging
+
+    from tz_ps_composer.logging_config import LoggingConfig, configure_logging, reset_for_tests
+
+    log_file = tmp_path / "composer.log"
+    reset_for_tests()
+    try:
+        configure_logging(
+            LoggingConfig.model_validate(
+                {"console_level": "CRITICAL", "file": {"path": str(log_file), "level": "INFO"}}
+            )
+        )
+        logging.getLogger("tz_ps_osemosys.importer").warning("dropped 5 row(s)")
+        logging.getLogger("tz_ps_composer.dependencies").warning("framework failed to load")
+        logging.getLogger("tz_ps_datawarehouse.x").warning("warehouse warning")
+        for handler in logging.getLogger("tz_ps_datawarehouse").handlers:
+            handler.flush()
+        for name in ("tz_ps_osemosys", "tz_ps_composer"):
+            for handler in logging.getLogger(name).handlers:
+                handler.flush()
+    finally:
+        written = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
+        reset_for_tests()
+
+    assert "dropped 5 row(s)" in written
+    assert "framework failed to load" in written
+    assert "warehouse warning" in written
