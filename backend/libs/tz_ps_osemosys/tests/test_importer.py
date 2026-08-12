@@ -1,0 +1,510 @@
+"""Reading an otoole CSV model into the generic representation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from tz_ps_models.component import ComponentModel
+from tz_ps_osemosys.importer import ImportResult
+
+DATA = Path(__file__).parent / "data"
+
+
+def _component(result: ImportResult, name: str, component_type: str) -> ComponentModel:
+    from tz_ps_models.component import ComponentKey
+
+    held = result.network.get(ComponentKey(name=name, component_type=component_type))
+    assert held is not None, f"no {component_type} named {name}"
+    return held
+
+
+@pytest.fixture
+def imported() -> ImportResult:
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.importer import import_folder
+
+    return import_folder(DATA / "csv", load_config(DATA / "config.yaml"), name="two-region")
+
+
+def test_the_networks_timesteps_are_the_models_years(imported: ImportResult) -> None:
+    assert imported.network.timesteps == ("2025", "2030")
+
+
+def test_every_set_member_becomes_a_component(imported: ImportResult) -> None:
+    types = {c.component_type for c in imported.network.components}
+    names = {c.name for c in imported.network.components}
+    assert "technology" in types
+    assert {"PWR_GAS", "PWR_SOL"} <= names
+    assert {"REG1", "REG2"} <= names
+
+
+def test_two_regions_hold_their_own_values_for_one_technology(imported: ImportResult) -> None:
+    gas = _component(imported, "PWR_GAS", "technology")
+    costs = gas.parameters_for("CapitalCost")
+
+    # Two regions, same technology and attribute: two parameters, not one
+    # overwriting the other.
+    assert {dict(p.coordinates)["region"] for p in costs} == {"REG1", "REG2"}
+    by_region = {dict(p.coordinates)["region"]: p.values for p in costs}
+    assert by_region["REG1"] == (1000.0, 900.0)
+    assert by_region["REG2"] == (1200.0, 1000.0)
+
+
+def test_a_value_pinned_by_two_coordinates_varies_over_year(imported: ImportResult) -> None:
+    solar = _component(imported, "PWR_SOL", "technology")
+    factors = solar.parameters_for("CapacityFactor")
+
+    assert {tuple(sorted(dict(p.coordinates).items())) for p in factors} == {
+        (("region", "REG1"), ("timeslice", "DAY")),
+        (("region", "REG1"), ("timeslice", "NIGHT")),
+    }
+    night = next(p for p in factors if dict(p.coordinates)["timeslice"] == "NIGHT")
+    assert night.values == (0.0, 0.0)
+
+
+def test_a_parameter_with_no_year_axis_is_held_as_a_constant(imported: ImportResult) -> None:
+    from tz_ps_models.parameter import ValueKind
+
+    gas = _component(imported, "PWR_GAS", "technology")
+    life = gas.parameters_for("OperationalLife")
+
+    assert all(p.value_kind is ValueKind.CONSTANT for p in life)
+    assert all(p.values == (30.0,) for p in life)
+
+
+def test_data_belonging_to_no_entity_lands_on_a_singleton(imported: ImportResult) -> None:
+    time_definition = _component(imported, "TIME_DEFINITION", "time_definition")
+    assert len(time_definition.parameters_for("YearSplit")) == 2
+
+    model = _component(imported, "MODEL", "model")
+    assert len(model.parameters_for("DiscountRate")) == 2
+
+    # Exactly one of each, however many parameters land on them.
+    assert sum(1 for c in imported.network.components if c.component_type == "model") == 1
+
+
+def test_the_imported_network_validates(imported: ImportResult) -> None:
+    # Every series must hold one value per year and every constant exactly one.
+    imported.network.validate_values()
+
+
+def test_a_trade_route_keeps_both_of_its_regions(imported: ImportResult) -> None:
+    # OSeMOSYS indexes TradeRoute by region twice - a from/to pair drawn from one
+    # set. Keyed by set name alone the second would overwrite the first and half
+    # of every link would be lost.
+    trade = _component(imported, "ELC", "trade")
+    routes = trade.parameters_for("TradeRoute")
+
+    ends = {(dict(p.coordinates)["region"], dict(p.coordinates)["linked_region"]) for p in routes}
+    assert ends == {("REG1", "REG2"), ("REG2", "REG1")}
+
+    # Direction rides on which key holds which value: a link is one-way in
+    # OSeMOSYS and must be declared both ways to trade in both.
+    assert len(routes) == 2
+    assert all(p.values == (1.0, 1.0) for p in routes)
+
+
+def test_a_model_declaring_no_region_is_refused(tmp_path: Path) -> None:
+    # Almost every parameter is region-indexed and the region is read from each
+    # row rather than inferred, so a region-less model would import looking clean
+    # while its rows named regions the network never declared.
+    import shutil
+
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MissingRegionError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = tmp_path / "csv"
+    shutil.copytree(DATA / "csv", csv_dir)
+    (csv_dir / "REGION.csv").write_text("VALUE\n")
+
+    with pytest.raises(MissingRegionError, match="REGION"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="regionless")
+
+
+def test_reopening_a_saved_network_finds_the_same_singletons(imported: ImportResult) -> None:
+    from tz_ps_models.network import NetworkModel
+
+    reloaded = NetworkModel.model_validate(imported.network.model_dump())
+
+    for component_type in ("model", "time_definition"):
+        held = [c for c in reloaded.components if c.component_type == component_type]
+        assert len(held) == 1, f"{len(held)} {component_type} components after a reload"
+
+    # And the parameters that landed on them came back too.
+    time_definition = _component_of(reloaded, "TIME_DEFINITION", "time_definition")
+    assert time_definition.parameters_for("YearSplit")
+
+
+def _component_of(network: object, name: str, component_type: str) -> ComponentModel:
+    from tz_ps_models.component import ComponentKey
+    from tz_ps_models.network import NetworkModel
+
+    assert isinstance(network, NetworkModel)
+    held = network.get(ComponentKey(name=name, component_type=component_type))
+    assert held is not None, f"no {component_type} named {name}"
+    return held
+
+
+def test_a_model_declaring_no_years_is_refused(tmp_path: Path) -> None:
+    # Without years every series is built empty, and an empty series means "no
+    # series", so the model would import reporting success having silently
+    # dropped every value that varies over time.
+    import shutil
+
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MissingYearError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = tmp_path / "csv"
+    shutil.copytree(DATA / "csv", csv_dir)
+    (csv_dir / "YEAR.csv").write_text("VALUE\n")
+
+    with pytest.raises(MissingYearError, match="YEAR"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="yearless")
+
+
+def test_the_report_counts_what_was_actually_held(imported: ImportResult) -> None:
+    # The report is the only signal a caller has that an import was lossless, so
+    # it must count parameters that were kept, not calls that were attempted.
+    held = sum(len(component.parameters) for component in imported.network.components)
+    assert imported.report.parameter_count == held
+
+
+def _fixture_copy(tmp_path: Path) -> Path:
+    import shutil
+
+    csv_dir = tmp_path / "csv"
+    shutil.copytree(DATA / "csv", csv_dir)
+    return csv_dir
+
+
+def test_a_row_naming_a_year_the_model_does_not_declare_is_refused(tmp_path: Path) -> None:
+    # The series is built by walking the declared years, so a row for any other
+    # year is read and then never looked at again.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredMemberError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    with (csv_dir / "CapitalCost.csv").open("a") as handle:
+        handle.write("REG1,PWR_GAS,2035,42\n")
+
+    with pytest.raises(UndeclaredMemberError, match="2035"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="stray-year")
+
+
+def test_two_rows_for_the_same_slot_are_refused(tmp_path: Path) -> None:
+    # Last-wins would report success while holding a number the source states
+    # twice with different values.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import DuplicateRowError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    with (csv_dir / "CapitalCost.csv").open("a") as handle:
+        handle.write("REG1,PWR_GAS,2025,999999\n")
+
+    with pytest.raises(DuplicateRowError, match="CapitalCost"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="duplicate")
+
+
+def test_a_csv_the_configuration_does_not_declare_is_refused(tmp_path: Path) -> None:
+    # A real otoole export carries far more files than a trimmed configuration
+    # names; reading only what the configuration lists drops the rest in silence.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredFileError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "ResidualCapacity.csv").write_text(
+        "REGION,TECHNOLOGY,YEAR,VALUE\nREG1,PWR_GAS,2025,5\n"
+    )
+
+    with pytest.raises(UndeclaredFileError, match="ResidualCapacity"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="extra-file")
+
+
+def test_a_year_a_sparse_source_omits_takes_the_declared_default(tmp_path: Path) -> None:
+    # The shape of a real OSeMOSYS file: a default clause plus only the years
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "CapacityFactor.csv").write_text(
+        "REGION,TECHNOLOGY,TIMESLICE,YEAR,VALUE\nREG1,PWR_SOL,DAY,2025,0.65\n"
+    )
+    config = load_config(DATA / "config.yaml")
+    assert config.parameters["CapacityFactor"].default == 1.0
+
+    imported = import_folder(csv_dir, config, name="sparse")
+    solar = _component(imported, "PWR_SOL", "technology")
+    held = solar.parameters_for("CapacityFactor")
+
+    assert len(held) == 1
+    # 2025 as stated, 2030 from the default - a series must hold one value per
+    # year, so the years a sparse source omits are filled rather than left short.
+    assert held[0].values == (0.65, 1.0)
+
+
+@pytest.mark.parametrize(
+    ("file", "row"),
+    [
+        ("CapitalCost.csv", "REG9,PWR_GAS,2025,7777\n"),
+        ("YearSplit.csv", "MIDNIGHT,2025,0.9\n"),
+        ("TradeRoute.csv", "REG1,REG7,ELC,2025,1\n"),
+    ],
+)
+def test_a_coordinate_naming_an_undeclared_member_is_refused(
+    tmp_path: Path, file: str, row: str
+) -> None:
+    # A row whose *component* is undeclared is already refused. A row whose
+    # or linked region no set declares - and export then wrote a model whose
+    # sets and parameters disagree.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredMemberError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    with (csv_dir / file).open("a") as handle:
+        handle.write(row)
+
+    with pytest.raises(UndeclaredMemberError):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="stray-member")
+
+
+def test_data_in_a_subdirectory_is_not_ignored(tmp_path: Path) -> None:
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredFileError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    nested = csv_dir / "extra"
+    nested.mkdir()
+    (nested / "ResidualCapacity.csv").write_text(
+        "REGION,TECHNOLOGY,YEAR,VALUE\nREG1,PWR_GAS,2025,5\n"
+    )
+
+    with pytest.raises(UndeclaredFileError, match="ResidualCapacity"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="nested")
+
+
+def test_a_declared_set_with_no_file_is_refused(tmp_path: Path) -> None:
+    # The complement of refusing an undeclared file: a set the configuration
+    # declares but the folder omits silently empties, and the export then writes
+    # a model whose parameters reference members no set declares.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MissingSetError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "TIMESLICE.csv").unlink()
+
+    with pytest.raises(MissingSetError, match="TIMESLICE"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="no-timeslice")
+
+
+@pytest.mark.parametrize(
+    ("body", "match"),
+    [
+        ("REGION,TECHNOLOGY,VALUE\nREG1,PWR_GAS\n", "OperationalLife"),
+        ("REGION,TECHNOLOGY,VALUE\nREG1,PWR_GAS,\n", "OperationalLife"),
+        ("REGION,TECH,VALUE\nREG1,PWR_GAS,30\n", "TECHNOLOGY"),
+    ],
+)
+def test_a_malformed_row_is_reported_as_this_packages_error(
+    tmp_path: Path, body: str, match: str
+) -> None:
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "OperationalLife.csv").write_text(body)
+
+    with pytest.raises(MalformedRowError, match=match):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="malformed")
+
+
+def test_a_trade_row_naming_an_undeclared_commodity_is_refused(tmp_path: Path) -> None:
+    # A trade component is created on demand, so nothing checked its name and a
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredMemberError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "TradeRoute.csv").write_text(
+        "REGION,_REGION,FUEL,YEAR,VALUE\nREG1,REG2,ELCC,2025,1\nREG1,REG2,ELCC,2030,1\n"
+    )
+
+    with pytest.raises(UndeclaredMemberError, match="ELCC"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="typo")
+
+
+def test_an_empty_set_is_fine_until_something_names_a_member_of_it(
+    tmp_path: Path,
+) -> None:
+    # A model with no storage declares STORAGE empty, which is legitimate. What
+    # is not is a parameter naming a member of it.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredMemberError
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "FUEL.csv").write_text("VALUE\n")
+    (csv_dir / "TradeRoute.csv").unlink(missing_ok=True)
+
+    # No commodity, and nothing naming one: fine.
+    import_folder(csv_dir, config, name="no-fuel")
+
+    (csv_dir / "TradeRoute.csv").write_text(
+        "REGION,_REGION,FUEL,YEAR,VALUE\nREG1,REG2,ELC,2025,1\nREG1,REG2,ELC,2030,1\n"
+    )
+    with pytest.raises(UndeclaredMemberError, match="ELC"):
+        import_folder(csv_dir, config, name="fuel-named")
+
+
+def test_a_lossy_declaration_is_refused_only_when_it_would_lose_something(
+    tmp_path: Path,
+) -> None:
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import ConfigDisagreesWithRegistryError
+    from tz_ps_osemosys.importer import import_folder
+
+    lossy = tmp_path / "config.yaml"
+    lossy.write_text(
+        (DATA / "config.yaml")
+        .read_text()
+        .replace("    indices: [REGION, _REGION, FUEL, YEAR]", "    indices: [REGION, FUEL, YEAR]")
+    )
+    config = load_config(lossy)
+    csv_dir = _fixture_copy(tmp_path)
+
+    # No trade stated: the declaration cannot lose what is not there.
+    (csv_dir / "TradeRoute.csv").write_text("REGION,FUEL,YEAR,VALUE\n")
+    import_folder(csv_dir, config, name="no-trade")
+
+    # State one, and the missing index position is now real data loss.
+    (csv_dir / "TradeRoute.csv").write_text(
+        "REGION,FUEL,YEAR,VALUE\nREG1,ELC,2025,1\nREG1,ELC,2030,1\n"
+    )
+    with pytest.raises(ConfigDisagreesWithRegistryError, match="TradeRoute"):
+        import_folder(csv_dir, config, name="trade")
+
+
+def test_a_file_saved_by_a_spreadsheet_is_read(tmp_path: Path) -> None:
+    # Excel writes UTF-8 with a byte-order mark, which lands in the first column
+    # name - so the first column reads as absent while the row visibly has it.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    for name in ("REGION.csv", "CapitalCost.csv"):
+        path = csv_dir / name
+        # As bytes: the mark is a utf-8 artefact, and writing it as text asks the
+        # platform's default encoding to represent it, which cp1252 cannot.
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+
+    imported = import_folder(csv_dir, load_config(DATA / "config.yaml"), name="excel")
+    assert imported.report.regions == ["REG1", "REG2"]
+
+
+def test_a_value_that_is_not_a_number_is_reported_as_this_packages_error(
+    tmp_path: Path,
+) -> None:
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "OperationalLife.csv").write_text("REGION,TECHNOLOGY,VALUE\nREG1,PWR_GAS,NA\n")
+
+    with pytest.raises(MalformedRowError, match="NA"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="not-a-number")
+
+
+def test_a_missing_set_file_says_the_file_is_missing(tmp_path: Path) -> None:
+    # Deleting REGION.csv and emptying it are different faults; only one is
+    # fixed by adding a member.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MissingSetError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "REGION.csv").unlink()
+
+    with pytest.raises(MissingSetError, match="REGION"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="no-region-file")
+
+
+def test_a_row_with_more_cells_than_its_header_is_refused(tmp_path: Path) -> None:
+    # The surplus lands under a None key, so the row parses and the extra value
+    # is simply never looked at - a column of real data read by nobody.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "OperationalLife.csv").write_text(
+        "REGION,TECHNOLOGY,VALUE\nREG1,PWR_GAS,30,SURPLUS\n"
+    )
+
+    with pytest.raises(MalformedRowError, match="more cells"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="surplus")
+
+
+def test_a_column_the_configuration_does_not_declare_is_refused(tmp_path: Path) -> None:
+    # An extra named column reads as a dimension this model does not have. Every
+    # row still parses, so the import reports success while every value the
+    # column distinguished has been collapsed onto one slot.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    path = csv_dir / "OperationalLife.csv"
+    head, *rows = path.read_text(encoding="utf-8").splitlines()
+    path.write_text(
+        "\n".join([head + ",SCENARIO"] + [f"{row},high" for row in rows]) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(MalformedRowError, match="SCENARIO"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="surplus")
+
+
+def test_a_repeated_header_column_is_refused(tmp_path: Path) -> None:
+    # csv.DictReader keeps the last cell of a repeated header and discards the
+    # rest, so this corrupts rather than loses: the first region's values are
+    # filed under the second's name and the import reports success.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "CapitalCost.csv").write_text(
+        "REGION,REGION,TECHNOLOGY,YEAR,VALUE\n"
+        "REG1,REG2,PWR_GAS,2025,1000\nREG1,REG2,PWR_GAS,2030,900\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(MalformedRowError, match="REGION"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="dup")
+
+
+def test_a_set_file_with_the_wrong_header_is_reported_as_this_packages_error(
+    tmp_path: Path,
+) -> None:
+    # Parameter files already say which file and column; a set file raised a bare
+    # KeyError naming only 'VALUE'.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "TIMESLICE.csv").write_text("TIMESLICE\nDAY\nNIGHT\n", encoding="utf-8")
+
+    with pytest.raises(MalformedRowError, match="TIMESLICE"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="badset")
