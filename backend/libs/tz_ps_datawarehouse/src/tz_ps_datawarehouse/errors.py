@@ -82,6 +82,25 @@ class VersionHasDerivedVersionsError(RuntimeError):
         self.derived_count = derived_count
 
 
+class CurrentVersionCannotBeDeletedError(RuntimeError):
+    """Raised by delete_version() when version_id is the network's current
+    version.
+
+    Deliberately distinct from VersionHasDerivedVersionsError: the current
+    version may have zero derived versions and still be refused, because it
+    is the target of the network's current ref, not because another version
+    depends on it.
+    """
+
+    def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
+        super().__init__(
+            f"version {version_id!r} for project {key.project!r}, name {key.name!r} is the "
+            "current version and cannot be deleted; update() to a new version first"
+        )
+        self.key = key
+        self.version_id = version_id
+
+
 class LastVersionError(RuntimeError):
     """Raised by delete_version() when it is the only remaining version for
     a network.
@@ -138,3 +157,24 @@ class UnknownResultError(KeyError):
 class EmptyIdempotencyKeyError(ValueError):
     def __init__(self) -> None:
         super().__init__("idempotency_key must be non-empty; pass None for no deduplication")
+
+
+class GitNotInstalledError(RuntimeError):
+    """Raised at warehouse construction when the `git` binary isn't found."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "git is not installed or not on PATH; the GIT warehouse backend requires it"
+        )
+
+
+class GitCommandError(RuntimeError):
+    """Raised when a git subprocess invocation exits non-zero unexpectedly -
+    i.e. not one of the specific, anticipated failure modes that map to a
+    domain error (UnknownNetworkError, etc.) instead."""
+
+    def __init__(self, args_: list[str], returncode: int, stderr: str) -> None:
+        super().__init__(f"git command {args_!r} exited {returncode}: {stderr}")
+        self.args_ = args_
+        self.returncode = returncode
+        self.stderr = stderr

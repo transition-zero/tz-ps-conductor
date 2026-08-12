@@ -1,13 +1,21 @@
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import (
+    GitJSONNetworkWarehouse,
+    GitJSONProjectWarehouse,
+    JsonNetworkWarehouse,
+    JsonProjectWarehouse,
+    StorageConfig,
+    WarehouseKind,
+)
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_models import Config, NetworkKey, NetworkModel, ProjectModel
 from tz_ps_runner import Runner
@@ -128,6 +136,33 @@ class TestGetConfig:
         assert get_config(StorageConfig).root_path == "/inline"
 
 
+class TestWarehouseKind:
+    def test_an_installed_git_does_not_change_the_backend(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Selecting GIT migrates the directory, so it is opted into, never
+        # inferred from the machine the process happens to run on.
+        monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/git")
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "/data"}})
+
+        assert get_config(StorageConfig).warehouse_kind is WarehouseKind.NON_VERSIONED
+
+    def test_honours_an_explicit_git_kind(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"warehouse_kind": "GIT"}})
+
+        assert get_config(StorageConfig).warehouse_kind is WarehouseKind.GIT
+
+    def test_rejects_an_unknown_warehouse_kind(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"warehouse_kind": "SVN"}})
+
+        with pytest.raises(InvalidConfigError):
+            get_config(StorageConfig)
+
+
 class TestInvalidConfig:
     def test_rejects_mains_flat_shape_rather_than_silently_defaulting(
         self, monkeypatch: pytest.MonkeyPatch
@@ -174,7 +209,7 @@ class TestInvalidConfig:
     def test_rejects_an_unknown_storage_kind(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"kind": "GIT"}})
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"kind": "SQL"}})
 
         with pytest.raises(InvalidConfigError):
             get_config(StorageConfig)
@@ -182,7 +217,7 @@ class TestInvalidConfig:
     def test_an_invalid_config_error_is_still_a_value_error(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"kind": "GIT"}})
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"kind": "SQL"}})
 
         with pytest.raises(ValueError):
             get_config(StorageConfig)
@@ -265,6 +300,36 @@ class TestGetWarehouse:
         )
 
         assert get_warehouse().projects.list() == []
+
+    def test_selects_the_git_backed_adapters_when_kind_is_git(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        _use_config(
+            monkeypatch,
+            write_config,
+            tmp_path,
+            {"storage": {"warehouse_kind": "GIT", "root_path": str(tmp_path / "data")}},
+        )
+
+        warehouse = get_warehouse()
+
+        assert isinstance(warehouse.networks, GitJSONNetworkWarehouse)
+        assert isinstance(warehouse.projects, GitJSONProjectWarehouse)
+
+    def test_selects_the_json_backed_adapters_when_kind_is_non_versioned(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        _use_config(
+            monkeypatch,
+            write_config,
+            tmp_path,
+            {"storage": {"warehouse_kind": "NON_VERSIONED", "root_path": str(tmp_path / "data")}},
+        )
+
+        warehouse = get_warehouse()
+
+        assert isinstance(warehouse.networks, JsonNetworkWarehouse)
+        assert isinstance(warehouse.projects, JsonProjectWarehouse)
 
 
 class TestStorageConfig:

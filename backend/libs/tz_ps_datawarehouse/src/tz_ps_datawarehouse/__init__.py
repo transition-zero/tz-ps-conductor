@@ -8,13 +8,22 @@ from __future__ import annotations
 
 import logging
 
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+    GitJSONNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+    GitJSONProjectWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.in_memory_result_store import InMemoryResultStore
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
-from tz_ps_datawarehouse.config import StorageConfig
+from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
+    CurrentVersionCannotBeDeletedError,
     EmptyIdempotencyKeyError,
+    GitCommandError,
+    GitNotInstalledError,
     IdempotencyConflictError,
     LastVersionError,
     NetworkAlreadyExistsError,
@@ -40,6 +49,7 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 __all__ = [
     # config
     "StorageConfig",
+    "WarehouseKind",
     # contracts
     "DurableJobStore",
     "JobStore",
@@ -48,21 +58,26 @@ __all__ = [
     "ProjectWarehouse",
     "ResultStore",
     # adapters
+    "GitJSONNetworkWarehouse",
+    "GitJSONProjectWarehouse",
     "InMemoryResultStore",
     "JsonNetworkWarehouse",
     "JsonProjectWarehouse",
     # errors
     "CorruptRecordError",
+    "CurrentVersionCannotBeDeletedError",
     "EmptyIdempotencyKeyError",
+    "GitCommandError",
+    "GitNotInstalledError",
     "IdempotencyConflictError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
     "ProjectAlreadyExistsError",
     "ProjectHasNetworksError",
     "UnknownJobError",
-    "UnknownResultError",
     "UnknownNetworkError",
     "UnknownProjectError",
+    "UnknownResultError",
     "UnknownVersionError",
     "VersionHasDerivedVersionsError",
 ]
