@@ -300,9 +300,53 @@ def test_a_network_that_does_not_validate_is_refused_before_anything_is_written(
     assert not out.exists()
 
 
+UTOPIA = Path(__file__).parents[3] / "tests" / "data" / "osemosys" / "utopia.txt"
+
 # OSeMOSYS removed this in 2015 and the importer drops it, so it is the one
 # parameter the round trip cannot return. Named here rather than filtered by a
 # pattern, so adding a second dropped parameter has to be a deliberate edit.
+DROPPED_BY_DESIGN = "TechWithCapacityNeededToMeetPeakTS"
+
+
+def test_utopia_round_trips_against_an_independent_conversion(tmp_path: Path) -> None:
+    """A second published model, judged the same way Atlantis is.
+
+    Different vintage and provenance from Atlantis, and the only dataset in which
+    an emission-owned parameter holds data.
+    """
+    from otoole import convert
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.io import import_datafile
+
+    config_path = DATA / "osemosys-full.yaml"
+
+    oracle = tmp_path / "oracle"
+    convert(str(config_path), "datafile", "csv", str(UTOPIA), str(oracle))
+
+    imported = import_datafile(UTOPIA, config_path, name="utopia")
+    ours = export_folder(imported.network, load_config(config_path), tmp_path / "ours")
+
+    expected = {k: v for k, v in _as_cells(oracle).items() if k[0] != DROPPED_BY_DESIGN}
+    produced = _as_cells(ours)
+
+    missing = {k: v for k, v in expected.items() if k not in produced}
+    invented = {k: v for k, v in produced.items() if k not in expected}
+    differing = {
+        k: (expected[k], produced[k])
+        for k in expected.keys() & produced.keys()
+        if expected[k] != produced[k]
+    }
+
+    assert _as_sets(ours) == _as_sets(oracle)
+    assert not missing, f"{len(missing)} cells lost, e.g. {list(missing)[:3]}"
+    assert not invented, f"{len(invented)} cells invented, e.g. {list(invented)[:3]}"
+    assert not differing, f"{len(differing)} cells changed, e.g. {list(differing.items())[:3]}"
+
+    # The drop is real and this test would otherwise hide it: the oracle has
+    # those cells and we do not.
+    assert {k for k in _as_cells(oracle) if k[0] == DROPPED_BY_DESIGN}
+    assert not {k for k in produced if k[0] == DROPPED_BY_DESIGN}
 
 
 def test_a_kind_that_contradicts_the_configuration_is_refused(tmp_path: Path) -> None:
