@@ -428,7 +428,6 @@ class TestPypsaIsUnaffectedByCoordinates:
 
         assert all(p.coordinates == () for p in parameters)
         assert all(p.value_kind is ValueKind.SERIES for p in parameters)
-        # And neither field reaches the wire, so a stored PyPSA network is
         wire = network.model.model_dump()["parameters"]
         assert all("coordinates" not in entry for entry in wire)
         assert all("value_kind" not in entry for entry in wire)

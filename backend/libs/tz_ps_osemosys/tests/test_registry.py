@@ -103,7 +103,8 @@ def test_the_registry_answers_a_parameters_default(parameter: str, default: floa
 def test_a_hand_edited_registry_says_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, artefact: str
 ) -> None:
-    # It is generated and committed, so a bad one means someone edited it or a
+    # Every parameter placement depends on the artefact, so a malformed one is
+    # refused rather than half-read.
     from tz_ps_osemosys import registry
     from tz_ps_osemosys.errors import UnreadableRegistryError
 

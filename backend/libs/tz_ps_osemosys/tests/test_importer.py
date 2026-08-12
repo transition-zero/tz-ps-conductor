@@ -336,7 +336,8 @@ def test_a_csv_the_configuration_does_not_declare_is_refused(tmp_path: Path) -> 
 
 
 def test_a_year_a_sparse_source_omits_takes_the_declared_default(tmp_path: Path) -> None:
-    # The shape of a real OSeMOSYS file: a default clause plus only the years
+    # The shape of a real OSeMOSYS file: a default, and only the years that
+    # differ from it.
     from tz_ps_osemosys.config import load_config
     from tz_ps_osemosys.importer import import_folder
 
@@ -437,7 +438,8 @@ def test_a_malformed_row_is_reported_as_this_packages_error(
 
 
 def test_a_trade_row_naming_an_undeclared_commodity_is_refused(tmp_path: Path) -> None:
-    # A trade component is created on demand, so nothing checked its name and a
+    # A trade component is created when a row first needs it, so without checking
+    # the name against the set that declares it, a typo makes a second link.
     from tz_ps_osemosys.config import load_config
     from tz_ps_osemosys.errors import UndeclaredMemberError
     from tz_ps_osemosys.importer import import_folder
