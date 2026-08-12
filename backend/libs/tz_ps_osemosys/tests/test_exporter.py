@@ -473,3 +473,30 @@ def test_a_series_on_an_attribute_with_no_year_axis_is_refused(tmp_path: Path) -
 
     with pytest.raises(KindContradictsConfigError, match="OperationalLife"):
         export_folder(network, load_config(DATA / "config.yaml"), tmp_path / "series")
+
+
+def test_nothing_is_written_when_the_configuration_disagrees(tmp_path: Path) -> None:
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_models.parameter import Parameter, ValueKind
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import KindContradictsConfigError
+    from tz_ps_osemosys.exporter import export_folder
+
+    network = NetworkModel(name="h", framework_name="OSeMOSYS", timesteps=("2025", "2030"))
+    technology = ComponentModel(name="PWR_GAS", component_type="technology")
+    technology.set_parameter(
+        Parameter(
+            attribute="CapitalCost",
+            value_kind=ValueKind.CONSTANT,
+            values=(42.0,),
+            coordinates=(("region", "REG1"),),
+        ),
+        check_capability=False,
+    )
+    network.add_or_replace(technology)
+
+    out = tmp_path / "out"
+    with pytest.raises(KindContradictsConfigError):
+        export_folder(network, load_config(DATA / "config.yaml"), out)
+    assert not out.exists()

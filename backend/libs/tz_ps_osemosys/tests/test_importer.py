@@ -867,3 +867,17 @@ def test_dropping_a_parameter_says_how_much_was_dropped(
 
     assert "TechWithCapacityNeededToMeetPeakTS" in caplog.text
     assert "2" in caplog.text
+
+
+def test_a_set_file_with_a_column_the_model_does_not_declare_is_refused(tmp_path: Path) -> None:
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "TIMESLICE.csv").write_text(
+        "VALUE,DESCRIPTION\nDAY,daytime\nNIGHT,after dark\n", encoding="utf-8"
+    )
+
+    with pytest.raises(MalformedRowError, match="DESCRIPTION"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="surplus-set")

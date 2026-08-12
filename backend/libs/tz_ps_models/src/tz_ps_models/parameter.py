@@ -203,15 +203,11 @@ class Parameter(BaseModel):
         return self
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
-        """A copy whose coordinates are normalised.
-
-        ``model_copy(update=...)`` is how this project updates a frozen model, and
-        it bypasses field validation - so without this a caller can produce a
-        parameter whose coordinates disagree with the key it is stored under.
-        """
-        if update is not None and "coordinates" in update:
-            update = {**update, "coordinates": normalise_coordinates(update["coordinates"])}
-        return super().model_copy(update=update, deep=deep)
+        """Pydantic applies no validator to ``update``, so the whole model is
+        revalidated - every invariant this class states is reachable here."""
+        if update is None:
+            return super().model_copy(deep=deep)
+        return type(self).model_validate({**dict(self), **dict(update)})
 
     @property
     def coordinates_key(self) -> str:

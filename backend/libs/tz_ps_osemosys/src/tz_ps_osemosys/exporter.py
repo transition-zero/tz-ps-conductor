@@ -31,6 +31,8 @@ from tz_ps_osemosys.importer import (
 )
 from tz_ps_osemosys.mapping import placement
 
+CsvFile = tuple[str, list[str], list[dict[str, str]] | None]
+
 
 def export_folder(network: NetworkModel, config: OsemosysConfig, out_dir: str | Path) -> Path:
     """Write a network as a folder of otoole CSVs, and return the folder."""
@@ -42,16 +44,24 @@ def export_folder(network: NetworkModel, config: OsemosysConfig, out_dir: str | 
             f"{FRAMEWORK_NAME} models."
         )
 
-    # Before the directory is created, not after: a series of the wrong length or
-    # a constant on an attribute that varies over time is only caught here, and
-    # discovering it midway would leave a half-written folder that reads as a model.
+    # _parameter_files raises per parameter, so the destination must not be
+    # touched until every file is built.
     network.validate_values()
+    files = _set_files(network, config) + _parameter_files(network, config)
 
     directory = Path(out_dir)
     directory.mkdir(parents=True, exist_ok=True)
 
-    _write_sets(network, config, directory)
-    _write_parameters(network, config, directory)
+    for name, columns, rows in files:
+        path = directory / f"{name}.csv"
+        if rows is None:
+            # Sparse by design: a parameter no component states is simply absent,
+            # exactly as it was in the source. Any file a previous export left
+            # here is removed, or it would be read back as data the network no
+            # longer holds.
+            path.unlink(missing_ok=True)
+            continue
+        _write(path, columns, rows)
     return directory
 
 
@@ -64,11 +74,12 @@ def _write(path: Path, columns: list[str], rows: list[dict[str, str]]) -> None:
         writer.writerows(rows)
 
 
-def _write_sets(network: NetworkModel, config: OsemosysConfig, directory: Path) -> None:
+def _set_files(network: NetworkModel, config: OsemosysConfig) -> list[CsvFile]:
     by_type: dict[str, list[str]] = defaultdict(list)
     for component in network.components:
         by_type[component.component_type].append(component.name)
 
+    built: list[CsvFile] = []
     for set_name in config.sets:
         if set_name == YEAR_SET:
             members = list(network.timesteps)
@@ -77,14 +88,11 @@ def _write_sets(network: NetworkModel, config: OsemosysConfig, directory: Path) 
             members = []
         else:
             members = sorted(by_type.get(component_type_for_set(set_name), []))
-        _write(
-            directory / f"{set_name}.csv",
-            [VALUE_COLUMN],
-            [{VALUE_COLUMN: member} for member in members],
-        )
+        built.append((set_name, [VALUE_COLUMN], [{VALUE_COLUMN: member} for member in members]))
+    return built
 
 
-def _write_parameters(network: NetworkModel, config: OsemosysConfig, directory: Path) -> None:
+def _parameter_files(network: NetworkModel, config: OsemosysConfig) -> list[CsvFile]:
     held: dict[str, list[dict[str, str]]] = defaultdict(list)
 
     for component in network.components:
@@ -100,17 +108,11 @@ def _write_parameters(network: NetworkModel, config: OsemosysConfig, directory: 
                 _rows_for(network, component.name, parameter, spec.indices)
             )
 
+    built: list[CsvFile] = []
     for name, spec in config.parameters.items():
         rows = held.get(name)
-        path = directory / f"{name}.csv"
-        if not rows:
-            # Sparse by design: a parameter no component states is simply absent,
-            # exactly as it was in the source. Any file a previous export left
-            # here is removed, or it would be read back as data the network no
-            # longer holds.
-            path.unlink(missing_ok=True)
-            continue
-        _write(path, [*spec.indices, VALUE_COLUMN], rows)
+        built.append((name, [*spec.indices, VALUE_COLUMN], rows or None))
+    return built
 
 
 def _rows_for(
