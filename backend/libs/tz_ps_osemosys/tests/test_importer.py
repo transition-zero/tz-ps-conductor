@@ -892,11 +892,16 @@ def test_an_unreadable_datafile_says_which_record_the_parser_objected_to(
     from tz_ps_osemosys.errors import UnreadableDatafileError
     from tz_ps_osemosys.io import import_datafile
 
-    source = (DATA / "two-region.txt").read_text(encoding="utf-8")
+    # A real model, cut deep enough that the parser prints more than the error
+    # keeps: the offending record is in the tail and absent from the head, so
+    # slicing the wrong end would return the top of the file instead.
+    source = ATLANTIS.read_text(encoding="utf-8", errors="replace")
     truncated = tmp_path / "truncated.txt"
-    truncated.write_text(source[: source.index("param CapacityFactor") + 60], encoding="utf-8")
+    truncated.write_text(
+        source[: source.index("param TotalAnnualMaxCapacity") + 60], encoding="utf-8"
+    )
 
     with pytest.raises(UnreadableDatafileError) as raised:
-        import_datafile(truncated, DATA / "config.yaml", name="truncated")
+        import_datafile(truncated, DATA / "osemosys-full.yaml", name="truncated")
 
-    assert "CapacityFactor" in str(raised.value)
+    assert "TotalAnnualMaxCapacity" in str(raised.value)
