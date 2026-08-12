@@ -1,15 +1,24 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ExceptionHandler
-from tz_ps_datawarehouse import IdempotencyConflictError, UnknownJobError
+from tz_ps_datawarehouse import (
+    IdempotencyConflictError,
+    NetworkAlreadyExistsError,
+    ProjectAlreadyExistsError,
+    UnknownJobError,
+)
+from tz_ps_models import UnknownComponentTypeError, UnknownFrameworkError
 from tz_ps_runner import JobNotFinishedError
 
 from tz_ps_composer import (
@@ -24,9 +33,15 @@ from tz_ps_composer import (
     get_warehouse,
     stop_runner,
 )
+from tz_ps_http.correlation import CorrelationIdMiddleware, correlation_id_of
 from tz_ps_http.routes import router
+from tz_ps_http.schemas import PROBLEM_JSON
 
-PROBLEM_JSON = "application/problem+json"
+# RFC 9457's security considerations: an error the app did not map must not put its own
+# exception message on the wire.
+UNMAPPED_DETAIL = "the server could not complete the request"
+
+logger = logging.getLogger(__name__)
 
 
 def _detail_of(exc: Exception) -> str:
@@ -59,32 +74,96 @@ def _run_has_no_results(exc: Exception) -> str:
 
 @dataclass(frozen=True)
 class Problem:
-    """How one kind of error is reported to the client, as an RFC 7807 problem document."""
+    """How one kind of error is reported to the client, as an RFC 9457 problem document.
+
+    ``slug`` is the problem type's identifier and is what clients match on; ``title`` is
+    prose and may be reworded, so it must not be what ``type`` is derived from.
+    """
 
     status: int
+    slug: str
     title: str
     detail: Callable[[Exception], str] = field(default=_detail_of)
 
     def handler(self) -> ExceptionHandler:
         async def handle(request: Request, exc: Exception) -> JSONResponse:
-            body = {"title": self.title, "status": self.status, "detail": self.detail(exc)}
-            return JSONResponse(status_code=self.status, content=body, media_type=PROBLEM_JSON)
+            return self.respond(request, self.detail(exc))
 
         return handle
 
+    def respond(self, request: Request, detail: str, **members: Any) -> JSONResponse:
+        correlation_id = correlation_id_of(request)
+        _log(self.status, self.slug, detail, correlation_id)
+        body = {
+            "type": f"/problems/{self.slug}",
+            "title": self.title,
+            "status": self.status,
+            "detail": detail,
+            # Absolute and opaque, so it does not imply a /requests/{id} resource.
+            "instance": f"urn:uuid:{correlation_id}",
+            **members,
+        }
+        return JSONResponse(status_code=self.status, content=body, media_type=PROBLEM_JSON)
+
+
+def _log(status: int, slug: str, detail: str, correlation_id: str) -> None:
+    level = logging.ERROR if status >= 500 else logging.INFO
+    logger.log(level, "%s %s: %s [urn:uuid:%s]", status, slug, detail, correlation_id)
+
 
 _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
-    UnknownNetworkError: Problem(404, "Network not found"),
-    UnknownProjectError: Problem(404, "Project not found"),
-    UnknownVersionError: Problem(404, "Version not found"),
-    UnknownComponentError: Problem(404, "Component not found"),
-    UnknownJobError: Problem(404, "Run not found", _no_such_run),
-    DuplicateComponentError: Problem(409, "Component already exists"),
-    ProjectMismatchError: Problem(409, "Network belongs to another project"),
-    IdempotencyConflictError: Problem(409, "Idempotency key already used"),
-    JobNotFinishedError: Problem(409, "Run has no results", _run_has_no_results),
-    InvalidComponentAttributesError: Problem(422, "Invalid component attributes"),
+    UnknownNetworkError: Problem(404, "network-not-found", "Network not found"),
+    UnknownProjectError: Problem(404, "project-not-found", "Project not found"),
+    UnknownVersionError: Problem(404, "version-not-found", "Version not found"),
+    UnknownComponentError: Problem(404, "component-not-found", "Component not found"),
+    UnknownJobError: Problem(404, "run-not-found", "Run not found", _no_such_run),
+    DuplicateComponentError: Problem(409, "component-exists", "Component already exists"),
+    NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
+    ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
+    ProjectMismatchError: Problem(409, "project-mismatch", "Network belongs to another project"),
+    IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
+    JobNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
+    InvalidComponentAttributesError: Problem(
+        422, "invalid-component-attributes", "Invalid component attributes"
+    ),
+    UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
+    UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
 }
+
+VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")
+INTERNAL_ERROR = Problem(500, "internal-error", "Internal server error")
+
+# FastAPI raises these itself, before and around the routes, so they never reach the
+# mapping above.
+_PROBLEM_BY_STATUS = {
+    404: Problem(404, "not-found", "Not found"),
+    405: Problem(405, "method-not-allowed", "Method not allowed"),
+}
+
+
+async def _handle_invalid_request(request: Request, exc: Exception) -> JSONResponse:
+    """Per-field failures go in an extension member rather than flattened into detail."""
+    errors = [
+        {"location": _location_of(error["loc"]), "message": error["msg"]}
+        for error in cast(RequestValidationError, exc).errors()
+    ]
+    return VALIDATION_FAILED.respond(request, "the request is not valid", errors=errors)
+
+
+def _location_of(loc: tuple[Any, ...]) -> str:
+    return ".".join(str(part) for part in loc)
+
+
+async def _handle_http_exception(request: Request, exc: Exception) -> JSONResponse:
+    http_exception = cast(StarletteHTTPException, exc)
+    status = http_exception.status_code
+    problem = _PROBLEM_BY_STATUS.get(status, Problem(status, "request-failed", "Request failed"))
+    return problem.respond(request, str(http_exception.detail))
+
+
+async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("unhandled error [urn:uuid:%s]", correlation_id_of(request))
+    return INTERNAL_ERROR.respond(request, UNMAPPED_DETAIL)
 
 
 @asynccontextmanager
@@ -99,6 +178,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     """
     # First: it is what configures logging, so a failure below is reported properly.
     get_warehouse()
+    # Also what registers the frameworks: discovering a solver imports its framework
+    # package, so a create-component request cannot arrive before the vocabulary exists.
     await asyncio.to_thread(get_runner)
     yield
     await asyncio.to_thread(stop_runner)
@@ -108,9 +189,13 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="TransitionZero Open Core API", version="0.1.0", lifespan=_build_dependencies
     )
+    app.add_middleware(CorrelationIdMiddleware)
     app.include_router(router)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
         app.add_exception_handler(error_type, problem.handler())
+    app.add_exception_handler(RequestValidationError, _handle_invalid_request)
+    app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
+    app.add_exception_handler(Exception, _handle_unexpected)
     return app
 
 

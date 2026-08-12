@@ -3017,9 +3017,11 @@ dev = [
     { name = "pytest" },
     { name = "pytest-bdd" },
     { name = "pytest-cov" },
+    { name = "pyyaml" },
     { name = "radon" },
     { name = "ruff" },
     { name = "types-pyyaml" },
+    { name = "tz-ps-http" },
     { name = "tz-ps-testing" },
 ]
 registry = [
@@ -3055,9 +3057,11 @@ dev = [
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-bdd", specifier = ">=8" },
     { name = "pytest-cov", specifier = ">=5" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "radon", specifier = ">=6" },
     { name = "ruff", specifier = ">=0.16.0" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20260724" },
+    { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 registry = [{ name = "pypsa", specifier = "==1.2.4" }]

@@ -75,7 +75,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   duplicate step *function* name is harmless, since binding never uses it.
 
   Keep unit tests, including member-library tests under `libs/*/tests/`, as normal
-  pytest tests. BDD is for app-level acceptance behaviour, not every code path.
+  pytest tests. BDD is for app-level acceptance behaviour, not every code path — except
+  the HTTP surface, which is covered by scenarios only.
+
+  HTTP and library scenarios are separate suites and may exercise the same path. There
+  is no driver shared between them: an HTTP scenario names the status code, media type
+  and problem slug it expects, which a driver written to serve both would have to hide.
+  Helpers both HTTP steps modules use live in `tests/steps/api_client.py`, which defines
+  no steps — that is what keeps a wording defined once.
 - **Dependencies:** add runtime deps to `[project.dependencies]` and dev-only tools
   to the `dev` dependency-group in `pyproject.toml`, then `uv sync`. `uv.lock` is
   committed — keep it in sync. A workspace member declares a dependency only its own
@@ -152,7 +159,43 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   plug-in seam, `tz_ps_datawarehouse` for a storage contract; otherwise it stays in the
   library that raises it. `tz_ps_models` errors live in
   `libs/tz_ps_models/src/tz_ps_models/errors.py` and subclass `ValueError` via
-  `ModelsError`.
+  `ModelsError`. `UnknownFrameworkError` also subclasses `KeyError`, which is what the
+  framework registry raised before it was typed.
+- **Error responses are RFC 9457 problem documents**, served as
+  `application/problem+json`. `Problem` in `tz_ps_http/app.py` is the one place that
+  builds one, and `_PROBLEM_BY_ERROR` is where an exception type earns a status code.
+  Four rules hold:
+  - `type` is the relative reference `/problems/<slug>`, and `slug` is a field on
+    `Problem`, never derived from `title`. `type` is the identifier a client matches on;
+    `title` is prose that may be reworded, and rewording it must not move the identifier.
+  - `instance` is `urn:uuid:<uuid>`, the correlation id `CorrelationIdMiddleware` stamps
+    on the request. Absolute and opaque, so it implies no `/requests/{id}` resource. The
+    same id is logged with the failure and recorded in the description of any warehouse
+    version the request wrote, so a client quoting it reaches both.
+  - The body's `status` is the same integer as the HTTP status. A scenario asserts it
+    rather than the code assuming it.
+  - An error the app did not map returns a fixed detail and logs the real one.
+    `str(exc)` never reaches the wire (RFC 9457's security considerations).
+
+  FastAPI's own failures — a body that fails validation, an unrouted path, a method the
+  path does not serve, anything unmapped — do not pass through `_PROBLEM_BY_ERROR`, so
+  `create_app` registers a handler for each. Per-field validation failures go in an
+  `errors` extension member; the `Error` schema stays open to extension members because
+  RFC 9457 requires a client to ignore what it does not recognise.
+- **A network is addressed by project and name over HTTP**, matching the key the
+  warehouse enforces uniqueness on: `/projects/{project}/networks/{name}`. There is no
+  uuid. A project is created explicitly by `POST /projects` before a network can go in
+  it. A version written by a request is titled with fixed wording (`create network`,
+  `add generators gas`) and describes itself with that request's correlation id.
+- **The public component-type vocabulary is the registry's plural `list_name`**
+  (`buses`), while the data model uses the singular class name (`Bus`). `tz_ps_http`
+  owns the translation, built from `Framework.component_types`, because a framework
+  package is the one thing it may not import. `/component-types` reports the union
+  across registered frameworks and digests exactly what it reports for
+  `registry_revision`.
+- **Solved output series are plain numbers.** `extract_solution` folds a non-finite
+  value onto a component as its sentinel string; the results endpoint leaves such a
+  field out rather than widening the contract's numeric series.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start

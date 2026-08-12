@@ -6,7 +6,11 @@ from tz_ps_models.component import (
     SeriesRemoval,
 )
 from tz_ps_models.config import Config
-from tz_ps_models.errors import ModelsError
+from tz_ps_models.errors import (
+    ModelsError,
+    UnknownComponentTypeError,
+    UnknownFrameworkError,
+)
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import (
     FailureReason,
@@ -41,6 +45,8 @@ __all__ = [
     "ComponentType",
     "SeriesRemoval",
     "ModelsError",
+    "UnknownComponentTypeError",
+    "UnknownFrameworkError",
     "Parameter",
     "ParameterType",
     "ValueType",

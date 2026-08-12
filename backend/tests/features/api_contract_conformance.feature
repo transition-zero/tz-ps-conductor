@@ -1,0 +1,20 @@
+# Bound to tests/steps/api_contract_conformance.py and run by tests/test_features.py.
+#
+# contracts/openapi/core-api.yaml is the published contract; the app generates its own
+# OpenAPI description from the routes. Nothing compared the two before, which is how the
+# missing `type` member and the plain-JSON FastAPI error responses went unnoticed.
+
+Feature: The running API matches the published contract
+
+  Background:
+    Given the published contract and the API's own description
+
+  Scenario: Every operation the contract defines is served
+    Then every path and method in the contract is served
+    And each is served under the operation id the contract gives it
+
+  Scenario: Every response status the contract documents is described
+    Then every status code the contract documents is described by the app
+
+  Scenario: Every required field of a success body is present
+    Then each documented success body requires the fields the contract requires

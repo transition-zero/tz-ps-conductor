@@ -1,0 +1,325 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Generator, Mapping
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
+from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse import InMemoryResultStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_http.routes import runner_dependency
+from tz_ps_models import ComponentKey, ComponentModel, JobId, NetworkModel, SolveResult
+from tz_ps_runner import LocalSolveWorker, Runner, SolverRegistry
+
+from tests.steps.api_client import (
+    FRAMEWORK,
+    OBJECTIVE,
+    SNAPSHOT,
+    add_dispatch_components,
+    build_client,
+    components_url,
+    create_network,
+    create_project,
+    get,
+    network_url,
+    networks_url,
+    poll_until_terminal,
+    post,
+    store_dispatch_network,
+)
+
+
+@dataclass
+class LifecycleContext:
+    stack: ExitStack
+    client: TestClient | None = None
+    response: Response | None = None
+    component_responses: list[Response] = field(default_factory=list)
+    run_id: str = ""
+
+
+@pytest.fixture
+def lifecycle_context() -> Generator[LifecycleContext, None, None]:
+    with ExitStack() as stack:
+        yield LifecycleContext(stack)
+
+
+def _client(context: LifecycleContext) -> TestClient:
+    assert context.client is not None, "no API has been started"
+    return context.client
+
+
+def _body(context: LifecycleContext) -> Any:
+    assert context.response is not None, "no request has been sent"
+    return context.response.json()
+
+
+SolvedNetwork = Callable[[NetworkModel], NetworkModel]
+
+
+class _StubSolver:
+    """Reports whatever solved network the scenario asks for, so the results endpoint can
+    be shown values a real single-snapshot dispatch does not produce."""
+
+    framework = FRAMEWORK
+
+    def __init__(self, solved: SolvedNetwork) -> None:
+        self._solved = solved
+
+    def is_provisioned(self) -> bool:
+        return True
+
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+        return SolveResult(network=self._solved(model), objective=OBJECTIVE)
+
+
+class _InlineExecutor:
+    """Solves on the caller's thread. The app's lifespan owns the process's one DBOS
+    runtime and registers the real solvers with it, so a stub solver is only reachable
+    off the durable path."""
+
+    def __init__(self) -> None:
+        self._worker: LocalSolveWorker | None = None
+
+    def bind(self, worker: LocalSolveWorker) -> None:
+        # After construction, because a Runner builds its worker and needs the executor to.
+        self._worker = worker
+
+    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+        assert self._worker is not None, "no worker bound"
+        self._worker.run(job_id, model, params)
+
+
+def _stub_runner(job_store: SqliteJobStore, solved: SolvedNetwork) -> Runner:
+    solvers = SolverRegistry()
+    solvers.register(_StubSolver(solved))
+    executor = _InlineExecutor()
+    runner = Runner(
+        job_store=job_store,
+        result_store=InMemoryResultStore(),
+        solvers=solvers,
+        executor=executor,
+    )
+    executor.bind(runner.worker)
+    return runner
+
+
+def _copy_of(model: NetworkModel, framework_name: str = "") -> NetworkModel:
+    solved = NetworkModel(
+        name=model.name,
+        framework_name=framework_name or model.framework_name,
+        timesteps=(SNAPSHOT,),
+    )
+    for component in model.components:
+        solved.add_or_replace(component)
+    return solved
+
+
+def _with_output(model: NetworkModel, name: str, value: object) -> NetworkModel:
+    solved = _copy_of(model)
+    original = solved.get(ComponentKey(component_type="Generator", name=name))
+    assert original is not None
+    solved.add_or_replace(
+        ComponentModel(component_type="Generator", name=name, **{**original.metadata, "p": value})
+    )
+    return solved
+
+
+@given("a running API against an empty warehouse")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.client = build_client(lifecycle_context.stack)
+
+
+def _start_with_solver(
+    context: LifecycleContext, job_store: SqliteJobStore, solved: SolvedNetwork
+) -> None:
+    runner = _stub_runner(job_store, solved)
+    context.client = build_client(context.stack, {runner_dependency: lambda: runner})
+
+
+@given(parsers.parse('a running API whose solver reports generator "{name}" with a p of "{value}"'))
+def _(
+    lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str, value: str
+) -> None:
+    _start_with_solver(lifecycle_context, job_store, lambda model: _with_output(model, name, value))
+
+
+@given(parsers.parse('a running API whose solver reports a network on the framework "{name}"'))
+def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str) -> None:
+    _start_with_solver(lifecycle_context, job_store, lambda model: _copy_of(model, name))
+
+
+@given(parsers.parse('a running API whose solver reports a component of type "{type_name}"'))
+def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, type_name: str) -> None:
+    undeclared: dict[str, Any] = {"component_type": type_name, "name": "thing", "p": 1.0}
+
+    def _solved(model: NetworkModel) -> NetworkModel:
+        solved = _with_output(model, "gas", 30.0)
+        solved.add_or_replace(ComponentModel(**undeclared))
+        return solved
+
+    _start_with_solver(lifecycle_context, job_store, _solved)
+
+
+@given(parsers.parse('project "{project}" holds network "{network}" with the dispatch components'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    store_dispatch_network(_client(lifecycle_context))
+
+
+@when(parsers.parse('project "{name}" is created'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    lifecycle_context.response = create_project(_client(lifecycle_context), name)
+
+
+@when(parsers.parse('network "{network}" is created in "{project}" on the "{framework}" framework'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str, framework: str) -> None:
+    lifecycle_context.response = create_network(
+        _client(lifecycle_context), project, network, framework
+    )
+
+
+@when(parsers.parse('the dispatch components are added to "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    lifecycle_context.component_responses = add_dispatch_components(
+        _client(lifecycle_context), project, network
+    )
+
+
+@when(parsers.parse('a run is submitted for "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    response = post(_client(lifecycle_context), f"{network_url(project, network)}/runs")
+    lifecycle_context.response = response
+    lifecycle_context.run_id = response.json()["id"]
+
+
+@when("the run is polled until it reaches a terminal state")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.response = poll_until_terminal(
+        _client(lifecycle_context), lifecycle_context.run_id
+    )
+
+
+@when("the run's results are read")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"/runs/{lifecycle_context.run_id}/results"
+    )
+
+
+@when(parsers.parse('the "{segment}" of "{project}"/"{network}" are listed'))
+def _(lifecycle_context: LifecycleContext, segment: str, project: str, network: str) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), components_url(segment, project, network)
+    )
+
+
+@when(parsers.parse('the networks of "{project}" are listed'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    lifecycle_context.response = get(_client(lifecycle_context), networks_url(project))
+
+
+@when(parsers.parse('network "{network}" of "{project}" is fetched'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    lifecycle_context.response = get(_client(lifecycle_context), network_url(project, network))
+
+
+@when("the component types are listed")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.response = get(_client(lifecycle_context), "/component-types")
+
+
+@then(parsers.parse("the API answers {status:d}"))
+def _(lifecycle_context: LifecycleContext, status: int) -> None:
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.status_code == status, _body(lifecycle_context)
+
+
+@then(parsers.parse('the Location header reads "{location}"'))
+def _(lifecycle_context: LifecycleContext, location: str) -> None:
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.headers["Location"] == location
+
+
+@then("the Location header points at the run")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.headers["Location"] == f"/runs/{lifecycle_context.run_id}"
+
+
+@then(parsers.parse('the network body names project "{project}" and framework "{framework}"'))
+def _(lifecycle_context: LifecycleContext, project: str, framework: str) -> None:
+    body = _body(lifecycle_context)
+    assert (body["project"], body["framework"]) == (project, framework)
+    assert body["created_at"] and body["version_id"]
+
+
+@then("every component was created")
+def _(lifecycle_context: LifecycleContext) -> None:
+    statuses = [response.status_code for response in lifecycle_context.component_responses]
+    assert statuses == [201, 201, 201], [r.json() for r in lifecycle_context.component_responses]
+
+
+@then("the run succeeded")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["status"] == "succeeded", _body(lifecycle_context)
+
+
+@then(parsers.parse("the objective is {objective:f}"))
+def _(lifecycle_context: LifecycleContext, objective: float) -> None:
+    assert _body(lifecycle_context)["objective"] == objective
+
+
+@then(parsers.parse('the snapshots are "{snapshot}"'))
+def _(lifecycle_context: LifecycleContext, snapshot: str) -> None:
+    assert _body(lifecycle_context)["snapshots"] == [snapshot]
+
+
+@then(parsers.parse('generator "{name}" reports a p of {value:f}'))
+def _(lifecycle_context: LifecycleContext, name: str, value: float) -> None:
+    assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [value]
+
+
+@then(parsers.parse('the listing names "{name}" with component_type "{segment}"'))
+def _(lifecycle_context: LifecycleContext, name: str, segment: str) -> None:
+    items = _body(lifecycle_context)["items"]
+    assert [(item["name"], item["component_type"]) for item in items] == [(name, segment)]
+
+
+@then(parsers.parse('the listing names network "{network}"'))
+def _(lifecycle_context: LifecycleContext, network: str) -> None:
+    assert [item["name"] for item in _body(lifecycle_context)["items"]] == [network]
+
+
+@then('the vocabulary holds "buses", "generators" and "loads"')
+def _(lifecycle_context: LifecycleContext) -> None:
+    vocabulary = _body(lifecycle_context)["component_types"]
+    assert {"buses", "generators", "loads"} <= set(vocabulary)
+
+
+@then("the registry revision is a sha256 digest")
+def _(lifecycle_context: LifecycleContext) -> None:
+    revision = _body(lifecycle_context)["registry_revision"]
+    assert revision.startswith("sha256:") and len(revision) == len("sha256:") + 64
+
+
+@then(parsers.parse('the outputs hold no p for generator "{name}"'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    generators = _body(lifecycle_context)["outputs"].get("generators", {})
+    assert name not in generators.get("p", {})
+
+
+@then("the outputs are empty")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["outputs"] == {}
+
+
+@then("the outputs name only types the framework declares")
+def _(lifecycle_context: LifecycleContext) -> None:
+    outputs = _body(lifecycle_context)["outputs"]
+    vocabulary = get(_client(lifecycle_context), "/component-types").json()["component_types"]
+    assert outputs, "nothing was reported, so naming only declared types proves nothing"
+    assert set(outputs) <= set(vocabulary)

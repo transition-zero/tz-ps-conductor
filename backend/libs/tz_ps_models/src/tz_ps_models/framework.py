@@ -4,6 +4,7 @@ from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import ComponentModel, ComponentType
+from tz_ps_models.errors import UnknownComponentTypeError, UnknownFrameworkError
 from tz_ps_models.parameter import ParameterType
 from tz_ps_models.types import NamedModel
 
@@ -58,7 +59,7 @@ class Framework(Protocol):
         try:
             return _frameworks[tidied_name]
         except KeyError:
-            raise KeyError(f"framework {tidied_name!r} not registered") from None
+            raise UnknownFrameworkError(f"framework {tidied_name!r} not registered") from None
 
     @classmethod
     def get_all(cls) -> list[Framework]:
@@ -106,15 +107,17 @@ class Framework(Protocol):
     def require_component_type(self, type_name: str) -> ComponentType:
         """The ComponentType this framework declares for ``type_name``.
 
-        Raises ValueError if no declared component type matches (tidied-name
-        comparison).
+        Raises UnknownComponentTypeError if no declared component type matches
+        (tidied-name comparison).
         """
         normalised_name = NamedModel.normalise_name(type_name, "component type")
         matching = next(
             (ct for ct in self.component_types if ct.normalised_name == normalised_name), None
         )
         if matching is None:
-            raise ValueError(f"Invalid component type {type_name} for {self.name} framework")
+            raise UnknownComponentTypeError(
+                f"Invalid component type {type_name} for {self.name} framework"
+            )
         return matching
 
     @classmethod

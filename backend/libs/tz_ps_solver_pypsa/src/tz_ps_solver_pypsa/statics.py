@@ -44,7 +44,14 @@ def _reject_time_varying(model: NetworkModel) -> None:
 def extract_solution(model: NetworkModel, solved: pypsa.Network) -> NetworkModel:
     """Fold the solved single-snapshot outputs onto the input model's components."""
     snapshot = _single_snapshot(solved)
-    result = NetworkModel(name=model.name, framework_name=model.framework_name)
+    result = NetworkModel(
+        name=model.name,
+        framework_name=model.framework_name,
+        # The labels the solved values are indexed by. A network built without timesteps
+        # is solved against the one pypsa invents, so reading them back off the input
+        # model would leave the outputs with no axis to align to.
+        timesteps=(str(snapshot),),
+    )
     for component in model.components:
         outputs = _solved_outputs(solved, component.component_type, component.name, snapshot)
         result.add_or_replace(

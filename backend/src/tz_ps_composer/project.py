@@ -44,6 +44,10 @@ class Project:
     def list_networks(self) -> list[NetworkKey]:
         return self._warehouse.projects.list_networks(self.name)
 
+    def network_history(self, name: str) -> list[VersionInfo]:
+        """Every saved version of one of this project's networks, oldest first."""
+        return self._warehouse.networks.get_history(NetworkKey(project=self.name, name=name))
+
     def load_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
         networks = self._warehouse.networks

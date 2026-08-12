@@ -1,0 +1,80 @@
+# Bound to tests/steps/api_lifecycle.py and run by tests/test_features.py.
+#
+# The dispatch network these scenarios build is a single bus "zone_1" carrying a 30 MW
+# load and a 100 MW generator priced at 50 per MWh, so the objective is 1500 and the
+# generator is dispatched to 30 MW.
+
+Feature: Driving a solve over the HTTP API
+
+  Scenario: From an empty warehouse to an objective and per-component outputs
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    Then the API answers 201
+    When network "baseline" is created in "acme" on the "pypsa" framework
+    Then the API answers 201
+    And the Location header reads "/projects/acme/networks/baseline"
+    And the network body names project "acme" and framework "pypsa"
+    When the dispatch components are added to "acme"/"baseline"
+    Then every component was created
+    When a run is submitted for "acme"/"baseline"
+    Then the API answers 202
+    And the Location header points at the run
+    When the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the objective is 1500.0
+    And the snapshots are "now"
+    And generator "gas" reports a p of 30.0
+
+  Scenario: A component is listed under the plural type it was created with
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the "generators" of "acme"/"baseline" are listed
+    Then the API answers 200
+    And the listing names "gas" with component_type "generators"
+
+  Scenario: A network is listed and fetched by project and name
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the networks of "acme" are listed
+    Then the API answers 200
+    And the listing names network "baseline"
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    And the network body names project "acme" and framework "pypsa"
+
+  Scenario: The component-type vocabulary is the plural URI spelling
+    Given a running API against an empty warehouse
+    When the component types are listed
+    Then the API answers 200
+    And the vocabulary holds "buses", "generators" and "loads"
+    And the registry revision is a sha256 digest
+
+  Scenario: A solved value that is not a finite number is left out of the outputs
+    Given a running API whose solver reports generator "gas" with a p of "NaN"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the run's results are read
+    Then the API answers 200
+    And the outputs hold no p for generator "gas"
+
+  Scenario: A result on a framework nobody registered reports its objective and no outputs
+    Given a running API whose solver reports a network on the framework "acme-fw"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the run's results are read
+    Then the API answers 200
+    And the objective is 1500.0
+    And the outputs are empty
+
+  Scenario: A component of a type the framework does not declare is left out of the outputs
+    Given a running API whose solver reports a component of type "Widget"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the run's results are read
+    Then the API answers 200
+    And the outputs name only types the framework declares

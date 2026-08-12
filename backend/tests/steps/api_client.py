@@ -1,0 +1,113 @@
+"""Helpers the HTTP steps modules share.
+
+No step definitions here on purpose: every step module is star-imported into one
+namespace, so a wording defined twice silently overwrites and breaks the whole suite.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Mapping
+from contextlib import ExitStack
+from typing import Any
+
+from fastapi.testclient import TestClient
+from httpx import Response
+from tz_ps_http.app import create_app
+
+PROJECT = "acme"
+NETWORK = "baseline"
+FRAMEWORK = "pypsa"
+OBJECTIVE = 1500.0
+SNAPSHOT = "now"
+
+# One bus carrying a 30 MW load and a 100 MW generator priced at 50, so the objective is
+# 30 * 50 and the generator is dispatched to 30 MW.
+DISPATCH_COMPONENTS: tuple[dict[str, Any], ...] = (
+    {"component_type": "buses", "name": "zone_1"},
+    {
+        "component_type": "generators",
+        "name": "gas",
+        "bus": "zone_1",
+        "p_nom": 100.0,
+        "marginal_cost": 50.0,
+    },
+    {"component_type": "loads", "name": "demand", "bus": "zone_1", "p_set": 30.0},
+)
+
+_TERMINAL = ("succeeded", "failed", "cancelled")
+_POLL_TIMEOUT_SECONDS = 120.0
+
+
+def build_client(
+    stack: ExitStack, overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None
+) -> TestClient:
+    """A client over a fresh app. Server exceptions are returned rather than raised, so a
+    scenario can read the problem document the catch-all handler writes."""
+    app = create_app()
+    for dependency, replacement in (overrides or {}).items():
+        app.dependency_overrides[dependency] = replacement
+    return stack.enter_context(TestClient(app, raise_server_exceptions=False))
+
+
+# TestClient's own return type resolves to Any under strict mypy, so pin it in one place.
+def get(client: TestClient, url: str) -> Response:
+    response: Response = client.get(url)
+    return response
+
+
+def post(client: TestClient, url: str, body: Mapping[str, Any] | None = None) -> Response:
+    response: Response = client.post(url) if body is None else client.post(url, json=body)
+    return response
+
+
+def delete(client: TestClient, url: str) -> Response:
+    response: Response = client.delete(url)
+    return response
+
+
+def networks_url(project: str = PROJECT) -> str:
+    return f"/projects/{project}/networks"
+
+
+def network_url(project: str = PROJECT, network: str = NETWORK) -> str:
+    return f"{networks_url(project)}/{network}"
+
+
+def components_url(segment: str, project: str = PROJECT, network: str = NETWORK) -> str:
+    return f"{network_url(project, network)}/components/{segment}"
+
+
+def create_project(client: TestClient, name: str = PROJECT) -> Response:
+    return post(client, "/projects", {"name": name})
+
+
+def create_network(
+    client: TestClient, project: str = PROJECT, network: str = NETWORK, framework: str = FRAMEWORK
+) -> Response:
+    return post(client, networks_url(project), {"name": network, "framework": framework})
+
+
+def add_dispatch_components(
+    client: TestClient, project: str = PROJECT, network: str = NETWORK
+) -> list[Response]:
+    return [
+        post(client, components_url(body["component_type"], project, network), body)
+        for body in DISPATCH_COMPONENTS
+    ]
+
+
+def store_dispatch_network(client: TestClient) -> None:
+    create_project(client)
+    create_network(client)
+    add_dispatch_components(client)
+
+
+def poll_until_terminal(client: TestClient, run_id: str) -> Response:
+    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        response = get(client, f"/runs/{run_id}")
+        if response.json()["status"] in _TERMINAL:
+            return response
+        time.sleep(0.01)
+    raise AssertionError(f"run {run_id!r} never reached a terminal state")
