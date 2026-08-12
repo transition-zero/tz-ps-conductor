@@ -60,6 +60,9 @@ def test_exporting_another_frameworks_network_is_refused(tmp_path: Path) -> None
         export_folder(network, load_config(DATA / "config.yaml"), tmp_path)
 
 
+ATLANTIS = Path(__file__).parents[3] / "tests" / "data" / "osemosys" / "Atlantis_BAU.txt"
+
+
 def _as_sets(csv_dir: Path) -> dict[str, list[str]]:
     """Every set file in a folder, as {set name: members}.
 
@@ -94,6 +97,44 @@ def _as_cells(csv_dir: Path) -> dict[tuple[str, ...], float]:
         for row in rows:
             cells[(path.stem, *(row[key] for key in keys))] = float(row["VALUE"])
     return cells
+
+
+def test_atlantis_round_trips_against_an_independent_conversion(tmp_path: Path) -> None:
+    """Import then export, judged against otoole's own conversion of the source.
+
+    The oracle is produced by otoole alone, untouched by this package, so this
+    checks the values themselves rather than that our importer and exporter
+    agree with each other.
+    """
+    from otoole import convert
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.io import import_datafile
+
+    config_path = DATA / "osemosys-full.yaml"
+
+    oracle = tmp_path / "oracle"
+    convert(str(config_path), "datafile", "csv", str(ATLANTIS), str(oracle))
+
+    imported = import_datafile(ATLANTIS, config_path, name="atlantis")
+    ours = export_folder(imported.network, load_config(config_path), tmp_path / "ours")
+
+    expected, produced = _as_cells(oracle), _as_cells(ours)
+    missing = {k: v for k, v in expected.items() if k not in produced}
+    invented = {k: v for k, v in produced.items() if k not in expected}
+    differing = {
+        k: (expected[k], produced[k])
+        for k in expected.keys() & produced.keys()
+        if expected[k] != produced[k]
+    }
+
+    # The sets too: a folder whose parameter values match but whose sets are
+    # empty is not a model any OSeMOSYS tool can read.
+    assert _as_sets(ours) == _as_sets(oracle)
+
+    assert not missing, f"{len(missing)} cells lost, e.g. {list(missing)[:3]}"
+    assert not invented, f"{len(invented)} cells invented, e.g. {list(invented)[:3]}"
+    assert not differing, f"{len(differing)} cells changed, e.g. {list(differing.items())[:3]}"
 
 
 def test_a_parameter_missing_a_coordinate_the_model_indexes_by_is_refused(

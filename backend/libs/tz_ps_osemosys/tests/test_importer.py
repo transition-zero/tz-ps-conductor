@@ -143,6 +143,76 @@ def test_trade_survives_the_datafile_path_too() -> None:
     assert ends == {("REG1", "REG2"), ("REG2", "REG1")}
 
 
+ATLANTIS = Path(__file__).parents[3] / "tests" / "data" / "osemosys" / "Atlantis_BAU.txt"
+
+
+def test_the_atlantis_reference_model_imports() -> None:
+    # A real published model: 27 years, six timeslices, and the transposed
+    # block syntax a hand-written datafile uses.
+    from tz_ps_models.framework import Framework
+    from tz_ps_osemosys.framework import OsemosysFramework
+    from tz_ps_osemosys.io import import_datafile
+
+    Framework.register(OsemosysFramework())
+    result = import_datafile(ATLANTIS, DATA / "osemosys-full.yaml", name="atlantis")
+
+    assert len(result.network.timesteps) == 27
+    assert result.report.regions == ["Atlantis_00A"]
+
+    # Every distinct (parameter, non-year index) combination the source states is
+    # held as one parameter. 305 is counted from the source itself rather than
+    # from what we produced - see test_atlantis_holds_every_group_the_source_states.
+    assert result.report.parameter_count == 305
+    result.network.validate_values()
+
+    # CapacityFactor is indexed by region, technology, timeslice and year, so a
+    # technology holds one series per (region, timeslice) pair, not one in total.
+    csp = _component(result, "CSP", "technology")
+    factors = csp.parameters_for("CapacityFactor")
+    assert len(factors) == 6
+    assert all(len(p.values) == 27 for p in factors)
+
+
+def test_atlantis_holds_every_group_the_source_states() -> None:
+    """Losslessness at the import boundary, counted from the source.
+
+    otoole converts the datafile independently of our importer, and each
+    parameter's distinct non-year index combinations are counted directly. The
+    network must hold exactly that many parameters: one per combination, none
+    dropped and none invented.
+
+    This counts groups, not values - that a group holds the *right* values is
+    what the round-trip proves.
+    """
+    import csv as csv_module
+    import tempfile
+
+    from otoole import convert
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.io import import_datafile
+
+    config_path = DATA / "osemosys-full.yaml"
+    config = load_config(config_path)
+
+    with tempfile.TemporaryDirectory() as workspace:
+        csv_dir = Path(workspace) / "csv"
+        convert(str(config_path), "datafile", "csv", str(ATLANTIS), str(csv_dir))
+        stated = 0
+        for name in config.parameters:
+            path = csv_dir / f"{name}.csv"
+            if not path.exists():
+                continue
+            with path.open(newline="") as handle:
+                rows = list(csv_module.DictReader(handle))
+            if not rows:
+                continue
+            keys = [c for c in rows[0] if c not in ("VALUE", "YEAR")]
+            stated += len({tuple(row[key] for key in keys) for row in rows})
+
+    imported = import_datafile(ATLANTIS, config_path, name="atlantis")
+    assert imported.report.parameter_count == stated
+
+
 def test_a_model_declaring_no_region_is_refused(tmp_path: Path) -> None:
     # Almost every parameter is region-indexed and the region is read from each
     # row rather than inferred, so a region-less model would import looking clean
