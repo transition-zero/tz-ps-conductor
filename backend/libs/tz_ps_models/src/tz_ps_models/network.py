@@ -439,7 +439,7 @@ class NetworkModel(NamedModel):
 
     @staticmethod
     def _describe_value_count(key: ComponentKey, parameter: Parameter, expected: int) -> str:
-        where = f" at {dict(parameter.coordinates)}" if parameter.coordinates else ""
+        where = f" at {dict(parameter.coordinates)}" if parameter.has_coordinates else ""
         if parameter.value_kind is ValueKind.CONSTANT:
             return (
                 f"{key.component_type} {key.name!r} holds {len(parameter.values)} values for "
@@ -488,7 +488,7 @@ class NetworkModel(NamedModel):
         at_coordinates = [
             p
             for p in component.parameters
-            if p.coordinates and NamedModel.normalise_name(p.attribute, "attribute") == wanted
+            if p.has_coordinates and NamedModel.normalise_name(p.attribute, "attribute") == wanted
         ]
         if at_coordinates:
             raise NoSingleValueError(

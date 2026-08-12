@@ -1086,7 +1086,7 @@ def test_reading_an_attribute_held_at_coordinates_does_not_answer_none(
     assert network.effective_value(_key("g1"), "availability_factor") is None
 
 
-def test_reading_a_coordinated_attribute_is_refused_whatever_its_case(
+def test_reading_an_attribute_at_coordinates_is_refused_whatever_its_case(
     framework: Framework,
 ) -> None:
     # The default lookup normalises case, so a differently-cased spelling would
