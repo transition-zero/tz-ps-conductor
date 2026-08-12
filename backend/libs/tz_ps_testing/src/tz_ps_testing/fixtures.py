@@ -68,18 +68,19 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
     def _build(solvers: SolverRegistry) -> Runner:
         storage = StorageConfig(root_path=str(durable_state_path))
         jobs = SqliteJobStore(storage.jobs_url())
+        config = DurableConfig(backoff_seconds=0.01, backoff_rate=1.0)
         runner = Runner(
             job_store=jobs,
             result_store=InMemoryResultStore(),
             solvers=solvers,
-            executor=DbosExecutor(jobs),
+            executor=DbosExecutor(jobs, config.retry_policy()),
         )
         launch(
             DurableRuntime(
                 system_database_url=workflows_url(storage),
                 work=runner.worker,
                 completion=runner,
-                config=DurableConfig(backoff_seconds=0.01, backoff_rate=1.0),
+                config=config,
             )
         )
         return runner

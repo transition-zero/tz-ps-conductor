@@ -15,15 +15,15 @@ from dbos import DBOS, DBOSConfig, Queue
 from tz_ps_models import FailureReason, JobId, NetworkModel, Outcome, RecordResult
 from tz_ps_ports import TransientSolveError
 
-from tz_ps_durable_runner.config import DurableConfig
+from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import DurableRuntimeNotLaunchedError, SystemDatabaseMismatchError
 
 APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 
-# Bump when a step is added, removed or reordered in run_solve: recovery replays a
-# workflow by step position, so a shifted step would read another step's result.
-APPLICATION_VERSION = "1"
+# Bump when a step is added, removed or reordered in run_solve, or when its parameters
+# change: recovery replays by step position and deserializes the recorded arguments.
+APPLICATION_VERSION = "2"
 
 _SUFFIX_LENGTH = 8
 
@@ -128,14 +128,18 @@ def _require_runtime() -> DurableRuntime:
 
 
 @DBOS.workflow()
-def run_solve(job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-    config = _require_runtime().config
-    for attempt in range(config.max_attempts):
+def run_solve(
+    job_id: JobId,
+    model: NetworkModel,
+    params: Mapping[str, object],
+    retries: RetryPolicy,
+) -> None:
+    for attempt in range(1, retries.max_attempts + 1):
         try:
             _attempt_solve(job_id, model, params)
             return
         except TransientSolveError as failure:
-            _after_transient_failure(job_id, attempt, failure, config)
+            _after_transient_failure(job_id, attempt, failure, retries)
 
 
 @DBOS.step()
@@ -156,13 +160,9 @@ def _record_exhausted(job_id: JobId, detail: str) -> None:
 
 
 def _after_transient_failure(
-    job_id: JobId, attempt: int, failure: TransientSolveError, config: DurableConfig
+    job_id: JobId, attempt: int, failure: TransientSolveError, retries: RetryPolicy
 ) -> None:
-    if attempt + 1 >= config.max_attempts:
+    if retries.is_final_attempt(attempt):
         _record_exhausted(job_id, failure.detail)
         raise failure
-    DBOS.sleep(_backoff_seconds(attempt, config))
-
-
-def _backoff_seconds(attempt: int, config: DurableConfig) -> float:
-    return config.backoff_seconds * (config.backoff_rate**attempt)
+    DBOS.sleep(retries.backoff_for(attempt))

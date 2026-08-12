@@ -59,18 +59,19 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         solvers.register(CompletingSolver(tmp_path))
         storage = StorageConfig(root_path=str(tmp_path))
         jobs = SqliteJobStore(storage.jobs_url())
+        config = DurableConfig()
         runner = Runner(
             job_store=jobs,
             result_store=InMemoryResultStore(),
             solvers=solvers,
-            executor=DbosExecutor(jobs),
+            executor=DbosExecutor(jobs, config.retry_policy()),
         )
         launch(
             DurableRuntime(
                 system_database_url=workflows_url(storage),
                 work=runner.worker,
                 completion=runner,
-                config=DurableConfig(),
+                config=config,
             )
         )
         return runner

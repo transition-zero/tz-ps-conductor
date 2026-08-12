@@ -30,7 +30,7 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
         job_store=request.jobs,
         result_store=InMemoryResultStore(),
         solvers=request.solvers,
-        executor=DbosExecutor(request.jobs),
+        executor=DbosExecutor(request.jobs, request.config.retry_policy()),
     )
     launch(
         DurableRuntime(

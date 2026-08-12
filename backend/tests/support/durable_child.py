@@ -49,18 +49,19 @@ def main(state_dir: Path) -> None:
     solvers.register(BlockingSolver(state_dir))
     storage = StorageConfig(root_path=str(state_dir))
     jobs = SqliteJobStore(storage.jobs_url())
+    config = DurableConfig()
     runner = Runner(
         job_store=jobs,
         result_store=InMemoryResultStore(),
         solvers=solvers,
-        executor=DbosExecutor(jobs),
+        executor=DbosExecutor(jobs, config.retry_policy()),
     )
     launch(
         DurableRuntime(
             system_database_url=workflows_url(storage),
             work=runner.worker,
             completion=runner,
-            config=DurableConfig(),
+            config=config,
         )
     )
 

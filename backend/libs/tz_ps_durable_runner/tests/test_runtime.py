@@ -48,7 +48,9 @@ def test_a_second_launch_rebinds_the_worker(
 
     launch(runtime_for(rebuilt))
     try:
-        DbosExecutor(DiscardedDispatches(jobs_url)).solve(JobId("job-rebind"), network, {})
+        DbosExecutor(DiscardedDispatches(jobs_url), DurableConfig().retry_policy()).solve(
+            JobId("job-rebind"), network, {}
+        )
         assert rebuilt.called.wait(timeout=_TIMEOUT_SECONDS)
         assert stale.calls == []
     finally:
