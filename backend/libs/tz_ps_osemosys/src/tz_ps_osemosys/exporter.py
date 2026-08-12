@@ -1,0 +1,170 @@
+"""A network written back out as otoole CSVs.
+
+The inverse of the importer, driven by the same configuration and the same
+placement rule.
+"""
+
+from __future__ import annotations
+
+import csv
+from collections import defaultdict
+from pathlib import Path
+
+from tz_ps_models.network import NetworkModel
+from tz_ps_models.parameter import Parameter, ValueKind
+from tz_ps_models.types import NamedModel
+
+from tz_ps_osemosys import FRAMEWORK_NAME
+from tz_ps_osemosys.config import OsemosysConfig
+from tz_ps_osemosys.errors import (
+    KindContradictsConfigError,
+    MissingCoordinateError,
+    UnwritableCoordinateError,
+    UnwritableParameterError,
+    WrongFrameworkError,
+)
+from tz_ps_osemosys.importer import (
+    SET_ALIASES,
+    VALUE_COLUMN,
+    YEAR_SET,
+    component_type_for_set,
+)
+from tz_ps_osemosys.mapping import placement
+
+
+def export_folder(network: NetworkModel, config: OsemosysConfig, out_dir: str | Path) -> Path:
+    """Write a network as a folder of otoole CSVs, and return the folder."""
+    # A network stores its framework name normalised, so compare like with like
+    # rather than against the display form.
+    if network.framework_name != NamedModel.normalise_name(FRAMEWORK_NAME, "framework name"):
+        raise WrongFrameworkError(
+            f"{network.name!r} is a {network.framework_name} network; this writes "
+            f"{FRAMEWORK_NAME} models."
+        )
+
+    # Before the directory is created, not after: a series of the wrong length or
+    # a constant on an attribute that varies over time is only caught here, and
+    # discovering it midway would leave a half-written folder that reads as a model.
+    network.validate_values()
+
+    directory = Path(out_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+
+    _write_sets(network, config, directory)
+    _write_parameters(network, config, directory)
+    return directory
+
+
+def _write(path: Path, columns: list[str], rows: list[dict[str, str]]) -> None:
+    # utf-8 explicitly: the importer reads utf-8, so a platform defaulting to
+    # anything else would write a file it could not read back.
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _write_sets(network: NetworkModel, config: OsemosysConfig, directory: Path) -> None:
+    by_type: dict[str, list[str]] = defaultdict(list)
+    for component in network.components:
+        by_type[component.component_type].append(component.name)
+
+    for set_name in config.sets:
+        if set_name == YEAR_SET:
+            members = list(network.timesteps)
+        elif set_name in SET_ALIASES:
+            # `_REGION` has no members of its own, and a conversion writes it empty.
+            members = []
+        else:
+            members = sorted(by_type.get(component_type_for_set(set_name), []))
+        _write(
+            directory / f"{set_name}.csv",
+            [VALUE_COLUMN],
+            [{VALUE_COLUMN: member} for member in members],
+        )
+
+
+def _write_parameters(network: NetworkModel, config: OsemosysConfig, directory: Path) -> None:
+    held: dict[str, list[dict[str, str]]] = defaultdict(list)
+
+    for component in network.components:
+        for parameter in component.parameters:
+            spec = config.parameters.get(parameter.attribute)
+            if spec is None:
+                raise UnwritableParameterError(
+                    f"{component.name!r} holds {parameter.attribute!r}, which the "
+                    f"configuration does not declare, so there is no column to write "
+                    f"it into."
+                )
+            held[parameter.attribute].extend(
+                _rows_for(network, component.name, parameter, spec.indices)
+            )
+
+    for name, spec in config.parameters.items():
+        rows = held.get(name)
+        path = directory / f"{name}.csv"
+        if not rows:
+            # Sparse by design: a parameter no component states is simply absent,
+            # exactly as it was in the source. Any file a previous export left
+            # here is removed, or it would be read back as data the network no
+            # longer holds.
+            path.unlink(missing_ok=True)
+            continue
+        _write(path, [*spec.indices, VALUE_COLUMN], rows)
+
+
+def _rows_for(
+    network: NetworkModel,
+    component_name: str,
+    parameter: Parameter,
+    indices: tuple[str, ...],
+) -> list[dict[str, str]]:
+    placed = placement(parameter.attribute, indices)
+    coordinates = dict(parameter.coordinates)
+
+    fixed: dict[str, str] = {}
+    if placed.naming_column is not None:
+        fixed[placed.naming_column] = component_name
+    for column, coordinate in placed.coordinates:
+        try:
+            fixed[column] = coordinates[coordinate.lower()]
+        except KeyError:
+            raise MissingCoordinateError(
+                f"{component_name}'s {parameter.attribute} carries no "
+                f"{coordinate.lower()!r} coordinate, which this model indexes it by."
+            ) from None
+
+    # A coordinate with no column is what distinguishes this parameter from its
+    # siblings, so writing without it produces rows that look complete and have
+    # lost the distinction - both directions of a trade link collapsing into one.
+    unwritable = sorted(set(coordinates) - {c.lower() for _, c in placed.coordinates})
+    if unwritable:
+        raise UnwritableCoordinateError(
+            f"{component_name}'s {parameter.attribute} is held at {', '.join(unwritable)}, "
+            f"which this configuration gives no column for, so writing it would lose "
+            f"what that distinguishes."
+        )
+
+    # The configuration decides whether there is a year column to write into, so
+    # the two must agree before any row is built. `validate_values` makes the same
+    # check against the framework, but answers nothing when none is registered.
+    if placed.varies_over_time is not (parameter.value_kind is ValueKind.SERIES):
+        raise KindContradictsConfigError(
+            f"{component_name}'s {parameter.attribute} is held as a "
+            f"{parameter.value_kind.value}, but this model indexes it by "
+            f"{list(indices)}."
+        )
+
+    if parameter.value_kind is ValueKind.CONSTANT:
+        return [{**fixed, VALUE_COLUMN: _number(parameter.values[0])}]
+    return [
+        {**fixed, YEAR_SET: year, VALUE_COLUMN: _number(value)}
+        for year, value in zip(network.timesteps, parameter.values, strict=True)
+    ]
+
+
+def _number(value: object) -> str:
+    """A value as otoole writes it: a whole number without a trailing ``.0``."""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
