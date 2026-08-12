@@ -118,11 +118,17 @@ def _read_rows(path: Path) -> list[dict[str, str]]:
 
 def _read_set(path: Path) -> list[str]:
     rows = _read_rows(path)
-    absent = [row for row in rows if VALUE_COLUMN not in row]
-    if absent:
-        raise MalformedRowError(
-            f"{path.name} has no {VALUE_COLUMN!r} column, so its members cannot be read."
-        )
+    for row in rows:
+        if VALUE_COLUMN not in row:
+            raise MalformedRowError(
+                f"{path.name} has no {VALUE_COLUMN!r} column, so its members cannot be read."
+            )
+        surplus = sorted(column for column in row if column != VALUE_COLUMN)
+        if surplus:
+            raise MalformedRowError(
+                f"{path.name} declares {', '.join(surplus)} beside {VALUE_COLUMN}; a set "
+                f"states its members and nothing else, so that would be read and dropped."
+            )
     return [row[VALUE_COLUMN] for row in rows]
 
 

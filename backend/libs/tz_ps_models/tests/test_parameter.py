@@ -172,3 +172,15 @@ def test_a_constant_holding_other_than_one_value_is_refused() -> None:
     # lost at construction - as it already is for a coordinate collision.
     with pytest.raises(ValueError, match="holds exactly one"):
         Parameter(attribute="OperationalLife", value_kind=ValueKind.CONSTANT, values=(1.0, 2.0))
+
+
+def test_model_copy_revalidates_the_whole_parameter() -> None:
+    from tz_ps_models.parameter import Parameter, ValueKind
+
+    constant = Parameter(attribute="OperationalLife", value_kind=ValueKind.CONSTANT, values=(30.0,))
+
+    with pytest.raises(ValueError, match="holds exactly one"):
+        constant.model_copy(update={"values": ()})
+
+    with pytest.raises(ValueError):
+        constant.model_copy(update={"value_kind": "not-a-kind"})
