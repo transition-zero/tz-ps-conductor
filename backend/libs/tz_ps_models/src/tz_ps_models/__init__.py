@@ -7,7 +7,7 @@ from tz_ps_models.component import (
 )
 from tz_ps_models.config import Config
 from tz_ps_models.errors import ModelsError
-from tz_ps_models.framework import Framework
+from tz_ps_models.framework import Framework, resolve_series_fields
 from tz_ps_models.job import (
     FailureReason,
     Job,
@@ -56,4 +56,5 @@ __all__ = [
     "Outcome",
     "Job",
     "NetworkRef",
+    "resolve_series_fields",
 ]
