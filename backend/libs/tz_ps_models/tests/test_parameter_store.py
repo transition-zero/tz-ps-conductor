@@ -980,3 +980,28 @@ def test_a_second_spelling_is_refused_when_a_series_is_assigned() -> None:
 
     with pytest.raises(AttributeCollisionError, match="P_max_pu"):
         generator.p_max_pu = [3.0, 4.0]
+
+
+def test_model_copy_will_not_smuggle_past_the_write_guards() -> None:
+    """``model_copy(update=...)`` is the fourth write path, and the one this
+    project's conventions tell callers to use.
+
+    Assignment refuses a series on a non-capable attribute and refuses a second
+    spelling; the copy must refuse both too, or a component saves and then
+    cannot be loaded.
+    """
+    from tz_ps_models.errors import AttributeCollisionError
+
+    generator = _Gen(name="solar", component_type="Generator")
+
+    with pytest.raises(ValueError, match="series-capable"):
+        generator.model_copy(update={"not_capable": [1.0, 2.0]})
+
+    fields: dict[str, Any] = {
+        "name": "g",
+        "component_type": "Generator",
+        "CapitalCost": 1.0,
+    }
+    held = _Gen(**fields)
+    with pytest.raises(AttributeCollisionError, match="CapitalCost"):
+        held.model_copy(update={"capitalcost": 2.0})

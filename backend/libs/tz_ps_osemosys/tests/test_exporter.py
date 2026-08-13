@@ -518,3 +518,21 @@ def test_a_component_no_declared_set_covers_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(UnwritableComponentError, match="daytype"):
         export_folder(network, config, tmp_path / "out")
+
+
+def test_a_trade_component_holding_nothing_is_refused(tmp_path: Path) -> None:
+    # A trade link has no set of its own: it exists on re-import only as a side
+    # effect of its rows. One holding no parameters is written nowhere, so the
+    # round trip returns a model with one fewer link and says nothing.
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UnwritableComponentError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="two-region").network
+    network.add_or_replace(ComponentModel(name="GHOST", component_type="trade"))
+
+    with pytest.raises(UnwritableComponentError, match="GHOST"):
+        export_folder(network, config, tmp_path / "out")
