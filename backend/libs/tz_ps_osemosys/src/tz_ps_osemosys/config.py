@@ -28,7 +28,10 @@ from tz_ps_osemosys.errors import (
 )
 from tz_ps_osemosys.mapping import REGISTRY_NAMES
 from tz_ps_osemosys.registry import columns_for_param, default_for_param
-from tz_ps_osemosys.validity import reject_a_configuration_missing_a_structural_set
+from tz_ps_osemosys.validity import (
+    reject_a_configuration_missing_a_structural_set,
+    reject_a_parameter_indexed_by_an_undeclared_set,
+)
 
 VALUE_COLUMN = "VALUE"
 
@@ -185,4 +188,8 @@ def load_config(path: str | Path) -> OsemosysConfig:
                 f"is no value to use for the years a sparse source leaves out."
             )
         parameters[name] = ParameterSpec(name=name, indices=indices, default=float(stated))
+
+    reject_a_parameter_indexed_by_an_undeclared_set(
+        set(sets), {name: spec.indices for name, spec in parameters.items()}, path
+    )
     return OsemosysConfig(sets=sets, parameters=parameters, lossy_parameters=frozenset(lossy))
