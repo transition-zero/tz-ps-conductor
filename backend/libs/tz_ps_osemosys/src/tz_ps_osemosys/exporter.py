@@ -91,14 +91,19 @@ def _set_files(network: NetworkModel, config: OsemosysConfig) -> list[CsvFile]:
             members = sorted(by_type.get(component_type_for_set(set_name), []))
         built.append((set_name, [VALUE_COLUMN], [{VALUE_COLUMN: member} for member in members]))
 
-    # Every other way of losing data here raises, and a component no set covers
-    # is written nowhere: the re-import comes back with one fewer member.
-    covered = {component_type_for_set(s) for s in config.sets} | set(SINGLETON_TYPES) | {"trade"}
-    stray = sorted(set(by_type) - covered)
+    # A component reaches the output through its set file, or - where its type has
+    # no set, as a trade link does not - through the rows of its own parameters.
+    # One with neither is written nowhere, and the re-import is a member short.
+    covered = {component_type_for_set(s) for s in config.sets} | set(SINGLETON_TYPES)
+    stray = sorted(
+        f"{component.component_type} {component.name!r}"
+        for component in network.components
+        if component.component_type not in covered and not component.has_parameters
+    )
     if stray:
         raise UnwritableComponentError(
-            f"{', '.join(stray)} component(s) belong to no set this configuration "
-            f"declares, so they would be written nowhere."
+            f"{', '.join(stray)} would be written nowhere: no set this configuration "
+            f"declares covers them, and they hold no parameters to carry them."
         )
     return built
 

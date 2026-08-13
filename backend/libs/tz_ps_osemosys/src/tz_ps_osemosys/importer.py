@@ -69,13 +69,6 @@ def component_type_for_set(set_name: str) -> str:
 # rather than making a second.
 SINGLETON_NAMES = {"model": "MODEL", "time_definition": "TIME_DEFINITION"}
 
-# A trade link has no set of its own: OSeMOSYS declares no TRADE, and the links
-# that exist are whatever the trade parameters name. So a trade component is
-# created when a row first needs it, identified by the commodity traded - the
-# two regions it joins are coordinates, so several links for one commodity stay
-# distinct.
-CREATED_ON_DEMAND = ("trade",)
-
 
 @dataclass
 class ImportReport:
