@@ -317,3 +317,20 @@ def test_a_configuration_missing_a_structural_set_is_refused(missing: str, tmp_p
 
     with pytest.raises(MissingSetError, match=missing):
         load_config(path)
+
+
+def test_a_parameter_indexed_by_a_set_the_configuration_omits_is_refused(tmp_path: Path) -> None:
+    # A name reaches a component through the set file that declares it. With no
+    # such file the column is written and read with nothing behind it, so the
+    # export succeeds and every row naming a member is refused on the way back.
+    import yaml
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MissingSetError
+
+    declared = yaml.safe_load((DATA / "config.yaml").read_text(encoding="utf-8"))
+    declared.pop("TECHNOLOGY")
+    path = tmp_path / "no-technology.yaml"
+    path.write_text(yaml.safe_dump(declared), encoding="utf-8")
+
+    with pytest.raises(MissingSetError, match="TECHNOLOGY"):
+        load_config(path)

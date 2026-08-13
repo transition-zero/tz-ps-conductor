@@ -110,6 +110,31 @@ def year_of(step: str) -> int:
         ) from None
 
 
+def reject_a_parameter_indexed_by_an_undeclared_set(
+    declared: set[str], indices_by_parameter: dict[str, tuple[str, ...]], path: object
+) -> None:
+    """Every index column must be a set the configuration declares.
+
+    A name reaches a component through the set file that declares it. An index
+    with no such file is a column written and read with nothing behind it, so
+    export succeeds and every row naming a member is refused coming back.
+    """
+    absent = sorted(
+        {
+            f"{name} is indexed by {column}"
+            for name, indices in indices_by_parameter.items()
+            for column in indices
+            if column not in declared
+        }
+    )
+    if absent:
+        raise MissingSetError(
+            f"{path} declares no set for: {'; '.join(absent)}. A name reaches a "
+            f"component through the set that declares it, so those rows could not "
+            f"be read back."
+        )
+
+
 def reject_a_configuration_missing_a_structural_set(declared: set[str], path: object) -> None:
     absent = [name for name in STRUCTURAL_SETS if name not in declared]
     if absent:
