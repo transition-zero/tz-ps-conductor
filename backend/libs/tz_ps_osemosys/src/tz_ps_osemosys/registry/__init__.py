@@ -117,6 +117,28 @@ def default_for_param(name: str) -> float | None:
     return entry.default if entry else None
 
 
+# otoole writes the value of a row in a column of this name, whatever the
+# parameter is indexed by.
+VALUE_COLUMN = "VALUE"
+
+
+@lru_cache(maxsize=1)
+def index_columns() -> frozenset[str]:
+    """Every column any parameter is indexed by, `VALUE` excluded.
+
+    This is the OSeMOSYS set vocabulary. Both the component types the framework
+    declares and the sets a configuration may declare come from here, so the two
+    cannot name different things.
+    """
+    return frozenset(
+        column
+        for entry in _by_parameter().values()
+        # A parameter the artefact states without columns names no set.
+        for column in entry.columns or ()
+        if column != VALUE_COLUMN
+    )
+
+
 def columns_for_param(name: str) -> tuple[str, ...] | None:
     """A parameter's index columns, trailing ``VALUE`` included, or None.
 

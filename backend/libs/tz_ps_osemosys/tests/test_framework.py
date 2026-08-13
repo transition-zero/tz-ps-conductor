@@ -120,3 +120,20 @@ def test_the_package_advertises_itself_for_discovery() -> None:
         entry.value for entry in importlib.metadata.entry_points(group="tz_ps_composer.frameworks")
     }
     assert "tz_ps_osemosys.framework:OsemosysFramework" in advertised
+
+
+def test_every_set_the_importer_can_create_is_a_declared_component_type() -> None:
+    # The importer names a component type per declared set, and the framework
+    # names one per registry entity. Two sources for one vocabulary means the
+    # importer can build a network the composer API then refuses to accept.
+    from tz_ps_osemosys.framework import OsemosysFramework
+    from tz_ps_osemosys.validity import MODELLED_SETS, SET_ALIASES, YEAR_SET, component_type_for_set
+
+    declared = {component_type.name for component_type in OsemosysFramework().component_types}
+    from_sets = {
+        component_type_for_set(name)
+        for name in MODELLED_SETS
+        if name != YEAR_SET and name not in SET_ALIASES
+    }
+
+    assert from_sets - declared == set()

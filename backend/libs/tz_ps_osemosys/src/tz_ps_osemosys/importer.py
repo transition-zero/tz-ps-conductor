@@ -29,13 +29,12 @@ from tz_ps_osemosys.errors import (
     UndeclaredMemberError,
 )
 from tz_ps_osemosys.mapping import SINGLETON_TYPES, Placement, placement
-from tz_ps_osemosys.registry import owners_of_param
+from tz_ps_osemosys.registry import VALUE_COLUMN, owners_of_param
 from tz_ps_osemosys.validity import (
     METADATA_FILE,
     REGION_SET,
     SET_ALIASES,
     SINGLETON_NAMES,
-    VALUE_COLUMN,
     YEAR_SET,
     component_type_for_set,
     read_metadata,

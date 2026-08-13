@@ -27,13 +27,12 @@ from tz_ps_osemosys.errors import (
     RepeatedIndexSetError,
 )
 from tz_ps_osemosys.mapping import REGISTRY_NAMES
-from tz_ps_osemosys.registry import columns_for_param, default_for_param
+from tz_ps_osemosys.registry import VALUE_COLUMN, columns_for_param, default_for_param
 from tz_ps_osemosys.validity import (
     reject_a_configuration_missing_a_structural_set,
     reject_a_parameter_indexed_by_an_undeclared_set,
+    reject_a_set_this_package_does_not_model,
 )
-
-VALUE_COLUMN = "VALUE"
 
 SET = "set"
 PARAM = "param"
@@ -164,6 +163,7 @@ def load_config(path: str | Path) -> OsemosysConfig:
 
     sets = tuple(sorted(name for name, spec in raw.items() if spec.get("type") == SET))
     reject_a_configuration_missing_a_structural_set(set(sets), path)
+    reject_a_set_this_package_does_not_model(set(sets), path)
 
     parameters: dict[str, ParameterSpec] = {}
     lossy: set[str] = set()
