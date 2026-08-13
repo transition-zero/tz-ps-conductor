@@ -921,3 +921,82 @@ def test_a_declared_name_in_a_subdirectory_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(UndeclaredFileError, match="extra"):
         import_folder(csv_dir, load_config(DATA / "config.yaml"), name="n")
+
+
+@pytest.mark.parametrize(
+    "record,fault",
+    [
+        pytest.param(
+            {"component_type": "technology", "name": "PWR_GAS", "metadata": {"name": "RENAMED"}},
+            "name",
+            id="metadata renaming its own component",
+        ),
+        pytest.param(
+            {
+                "component_type": "technology",
+                "name": "PWR_GAS",
+                "metadata": {"component_type": "commodity"},
+            },
+            "component_type",
+            id="metadata retyping its own component",
+        ),
+        pytest.param(
+            {"component_type": "technology", "name": "PWR_GAS", "metadata": {"depth": [1, 2]}},
+            "depth",
+            id="a metadata value no component can hold",
+        ),
+        pytest.param(
+            {"component_type": "technology", "name": "PWR_GAS"},
+            "metadata",
+            id="a record missing a required field",
+        ),
+        pytest.param(
+            {"component_type": "technology", "name": "PWR_GAS", "metadata": {}, "extra": 1},
+            "extra",
+            id="a record carrying a field the format has no meaning for",
+        ),
+    ],
+)
+def test_a_malformed_metadata_record_is_refused(
+    record: dict[str, object], fault: str, tmp_path: Path
+) -> None:
+    import json
+
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="n").network
+    out = export_folder(network, config, tmp_path / "out")
+    (out / "_metadata.json").write_text(json.dumps([record]), encoding="utf-8")
+
+    with pytest.raises(MalformedRowError, match=fault):
+        import_folder(out, config, name="round-trip")
+
+
+def test_two_metadata_records_for_one_component_are_refused(tmp_path: Path) -> None:
+    # Neither record is more right than the other, and the second silently won.
+    import json
+
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="n").network
+    out = export_folder(network, config, tmp_path / "out")
+    (out / "_metadata.json").write_text(
+        json.dumps(
+            [
+                {"component_type": "technology", "name": "PWR_GAS", "metadata": {"a": "1"}},
+                {"component_type": "technology", "name": "PWR_GAS", "metadata": {"a": "2"}},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(MalformedRowError, match="PWR_GAS"):
+        import_folder(out, config, name="round-trip")
