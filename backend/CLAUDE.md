@@ -214,7 +214,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   live in `framework.py` and take the framework name; `set_parameter` takes an optional
   `capable` set so a caller that has already resolved capability can hand it in.
 - **Multi-port components:** PyPSA grows a Link or Process extra ports per network
-  instance — `bus2`, `efficiency2`, `p2` — from a rule in its Python, not a row in
+  instance - `bus2`, `efficiency2`, `p2` - from a rule in its Python, not a row in
   `component_attrs`. The registry therefore carries the *rule*: each multi-port
   component type gets a `port_expansion` block naming the expandable families, the
   base attribute each expands from, and whether it is an input. `generate_registry.py`

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 import yaml
 from jsonschema import Draft202012Validator
+from pydantic import ValidationError
 from tz_ps_pypsa.models import Link
 
 SPEC = Path(__file__).resolve().parents[2] / "contracts" / "openapi" / "components.gen.yaml"
@@ -25,8 +26,10 @@ def schemas() -> dict[str, Any]:
 
 
 def _validator(schemas: dict[str, Any], name: str) -> Draft202012Validator:
-    schema = {k: v for k, v in schemas[name].items()}
-    return Draft202012Validator(schema)
+    # Resolved against the whole document: half of Link's properties are
+    # `$ref: '#/ExtendedFloat'`, and a schema lifted out on its own raises a
+    # referencing error instead of answering.
+    return Draft202012Validator({"$ref": f"#/{name}", **schemas})
 
 
 def _valid(schemas: dict[str, Any], name: str, payload: dict[str, Any]) -> bool:
@@ -47,19 +50,16 @@ _ELECTROLYSER = {
 _TYPO = {"name": "x", "component_type": "links", "bus0": "a", "bus1": "b", "p_nomm": 5}
 
 
-# MPX-C1
 def test_the_generated_schema_admits_the_declared_family(schemas: dict[str, Any]) -> None:
     assert _valid(schemas, "LinkInput", _ELECTROLYSER)
 
 
-# MPX-C1
 def test_the_generated_schema_no_longer_accepts_anything_at_all(
     schemas: dict[str, Any],
 ) -> None:
     assert not _valid(schemas, "LinkInput", _TYPO)
 
 
-# MPX-C1
 def test_the_process_schema_admits_its_own_family(schemas: dict[str, Any]) -> None:
     payload = {
         "name": "chp",
@@ -72,7 +72,6 @@ def test_the_process_schema_admits_its_own_family(schemas: dict[str, Any]) -> No
     assert _valid(schemas, "ProcessInput", payload)
 
 
-# MPX-C2
 @pytest.mark.parametrize(
     "payload,expected", [(_ELECTROLYSER, True), (_TYPO, False)], ids=["port-family", "typo"]
 )
@@ -83,16 +82,38 @@ def test_both_projections_agree(
     try:
         Link(**fields)
         pydantic_accepts = True
-    except Exception:
+    except ValidationError:
         pydantic_accepts = False
 
     assert pydantic_accepts is expected
     assert _valid(schemas, "LinkInput", payload) is expected
 
 
-# MPX-C1 - a single-port type gains the closed door but no family
+# a single-port type gains the closed door but no family
 def test_a_single_port_schema_is_closed_and_declares_no_family(
     schemas: dict[str, Any],
 ) -> None:
     assert schemas["GeneratorInput"].get("additionalProperties") is False
     assert "patternProperties" not in schemas["GeneratorInput"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param({"bus2": "heat"}, id="bus-a-name"),
+        pytest.param({"efficiency2": 0.2}, id="efficiency-a-float"),
+        pytest.param({"efficiency2": 1}, id="efficiency-a-whole-number"),
+        pytest.param({"delay2": 3}, id="delay-an-integer"),
+        pytest.param({"cyclic_delay2": True}, id="cyclic-delay-a-boolean"),
+    ],
+)
+def test_every_declared_family_is_admitted_by_both_projections(
+    schemas: dict[str, Any], extra: dict[str, Any]
+) -> None:
+    # Each family carries its own base's schema. Sharing one schema across the
+    # whole family types bus2 as a number and delay2 as a string, and rejects any
+    # value that fits more than one of them.
+    payload = {"name": "x", "component_type": "links", "bus0": "a", "bus1": "b", **extra}
+    assert _valid(schemas, "LinkInput", payload)
+
+    Link(name="x", bus0="a", bus1="b", **extra)
