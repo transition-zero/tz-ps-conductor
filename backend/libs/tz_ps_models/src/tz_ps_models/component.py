@@ -145,21 +145,15 @@ class ComponentModel(NamedModel):
         and ``model_copy(update=...)`` is how this project updates a frozen
         model, so that is the path most likely to hit it.
         """
-        copied = super().model_copy(update=update, deep=deep)
+        copied = super().model_copy(deep=deep)
         copied._explicit_parameters = dict(self._explicit_parameters)
         copied._static_behind_series = dict(self._static_behind_series)
+        # The update is applied by assignment rather than handed to pydantic:
+        # __setattr__ is where an attribute's guards and its slot bookkeeping
+        # live, and an update that skipped them could leave the copy holding two
+        # parameters of one identity - saved, and then unloadable.
         for attribute, value in (update or {}).items():
-            # An update never meets __setattr__, so the guards it applies are
-            # re-run here: a copy is the fourth way an attribute is written.
-            if attribute in ("name", "component_type"):
-                continue
-            copied._reject_a_second_spelling(attribute)
-            if _is_series_value(value):
-                if attribute not in type(copied).series_fields:
-                    raise ValueError(
-                        f"attribute {attribute!r} is not series-capable for this component"
-                    )
-                copied._normalise_constructed_series(attribute, value)
+            setattr(copied, attribute, value)
         return copied
 
     @property

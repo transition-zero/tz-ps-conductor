@@ -10,6 +10,7 @@ import csv
 from collections import defaultdict
 from pathlib import Path
 
+from tz_ps_models.component import ComponentModel
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NamedModel
@@ -26,6 +27,7 @@ from tz_ps_osemosys.errors import (
 )
 from tz_ps_osemosys.importer import (
     SET_ALIASES,
+    SINGLETON_NAMES,
     VALUE_COLUMN,
     YEAR_SET,
     component_type_for_set,
@@ -95,10 +97,21 @@ def _set_files(network: NetworkModel, config: OsemosysConfig) -> list[CsvFile]:
     # no set, as a trade link does not - through the rows of its own parameters.
     # One with neither is written nowhere, and the re-import is a member short.
     covered = {component_type_for_set(s) for s in config.sets} | set(SINGLETON_TYPES)
+
+    def unwritable(component: ComponentModel) -> bool:
+        if component.component_type in SINGLETON_TYPES:
+            # A singleton's rows carry no name, so the import recreates it under
+            # the canonical one and any other name is silently replaced.
+            return component.name != SINGLETON_NAMES[component.component_type]
+        # Otherwise a component reaches the output through its set file, or -
+        # where its type has no set, as a trade link does not - through the rows
+        # of its own parameters.
+        return component.component_type not in covered and not component.has_parameters
+
     stray = sorted(
         f"{component.component_type} {component.name!r}"
         for component in network.components
-        if component.component_type not in covered and not component.has_parameters
+        if unwritable(component)
     )
     if stray:
         raise UnwritableComponentError(
@@ -119,6 +132,14 @@ def _parameter_files(network: NetworkModel, config: OsemosysConfig) -> list[CsvF
                     f"{component.name!r} holds {parameter.attribute!r}, which the "
                     f"configuration does not declare, so there is no column to write "
                     f"it into."
+                )
+            owner = placement(parameter.attribute, spec.indices).component_type
+            if owner != component.component_type:
+                raise UnwritableParameterError(
+                    f"{component.component_type} {component.name!r} holds "
+                    f"{parameter.attribute!r}, which belongs to the {owner}: a row "
+                    f"carries only the owner's name, so it would come back attached "
+                    f"to a {owner} instead."
                 )
             held[parameter.attribute].extend(
                 _rows_for(network, component.name, parameter, spec.indices)

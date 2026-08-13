@@ -1005,3 +1005,26 @@ def test_model_copy_will_not_smuggle_past_the_write_guards() -> None:
     held = _Gen(**fields)
     with pytest.raises(AttributeCollisionError, match="CapitalCost"):
         held.model_copy(update={"capitalcost": 2.0})
+
+
+def test_model_copy_evicts_what_it_replaces() -> None:
+    # Checking the update is not enough: it must take the same route an
+    # assignment does. A series copied over an explicit constant at no
+    # coordinates leaves both, two parameters of one identity, and the network
+    # saves and cannot be loaded.
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_models.parameter import Parameter, ValueKind
+
+    generator = _Gen(name="solar", component_type="Generator")
+    generator.set_parameter(
+        Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(1.0,))
+    )
+
+    copied = generator.model_copy(update={"p_max_pu": [2.0, 3.0]})
+
+    assert len(copied.parameters) == 1
+    assert copied.parameters[0].value_kind is ValueKind.SERIES
+
+    network = NetworkModel(name="n", framework_name="pypsa", timesteps=("a", "b"))
+    network.add_or_replace(copied)
+    assert len(NetworkModel.model_validate(network.model_dump()).parameters) == 1
