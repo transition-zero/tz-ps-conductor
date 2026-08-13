@@ -26,48 +26,22 @@ from tz_ps_osemosys.errors import (
     MissingRegionError,
     MissingSetError,
     MissingYearError,
-    UndeclaredFileError,
     UndeclaredMemberError,
 )
 from tz_ps_osemosys.mapping import SINGLETON_TYPES, Placement, placement
 from tz_ps_osemosys.registry import owners_of_param
+from tz_ps_osemosys.validity import (
+    REGION_SET,
+    SET_ALIASES,
+    SINGLETON_NAMES,
+    VALUE_COLUMN,
+    YEAR_SET,
+    component_type_for_set,
+    reject_an_undeclared_member,
+    reject_undeclared_files,
+)
 
 logger = logging.getLogger(__name__)
-
-REGION_SET = "REGION"
-YEAR_SET = "YEAR"
-VALUE_COLUMN = "VALUE"
-
-# The sets whose members are entities the registry knows. tz-osemosys names two
-# of them by its own vocabulary; OSeMOSYS's own sets are what a data file uses.
-ENTITY_SETS = {
-    "REGION": "region",
-    "TECHNOLOGY": "technology",
-    "FUEL": "commodity",
-    "EMISSION": "impact",
-    "STORAGE": "storage",
-}
-
-# `_REGION` is otoole's column name for a trade link's second region; see
-# `mapping.REGISTRY_NAMES`. It has no members of its own, so it is not stored.
-SET_ALIASES = {"_REGION": "REGION"}
-
-
-def component_type_for_set(set_name: str) -> str:
-    """The component type a set's members are stored as.
-
-    Every declared set but the year axis becomes components, not just the five
-    the registry treats as entities: a timeslice or a mode of operation appears
-    only as a coordinate *value*, so without somewhere to keep the membership the
-    set could not be written back and the exported model would be unreadable.
-    """
-    return ENTITY_SETS.get(set_name, set_name.lower())
-
-
-# One of each per network, created up front so a parameter belonging to no
-# entity has somewhere to land and re-opening a saved network finds the same one
-# rather than making a second.
-SINGLETON_NAMES = {"model": "MODEL", "time_definition": "TIME_DEFINITION"}
 
 
 @dataclass
@@ -130,7 +104,7 @@ def import_folder(csv_dir: str | Path, config: OsemosysConfig, *, name: str) -> 
     directory = Path(csv_dir)
     members = {set_name: _read_set(directory / f"{set_name}.csv") for set_name in config.sets}
 
-    _reject_undeclared_files(directory, config)
+    reject_undeclared_files(directory, config)
 
     absent = sorted(s for s in config.sets if not (directory / f"{s}.csv").exists())
     if absent:
@@ -232,23 +206,6 @@ def _reject_a_malformed_row(spec: ParameterSpec, row: dict[str, str]) -> None:
         )
 
 
-def _reject_undeclared_files(directory: Path, config: OsemosysConfig) -> None:
-    """Refuse a folder holding files this configuration cannot read.
-
-    Only declared sets and parameters are read, so anything else in the folder
-    is data nobody would look at - and the import would report success without it.
-    """
-    declared = {*config.sets, *config.parameters}
-    # Recursive: a subdirectory of data would otherwise be neither read nor
-    # reported, which is the hole this guard exists to close.
-    stray = sorted({p.stem for p in directory.rglob("*.csv") if p.stem not in declared})
-    if stray:
-        raise UndeclaredFileError(
-            f"{directory} holds {', '.join(stray)}, which the configuration does not "
-            f"declare, so nothing would read them."
-        )
-
-
 def _attach(
     network: NetworkModel,
     spec: ParameterSpec,
@@ -314,17 +271,13 @@ def _group_rows(
             name = SINGLETON_NAMES[placed.component_type]
         else:
             name = row[placed.naming_column]
-            if name not in named_by:
-                raise UndeclaredMemberError(
-                    f"{spec.name} names {placed.component_type} {name!r}, which "
-                    f"{placed.naming_column} does not declare."
-                )
+            reject_an_undeclared_member(
+                spec.name, placed.component_type, name, placed.naming_column, named_by
+            )
         for column, coordinate in placed.coordinates:
-            if row[column] not in declared[column]:
-                raise UndeclaredMemberError(
-                    f"{spec.name} names {coordinate.lower()} {row[column]!r}, which "
-                    f"{column} does not declare."
-                )
+            reject_an_undeclared_member(
+                spec.name, coordinate.lower(), row[column], column, declared[column]
+            )
         coordinates = normalise_coordinates(
             {coordinate: row[column] for column, coordinate in placed.coordinates}
         )
