@@ -204,12 +204,24 @@ def test_a_badly_typed_port_attribute_is_named_in_the_error(field: str, value: o
     assert field in _message(excinfo)
 
 
-def test_a_port_attribute_cannot_carry_a_series_even_where_its_base_can() -> None:
-    # series_fields is generated from the declared attributes, so it holds
-    # efficiency but never efficiency2. PyPSA does treat the expansion as
-    # dynamic, so this is a known gap rather than a rule - pinned here so
-    # closing it is a deliberate change and not a surprise.
-    Link(name="x", bus0="a", bus1="b", efficiency=[0.1, 0.2])
+def test_a_port_attribute_carries_a_series_where_its_base_can() -> None:
+    # PyPSA stores a time-varying efficiency2 in links_t, which is the
+    # temperature-dependent heat-pump case the attribute's own docs cite.
+    link = Link(name="x", bus0="a", bus1="b", bus2="heat", efficiency2=[0.2, 0.3])  # type: ignore[call-arg]
 
+    # A series is projected as a parameter, never into the wire body - the same
+    # place the base attribute's series goes.
+    assert [(p.attribute, p.values) for p in link.parameters] == [("efficiency2", (0.2, 0.3))]
+    assert "efficiency2" not in link.to_wire()
+
+
+def test_a_port_attribute_whose_base_takes_no_series_still_refuses_one() -> None:
+    # bus1 is a name, so bus2 is a name; extending capability to the family must
+    # not extend it to families whose base never had it.
     with pytest.raises(ValueError, match="series-capable"):
-        Link(name="x", bus0="a", bus1="b", bus2="heat", efficiency2=[0.1, 0.2])  # type: ignore[call-arg]
+        Link(name="x", bus0="a", bus1="b", bus2=["a", "b"])  # type: ignore[call-arg]
+
+
+def test_a_series_on_an_undeclared_attribute_is_still_refused() -> None:
+    with pytest.raises(ValueError):
+        Link(name="x", bus0="a", bus1="b", p_nomm=[1.0, 2.0])  # type: ignore[call-arg]
