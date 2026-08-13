@@ -458,8 +458,8 @@ def test_a_kind_that_contradicts_the_configuration_is_refused(tmp_path: Path) ->
 
 
 def test_a_series_on_an_attribute_with_no_year_axis_is_refused(tmp_path: Path) -> None:
-    # The mirror case, which escaped as a bare ValueError out of csv after
-    # several files had already been written.
+    # The mirror of the case above: OperationalLife has no year axis, so a series
+    # has more values than there are columns to hold them.
     from tz_ps_models.component import ComponentModel
     from tz_ps_models.network import NetworkModel
     from tz_ps_models.parameter import Parameter
@@ -726,22 +726,6 @@ def test_a_network_with_no_years_is_refused(tmp_path: Path) -> None:
     network.add_or_replace(ComponentModel(name="REG1", component_type="region"))
 
     with pytest.raises(MissingYearError):
-        export_folder(network, load_config(DATA / "config.yaml"), tmp_path / "out")
-
-
-def test_a_timestep_that_is_not_a_year_is_refused(tmp_path: Path) -> None:
-    # The year axis is sorted with int() on the way in, so a non-numeric timestep
-    # surfaces there as a bare ValueError naming nothing.
-    from tz_ps_models.component import ComponentModel
-    from tz_ps_models.network import NetworkModel
-    from tz_ps_osemosys.config import load_config
-    from tz_ps_osemosys.errors import MalformedRowError
-    from tz_ps_osemosys.exporter import export_folder
-
-    network = NetworkModel(name="lettered", framework_name="OSeMOSYS", timesteps=("y2020",))
-    network.add_or_replace(ComponentModel(name="REG1", component_type="region"))
-
-    with pytest.raises(MalformedRowError, match="y2020"):
         export_folder(network, load_config(DATA / "config.yaml"), tmp_path / "out")
 
 

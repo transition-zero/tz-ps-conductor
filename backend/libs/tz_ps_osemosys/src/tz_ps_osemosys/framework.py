@@ -1,10 +1,10 @@
 """The OSeMOSYS Framework implementation.
 
 Its component types are built from the registry rather than from generated
-classes: OSeMOSYS has five real entities against roughly fifty mostly
-multi-dimensional parameters, so a generated ``Technology`` would carry twenty
-dimension-suffixed field names that read nothing like the data, or would wrap
-the coordinates mechanism that has to exist anyway.
+classes: OSeMOSYS spreads eighty-odd mostly multi-dimensional parameters over
+eight component types, so a generated ``Technology`` would carry a
+dimension-suffixed field name per parameter - names that read nothing like the
+data - or would wrap the coordinates mechanism that has to exist anyway.
 
 Reached the way PyPSA's is - by ``Framework.get(framework_name)`` after
 registration - so nothing above this package names it.

@@ -143,9 +143,6 @@ def _set_files(network: NetworkModel, config: OsemosysConfig) -> list[CsvFile]:
             # A singleton's rows carry no name, so the import recreates it under
             # the canonical one and any other name is silently replaced.
             return component.name != SINGLETON_NAMES[component.component_type]
-        # Otherwise a component reaches the output through its set file, or -
-        # where its type has no set, as a trade link does not - through the rows
-        # of its own parameters.
         return component.component_type not in covered and not component.has_parameters
 
     stray = sorted(

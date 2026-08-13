@@ -107,8 +107,8 @@ def configure_logging(config: LoggingConfig) -> None:
         if effective.file is not None:
             file_path = Path(effective.file.path).expanduser()
             file_path.parent.mkdir(parents=True, exist_ok=True)
-            # One handler shared by every logger: one per logger would open the same
-            # file three times and rotate it three times a night.
+            # One handler shared by every logger: one per logger would open and
+            # rotate the same file once per logger, every night.
             file_handler = logging.handlers.TimedRotatingFileHandler(
                 file_path, when="midnight", encoding="utf-8"
             )
