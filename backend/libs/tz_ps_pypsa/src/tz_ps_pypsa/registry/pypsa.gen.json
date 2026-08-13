@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "source": {
     "repository": "PyPSA/PyPSA",
     "tag": "v1.2.4",
@@ -1566,7 +1566,38 @@
           "description": "Shadow price of lower ramp down limit",
           "status": "Output"
         }
-      ]
+      ],
+      "port_expansion": {
+        "min_port": 2,
+        "port_pattern": "(?:[2-9]|[1-9]\\d+)",
+        "families": [
+          {
+            "name": "bus",
+            "base": "bus1",
+            "input": true
+          },
+          {
+            "name": "delay",
+            "base": "delay",
+            "input": true
+          },
+          {
+            "name": "cyclic_delay",
+            "base": "cyclic_delay",
+            "input": true
+          },
+          {
+            "name": "efficiency",
+            "base": "efficiency",
+            "input": true
+          },
+          {
+            "name": "p",
+            "base": "p1",
+            "input": false
+          }
+        ]
+      }
     },
     "Load": {
       "list_name": "loads",
@@ -2106,7 +2137,38 @@
           "description": "Shadow price of lower ramp down limit",
           "status": "Output"
         }
-      ]
+      ],
+      "port_expansion": {
+        "min_port": 2,
+        "port_pattern": "(?:[2-9]|[1-9]\\d+)",
+        "families": [
+          {
+            "name": "bus",
+            "base": "bus1",
+            "input": true
+          },
+          {
+            "name": "delay",
+            "base": "delay1",
+            "input": true
+          },
+          {
+            "name": "cyclic_delay",
+            "base": "cyclic_delay1",
+            "input": true
+          },
+          {
+            "name": "rate",
+            "base": "rate1",
+            "input": true
+          },
+          {
+            "name": "p",
+            "base": "p1",
+            "input": false
+          }
+        ]
+      }
     },
     "Shape": {
       "list_name": "shapes",
@@ -3479,5 +3541,5 @@
       ]
     }
   },
-  "content_hash": "sha256:7b6b06d8bc228ae61fae81b952f3446b63c1ce4ffe09defed9657e058f2befb5"
+  "content_hash": "sha256:45e2a3805415d119ba55f36a86ac248c38a3c48d832cc7197eb6478602743823"
 }

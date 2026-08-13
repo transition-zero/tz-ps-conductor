@@ -175,6 +175,20 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
   defaults, because an empty registry is a working one. Do not read the asymmetry as an
   argument for making that one required too.
+- **Multi-port components:** PyPSA grows a Link or Process extra ports per network
+  instance — `bus2`, `efficiency2`, `p2` — from a rule in its Python, not a row in
+  `component_attrs`. The registry therefore carries the *rule*: each multi-port
+  component type gets a `port_expansion` block naming the expandable families, the
+  base attribute each expands from, and whether it is an input. `generate_registry.py`
+  declares the rule (PyPSA's `_coefficient_attr` / `_unsuffixed_attrs`, which its CSVs
+  do not expose) and `tests/test_generate_registry.py` checks the declaration against
+  the installed PyPSA, so a version bump that moves the rule fails there rather than
+  silently. **Resolve the base at generation time, never in a consumer**: `efficiency2`
+  expands from unsuffixed `efficiency` on Link but `rate2` expands from `rate1` on
+  Process, and duplicating that resolution is how the two projections drift apart.
+  A multi-port model is emitted with `extra="allow"` plus a validator that refuses
+  anything outside the declared family — `extra="forbid"` rejects before any validator
+  runs, so it cannot admit them. There is no upper bound on the port number.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
