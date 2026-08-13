@@ -8,7 +8,9 @@ network export successfully and then be refused by this package's own importer;
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any
 
 from tz_ps_osemosys.errors import (
     MalformedRowError,
@@ -112,3 +114,40 @@ def reject_a_configuration_missing_a_structural_set(declared: set[str], path: ob
             f"regions and its years, so this configuration could read no folder and "
             f"write none that reads back."
         )
+
+
+# otoole CSVs have a column per index and one for the value, and nowhere to put
+# anything a component carries besides its parameters. Rather than drop that on
+# the way out, it travels beside the CSVs in a file otoole neither writes nor
+# reads - hence the leading underscore, and hence a name no set or parameter can
+# take, so `reject_undeclared_files` cannot mistake it for data.
+METADATA_FILE = "_metadata.json"
+
+
+def read_metadata(directory: Path) -> list[dict[str, Any]]:
+    """The metadata records beside a folder's CSVs, or none if there are none."""
+    path = directory / METADATA_FILE
+    if not path.exists():
+        return []
+    try:
+        records = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise MalformedRowError(f"{path} is not readable as JSON: {exc}") from exc
+    if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
+        raise MalformedRowError(
+            f"{path} holds {type(records).__name__}, not a list of component records."
+        )
+    return records
+
+
+def write_metadata(directory: Path, records: list[dict[str, Any]]) -> None:
+    """Write the sidecar, or remove it when there is nothing to say.
+
+    A stale one left by an earlier export would be read back as metadata the
+    network no longer holds.
+    """
+    path = directory / METADATA_FILE
+    if not records:
+        path.unlink(missing_ok=True)
+        return
+    path.write_text(json.dumps(records, indent=2, sort_keys=True) + "\n", encoding="utf-8")

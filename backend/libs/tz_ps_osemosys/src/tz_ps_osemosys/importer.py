@@ -31,12 +31,14 @@ from tz_ps_osemosys.errors import (
 from tz_ps_osemosys.mapping import SINGLETON_TYPES, Placement, placement
 from tz_ps_osemosys.registry import owners_of_param
 from tz_ps_osemosys.validity import (
+    METADATA_FILE,
     REGION_SET,
     SET_ALIASES,
     SINGLETON_NAMES,
     VALUE_COLUMN,
     YEAR_SET,
     component_type_for_set,
+    read_metadata,
     reject_an_undeclared_member,
     reject_undeclared_files,
     year_of,
@@ -143,6 +145,7 @@ def import_folder(csv_dir: str | Path, config: OsemosysConfig, *, name: str) -> 
         network.add_or_replace(
             ComponentModel(name=SINGLETON_NAMES[component_type], component_type=component_type)
         )
+    _attach_metadata(network, directory)
 
     parameter_count = 0
     unrecognised: list[str] = []
@@ -205,6 +208,25 @@ def _reject_a_malformed_row(spec: ParameterSpec, row: dict[str, str]) -> None:
             f"{spec.name}.csv declares {', '.join(surplus)}, which the configuration does "
             f"not index it by. Its values would be read and then dropped."
         )
+
+
+def _attach_metadata(network: NetworkModel, directory: Path) -> None:
+    """Put back what the CSVs had nowhere to hold.
+
+    The components exist by now, so a record naming one that does not is a
+    record about nothing - the same fault as a row naming an undeclared member.
+    """
+    for record in read_metadata(directory):
+        key = ComponentKey(
+            name=str(record.get("name", "")), component_type=str(record.get("component_type", ""))
+        )
+        component = network.get(key)
+        if component is None:
+            raise UndeclaredMemberError(
+                f"{METADATA_FILE} describes {key.component_type} {key.name!r}, which no "
+                f"set declares."
+            )
+        network.add_or_replace(component.model_copy(update=dict(record.get("metadata") or {})))
 
 
 def _attach(

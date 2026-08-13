@@ -154,6 +154,20 @@ def _undeclared_parameter() -> NetworkModel:
     return network
 
 
+def _described(
+    name: str, component_type: str, **metadata: bool | int | float | str
+) -> ComponentModel:
+    # Metadata reaches a component as extra fields, which a typed keyword cannot
+    # express.
+    return ComponentModel(name=name, component_type=component_type, **metadata)
+
+
+def _component_with_metadata() -> NetworkModel:
+    network = _minimal()
+    network.add_or_replace(_described("PWR_GAS", "technology", description="keep me"))
+    return network
+
+
 CATALOGUE: dict[str, Callable[[], NetworkModel]] = {
     "a component whose type no declared set covers": _uncovered_component,
     "a trade link holding no parameters": _empty_trade_link,
@@ -167,6 +181,7 @@ CATALOGUE: dict[str, Callable[[], NetworkModel]] = {
     "no timesteps": lambda: _minimal(timesteps=()),
     "a timestep that is not a year": lambda: _minimal(timesteps=("y2020",)),
     "a timestep int() rejects but isdigit() accepts": lambda: _minimal(timesteps=("\u00b2",)),
+    "a component carrying metadata": _component_with_metadata,
 }
 
 
@@ -174,13 +189,14 @@ def _content(network: NetworkModel) -> dict[tuple[str, str], tuple[Any, ...]]:
     """Every component, with everything it holds.
 
     Comparing identities alone would let an export drop a component's parameters
-    and still look whole, so the value and its coordinates are compared too.
+    or its metadata and still look whole, so both are part of the comparison.
     """
     return {
         (component.component_type, component.name): (
             sorted(
                 (p.attribute, tuple(p.coordinates), str(p.values)) for p in component.parameters
             ),
+            sorted(component.metadata.items()),
         )
         for component in network.components
         # Import creates these whether or not a folder mentions them, so their
