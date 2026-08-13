@@ -39,6 +39,7 @@ from tz_ps_osemosys.validity import (
     component_type_for_set,
     reject_an_undeclared_member,
     reject_undeclared_files,
+    year_of,
 )
 
 logger = logging.getLogger(__name__)
@@ -104,7 +105,7 @@ def import_folder(csv_dir: str | Path, config: OsemosysConfig, *, name: str) -> 
     directory = Path(csv_dir)
     members = {set_name: _read_set(directory / f"{set_name}.csv") for set_name in config.sets}
 
-    reject_undeclared_files(directory, config)
+    reject_undeclared_files(directory, {*config.sets, *config.parameters})
 
     absent = sorted(s for s in config.sets if not (directory / f"{s}.csv").exists())
     if absent:
@@ -124,7 +125,7 @@ def import_folder(csv_dir: str | Path, config: OsemosysConfig, *, name: str) -> 
             f"declare at least one region."
         )
 
-    years = sorted(members.get(YEAR_SET, []), key=int)
+    years = sorted(members.get(YEAR_SET, []), key=year_of)
     if not years:
         raise MissingYearError(
             f"no {YEAR_SET} members found in {directory}: the year axis is what a "

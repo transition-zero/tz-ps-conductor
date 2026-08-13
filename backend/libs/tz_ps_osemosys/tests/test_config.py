@@ -73,6 +73,7 @@ def test_a_parameter_the_registry_does_not_model_is_left_to_the_caller(
     config = tmp_path / "config.yaml"
     config.write_text(
         "REGION: {dtype: str, type: set}\n"
+        "YEAR: {dtype: int, type: set}\n"
         "LocalExtension:\n"
         "    indices: [REGION]\n"
         "    type: param\n"
@@ -143,12 +144,16 @@ def test_a_malformed_configuration_fails_as_this_modules_error(tmp_path: Path) -
     from tz_ps_osemosys.errors import MalformedConfigError
 
     scalar_entry = tmp_path / "scalar.yaml"
-    scalar_entry.write_text("REGION: not-a-mapping\n")
+    scalar_entry.write_text("REGION: not-a-mapping\nYEAR: {dtype: int, type: set}\n")
     with pytest.raises(MalformedConfigError, match="REGION"):
         load_config(scalar_entry)
 
     no_indices = tmp_path / "no_indices.yaml"
-    no_indices.write_text("CapitalCost: {type: param, dtype: float, default: 0}\n")
+    no_indices.write_text(
+        "REGION: {dtype: str, type: set}\n"
+        "YEAR: {dtype: int, type: set}\n"
+        "CapitalCost: {type: param, dtype: float, default: 0}\n"
+    )
     with pytest.raises(MalformedConfigError, match="CapitalCost"):
         load_config(no_indices)
 
@@ -231,6 +236,7 @@ def test_a_result_entry_is_ignored_deliberately(tmp_path: Path) -> None:
     config = tmp_path / "config.yaml"
     config.write_text(
         "REGION: {dtype: str, type: set}\n"
+        "YEAR: {dtype: int, type: set}\n"
         "TotalCapacityAnnual: {indices: [REGION], type: result, dtype: float, default: 0}\n"
     )
 
@@ -293,3 +299,21 @@ def test_a_declaration_naming_different_sets_is_still_refused(tmp_path: Path) ->
 
     with pytest.raises(ConfigDisagreesWithRegistryError, match="CapacityFactor"):
         load_config(config)
+
+
+@pytest.mark.parametrize("missing", ["REGION", "YEAR"])
+def test_a_configuration_missing_a_structural_set_is_refused(missing: str, tmp_path: Path) -> None:
+    # Every model states its regions and its years. A configuration declaring
+    # neither can read no folder and write none that reads back, so it is
+    # refused once here rather than at each end.
+    import yaml
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MissingSetError
+
+    declared = yaml.safe_load((DATA / "config.yaml").read_text(encoding="utf-8"))
+    declared.pop(missing)
+    path = tmp_path / "partial.yaml"
+    path.write_text(yaml.safe_dump(declared), encoding="utf-8")
+
+    with pytest.raises(MissingSetError, match=missing):
+        load_config(path)

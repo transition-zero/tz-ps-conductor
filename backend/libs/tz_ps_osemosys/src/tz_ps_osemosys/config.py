@@ -28,6 +28,7 @@ from tz_ps_osemosys.errors import (
 )
 from tz_ps_osemosys.mapping import REGISTRY_NAMES
 from tz_ps_osemosys.registry import columns_for_param, default_for_param
+from tz_ps_osemosys.validity import reject_a_configuration_missing_a_structural_set
 
 VALUE_COLUMN = "VALUE"
 
@@ -159,6 +160,7 @@ def load_config(path: str | Path) -> OsemosysConfig:
             )
 
     sets = tuple(sorted(name for name, spec in raw.items() if spec.get("type") == SET))
+    reject_a_configuration_missing_a_structural_set(set(sets), path)
 
     parameters: dict[str, ParameterSpec] = {}
     lossy: set[str] = set()
