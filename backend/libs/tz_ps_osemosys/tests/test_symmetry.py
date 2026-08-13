@@ -1,8 +1,9 @@
 """Anything this package writes, it can read back.
 
 The property: for a network of any shape, `export_folder` refuses it, or the
-folder it wrote imports. A network that exports successfully and is then refused
-by this package's own importer violates it.
+folder it wrote comes back whole. A network that exports successfully and is
+then refused by this package's own importer violates it, and so does one that
+comes back missing something it held.
 
 The read and write paths enforce the same validity rules, and a rule that ends
 up on only one of them is invisible to tests that exercise one direction at a
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -22,6 +24,7 @@ from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_osemosys.config import OsemosysConfig, load_config
 from tz_ps_osemosys.exporter import export_folder
 from tz_ps_osemosys.importer import import_folder
+from tz_ps_osemosys.validity import SINGLETON_NAMES
 
 DATA = Path(__file__).parent / "data"
 
@@ -163,28 +166,42 @@ CATALOGUE: dict[str, Callable[[], NetworkModel]] = {
     "no region": lambda: _minimal(regions=()),
     "no timesteps": lambda: _minimal(timesteps=()),
     "a timestep that is not a year": lambda: _minimal(timesteps=("y2020",)),
+    "a timestep int() rejects but isdigit() accepts": lambda: _minimal(timesteps=("\u00b2",)),
 }
 
 
-def _keys(network: NetworkModel) -> set[tuple[str, str]]:
-    return {(c.component_type, c.name) for c in network.components}
+def _content(network: NetworkModel) -> dict[tuple[str, str], tuple[Any, ...]]:
+    """Every component, with everything it holds.
+
+    Comparing identities alone would let an export drop a component's parameters
+    and still look whole, so the value and its coordinates are compared too.
+    """
+    return {
+        (component.component_type, component.name): (
+            sorted(
+                (p.attribute, tuple(p.coordinates), str(p.values)) for p in component.parameters
+            ),
+        )
+        for component in network.components
+        # Import creates these whether or not a folder mentions them, so their
+        # presence on one side and not the other is not a difference.
+        if component.component_type not in SINGLETON_NAMES
+    }
 
 
 def _holds(network: NetworkModel, config: OsemosysConfig, out: Path) -> None:
     """Export refuses the network, or the folder it wrote comes back whole.
 
-    "Whole" is what stops the property being satisfied by an export that quietly
-    drops what it cannot write: a component silently omitted leaves a folder that
-    imports perfectly well, just without it.
+    "Whole" is both ways round. A component quietly dropped leaves a folder that
+    imports perfectly well, just without it; a component invented on the way back
+    is data nobody put there. Neither shows up if only one direction is checked.
     """
     try:
         export_folder(network, config, out)
     except Exception:
         return
     read_back = import_folder(out, config, name="round-trip").network
-    # Import creates the singletons whether or not a folder mentions them, so a
-    # network that never held one is not missing anything when it comes back.
-    assert _keys(network) - _keys(read_back) == set()
+    assert _content(read_back) == _content(network)
 
 
 @pytest.mark.parametrize("wrongness", sorted(CATALOGUE))

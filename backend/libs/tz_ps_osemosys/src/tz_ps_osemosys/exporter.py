@@ -20,7 +20,6 @@ from tz_ps_osemosys.config import OsemosysConfig
 from tz_ps_osemosys.errors import (
     ConfigDisagreesWithRegistryError,
     KindContradictsConfigError,
-    MalformedRowError,
     MissingCoordinateError,
     MissingRegionError,
     MissingYearError,
@@ -38,6 +37,7 @@ from tz_ps_osemosys.validity import (
     YEAR_SET,
     component_type_for_set,
     reject_undeclared_files,
+    year_of,
 )
 
 CsvFile = tuple[str, list[str], list[dict[str, str]] | None]
@@ -61,7 +61,7 @@ def export_folder(network: NetworkModel, config: OsemosysConfig, out_dir: str | 
     _reject_a_model_the_importer_would_refuse(network)
 
     directory = Path(out_dir)
-    reject_undeclared_files(directory, config)
+    reject_undeclared_files(directory, {*config.sets, *config.parameters})
     directory.mkdir(parents=True, exist_ok=True)
 
     for name, columns, rows in files:
@@ -93,14 +93,8 @@ def _reject_a_model_the_importer_would_refuse(network: NetworkModel) -> None:
             f"{network.name!r} has no timesteps: the year axis is what a series "
             f"varies along, so the folder would not be readable."
         )
-    lettered = sorted(step for step in network.timesteps if not step.lstrip("-").isdigit())
-    if lettered:
-        # The import sorts years with int(), so a timestep that is not one dies
-        # there as a bare ValueError naming nothing.
-        raise MalformedRowError(
-            f"{network.name!r} has timestep(s) {', '.join(lettered)} that are not "
-            f"years: an OSeMOSYS year axis is numeric."
-        )
+    for step in network.timesteps:
+        year_of(step)
 
 
 def _write(path: Path, columns: list[str], rows: list[dict[str, str]]) -> None:

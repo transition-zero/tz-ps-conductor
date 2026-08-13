@@ -10,8 +10,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tz_ps_osemosys.config import OsemosysConfig
-from tz_ps_osemosys.errors import UndeclaredFileError, UndeclaredMemberError
+from tz_ps_osemosys.errors import (
+    MalformedRowError,
+    MissingSetError,
+    UndeclaredFileError,
+    UndeclaredMemberError,
+)
 
 REGION_SET = "REGION"
 YEAR_SET = "YEAR"
@@ -31,6 +35,10 @@ ENTITY_SETS = {
 # `mapping.REGISTRY_NAMES`. It has no members of its own, so it is not stored.
 SET_ALIASES = {"_REGION": "REGION"}
 
+# A model states its regions and its years; nothing this package reads or writes
+# makes sense without both, so a configuration declaring neither is unusable.
+STRUCTURAL_SETS = (REGION_SET, YEAR_SET)
+
 # One of each per network, created up front so a parameter belonging to no
 # entity has somewhere to land and re-opening a saved network finds the same one
 # rather than making a second.
@@ -48,13 +56,12 @@ def component_type_for_set(set_name: str) -> str:
     return ENTITY_SETS.get(set_name, set_name.lower())
 
 
-def reject_undeclared_files(directory: Path, config: OsemosysConfig) -> None:
+def reject_undeclared_files(directory: Path, declared: set[str]) -> None:
     """Refuse a folder holding files this configuration cannot read.
 
     Only declared sets and parameters are read, so anything else in the folder
     is data nobody would look at - and the import would report success without it.
     """
-    declared = {*config.sets, *config.parameters}
     # Recursive: a subdirectory of data would otherwise be neither read nor
     # reported, which is the hole this guard exists to close.
     stray = sorted({p.stem for p in directory.rglob("*.csv") if p.stem not in declared})
@@ -78,4 +85,30 @@ def reject_an_undeclared_member(
     if value not in declared:
         raise UndeclaredMemberError(
             f"{attribute} names {described_as} {value!r}, which {column} does not declare."
+        )
+
+
+def year_of(step: str) -> int:
+    """The year a timestep names.
+
+    The one place a timestep becomes a number. `int` accepts less than a
+    character-class test does - `"²".isdigit()` is true and `int("²")` raises -
+    so both directions parse rather than approximate, and a bad step is reported
+    here instead of surfacing as a bare ValueError naming nothing.
+    """
+    try:
+        return int(step)
+    except ValueError:
+        raise MalformedRowError(
+            f"{step!r} is not a year: an OSeMOSYS year axis is numeric."
+        ) from None
+
+
+def reject_a_configuration_missing_a_structural_set(declared: set[str], path: object) -> None:
+    absent = [name for name in STRUCTURAL_SETS if name not in declared]
+    if absent:
+        raise MissingSetError(
+            f"{path} declares no {' or '.join(absent)} set. Every model states its "
+            f"regions and its years, so this configuration could read no folder and "
+            f"write none that reads back."
         )

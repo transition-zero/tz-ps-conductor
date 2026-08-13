@@ -735,3 +735,21 @@ def test_a_timestep_that_is_not_a_year_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(MalformedRowError, match="y2020"):
         export_folder(network, load_config(DATA / "config.yaml"), tmp_path / "out")
+
+
+@pytest.mark.parametrize("step", ["y2020", "²", "2020.0", ""])
+def test_a_timestep_the_year_axis_cannot_hold_is_refused(step: str, tmp_path: Path) -> None:
+    # The year axis is read back with int(), which accepts less than a
+    # character-class test does: "²" is a digit to str.isdigit() and not a
+    # number to int().
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.exporter import export_folder
+
+    network = NetworkModel(name="lettered", framework_name="OSeMOSYS", timesteps=(step,))
+    network.add_or_replace(ComponentModel(name="REG1", component_type="region"))
+
+    with pytest.raises(MalformedRowError):
+        export_folder(network, load_config(DATA / "config.yaml"), tmp_path / "out")
