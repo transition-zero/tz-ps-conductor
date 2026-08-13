@@ -145,7 +145,6 @@ def import_folder(csv_dir: str | Path, config: OsemosysConfig, *, name: str) -> 
         network.add_or_replace(
             ComponentModel(name=SINGLETON_NAMES[component_type], component_type=component_type)
         )
-    _attach_metadata(network, directory)
 
     parameter_count = 0
     unrecognised: list[str] = []
@@ -173,6 +172,8 @@ def import_folder(csv_dir: str | Path, config: OsemosysConfig, *, name: str) -> 
                 f"it would drop what the missing one holds."
             )
         parameter_count += _attach(network, spec, rows, years, members)
+
+    _attach_metadata(network, directory)
 
     counts = Counter(component.component_type for component in network.components)
     report = ImportReport(
@@ -213,8 +214,9 @@ def _reject_a_malformed_row(spec: ParameterSpec, row: dict[str, str]) -> None:
 def _attach_metadata(network: NetworkModel, directory: Path) -> None:
     """Put back what the CSVs had nowhere to hold.
 
-    The components exist by now, so a record naming one that does not is a
-    record about nothing - the same fault as a row naming an undeclared member.
+    Runs last. A component whose type has no set file - a trade link - exists
+    only once its own parameter rows have been read, so a record about one would
+    otherwise be refused as naming a component nothing declares.
     """
     for record in read_metadata(directory):
         key = ComponentKey(

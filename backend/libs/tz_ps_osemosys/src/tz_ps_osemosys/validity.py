@@ -64,9 +64,13 @@ def reject_undeclared_files(directory: Path, declared: set[str]) -> None:
     Only declared sets and parameters are read, so anything else in the folder
     is data nobody would look at - and the import would report success without it.
     """
-    # Recursive: a subdirectory of data would otherwise be neither read nor
-    # reported, which is the hole this guard exists to close.
-    stray = sorted({p.stem for p in directory.rglob("*.csv") if p.stem not in declared})
+    # Recursive, and by path rather than name: only the top level is read, so a
+    # nested file is unread whether or not its name happens to be declared.
+    stray = sorted(
+        str(p.relative_to(directory))
+        for p in directory.rglob("*.csv")
+        if p.parent != directory or p.stem not in declared
+    )
     if stray:
         raise UndeclaredFileError(
             f"{directory} holds {', '.join(stray)}, which the configuration does not "
