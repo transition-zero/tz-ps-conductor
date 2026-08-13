@@ -30,15 +30,15 @@ from tz_ps_osemosys.errors import (
     UnwritableParameterError,
     WrongFrameworkError,
 )
-from tz_ps_osemosys.importer import (
+from tz_ps_osemosys.mapping import SINGLETON_TYPES, placement
+from tz_ps_osemosys.validity import (
     SET_ALIASES,
     SINGLETON_NAMES,
     VALUE_COLUMN,
     YEAR_SET,
-    _reject_undeclared_files,
     component_type_for_set,
+    reject_undeclared_files,
 )
-from tz_ps_osemosys.mapping import SINGLETON_TYPES, placement
 
 CsvFile = tuple[str, list[str], list[dict[str, str]] | None]
 
@@ -61,7 +61,7 @@ def export_folder(network: NetworkModel, config: OsemosysConfig, out_dir: str | 
     _reject_a_model_the_importer_would_refuse(network)
 
     directory = Path(out_dir)
-    _reject_undeclared_files(directory, config)
+    reject_undeclared_files(directory, config)
     directory.mkdir(parents=True, exist_ok=True)
 
     for name, columns, rows in files:
