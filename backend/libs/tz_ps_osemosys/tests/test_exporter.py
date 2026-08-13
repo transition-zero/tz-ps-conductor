@@ -536,3 +536,53 @@ def test_a_trade_component_holding_nothing_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(UnwritableComponentError, match="GHOST"):
         export_folder(network, config, tmp_path / "out")
+
+
+def test_a_parameter_on_the_wrong_component_type_is_refused(tmp_path: Path) -> None:
+    # The placement rule says which entity owns a parameter, and the row carries
+    # only the owner's name. Written from a component of another type, the value
+    # comes back attached to whatever the rule says owns it.
+    from tz_ps_models.component import ComponentKey
+    from tz_ps_models.parameter import Parameter, ValueKind
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UnwritableParameterError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="two-region").network
+    model = network.get(ComponentKey(name="MODEL", component_type="model"))
+    assert model is not None
+    for held in list(model.parameters_for("DiscountRate")):
+        model.remove_series("DiscountRate", coordinates=held.coordinates)
+
+    technology = next(c for c in network.components if c.component_type == "technology")
+    technology.set_parameter(
+        Parameter(
+            attribute="DiscountRate",
+            value_kind=ValueKind.CONSTANT,
+            values=(0.07,),
+            coordinates=(("region", "REG1"),),
+        ),
+        check_capability=False,
+    )
+
+    with pytest.raises(UnwritableParameterError, match="DiscountRate"):
+        export_folder(network, config, tmp_path / "out")
+
+
+def test_a_singleton_under_another_name_is_refused(tmp_path: Path) -> None:
+    # A singleton's rows carry no name, so the import recreates it under the
+    # canonical one. Any other name is written nowhere and silently replaced.
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UnwritableComponentError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="two-region").network
+    network.add_or_replace(ComponentModel(name="NOT_MODEL", component_type="model"))
+
+    with pytest.raises(UnwritableComponentError, match="NOT_MODEL"):
+        export_folder(network, config, tmp_path / "out")
