@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.2.4
-# Registry hash: sha256:7b6b06d8bc228ae61fae81b952f3446b63c1ce4ffe09defed9657e058f2befb5
+# Registry hash: sha256:45e2a3805415d119ba55f36a86ac248c38a3c48d832cc7197eb6478602743823
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """StorageUnit component model (input fields only)."""

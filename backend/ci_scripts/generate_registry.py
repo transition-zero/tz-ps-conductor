@@ -25,6 +25,7 @@ import re
 import sys
 import tomllib
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +35,66 @@ OUTPUT = (
     BACKEND_DIR / "libs" / "tz_ps_pypsa" / "src" / "tz_ps_pypsa" / "registry" / "pypsa.gen.json"
 )
 RAW_BASE = "https://raw.githubusercontent.com/PyPSA/PyPSA"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+
+@dataclass(frozen=True)
+class PortExpansion:
+    """PyPSA's rule for growing a component extra ports.
+
+    A Link or a Process gains `bus2`, `efficiency2` and so on per network
+    instance, cloned from a base attribute at data-entry time. The rule lives in
+    PyPSA's Python - `_coefficient_attr` and `_unsuffixed_attrs` on the component
+    type - and this generator reads only its CSVs, so it is stated here and
+    checked against PyPSA by tests/test_generate_registry.py.
+    """
+
+    coefficient: str
+    unsuffixed: frozenset[str]
+
+
+# `bus`, `delay` and `cyclic_delay` are the static families PyPSA expands; the
+# coefficient and `p` are the dynamic ones. `p` is the per-port power the solver
+# writes back, so it is declared for completeness and marked as not an input.
+_STATIC_FAMILIES = ("bus", "delay", "cyclic_delay")
+_OUTPUT_FAMILY = "p"
+
+PORT_EXPANSION = {
+    "Link": PortExpansion(
+        coefficient="efficiency",
+        unsuffixed=frozenset({"efficiency", "delay", "cyclic_delay"}),
+    ),
+    "Process": PortExpansion(coefficient="rate", unsuffixed=frozenset()),
+}
+
+# ^bus((?:[2-9]|[1-9]\d+))$ in pypsa/constants.py: at least two, no leading
+# zeros, and no upper bound - PyPSA caps nothing, so neither does this.
+MIN_PORT = 2
+PORT_PATTERN = r"(?:[2-9]|[1-9]\d+)"
+
+
+def port_expansion_for(component: str, attributes: list[dict[str, str]]) -> dict[str, Any] | None:
+    """The expansion declaration for a component, or None if it has one port.
+
+    The base attribute is resolved here rather than left to each consumer: a
+    family whose name PyPSA lists as unsuffixed expands from the bare name, and
+    every other from name+"1". Getting that wrong is the easy mistake - Link's
+    `efficiency2` comes from `efficiency`, Process's `rate2` from `rate1` - and
+    resolving once means neither generator can make it.
+    """
+    rule = PORT_EXPANSION.get(component)
+    if rule is None:
+        return None
+    declared = {row["attribute"] for row in attributes}
+    families = []
+    for name in (*_STATIC_FAMILIES, rule.coefficient, _OUTPUT_FAMILY):
+        base = name if name in rule.unsuffixed else f"{name}1"
+        if base not in declared:
+            # PyPSA skips a family whose base row does not exist, so a
+            # declaration naming one would promise an attribute nothing clones.
+            continue
+        families.append({"name": name, "base": base, "input": name != _OUTPUT_FAMILY})
+    return {"min_port": MIN_PORT, "port_pattern": PORT_PATTERN, "families": families}
 
 
 class RegistryError(RuntimeError):
@@ -87,11 +147,16 @@ def build_registry(version: str) -> dict[str, Any]:
     for row in sorted(index, key=lambda item: item["component"]):
         list_name = row["list_name"]
         attrs_url = f"{RAW_BASE}/{tag}/pypsa/data/component_attrs/{list_name}.csv"
-        components[row["component"]] = {
+        attributes = read_csv_rows(fetch_text(attrs_url))
+        entry: dict[str, Any] = {
             "list_name": list_name,
             "description": row["description"],
-            "attributes": read_csv_rows(fetch_text(attrs_url)),
+            "attributes": attributes,
         }
+        expansion = port_expansion_for(row["component"], attributes)
+        if expansion is not None:
+            entry["port_expansion"] = expansion
+        components[row["component"]] = entry
     registry: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "source": {"repository": "PyPSA/PyPSA", "tag": tag, "pypsa_version": version},

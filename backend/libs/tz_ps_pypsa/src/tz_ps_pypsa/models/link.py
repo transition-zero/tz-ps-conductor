@@ -1,22 +1,24 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.2.4
-# Registry hash: sha256:7b6b06d8bc228ae61fae81b952f3446b63c1ce4ffe09defed9657e058f2befb5
+# Registry hash: sha256:45e2a3805415d119ba55f36a86ac248c38a3c48d832cc7197eb6478602743823
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Link component model (input fields only)."""
 
+import re
 from collections.abc import Sequence
 from typing import ClassVar, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, TypeAdapter, model_validator
+from pydantic_core import PydanticCustomError
 from tz_ps_models import ComponentModel, ExtendedFloat
 
 
 class Link(ComponentModel):
     """Link write model; exact validation happens server-side against the registry."""
 
-    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+    model_config = ConfigDict(extra="allow", validate_assignment=True)
 
     series_fields: ClassVar[frozenset[str]] = frozenset(
         {
@@ -330,6 +332,44 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": True},
     )
+
+    _PORT_ATTRIBUTE = re.compile(
+        "^(?P<family>cyclic_delay|efficiency|delay|bus)(?:[2-9]|[1-9]\\d+)$"
+    )
+    _PORT_BASE: ClassVar[dict[str, str]] = {
+        "bus": "bus1",
+        "delay": "delay",
+        "cyclic_delay": "cyclic_delay",
+        "efficiency": "efficiency",
+    }
+
+    @model_validator(mode="after")
+    def _only_declared_port_attributes(self) -> "Link":
+        """Admit the port family the registry declares; refuse anything else.
+
+        PyPSA grows these per network instance, so they cannot be fields. A
+        matched attribute is coerced against the field it expands, so bus2 is a
+        name and efficiency2 a number, exactly as their bases are.
+        """
+        extras = self.__pydantic_extra__ or {}
+        admitted: dict[str, str] = {}
+        stray: list[str] = []
+        for name in extras:
+            match = self._PORT_ATTRIBUTE.match(name)
+            if match is None:
+                stray.append(name)
+            else:
+                admitted[name] = match.group("family")
+        if stray:
+            raise PydanticCustomError(
+                "extra_forbidden",
+                "Extra inputs are not permitted: {fields}",
+                {"fields": ", ".join(sorted(stray))},
+            )
+        for name, family in admitted.items():
+            base = type(self).model_fields[self._PORT_BASE[family]]
+            extras[name] = TypeAdapter(base.annotation).validate_python(extras[name])
+        return self
 
     @classmethod
     def list_name(cls) -> str:
