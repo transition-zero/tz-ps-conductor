@@ -586,3 +586,55 @@ def test_a_singleton_under_another_name_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(UnwritableComponentError, match="NOT_MODEL"):
         export_folder(network, config, tmp_path / "out")
+
+
+def test_a_name_no_set_declares_is_refused(tmp_path: Path) -> None:
+    # The importer refuses a row naming a member no set declares. Writing one is
+    # the same fault from the other side: the export succeeds and this package's
+    # own importer will not read it back.
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.parameter import Parameter
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredMemberError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="two-region").network
+    link = ComponentModel(name="GHOST", component_type="trade")
+    link.set_parameter(
+        Parameter(
+            attribute="TradeRoute",
+            values=(1.0, 1.0),
+            coordinates=(("region", "REG1"), ("linked_region", "REG2")),
+        ),
+        check_capability=False,
+    )
+    network.add_or_replace(link)
+
+    with pytest.raises(UndeclaredMemberError, match="GHOST"):
+        export_folder(network, config, tmp_path / "out")
+
+
+def test_a_coordinate_no_set_declares_is_refused(tmp_path: Path) -> None:
+    from tz_ps_models.parameter import Parameter, ValueKind
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredMemberError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="two-region").network
+    technology = next(c for c in network.components if c.component_type == "technology")
+    technology.set_parameter(
+        Parameter(
+            attribute="OperationalLife",
+            value_kind=ValueKind.CONSTANT,
+            values=(30.0,),
+            coordinates=(("region", "GHOST"),),
+        ),
+        check_capability=False,
+    )
+
+    with pytest.raises(UndeclaredMemberError, match="GHOST"):
+        export_folder(network, config, tmp_path / "out")

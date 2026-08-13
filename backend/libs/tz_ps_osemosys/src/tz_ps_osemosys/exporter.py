@@ -20,6 +20,7 @@ from tz_ps_osemosys.config import OsemosysConfig
 from tz_ps_osemosys.errors import (
     KindContradictsConfigError,
     MissingCoordinateError,
+    UndeclaredMemberError,
     UnwritableComponentError,
     UnwritableCoordinateError,
     UnwritableParameterError,
@@ -50,7 +51,8 @@ def export_folder(network: NetworkModel, config: OsemosysConfig, out_dir: str | 
     # _parameter_files raises per parameter, so the destination must not be
     # touched until every file is built.
     network.validate_values()
-    files = _set_files(network, config) + _parameter_files(network, config)
+    sets = _set_files(network, config)
+    files = sets + _parameter_files(network, config, _declared(sets))
 
     directory = Path(out_dir)
     directory.mkdir(parents=True, exist_ok=True)
@@ -121,7 +123,21 @@ def _set_files(network: NetworkModel, config: OsemosysConfig) -> list[CsvFile]:
     return built
 
 
-def _parameter_files(network: NetworkModel, config: OsemosysConfig) -> list[CsvFile]:
+def _declared(sets: list[CsvFile]) -> dict[str, set[str]]:
+    """The members each set states, as the rows about to be written say them.
+
+    `_REGION` is written empty - it is otoole's column for a trade link's second
+    region, not a set of its own - so it takes the aliased set's members.
+    """
+    members = {name: {row[VALUE_COLUMN] for row in rows or []} for name, _, rows in sets}
+    for alias, real in SET_ALIASES.items():
+        members[alias] = members.get(real, set())
+    return members
+
+
+def _parameter_files(
+    network: NetworkModel, config: OsemosysConfig, declared: dict[str, set[str]]
+) -> list[CsvFile]:
     held: dict[str, list[dict[str, str]]] = defaultdict(list)
 
     for component in network.components:
@@ -142,7 +158,7 @@ def _parameter_files(network: NetworkModel, config: OsemosysConfig) -> list[CsvF
                     f"to a {owner} instead."
                 )
             held[parameter.attribute].extend(
-                _rows_for(network, component.name, parameter, spec.indices)
+                _rows_for(network, component.name, parameter, spec.indices, declared)
             )
 
     built: list[CsvFile] = []
@@ -157,6 +173,7 @@ def _rows_for(
     component_name: str,
     parameter: Parameter,
     indices: tuple[str, ...],
+    declared: dict[str, set[str]],
 ) -> list[dict[str, str]]:
     placed = placement(parameter.attribute, indices)
     coordinates = dict(parameter.coordinates)
@@ -193,6 +210,15 @@ def _rows_for(
             f"{parameter.value_kind.value}, but this model indexes it by "
             f"{list(indices)}."
         )
+
+    # The importer refuses a row naming a member no set declares; writing one is
+    # the same fault from the other side.
+    for column, value in fixed.items():
+        if column in declared and value not in declared[column]:
+            raise UndeclaredMemberError(
+                f"{component_name}'s {parameter.attribute} writes {value!r} into "
+                f"{column}, which that set does not declare."
+            )
 
     if parameter.value_kind is ValueKind.CONSTANT:
         return [{**fixed, VALUE_COLUMN: _number(parameter.values[0])}]
