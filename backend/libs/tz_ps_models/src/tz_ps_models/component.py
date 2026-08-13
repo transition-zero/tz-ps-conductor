@@ -100,6 +100,18 @@ class ComponentModel(NamedModel):
     component_type: str
 
     series_fields: ClassVar[frozenset[str]] = frozenset()
+
+    @classmethod
+    def series_capable(cls, name: str) -> bool:
+        """Whether `name` may hold a per-timestep series on this component.
+
+        A subclass whose capable attributes cannot be enumerated overrides this -
+        PyPSA expands a multi-port coefficient per network instance, so
+        `efficiency2` is capable exactly when `efficiency` is, and no fixed set
+        can list it.
+        """
+        return name in cls.series_fields
+
     """Attributes that may carry a per-timestep series (as well as a static
     scalar). Empty on the framework-neutral base; a framework's generated models
     override it with the capable attributes for their type."""
@@ -125,7 +137,7 @@ class ComponentModel(NamedModel):
         # scalar the field held is remembered so remove_series can revert to it,
         # then the assignment proceeds through pydantic (validating the value).
         if _is_series_value(value):
-            if name not in type(self).series_fields:
+            if not type(self).series_capable(name):
                 raise ValueError(f"attribute {name!r} is not series-capable for this component")
             if len(value) == 0:
                 self._clear_field(name)
@@ -227,7 +239,7 @@ class ComponentModel(NamedModel):
                 continue
             if _is_series_value(v):
                 # A series is only valid on a series-capable attribute.
-                if k not in cls.series_fields:
+                if not cls.series_capable(k):
                     raise ValueError(f"attribute {k!r} is not series-capable for this component")
                 continue
             if not cls.is_metadata_value(v):
@@ -258,7 +270,7 @@ class ComponentModel(NamedModel):
         validation (restore of a generic component whose ``series_fields`` may be
         empty even though the attribute was capable when written).
         """
-        if check_capability and parameter.attribute not in type(self).series_fields:
+        if check_capability and not type(self).series_capable(parameter.attribute):
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
             )
