@@ -427,10 +427,9 @@ def test_every_package_that_logs_is_configured() -> None:
 def test_discovering_no_frameworks_at_all_says_so(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A framework that fails to load is logged. One that was never installed
-    is not, because the loop simply does not run - and that is the shape a
-    packaging mistake takes: every default resolves to nothing, the value-kind
-    check stops running, and no record says why.
+    """Finding nothing at all is logged too, not just a framework that fails to
+    load. It is the shape a packaging mistake takes - every default resolves to
+    nothing and the value-kind check stops running - so it must not pass silently.
     """
     import importlib.metadata
     import logging

@@ -1,7 +1,7 @@
 """Errors this adapter raises, so a transport can map them rather than guessing.
 
-Each is raised with a message naming the file, the parameter and what would have
-been lost, so the class carries the type and the message carries the reason.
+The class carries the type and the message carries the reason: what was found,
+where, and what would have been lost by accepting it.
 """
 
 from __future__ import annotations

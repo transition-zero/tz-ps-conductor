@@ -5,8 +5,9 @@ class ModelsError(ValueError): ...
 
 
 class ValueCountError(ModelsError):
-    """Raised by ``NetworkModel.validate_values`` rather than when a parameter is
-    attached, because only the network knows the timestep count."""
+    """A series length is checked by ``NetworkModel.validate_values``, not when the
+    parameter is attached, because only the network knows the timestep count. A
+    constant needs no network to judge, so that case is checked at construction."""
 
 
 class CoordinateCollisionError(ModelsError): ...

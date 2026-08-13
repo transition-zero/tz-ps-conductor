@@ -11,8 +11,9 @@ It reads every tz-osemosys schema class carrying ``otoole_stems``, which maps a
 raw OSeMOSYS parameter name (``InputActivityRatio``) to its authoritative index
 columns. Eight classes carry one, not the five entity classes alone: ``Trade``
 owns the trade parameters, ``TimeDefinition`` owns ``YearSplit`` and the
-``Conversion*`` tables, and the top-level ``Model`` owns ``DiscountRate`` and
-friends - so a registry built from the five would silently drop them.
+``Conversion*`` tables, and ``RunSpec`` - the whole-model schema, stored under
+the ``model`` component type - owns ``DiscountRate`` and friends, so a registry
+built from the five would silently drop them.
 
 **Isolation is not optional.** tz-osemosys pins a solver stack that conflicts
 with this workspace's PyPSA pins, so this script runs in an ephemeral

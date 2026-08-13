@@ -1,9 +1,8 @@
-"""What a readable otoole folder must be true of, applied in both directions.
+"""What must be true of an otoole folder for this package to read it.
 
-Anything a folder must satisfy to be read back belongs here rather than on the
-importer or the exporter alone. A rule that lives on one side only lets a
-network export successfully and then be refused by this package's own importer;
-`tests/test_symmetry.py` is what catches that.
+These belong here rather than on the importer or the exporter, because both
+apply them. A rule that reaches only one side lets a network export
+successfully and then be refused on the way back in.
 """
 
 from __future__ import annotations
@@ -37,8 +36,8 @@ ENTITY_SETS = {
 # `mapping.REGISTRY_NAMES`. It has no members of its own, so it is not stored.
 SET_ALIASES = {"_REGION": "REGION"}
 
-# A model states its regions and its years; nothing this package reads or writes
-# makes sense without both, so a configuration declaring neither is unusable.
+# A model states its regions and its years. Nothing this package reads or writes
+# makes sense without both, so a configuration missing either is unusable.
 STRUCTURAL_SETS = (REGION_SET, YEAR_SET)
 
 # One of each per network, created up front so a parameter belonging to no
@@ -50,10 +49,11 @@ SINGLETON_NAMES = {"model": "MODEL", "time_definition": "TIME_DEFINITION"}
 def component_type_for_set(set_name: str) -> str:
     """The component type a set's members are stored as.
 
-    Every declared set but the year axis becomes components, not just the five
-    the registry treats as entities: a timeslice or a mode of operation appears
-    only as a coordinate *value*, so without somewhere to keep the membership the
-    set could not be written back and the exported model would be unreadable.
+    Every declared set becomes components except the year axis and the aliases,
+    and not just the five the registry treats as entities: a timeslice or a mode
+    of operation appears only as a coordinate *value*, so without somewhere to
+    keep the membership the set could not be written back and the exported model
+    would be unreadable.
     """
     return ENTITY_SETS.get(set_name, set_name.lower())
 
@@ -123,13 +123,12 @@ def reject_a_configuration_missing_a_structural_set(declared: set[str], path: ob
 # otoole CSVs have a column per index and one for the value, and nowhere to put
 # anything a component carries besides its parameters. Rather than drop that on
 # the way out, it travels beside the CSVs in a file otoole neither writes nor
-# reads - hence the leading underscore, and hence a name no set or parameter can
-# take, so `reject_undeclared_files` cannot mistake it for data.
+# reads. The leading underscore keeps the name out of set and parameter space,
+# where a collision would make it a file the configuration also declares.
 METADATA_FILE = "_metadata.json"
 
 
 def read_metadata(directory: Path) -> list[dict[str, Any]]:
-    """The metadata records beside a folder's CSVs, or none if there are none."""
     path = directory / METADATA_FILE
     if not path.exists():
         return []

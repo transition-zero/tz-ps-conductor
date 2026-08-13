@@ -369,9 +369,8 @@ def test_a_year_a_sparse_source_omits_takes_the_declared_default(tmp_path: Path)
 def test_a_coordinate_naming_an_undeclared_member_is_refused(
     tmp_path: Path, file: str, row: str
 ) -> None:
-    # A row whose *component* is undeclared is already refused. A row whose
-    # or linked region no set declares - and export then wrote a model whose
-    # sets and parameters disagree.
+    # A row naming an undeclared *component* is refused elsewhere. This is the
+    # other half: a row whose region, timeslice or linked region no set declares.
     from tz_ps_osemosys.config import load_config
     from tz_ps_osemosys.errors import UndeclaredMemberError
     from tz_ps_osemosys.importer import import_folder

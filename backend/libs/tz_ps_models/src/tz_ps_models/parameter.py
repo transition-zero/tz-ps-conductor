@@ -1,4 +1,4 @@
-"""The Parameter value type: a per-timestep series attached to a component.
+"""The Parameter value type: one attribute's values, attached to a component.
 
 A Parameter carries one attribute's values for one component; within its
 component it is identified by that attribute and its coordinates.

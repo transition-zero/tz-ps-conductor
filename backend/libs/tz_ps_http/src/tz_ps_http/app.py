@@ -89,16 +89,17 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
 
 @asynccontextmanager
 async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
-    """Built at startup rather than on the first request: a storage root that cannot be
-    opened stops the process instead of failing a run someone has already begun, and
-    building the runner is what recovers jobs the previous process left mid-flight.
+    """Built at startup rather than on the first request: building the runner is what
+    recovers jobs the previous process left mid-flight, and a storage root the git
+    backend cannot open stops the process instead of failing a run already begun.
 
     The runner is built in a worker thread, not inline: the build calls DBOS's
     synchronous API, which raises where an event loop is running, and blocks on
     database work besides.
     """
-    # First: an unopenable storage root should stop startup before the runner
-    # recovers in-flight jobs against it.
+    # First: the git backend opens its repository here, so an unusable storage
+    # root stops startup before the runner recovers jobs against it. The default
+    # backend touches no file until a request, so for it this only builds.
     get_warehouse()
     await asyncio.to_thread(get_runner)
     yield

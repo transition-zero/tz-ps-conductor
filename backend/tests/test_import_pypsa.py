@@ -393,9 +393,9 @@ def _pypsa_with_a_series() -> pypsa.Network:
 
 
 class TestPypsaIsUnaffectedByCoordinates:
-    """PyPSA parameters carry no coordinates and no explicit value kind, so the
-    changes made for OSeMOSYS must leave its behaviour and its wire format
-    exactly as they were."""
+    """PyPSA parameters carry no coordinates and no explicit value kind, so
+    nothing the coordinates and value-kind machinery adds may reach its behaviour
+    or its wire format."""
 
     def test_a_pypsa_network_gains_no_singleton_components(self) -> None:
         # OSeMOSYS creates one model and one time_definition component per
