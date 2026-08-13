@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 from tz_ps_models.component import ComponentModel
 from tz_ps_models.network import NetworkModel
@@ -37,6 +38,7 @@ from tz_ps_osemosys.validity import (
     YEAR_SET,
     component_type_for_set,
     reject_undeclared_files,
+    write_metadata,
     year_of,
 )
 
@@ -74,7 +76,16 @@ def export_folder(network: NetworkModel, config: OsemosysConfig, out_dir: str | 
             path.unlink(missing_ok=True)
             continue
         _write(path, columns, rows)
+    write_metadata(directory, _metadata_records(network))
     return directory
+
+
+def _metadata_records(network: NetworkModel) -> list[dict[str, Any]]:
+    return [
+        {"component_type": c.component_type, "name": c.name, "metadata": c.metadata}
+        for c in sorted(network.components, key=lambda c: (c.component_type, c.name))
+        if c.metadata
+    ]
 
 
 def _reject_a_model_the_importer_would_refuse(network: NetworkModel) -> None:

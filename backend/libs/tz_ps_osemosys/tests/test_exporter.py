@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 DATA = Path(__file__).parent / "data"
+
+
+def _described(name: str, component_type: str, **metadata: bool | int | float | str) -> Any:
+    """A component carrying metadata, which reaches it as extra fields."""
+    from tz_ps_models.component import ComponentModel
+
+    return ComponentModel(name=name, component_type=component_type, **metadata)
 
 
 def _rows(path: Path) -> list[dict[str, str]]:
@@ -753,3 +761,68 @@ def test_a_timestep_the_year_axis_cannot_hold_is_refused(step: str, tmp_path: Pa
 
     with pytest.raises(MalformedRowError):
         export_folder(network, load_config(DATA / "config.yaml"), tmp_path / "out")
+
+
+def test_component_metadata_survives_the_round_trip(tmp_path: Path) -> None:
+    # otoole CSVs have no column for a description, so it travels beside them.
+    from tz_ps_models.component import ComponentKey
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="two-region").network
+    network.add_or_replace(
+        _described("PWR_GAS", "technology", description="keep me", retired=False)
+    )
+
+    out = export_folder(network, config, tmp_path / "out")
+
+    back = import_folder(out, config, name="round-trip").network
+    kept = back.get(ComponentKey(name="PWR_GAS", component_type="technology"))
+    assert kept is not None
+    assert kept.metadata == {"description": "keep me", "retired": False}
+
+
+def test_a_folder_with_no_metadata_carries_no_sidecar(tmp_path: Path) -> None:
+    # The sidecar is written only when there is something to put in it, and a
+    # stale one left by an earlier export would be read back as data the network
+    # no longer holds.
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="two-region").network
+    out = export_folder(network, config, tmp_path / "out")
+    assert (out / "_metadata.json").exists() is False
+
+    network.add_or_replace(_described("PWR_GAS", "technology", description="here"))
+    export_folder(network, config, out)
+    assert (out / "_metadata.json").exists()
+
+    network.add_or_replace(ComponentModel(name="PWR_GAS", component_type="technology"))
+    export_folder(network, config, out)
+    assert (out / "_metadata.json").exists() is False
+
+
+def test_a_sidecar_naming_a_component_no_set_declares_is_refused(tmp_path: Path) -> None:
+    import json
+
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredMemberError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    out = export_folder(
+        import_folder(DATA / "csv", config, name="n").network, config, tmp_path / "o"
+    )
+    (out / "_metadata.json").write_text(
+        json.dumps([{"component_type": "technology", "name": "GHOST", "metadata": {"a": 1}}]),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(UndeclaredMemberError, match="GHOST"):
+        import_folder(out, config, name="round-trip")
