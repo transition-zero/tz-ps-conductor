@@ -23,15 +23,39 @@ from tz_ps_models.parameter import ParameterType, ValueType
 from tz_ps_osemosys import FRAMEWORK_NAME
 from tz_ps_osemosys.capabilities import varies_over_time
 from tz_ps_osemosys.registry import default_for_param, load_registry
+from tz_ps_osemosys.validity import (
+    MODELLED_SETS,
+    SET_ALIASES,
+    YEAR_SET,
+    component_type_for_set,
+)
 
 # A framework's list_name is the plural used to group components. OSeMOSYS's
 # entity names do not all pluralise by adding "s" - "technologys" - so the
 # irregular ones are named rather than derived.
 _LIST_NAMES = {
     "commodity": "commodities",
+    "mode_of_operation": "modes_of_operation",
     "storage": "storage",
     "technology": "technologies",
 }
+
+
+def _declared_types() -> dict[str, dict[str, Any]]:
+    """Every component type, and the parameters each one owns.
+
+    Two things become components: the registry's entities, which own parameters,
+    and the members of every other set, which own none. A set member appears in
+    the data only as a coordinate value, but the importer stores it as a
+    component - so a type missing here is one the importer can build and the
+    composer API then refuses to accept.
+    """
+    entities: dict[str, dict[str, Any]] = dict(load_registry()["entities"])
+    for set_name in MODELLED_SETS:
+        if set_name == YEAR_SET or set_name in SET_ALIASES:
+            continue
+        entities.setdefault(component_type_for_set(set_name), {})
+    return entities
 
 
 @lru_cache(maxsize=1)
@@ -54,7 +78,7 @@ def _component_types() -> tuple[ComponentType, ...]:
                 for parameter in sorted(parameters)
             ),
         )
-        for component_type, parameters in sorted(load_registry()["entities"].items())
+        for component_type, parameters in sorted(_declared_types().items())
     )
 
 

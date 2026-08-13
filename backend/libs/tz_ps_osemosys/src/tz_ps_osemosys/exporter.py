@@ -31,10 +31,10 @@ from tz_ps_osemosys.errors import (
     WrongFrameworkError,
 )
 from tz_ps_osemosys.mapping import SINGLETON_TYPES, placement
+from tz_ps_osemosys.registry import VALUE_COLUMN
 from tz_ps_osemosys.validity import (
     SET_ALIASES,
     SINGLETON_NAMES,
-    VALUE_COLUMN,
     YEAR_SET,
     component_type_for_set,
     reject_undeclared_files,

@@ -334,3 +334,19 @@ def test_a_parameter_indexed_by_a_set_the_configuration_omits_is_refused(tmp_pat
 
     with pytest.raises(MissingSetError, match="TECHNOLOGY"):
         load_config(path)
+
+
+def test_a_set_this_package_does_not_model_is_refused(tmp_path: Path) -> None:
+    # A declared set becomes a component type by lower-casing its name, so one
+    # the registry never names produces a component type nothing declares.
+    import yaml
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MissingSetError
+
+    declared = yaml.safe_load((DATA / "config.yaml").read_text(encoding="utf-8"))
+    declared["GADGET"] = {"dtype": "str", "type": "set"}
+    path = tmp_path / "gadget.yaml"
+    path.write_text(yaml.safe_dump(declared), encoding="utf-8")
+
+    with pytest.raises(MissingSetError, match="GADGET"):
+        load_config(path)

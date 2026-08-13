@@ -19,10 +19,11 @@ from tz_ps_osemosys.errors import (
     UndeclaredFileError,
     UndeclaredMemberError,
 )
+from tz_ps_osemosys.mapping import REGISTRY_NAMES
+from tz_ps_osemosys.registry import index_columns
 
 REGION_SET = "REGION"
 YEAR_SET = "YEAR"
-VALUE_COLUMN = "VALUE"
 
 # The sets whose members are entities the registry knows. tz-osemosys names two
 # of them by its own vocabulary; OSeMOSYS's own sets are what a data file uses.
@@ -37,6 +38,21 @@ ENTITY_SETS = {
 # `_REGION` is otoole's column name for a trade link's second region; see
 # `mapping.REGISTRY_NAMES`. It has no members of its own, so it is not stored.
 SET_ALIASES = {"_REGION": "REGION"}
+
+
+def _modelled_sets() -> frozenset[str]:
+    """The set names a configuration may declare, as a configuration spells them.
+
+    The registry names every index column, so it is the one place the vocabulary
+    lives. `REGISTRY_NAMES` translates the names that differ: the registry calls
+    a trade link's second region `LINKED_REGION`, where a configuration declares
+    it as the `_REGION` alias.
+    """
+    renamed = set(REGISTRY_NAMES.values())
+    return frozenset({c for c in index_columns() if c not in renamed} | set(SET_ALIASES))
+
+
+MODELLED_SETS = _modelled_sets()
 
 # A model states its regions and its years. Nothing this package reads or writes
 # makes sense without both, so a configuration missing either is unusable.
@@ -134,6 +150,22 @@ def reject_a_parameter_indexed_by_an_undeclared_set(
             f"{path} declares no set for: {'; '.join(absent)}. A name reaches a "
             f"component through the set that declares it, so those rows could not "
             f"be read back."
+        )
+
+
+def reject_a_set_this_package_does_not_model(declared: set[str], path: object) -> None:
+    """Refuse a declared set the registry never names.
+
+    A set becomes a component type by lower-casing its name, so one outside this
+    vocabulary produces a component type the framework does not declare - and a
+    network holding it could be imported but not rebuilt through the composer.
+    """
+    unmodelled = sorted(declared - MODELLED_SETS)
+    if unmodelled:
+        raise MissingSetError(
+            f"{path} declares {', '.join(unmodelled)}, which OSeMOSYS does not index "
+            f"any parameter by, so members of those sets would be components nothing "
+            f"declares."
         )
 
 
