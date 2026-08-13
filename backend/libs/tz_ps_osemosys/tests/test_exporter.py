@@ -430,7 +430,7 @@ def test_a_kind_that_contradicts_the_configuration_is_refused(tmp_path: Path) ->
     config = load_config(DATA / "config.yaml")
 
     # CapitalCost is indexed by YEAR, so a constant has nowhere to put the axis
-    # and previously exported as a row with a blank YEAR.
+    # and would export as a row with a blank YEAR.
     network = NetworkModel(name="h", framework_name="OSeMOSYS", timesteps=("2025", "2030"))
     technology = ComponentModel(name="PWR_GAS", component_type="technology")
     technology.set_parameter(
@@ -638,3 +638,100 @@ def test_a_coordinate_no_set_declares_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(UndeclaredMemberError, match="GHOST"):
         export_folder(network, config, tmp_path / "out")
+
+
+def _lossy_config(tmp_path: Path) -> Path:
+    """otoole's own default shape for TradeRoute: one region, not two."""
+    import yaml
+
+    declared = yaml.safe_load((DATA / "config.yaml").read_text(encoding="utf-8"))
+    declared["TradeRoute"]["indices"] = ["REGION", "FUEL", "YEAR"]
+    path = tmp_path / "lossy.yaml"
+    path.write_text(yaml.safe_dump(declared), encoding="utf-8")
+    return path
+
+
+def test_a_parameter_the_configuration_would_lose_is_refused(tmp_path: Path) -> None:
+    # A declaration short of an index position is refused on the way in, so a
+    # folder written under one could not be read back.
+    from tz_ps_models.component import ComponentKey
+    from tz_ps_models.parameter import Parameter
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import ConfigDisagreesWithRegistryError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    network = import_folder(DATA / "csv", load_config(DATA / "config.yaml"), name="n").network
+    link = network.get(ComponentKey(name="ELC", component_type="trade"))
+    assert link is not None
+    for held in list(link.parameters_for("TradeRoute")):
+        link.remove_series("TradeRoute", coordinates=held.coordinates)
+    link.set_parameter(
+        Parameter(attribute="TradeRoute", values=(1.0, 1.0), coordinates=(("region", "REG1"),)),
+        check_capability=False,
+    )
+
+    with pytest.raises(ConfigDisagreesWithRegistryError, match="TradeRoute"):
+        export_folder(network, load_config(_lossy_config(tmp_path)), tmp_path / "out")
+
+
+def test_a_destination_holding_files_the_configuration_does_not_declare_is_refused(
+    tmp_path: Path,
+) -> None:
+    # An undeclared csv anywhere under the folder, at any depth, is refused on
+    # the way in. Writing into such a folder leaves the file where it is.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredFileError
+    from tz_ps_osemosys.exporter import export_folder
+    from tz_ps_osemosys.importer import import_folder
+
+    config = load_config(DATA / "config.yaml")
+    network = import_folder(DATA / "csv", config, name="n").network
+    out = tmp_path / "out"
+    (out / "nested").mkdir(parents=True)
+    (out / "nested" / "leftovers.csv").write_text("VALUE\nX\n", encoding="utf-8")
+
+    with pytest.raises(UndeclaredFileError, match="leftovers"):
+        export_folder(network, config, out)
+
+
+def test_a_network_with_no_region_is_refused(tmp_path: Path) -> None:
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MissingRegionError
+    from tz_ps_osemosys.exporter import export_folder
+
+    network = NetworkModel(name="regionless", framework_name="OSeMOSYS", timesteps=("2025",))
+
+    with pytest.raises(MissingRegionError):
+        export_folder(network, load_config(DATA / "config.yaml"), tmp_path / "out")
+
+
+def test_a_network_with_no_years_is_refused(tmp_path: Path) -> None:
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MissingYearError
+    from tz_ps_osemosys.exporter import export_folder
+
+    network = NetworkModel(name="yearless", framework_name="OSeMOSYS")
+    network.add_or_replace(ComponentModel(name="REG1", component_type="region"))
+
+    with pytest.raises(MissingYearError):
+        export_folder(network, load_config(DATA / "config.yaml"), tmp_path / "out")
+
+
+def test_a_timestep_that_is_not_a_year_is_refused(tmp_path: Path) -> None:
+    # The year axis is sorted with int() on the way in, so a non-numeric timestep
+    # surfaces there as a bare ValueError naming nothing.
+    from tz_ps_models.component import ComponentModel
+    from tz_ps_models.network import NetworkModel
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import MalformedRowError
+    from tz_ps_osemosys.exporter import export_folder
+
+    network = NetworkModel(name="lettered", framework_name="OSeMOSYS", timesteps=("y2020",))
+    network.add_or_replace(ComponentModel(name="REG1", component_type="region"))
+
+    with pytest.raises(MalformedRowError, match="y2020"):
+        export_folder(network, load_config(DATA / "config.yaml"), tmp_path / "out")
