@@ -53,9 +53,9 @@ class PortExpansion:
     unsuffixed: frozenset[str]
 
 
-# `bus`, `delay` and `cyclic_delay` are the static families PyPSA expands; the
-# coefficient and `p` are the dynamic ones. `p` is the per-port power the solver
-# writes back, so it is declared for completeness and marked as not an input.
+# These three family names are the same on every component; the coefficient's
+# name is not, so it comes from the rule. `p` is the per-port power the solver
+# writes back - declared so the rule is complete, marked as not an input.
 _STATIC_FAMILIES = ("bus", "delay", "cyclic_delay")
 _OUTPUT_FAMILY = "p"
 
@@ -74,13 +74,11 @@ PORT_PATTERN = r"(?:[2-9]|[1-9]\d+)"
 
 
 def port_expansion_for(component: str, attributes: list[dict[str, str]]) -> dict[str, Any] | None:
-    """The expansion declaration for a component, or None if it has one port.
+    """The expansion declaration for a component, or None if it cannot grow ports.
 
-    The base attribute is resolved here rather than left to each consumer: a
-    family whose name PyPSA lists as unsuffixed expands from the bare name, and
-    every other from name+"1". Getting that wrong is the easy mistake - Link's
-    `efficiency2` comes from `efficiency`, Process's `rate2` from `rate1` - and
-    resolving once means neither generator can make it.
+    A family PyPSA lists as unsuffixed expands from the bare name, every other
+    from name+"1": Link's `efficiency2` comes from `efficiency`, Process's
+    `rate2` from `rate1`. Resolved here so no consumer repeats it.
     """
     rule = PORT_EXPANSION.get(component)
     if rule is None:

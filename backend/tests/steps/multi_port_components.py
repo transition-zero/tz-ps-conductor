@@ -8,6 +8,7 @@ import pytest
 import tz_ps_pypsa
 import yaml
 from jsonschema import Draft202012Validator
+from pydantic import ValidationError
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel
 
@@ -28,6 +29,7 @@ class MultiPortContext:
     attached: ComponentModel | None = None
     refusal: Exception | None = None
     schemas: dict[str, Any] = field(default_factory=dict)
+    last_attribute: str = ""
     verdicts: list[bool] = field(default_factory=list)
 
 
@@ -89,6 +91,7 @@ def _(multi_port_context: MultiPortContext, name: str, source: str, sink: str, e
 
 @when(parsers.parse('a link is attached with an attribute named "{attribute}"'))
 def _(multi_port_context: MultiPortContext, attribute: str) -> None:
+    multi_port_context.last_attribute = attribute
     _attach(multi_port_context, "Link", "candidate", bus0="elec", bus1="h2", **{attribute: "heat"})
 
 
@@ -97,11 +100,16 @@ def _(multi_port_context: MultiPortContext, name: str) -> None:
     _attach(multi_port_context, "Link", name, bus0="elec", bus1="h2", bus2="")
 
 
+_PAYLOADS = {"multi-port": _MULTI_PORT, "mistyped": _MISTYPED}
+
+
 @when(parsers.parse("a {payload} link body is checked against both projections"))
 def _(multi_port_context: MultiPortContext, payload: str) -> None:
-    fields = _MULTI_PORT if payload == "multi-port" else _MISTYPED
-    schema = multi_port_context.schemas["LinkInput"]
-    schema_accepts = Draft202012Validator(schema).is_valid(
+    # Looked up rather than branched on, so a new row in the Examples table
+    # fails loudly instead of silently reusing the mistyped body.
+    fields = _PAYLOADS[payload]
+    schemas = multi_port_context.schemas
+    schema_accepts = Draft202012Validator({"$ref": "#/LinkInput", **schemas}).is_valid(
         {"name": "candidate", "component_type": "links", **fields}
     )
     try:
@@ -109,7 +117,7 @@ def _(multi_port_context: MultiPortContext, payload: str) -> None:
         # checker - which is the thing under test.
         tz_ps_pypsa.models.Link(name="candidate", **fields)  # type: ignore[arg-type]
         model_accepts = True
-    except Exception:  # noqa: BLE001 - only whether it was refused matters here
+    except ValidationError:
         model_accepts = False
     multi_port_context.verdicts = [schema_accepts, model_accepts]
 
@@ -153,9 +161,12 @@ def _(multi_port_context: MultiPortContext, attribute: str) -> None:
 @then("the attach is accepted")
 def _(multi_port_context: MultiPortContext) -> None:
     assert multi_port_context.refusal is None, multi_port_context.refusal
+    # Without this a silently dropped port attribute would still pass.
+    assert multi_port_context.attached is not None
+    assert multi_port_context.attached.to_wire()[multi_port_context.last_attribute] == "heat"
 
 
 @then(parsers.parse("both {verdict} it"))
 def _(multi_port_context: MultiPortContext, verdict: str) -> None:
-    expected = verdict == "accept"
+    expected = {"accept": True, "reject": False}[verdict]
     assert multi_port_context.verdicts == [expected, expected]
