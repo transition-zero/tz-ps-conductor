@@ -88,8 +88,8 @@ def configure_logging(config: LoggingConfig) -> None:
     """Idempotent: re-applying the same config does not reopen the log file.
 
     Locked because the caller is not: two cold-start threads could otherwise
-    both pass the check and each attach a handler to the same file, and at
-    midnight one rotator deletes what the other just rotated out.
+    both pass the check and each attach a handler to the same file, so every
+    record is written twice.
     """
     global _last_applied
     with _lock:

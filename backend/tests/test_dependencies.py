@@ -472,8 +472,9 @@ def test_a_framework_that_fails_to_load_is_reported_and_skipped(
     assert "boom" in caplog.text
 
 
+@pytest.mark.parametrize("entry_point", ["get_warehouse", "get_runner"])
 def test_logging_is_configured_before_frameworks_are_discovered(
-    monkeypatch: pytest.MonkeyPatch,
+    entry_point: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A framework that fails to load is reported by discover_frameworks, so
     # configuring the sink afterwards would send that record to bare stderr -
@@ -486,8 +487,10 @@ def test_logging_is_configured_before_frameworks_are_discovered(
     )
     monkeypatch.setattr(dependencies, "discover_frameworks", lambda: order.append("discover"))
     monkeypatch.setattr(dependencies, "build_warehouse", lambda: object())
+    monkeypatch.setattr(dependencies, "build_runner", lambda: object())
     monkeypatch.setattr(dependencies, "_warehouse", None)
+    monkeypatch.setattr(dependencies, "_runner", None)
 
-    dependencies.get_warehouse()
+    getattr(dependencies, entry_point)()
 
     assert order == ["configure_logging", "discover"]
