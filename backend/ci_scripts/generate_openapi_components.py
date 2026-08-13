@@ -199,16 +199,20 @@ def _port_properties(
     ]
     if not admitted:
         return {}
-    names = "|".join(sorted((f["name"] for f in admitted), key=len, reverse=True))
-    pattern = f"^(?:{names}){expansion['port_pattern']}$"
-    schema = {
-        "oneOf": [properties[family["base"]] for family in admitted],
-        "description": (
-            "An additional port attribute. PyPSA expands these per network "
-            "instance from the attribute each one is numbered after."
-        ),
+    # One entry per family, each carrying its own base's schema. Sharing a single
+    # entry across the families would type bus2 as a number and delay2 as a
+    # string, and any value fitting more than one of them would be refused.
+    patterns = {
+        f"^{family['name']}{expansion['port_pattern']}$": {
+            **properties[family["base"]],
+            "description": (
+                f"An additional {family['name']} port attribute, expanded from "
+                f"{family['base']}. PyPSA creates these per network instance."
+            ),
+        }
+        for family in admitted
     }
-    return {"patternProperties": {pattern: schema}}
+    return {"patternProperties": patterns}
 
 
 def component_schemas(
@@ -220,8 +224,6 @@ def component_schemas(
     """Build the Input and Update schemas for one component type."""
     properties, required = component_properties(list_name, attributes)
     ports = _port_properties(expansion, properties)
-    # Closed by default: without this every undeclared field passed unchecked,
-    # so the schema disagreed with the Pydantic projection about a plain typo.
     closed = {"additionalProperties": False}
     return {
         f"{stem}Input": {

@@ -260,18 +260,23 @@ def _parameter_type_literal(attr: Attribute) -> str:
     return "\n".join(lines)
 
 
-_PORT_VALIDATOR = '''    _PORT_ATTRIBUTE = re.compile({pattern!r})
+_PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile({pattern!r})
     _PORT_BASE: ClassVar[dict[str, str]] = {bases!r}
+    _PORT_ADAPTER: ClassVar[dict[str, TypeAdapter[Any]]] = {{}}
 
-    @model_validator(mode="after")
-    def _only_declared_port_attributes(self) -> "{stem}":
-        """Admit the port family the registry declares; refuse anything else.
+    @classmethod
+    def _port_adapter(cls, family: str) -> TypeAdapter[Any]:
+        # Built once per family: validate_assignment re-runs the check on every
+        # write, and building a TypeAdapter compiles a core schema each time.
+        if family not in cls._PORT_ADAPTER:
+            base = cls.model_fields[cls._PORT_BASE[family]]
+            cls._PORT_ADAPTER[family] = TypeAdapter(base.annotation)
+        return cls._PORT_ADAPTER[family]
 
-        PyPSA grows these per network instance, so they cannot be fields. A
-        matched attribute is coerced against the field it expands, so bus2 is a
-        name and efficiency2 a number, exactly as their bases are.
-        """
-        extras = self.__pydantic_extra__ or {{}}
+    def _check_port_attributes(self) -> None:
+        extras = self.__pydantic_extra__
+        if not extras:
+            return
         admitted: dict[str, str] = {{}}
         stray: list[str] = []
         for name in extras:
@@ -281,15 +286,53 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE = re.compile({pattern!r})
             else:
                 admitted[name] = match.group("family")
         if stray:
+            # validate_assignment re-runs this after the write, so a refused
+            # value is already on the model. Left there it reaches the wire, and
+            # every later assignment fails again on the same stale name.
+            for name in stray:
+                del extras[name]
             raise PydanticCustomError(
                 "extra_forbidden",
                 "Extra inputs are not permitted: {{fields}}",
                 {{"fields": ", ".join(sorted(stray))}},
             )
         for name, family in admitted.items():
-            base = type(self).model_fields[self._PORT_BASE[family]]
-            extras[name] = TypeAdapter(base.annotation).validate_python(extras[name])
+            try:
+                extras[name] = self._port_adapter(family).validate_python(extras[name])
+            except ValidationError as invalid:
+                # A standalone adapter reports its own location, so without this
+                # the caller is told the value is wrong and never which field.
+                del extras[name]
+                raise PydanticCustomError(
+                    "port_attribute_type",
+                    "{{field}} expands {{base}} and must match it: {{reason}}",
+                    {{
+                        "field": name,
+                        "base": self._PORT_BASE[family],
+                        "reason": invalid.errors()[0]["msg"],
+                    }},
+                ) from None
+
+    @model_validator(mode="after")
+    def _only_declared_port_attributes(self) -> "{stem}":
+        """PyPSA grows these per network instance, so they cannot be fields.
+
+        A matched attribute is coerced against the field it expands, so a port
+        bus is a name and a port coefficient a number, as their bases are.
+        """
+        self._check_port_attributes()
         return self
+
+    def model_copy(
+        self, *, update: Mapping[str, Any] | None = None, deep: bool = False
+    ) -> "{stem}":
+        """Pydantic applies no validation to ``update``, and extras are allowed
+        here, so an undeclared name would otherwise reach the wire and fail only
+        when something later tried to load it back.
+        """
+        copied = super().model_copy(update=update, deep=deep)
+        copied._check_port_attributes()
+        return copied
 '''
 
 
@@ -307,9 +350,14 @@ def _port_expansion_lines(
     admitted = [
         family for family in expansion["families"] if family["input"] and family["base"] in declared
     ]
+    if not admitted:
+        # An empty alternation matches the empty string, so "2" would be admitted
+        # as a port attribute and then fail looking up an empty family.
+        raise ValueError(f"{stem}: port_expansion declares no admissible family")
     bases = {family["name"]: family["base"] for family in admitted}
-    # Longest first: without it "bus" could match before "bus_something" in a
-    # future family list, and the group would capture the wrong base.
+    # Longest first only matters if one family name is another plus digits -
+    # `bus` beside `bus1` would make `bus12` ambiguous. The pattern is anchored,
+    # so ordinary prefixes resolve by backtracking either way.
     names = "|".join(sorted(bases, key=len, reverse=True))
     pattern = f"^(?P<family>{names}){expansion['port_pattern']}$"
     body = _PORT_VALIDATOR.format(pattern=pattern, bases=bases, stem=stem)
@@ -345,14 +393,21 @@ def _model_module(
     ]
     if expansion is not None:
         lines.append("import re")
-        typing_import = "from typing import ClassVar, Literal"
-    if series:
-        lines.append("from collections.abc import Sequence")
+        typing_import = "from typing import Any, ClassVar, Literal"
+    # One import line: emitting two makes ruff's isort merge them, and the file
+    # then no longer matches what the generator produces.
+    abstract = [
+        name
+        for name, needed in (("Mapping", expansion is not None), ("Sequence", bool(series)))
+        if needed
+    ]
+    if abstract:
+        lines.append(f"from collections.abc import {', '.join(abstract)}")
     lines += [
         typing_import,
         "",
         "from pydantic import ConfigDict, Field"
-        + (", TypeAdapter, model_validator" if expansion is not None else ""),
+        + (", TypeAdapter, ValidationError, model_validator" if expansion is not None else ""),
     ]
     if expansion is not None:
         lines.append("from pydantic_core import PydanticCustomError")

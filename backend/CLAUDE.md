@@ -176,7 +176,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   defaults, because an empty registry is a working one. Do not read the asymmetry as an
   argument for making that one required too.
 - **Multi-port components:** PyPSA grows a Link or Process extra ports per network
-  instance — `bus2`, `efficiency2`, `p2` — from a rule in its Python, not a row in
+  instance - `bus2`, `efficiency2`, `p2` - from a rule in its Python, not a row in
   `component_attrs`. The registry therefore carries the *rule*: each multi-port
   component type gets a `port_expansion` block naming the expandable families, the
   base attribute each expands from, and whether it is an input. `generate_registry.py`

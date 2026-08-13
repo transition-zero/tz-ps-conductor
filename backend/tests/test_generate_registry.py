@@ -43,7 +43,6 @@ def _base_of(expansion: dict[str, Any], family: str) -> str:
     return base
 
 
-# MPX-A1
 def test_a_multi_port_component_declares_its_expansion_rule(components: dict[str, Any]) -> None:
     expansion = _expansion(components, "Link")
 
@@ -60,7 +59,6 @@ def test_a_multi_port_component_declares_its_expansion_rule(components: dict[str
     assert {f["name"]: f["input"] for f in expansion["families"]}["p"] is False
 
 
-# MPX-A2
 def test_the_declaration_is_per_component_type(components: dict[str, Any]) -> None:
     link = _expansion(components, "Link")
     process = _expansion(components, "Process")
@@ -75,13 +73,11 @@ def test_the_declaration_is_per_component_type(components: dict[str, Any]) -> No
     assert _base_of(process, "delay") == "delay1"
 
 
-# MPX-A3
 def test_a_single_port_component_declares_no_expansion(components: dict[str, Any]) -> None:
     assert "port_expansion" not in components["Generator"]
     assert "port_expansion" not in components["Load"]
 
 
-# MPX-A4
 def test_the_declared_rule_matches_the_pypsa_it_was_built_from(
     components: dict[str, Any],
 ) -> None:
@@ -106,3 +102,32 @@ def test_the_declared_rule_matches_the_pypsa_it_was_built_from(
 
         assert RE_PORTS_GE_2.match(f"bus{expansion['min_port']}")
         assert not RE_PORTS_GE_2.match(f"bus{expansion['min_port'] - 1}")
+
+
+def test_every_multi_port_component_pypsa_declares_is_covered(
+    components: dict[str, Any],
+) -> None:
+    # PyPSA marks these with a mixin. The declaration is keyed by hand, so a
+    # third multi-port type would otherwise be emitted with extras forbidden and
+    # every bus2 on it refused.
+    from pypsa.components._types.mixin.multiports import _Multiport
+
+    # The class name lowercased is the registry's list_name, so this needs no
+    # guess at how a component pluralises.
+    upstream = {cls.__name__.lower() for cls in _Multiport.__subclasses__()}
+    declared = {c["list_name"] for c in components.values() if "port_expansion" in c}
+
+    assert upstream == declared
+
+
+def test_the_declared_numbering_matches_pypsas(components: dict[str, Any]) -> None:
+    # PORT_PATTERN is transcribed from RE_PORTS_GE_2, which the generator never
+    # reads. Only the two ends were pinned before, so a change to the numbering
+    # itself - an upper bound, or leading zeros - would have gone unnoticed.
+    import re as _re
+
+    from pypsa.constants import RE_PORTS_GE_2
+
+    ours = _re.compile(f"^bus{_expansion(components, 'Link')['port_pattern']}$")
+    for candidate in ("bus1", "bus2", "bus9", "bus02", "bus10", "bus1000", "bus1x", "bus", "bus-1"):
+        assert bool(ours.match(candidate)) is bool(RE_PORTS_GE_2.match(candidate)), candidate
