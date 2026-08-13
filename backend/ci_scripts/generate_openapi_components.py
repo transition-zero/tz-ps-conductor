@@ -177,9 +177,52 @@ def component_properties(
     return properties, required
 
 
-def component_schemas(stem: str, list_name: str, attributes: list[Attribute]) -> dict[str, Any]:
+def _port_properties(
+    expansion: dict[str, Any] | None, properties: dict[str, Any]
+) -> dict[str, Any]:
+    """The `patternProperties` entry admitting a declared port family, if any.
+
+    PyPSA grows `bus2`, `efficiency2` and so on per network instance, so they
+    cannot be listed as properties. Each family is admitted under the schema of
+    the attribute it expands, which is why `additionalProperties: false` can sit
+    beside it: everything else is still refused.
+
+    OpenAPI 3.0 has no `patternProperties`; `core-api.yaml` declares 3.1, which
+    is JSON Schema 2020-12, where it exists.
+    """
+    if expansion is None:
+        return {}
+    admitted = [
+        family
+        for family in expansion["families"]
+        if family["input"] and family["base"] in properties
+    ]
+    if not admitted:
+        return {}
+    names = "|".join(sorted((f["name"] for f in admitted), key=len, reverse=True))
+    pattern = f"^(?:{names}){expansion['port_pattern']}$"
+    schema = {
+        "oneOf": [properties[family["base"]] for family in admitted],
+        "description": (
+            "An additional port attribute. PyPSA expands these per network "
+            "instance from the attribute each one is numbered after."
+        ),
+    }
+    return {"patternProperties": {pattern: schema}}
+
+
+def component_schemas(
+    stem: str,
+    list_name: str,
+    attributes: list[Attribute],
+    expansion: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Build the Input and Update schemas for one component type."""
     properties, required = component_properties(list_name, attributes)
+    ports = _port_properties(expansion, properties)
+    # Closed by default: without this every undeclared field passed unchecked,
+    # so the schema disagreed with the Pydantic projection about a plain typo.
+    closed = {"additionalProperties": False}
     return {
         f"{stem}Input": {
             "type": "object",
@@ -189,6 +232,8 @@ def component_schemas(stem: str, list_name: str, attributes: list[Attribute]) ->
             ),
             "required": required,
             "properties": properties,
+            **ports,
+            **closed,
         },
         f"{stem}Update": {
             "type": "object",
@@ -198,6 +243,8 @@ def component_schemas(stem: str, list_name: str, attributes: list[Attribute]) ->
                 "when discriminated codegen needs it)."
             ),
             "properties": properties,
+            **ports,
+            **closed,
         },
     }
 
@@ -263,7 +310,7 @@ def build(registry: dict[str, Any]) -> dict[str, Any]:
                 "the ComponentTypeName enum and discriminator mapping."
             )
         list_names[stem] = list_name
-        spec.update(component_schemas(stem, list_name, attributes))
+        spec.update(component_schemas(stem, list_name, attributes, component.get("port_expansion")))
     spec.update(generic_schemas(list_names))
     spec["x-content-hash"] = content_hash(spec)
     return spec
