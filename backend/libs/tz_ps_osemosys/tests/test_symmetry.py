@@ -168,6 +168,16 @@ def _component_with_metadata() -> NetworkModel:
     return network
 
 
+def _trade_link_with_metadata() -> NetworkModel:
+    # A trade link has no set file of its own: it exists because a TradeRoute row
+    # names two regions, so it appears later in the read than a set member does.
+    network = _fixture("trade")
+    link = network.get(ComponentKey(name="ELC", component_type="trade"))
+    assert link is not None
+    network.add_or_replace(link.model_copy(update={"description": "keep me"}))
+    return network
+
+
 CATALOGUE: dict[str, Callable[[], NetworkModel]] = {
     "a component whose type no declared set covers": _uncovered_component,
     "a trade link holding no parameters": _empty_trade_link,
@@ -182,6 +192,7 @@ CATALOGUE: dict[str, Callable[[], NetworkModel]] = {
     "a timestep that is not a year": lambda: _minimal(timesteps=("y2020",)),
     "a timestep int() rejects but isdigit() accepts": lambda: _minimal(timesteps=("\u00b2",)),
     "a component carrying metadata": _component_with_metadata,
+    "a trade link carrying metadata": _trade_link_with_metadata,
 }
 
 

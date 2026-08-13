@@ -905,3 +905,20 @@ def test_an_unreadable_datafile_says_which_record_the_parser_objected_to(
         import_datafile(truncated, DATA / "osemosys-full.yaml", name="truncated")
 
     assert "TotalAnnualMaxCapacity" in str(raised.value)
+
+
+def test_a_declared_name_in_a_subdirectory_is_refused(tmp_path: Path) -> None:
+    # Only the top level is read, so a nested file is data nobody would look at.
+    # Testing the name alone let one whose name happens to be declared pass.
+    from tz_ps_osemosys.config import load_config
+    from tz_ps_osemosys.errors import UndeclaredFileError
+    from tz_ps_osemosys.importer import import_folder
+
+    csv_dir = _fixture_copy(tmp_path)
+    (csv_dir / "extra").mkdir()
+    (csv_dir / "extra" / "CapitalCost.csv").write_text(
+        "REGION,TECHNOLOGY,YEAR,VALUE\n", encoding="utf-8"
+    )
+
+    with pytest.raises(UndeclaredFileError, match="extra"):
+        import_folder(csv_dir, load_config(DATA / "config.yaml"), name="n")
