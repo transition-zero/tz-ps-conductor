@@ -187,8 +187,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   expands from unsuffixed `efficiency` on Link but `rate2` expands from `rate1` on
   Process, and duplicating that resolution is how the two projections drift apart.
   A multi-port model is emitted with `extra="allow"` plus a validator that refuses
-  anything outside the declared family — `extra="forbid"` rejects before any validator
-  runs, so it cannot admit them. There is no upper bound on the port number.
+  anything outside the declared family: `extra="forbid"` rejects before any validator
+  runs, so it cannot admit them. That validator also runs from `model_copy`, which
+  pydantic does not validate, and it removes a refused value before raising - left
+  in place it would reach the wire and break every later assignment. There is no
+  upper bound on the port number. A port attribute is series-capable exactly when
+  its base is, which no fixed `series_fields` can express: hence
+  `ComponentModel.series_capable`, the hook a multi-port model overrides.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
