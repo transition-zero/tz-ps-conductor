@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+import tz_ps_pypsa
+import yaml
+from jsonschema import Draft202012Validator
+from pytest_bdd import given, parsers, then, when
+from tz_ps_models import ComponentModel
+
+from tz_ps_composer.network import Network
+
+_SPEC = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "components.gen.yaml"
+
+# The two projections spell the discriminator differently: the schema's const is
+# the list_name, the model's Literal is the stem. Each payload below is built for
+# the projection it is checked against.
+_MULTI_PORT = {"bus0": "elec", "bus1": "h2", "bus2": "heat", "efficiency2": 0.2}
+_MISTYPED = {"bus0": "elec", "bus1": "h2", "p_nomm": 5}
+
+
+@dataclass
+class MultiPortContext:
+    network: Network | None = None
+    attached: ComponentModel | None = None
+    refusal: Exception | None = None
+    schemas: dict[str, Any] = field(default_factory=dict)
+    verdicts: list[bool] = field(default_factory=list)
+
+
+@pytest.fixture
+def multi_port_context() -> MultiPortContext:
+    return MultiPortContext()
+
+
+def _attach(context: MultiPortContext, component_type: str, name: str, **attributes: Any) -> None:
+    assert context.network is not None
+    try:
+        context.attached = context.network.add(component_type, name, **attributes)
+    except Exception as refusal:  # noqa: BLE001 - the refusal is what a scenario asserts
+        context.refusal = refusal
+
+
+@given(parsers.parse('a PyPSA network with buses "{first}", "{second}" and "{third}"'))
+def _(multi_port_context: MultiPortContext, first: str, second: str, third: str) -> None:
+    network = Network(name="sector-coupling", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    for bus in (first, second, third):
+        network.add("Bus", bus)
+    multi_port_context.network = network
+
+
+@given("the generated OpenAPI component schemas")
+def _(multi_port_context: MultiPortContext) -> None:
+    multi_port_context.schemas = yaml.safe_load(_SPEC.read_text(encoding="utf-8"))
+
+
+@when(parsers.parse('a link "{name}" is attached from "{source}" to "{sink}" and on to "{extra}"'))
+def _(multi_port_context: MultiPortContext, name: str, source: str, sink: str, extra: str) -> None:
+    _attach(
+        multi_port_context,
+        "Link",
+        name,
+        bus0=source,
+        bus1=sink,
+        bus2=extra,
+        efficiency=0.7,
+        efficiency2=0.2,
+    )
+
+
+@when(
+    parsers.parse('a process "{name}" is attached from "{source}" to "{sink}" and on to "{extra}"')
+)
+def _(multi_port_context: MultiPortContext, name: str, source: str, sink: str, extra: str) -> None:
+    _attach(
+        multi_port_context,
+        "Process",
+        name,
+        bus0=source,
+        bus1=sink,
+        bus2=extra,
+        rate1=0.4,
+        rate2=0.45,
+    )
+
+
+@when(parsers.parse('a link is attached with an attribute named "{attribute}"'))
+def _(multi_port_context: MultiPortContext, attribute: str) -> None:
+    _attach(multi_port_context, "Link", "candidate", bus0="elec", bus1="h2", **{attribute: "heat"})
+
+
+@when(parsers.parse('a link "{name}" is attached with an empty bus2'))
+def _(multi_port_context: MultiPortContext, name: str) -> None:
+    _attach(multi_port_context, "Link", name, bus0="elec", bus1="h2", bus2="")
+
+
+@when(parsers.parse("a {payload} link body is checked against both projections"))
+def _(multi_port_context: MultiPortContext, payload: str) -> None:
+    fields = _MULTI_PORT if payload == "multi-port" else _MISTYPED
+    schema = multi_port_context.schemas["LinkInput"]
+    schema_accepts = Draft202012Validator(schema).is_valid(
+        {"name": "candidate", "component_type": "links", **fields}
+    )
+    try:
+        # A port attribute is a runtime extra, so it is invisible to the type
+        # checker - which is the thing under test.
+        tz_ps_pypsa.models.Link(name="candidate", **fields)  # type: ignore[arg-type]
+        model_accepts = True
+    except Exception:  # noqa: BLE001 - only whether it was refused matters here
+        model_accepts = False
+    multi_port_context.verdicts = [schema_accepts, model_accepts]
+
+
+@then(parsers.parse("the {noun} is attached"))
+def _(multi_port_context: MultiPortContext, noun: str) -> None:
+    assert multi_port_context.refusal is None, multi_port_context.refusal
+    assert multi_port_context.attached is not None
+
+
+@then(parsers.parse('its wire body carries bus2 as "{bus}" and {family}2 as {value:g}'))
+def _(multi_port_context: MultiPortContext, bus: str, family: str, value: float) -> None:
+    assert multi_port_context.attached is not None
+    wire = multi_port_context.attached.to_wire()
+    assert wire["bus2"] == bus
+    assert wire[f"{family}2"] == value
+
+
+@then("its wire body carries bus2 as an empty name")
+def _(multi_port_context: MultiPortContext) -> None:
+    assert multi_port_context.attached is not None
+    assert multi_port_context.attached.to_wire()["bus2"] == ""
+
+
+@then("the attach is refused as an attribute the component does not have")
+def _(multi_port_context: MultiPortContext) -> None:
+    # Asserting the reason, not merely that something raised: a refusal for any
+    # other reason would let the port rule rot without a scenario noticing.
+    refusal = multi_port_context.refusal
+    assert refusal is not None
+    assert {error["type"] for error in refusal.errors()} == {"extra_forbidden"}  # type: ignore[attr-defined]
+
+
+@then(parsers.parse('the refusal names "{attribute}"'))
+def _(multi_port_context: MultiPortContext, attribute: str) -> None:
+    refusal = multi_port_context.refusal
+    assert refusal is not None
+    assert attribute in " ".join(e["msg"] for e in refusal.errors())  # type: ignore[attr-defined]
+
+
+@then("the attach is accepted")
+def _(multi_port_context: MultiPortContext) -> None:
+    assert multi_port_context.refusal is None, multi_port_context.refusal
+
+
+@then(parsers.parse("both {verdict} it"))
+def _(multi_port_context: MultiPortContext, verdict: str) -> None:
+    expected = verdict == "accept"
+    assert multi_port_context.verdicts == [expected, expected]
