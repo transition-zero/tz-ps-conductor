@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from tz_ps_models.component import ComponentModel
+
 from tz_ps_osemosys.errors import (
     MalformedRowError,
     MissingSetError,
@@ -165,7 +167,58 @@ def read_metadata(directory: Path) -> list[dict[str, Any]]:
         raise MalformedRowError(
             f"{path} holds {type(records).__name__}, not a list of component records."
         )
+    seen: set[tuple[str, str]] = set()
+    for record in records:
+        _reject_a_malformed_metadata_record(record, path)
+        key = (str(record["component_type"]), str(record["name"]))
+        if key in seen:
+            raise MalformedRowError(
+                f"{path} describes {key[0]} {key[1]!r} twice, and neither record is "
+                f"more right than the other."
+            )
+        seen.add(key)
     return records
+
+
+# What a metadata record may say, and nothing else. `name` and `component_type`
+# identify the component the record is about; letting either appear again inside
+# `metadata` would let the record rename or retype the component it names, and
+# import would then hold one no set declares.
+_RECORD_FIELDS = frozenset({"component_type", "name", "metadata"})
+_IDENTITY_FIELDS = frozenset({"component_type", "name"})
+
+
+def _reject_a_malformed_metadata_record(record: dict[str, Any], path: Path) -> None:
+    surplus = sorted(set(record) - _RECORD_FIELDS)
+    if surplus:
+        raise MalformedRowError(
+            f"{path} holds a record with {', '.join(surplus)}, which this format has "
+            f"no meaning for."
+        )
+    missing = sorted(_RECORD_FIELDS - set(record))
+    if missing:
+        raise MalformedRowError(f"{path} holds a record with no {', '.join(missing)}.")
+    for field in sorted(_IDENTITY_FIELDS):
+        if not isinstance(record[field], str) or not record[field]:
+            raise MalformedRowError(
+                f"{path} holds a record whose {field} is {record[field]!r}, not a name."
+            )
+    metadata = record["metadata"]
+    if not isinstance(metadata, dict):
+        raise MalformedRowError(
+            f"{path} holds metadata that is {type(metadata).__name__}, not a mapping."
+        )
+    for key, value in metadata.items():
+        if key in _IDENTITY_FIELDS:
+            raise MalformedRowError(
+                f"{path} holds metadata carrying {key}, which would change which "
+                f"component the record is about."
+            )
+        if not ComponentModel.is_metadata_value(value):
+            raise MalformedRowError(
+                f"{path} holds {key} as {type(value).__name__}, which a component "
+                f"cannot carry as metadata."
+            )
 
 
 def write_metadata(directory: Path, records: list[dict[str, Any]]) -> None:
