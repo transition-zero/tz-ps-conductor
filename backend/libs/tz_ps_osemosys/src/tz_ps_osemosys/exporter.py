@@ -18,8 +18,12 @@ from tz_ps_models.types import NamedModel
 from tz_ps_osemosys import FRAMEWORK_NAME
 from tz_ps_osemosys.config import OsemosysConfig
 from tz_ps_osemosys.errors import (
+    ConfigDisagreesWithRegistryError,
     KindContradictsConfigError,
+    MalformedRowError,
     MissingCoordinateError,
+    MissingRegionError,
+    MissingYearError,
     UndeclaredMemberError,
     UnwritableComponentError,
     UnwritableCoordinateError,
@@ -31,6 +35,7 @@ from tz_ps_osemosys.importer import (
     SINGLETON_NAMES,
     VALUE_COLUMN,
     YEAR_SET,
+    _reject_undeclared_files,
     component_type_for_set,
 )
 from tz_ps_osemosys.mapping import SINGLETON_TYPES, placement
@@ -53,8 +58,10 @@ def export_folder(network: NetworkModel, config: OsemosysConfig, out_dir: str | 
     network.validate_values()
     sets = _set_files(network, config)
     files = sets + _parameter_files(network, config, _declared(sets))
+    _reject_a_model_the_importer_would_refuse(network)
 
     directory = Path(out_dir)
+    _reject_undeclared_files(directory, config)
     directory.mkdir(parents=True, exist_ok=True)
 
     for name, columns, rows in files:
@@ -68,6 +75,32 @@ def export_folder(network: NetworkModel, config: OsemosysConfig, out_dir: str | 
             continue
         _write(path, columns, rows)
     return directory
+
+
+def _reject_a_model_the_importer_would_refuse(network: NetworkModel) -> None:
+    """The three things a folder must state to be read back at all.
+
+    Each is checked on the way in, and writing a model that fails one produces a
+    folder this package cannot read.
+    """
+    if not any(c.component_type == "region" for c in network.components):
+        raise MissingRegionError(
+            f"{network.name!r} declares no region: an OSeMOSYS model must declare "
+            f"at least one, and the folder would not be readable."
+        )
+    if not network.timesteps:
+        raise MissingYearError(
+            f"{network.name!r} has no timesteps: the year axis is what a series "
+            f"varies along, so the folder would not be readable."
+        )
+    lettered = sorted(step for step in network.timesteps if not step.lstrip("-").isdigit())
+    if lettered:
+        # The import sorts years with int(), so a timestep that is not one dies
+        # there as a bare ValueError naming nothing.
+        raise MalformedRowError(
+            f"{network.name!r} has timestep(s) {', '.join(lettered)} that are not "
+            f"years: an OSeMOSYS year axis is numeric."
+        )
 
 
 def _write(path: Path, columns: list[str], rows: list[dict[str, str]]) -> None:
@@ -159,6 +192,17 @@ def _parameter_files(
                 )
             held[parameter.attribute].extend(
                 _rows_for(network, component.name, parameter, spec.indices, declared)
+            )
+
+    for attribute in held:
+        if attribute in config.lossy_parameters:
+            # The importer counts a parameter's rows against the index positions
+            # its declaration lists, and refuses the file when the declaration is
+            # short. Writing it would produce a folder this package cannot read.
+            raise ConfigDisagreesWithRegistryError(
+                f"{attribute} is declared with {list(config.parameters[attribute].indices)} "
+                f"- fewer index positions than it has - so the rows written for it could "
+                f"not be read back."
             )
 
     built: list[CsvFile] = []
