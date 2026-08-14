@@ -44,17 +44,17 @@ class MultiPortComponentModel(ComponentModel):
         return cls._port_adapters[key]
 
     @classmethod
-    def series_capable(cls, name: str) -> bool:
+    def accepts_series(cls, name: str) -> bool:
         """A port attribute is series-capable exactly when its base is.
 
         PyPSA expands the coefficient into the dynamic attributes, so a
         time-varying efficiency2 is as valid as a time-varying efficiency - and
         no fixed set can name it, since the family is unbounded.
         """
-        if super().series_capable(name):
+        if super().accepts_series(name):
             return True
         match = cls.port_attribute_pattern.match(name)
-        return match is not None and super().series_capable(cls.port_bases[match.group("family")])
+        return match is not None and super().accepts_series(cls.port_bases[match.group("family")])
 
     def _check_port_attributes(self) -> None:
         extras = self.__pydantic_extra__
@@ -105,23 +105,10 @@ class MultiPortComponentModel(ComponentModel):
     @model_validator(mode="after")
     def _only_declared_port_attributes(self) -> Self:
         """A matched attribute is coerced against the field it expands, so a port
-        bus is a name and a port coefficient a number, as their bases are."""
+        bus is a name and a port coefficient a number, as their bases are.
+
+        This is also what makes ``model_copy(update=...)`` safe: ``ComponentModel``
+        applies the update by assignment, so every name in it passes through here.
+        """
         self._check_port_attributes()
         return self
-
-    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
-        """Pydantic applies no validation to ``update``, and extras are allowed
-        here, so an undeclared name would otherwise reach the wire and fail only
-        when something later tried to load it back.
-        """
-        copied = super().model_copy(update=update, deep=deep)
-        try:
-            copied._check_port_attributes()
-        except PydanticCustomError as refusal:
-            # The check runs outside pydantic here, so it raises its own error
-            # rather than a ValidationError. A caller catching ValidationError
-            # for the same mistake made at construction would miss this one.
-            raise ValidationError.from_exception_data(
-                type(self).__name__, [{"type": refusal, "loc": (), "input": update}]
-            ) from None
-        return copied

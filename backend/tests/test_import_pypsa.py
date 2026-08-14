@@ -382,3 +382,81 @@ class TestImportClassifiesLineAndTransformerTypes:
 
         stored = {c.name for c in network.of_type("TransformerType")}
         assert stored == {STD_TRAFO}
+
+
+def _pypsa_with_a_series() -> pypsa.Network:
+    """A PyPSA network carrying a time-varying value, which the example does not."""
+    n = _pypsa_example_1()
+    n.set_snapshots(list(pd.date_range("2025-01-01", periods=3, freq="h")))
+    n.generators_t.p_max_pu["gen_1"] = [0.9, 0.8, 0.7]
+    return n
+
+
+class TestPypsaIsUnaffectedByCoordinates:
+    """PyPSA parameters carry no coordinates and no explicit value kind, so
+    nothing the coordinates and value-kind machinery adds may reach its behaviour
+    or its wire format."""
+
+    def test_a_pypsa_network_gains_no_singleton_components(self) -> None:
+        # OSeMOSYS creates one model and one time_definition component per
+        # network for data belonging to no entity. PyPSA has no such data and
+        # must gain neither.
+        network = Network.import_network(FRAMEWORK_NAME, _pypsa_example_1())
+
+        types = {component.component_type for component in network.model.components}
+        assert "model" not in types
+        assert "time_definition" not in types
+
+    def test_a_pypsa_network_survives_a_round_trip_unchanged(self) -> None:
+        from tz_ps_models.network import NetworkModel
+
+        network = Network.import_network(FRAMEWORK_NAME, _pypsa_example_1())
+        before = network.model.model_dump()
+
+        reloaded = NetworkModel.model_validate(before)
+
+        assert reloaded.model_dump() == before
+        assert len(reloaded.components) == len(network.model.components)
+        assert reloaded.timesteps == network.model.timesteps
+
+    def test_a_pypsa_parameter_leaves_the_new_fields_at_their_defaults(self) -> None:
+        from tz_ps_models.parameter import ValueKind
+
+        network = Network.import_network(FRAMEWORK_NAME, _pypsa_with_a_series())
+        parameters = [p for c in network.model.components for p in c.parameters]
+        assert parameters, "the fixture carries at least one series"
+
+        assert all(p.coordinates == () for p in parameters)
+        assert all(p.value_kind is ValueKind.SERIES for p in parameters)
+        wire = network.model.model_dump()["parameters"]
+        assert all("coordinates" not in entry for entry in wire)
+        assert all("value_kind" not in entry for entry in wire)
+
+    def test_a_pypsa_series_stays_readable_through_its_own_attribute(self) -> None:
+        """The storage half of the same guarantee.
+
+        A series with no coordinates is held in the component's own field, so
+        reading the attribute returns it. Route it to the explicit store instead
+        and the wire is unchanged - only the attribute goes quiet, which is how
+        this would reach a caller.
+        """
+        network = Network.import_network(FRAMEWORK_NAME, _pypsa_with_a_series())
+
+        read_back = {
+            (component.component_type, component.name, parameter.attribute): getattr(
+                component, parameter.attribute, None
+            )
+            for component in network.model.components
+            for parameter in component.parameters
+        }
+        assert read_back, "the fixture carries at least one series"
+        for (component_type, name, attribute), value in read_back.items():
+            assert isinstance(value, tuple), (
+                f"{component_type} {name!r} holds {attribute} as a parameter but the "
+                f"attribute reads {value!r}: it is no longer in the component field."
+            )
+
+        # And the values agree with what the parameter projects.
+        for component in network.model.components:
+            for parameter in component.parameters:
+                assert getattr(component, parameter.attribute) == parameter.values

@@ -173,9 +173,9 @@ def test_a_process_admits_its_own_delay_family() -> None:
 
 
 def test_model_copy_does_not_smuggle_an_undeclared_attribute_onto_the_wire() -> None:
-    # model_copy is the documented way to update a frozen model, and pydantic
-    # applies no validation to `update`. With extras allowed, an undeclared name
-    # would otherwise reach the warehouse and fail only on the next load.
+    # model_copy is the documented way to update a frozen model. With extras
+    # allowed, an undeclared name that skipped validation would reach the
+    # warehouse and fail only on the next load.
     link = Link(name="x", bus0="a", bus1="b")
 
     with pytest.raises(ValidationError) as excinfo:
@@ -186,10 +186,9 @@ def test_model_copy_does_not_smuggle_an_undeclared_attribute_onto_the_wire() -> 
 
 
 def test_model_copy_refuses_the_same_way_construction_does() -> None:
-    # The check runs outside pydantic's validator machinery here, so without
-    # help it raises a bare PydanticCustomError. That is a ValueError but not a
-    # ValidationError, and statics.py catches ValidationError to fall back to a
-    # generic component - so it would miss this and let the refusal escape.
+    # One mistake, one error type. statics.py catches ValidationError to fall
+    # back to a generic component, so a refusal raised as anything else would
+    # escape it.
     link = Link(name="x", bus0="a", bus1="b")
 
     with pytest.raises(ValidationError) as constructing:

@@ -6,7 +6,9 @@ deployment ships its own config.
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
+import logging
 import os
 import threading
 from dataclasses import dataclass
@@ -28,6 +30,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import Config
+from tz_ps_models.framework import Framework
 from tz_ps_runner import Runner, SolverRegistry
 
 from tz_ps_composer.durability import (
@@ -37,6 +40,8 @@ from tz_ps_composer.durability import (
 )
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
+
+logger = logging.getLogger(__name__)
 
 ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
 DEFAULT_CONFIG_DIRECTORY = "~/tz_ps_composer"
@@ -54,6 +59,44 @@ _runner: Runner | None = None
 _warehouse: ComposerWarehouse | None = None
 
 
+FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
+_frameworks_discovered = False
+
+
+def discover_frameworks() -> None:
+    """Register every installed framework, once per process.
+
+    A network names its framework as a string and the model resolves it from a
+    registry, so something has to fill that registry. It cannot be the packages
+    themselves - nothing imports them, because the import-linter contracts stop
+    anything above the framework layer naming one - so they advertise themselves
+    by entry point and this loads them.
+
+    A framework that fails to load is logged and skipped rather than stopping
+    the process: one broken plugin should not take the others with it.
+    """
+    global _frameworks_discovered
+    with _lock:
+        if _frameworks_discovered:
+            return
+        found = list(importlib.metadata.entry_points(group=FRAMEWORK_ENTRY_POINT_GROUP))
+        for entry_point in found:
+            try:
+                Framework.register(entry_point.load()())
+            except Exception:
+                logger.exception("skipping framework plugin %r", entry_point.name)
+        if not found:
+            # A plugin that fails to load is logged by the except above. One that
+            # was never installed reaches neither, and the symptom is the same:
+            # every default resolves to nothing and the value-kind check stops.
+            logger.warning(
+                "no framework packages found under %r: a network naming one will "
+                "resolve its defaults to nothing",
+                FRAMEWORK_ENTRY_POINT_GROUP,
+            )
+        _frameworks_discovered = True
+
+
 def get_config(config_type: type[ConfigType]) -> ConfigType:
     entry = _raw_sections().get(config_type.key, {})
     try:
@@ -64,6 +107,10 @@ def get_config(config_type: type[ConfigType]) -> ConfigType:
 
 def get_runner() -> Runner:
     global _runner
+    # Logging first: a framework that fails to load is reported by
+    # discover_frameworks, and would otherwise go to bare stderr.
+    configure_logging(get_config(LoggingConfig))
+    discover_frameworks()
     # Sync FastAPI endpoints resolve this from a threadpool, so without the lock two
     # cold-start requests each build a Runner and one of them loses its jobs.
     with _lock:
@@ -81,6 +128,10 @@ def stop_runner() -> None:
 
 def get_warehouse() -> ComposerWarehouse:
     global _warehouse
+    # Logging first: a framework that fails to load is reported by
+    # discover_frameworks, and would otherwise go to bare stderr.
+    configure_logging(get_config(LoggingConfig))
+    discover_frameworks()
     with _lock:
         if _warehouse is None:
             _warehouse = build_warehouse()
@@ -89,9 +140,10 @@ def get_warehouse() -> ComposerWarehouse:
 
 def reset_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _warehouse
+    global _sections, _warehouse, _frameworks_discovered
     with _lock:
         stop_runner()
+        _frameworks_discovered = False
         _sections = None
         _warehouse = None
 

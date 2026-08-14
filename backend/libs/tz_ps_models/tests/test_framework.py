@@ -385,8 +385,8 @@ class _DerivedNames(ComponentModel):
     series_fields = frozenset({"p_max_pu"})
 
     @classmethod
-    def series_capable(cls, name: str) -> bool:
-        return super().series_capable(name) or name.removesuffix("2") in cls.series_fields
+    def accepts_series(cls, name: str) -> bool:
+        return super().accepts_series(name) or name.removesuffix("2") in cls.series_fields
 
 
 def test_a_declared_attribute_is_series_capable() -> None:

@@ -1,18 +1,46 @@
-"""Owns handler attachment for the "tz_ps_datawarehouse" logger: the library itself only
-ever calls logging.getLogger(__name__), never basicConfig()/addHandler().
+"""Owns handler attachment for the packages that log: each calls
+logging.getLogger(__name__) and never basicConfig()/addHandler().
+
+Every package that logs needs naming here. A package left out still logs, but to
+Python's lastResort handler - bare stderr, no timestamp or level, and unaffected
+by the configured levels - which reads as if it logged nothing.
 """
 
 from __future__ import annotations
 
+import importlib.metadata
 import logging
 import logging.handlers
+import threading
 from pathlib import Path
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, field_validator
 from tz_ps_models import Config
 
-_LOGGER_NAME = "tz_ps_datawarehouse"
+_OWN_LOGGER_NAMES = (
+    "tz_ps_datawarehouse",
+    "tz_ps_composer",
+    "tz_ps_runner",
+    "tz_ps_durable_runner",
+)
+FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
+
+
+def _logger_names() -> tuple[str, ...]:
+    """The packages whose logs this configures.
+
+    A framework package is found through its entry point rather than named here:
+    nothing above the framework layer may name one, and reading the entry point
+    metadata does not import it.
+    """
+    frameworks = {
+        entry_point.value.partition(":")[0].partition(".")[0]
+        for entry_point in importlib.metadata.entry_points(group=FRAMEWORK_ENTRY_POINT_GROUP)
+    }
+    return (*_OWN_LOGGER_NAMES, *sorted(frameworks))
+
+
 _FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 _LEVEL_NAMES = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 
@@ -53,40 +81,52 @@ class LoggingConfig(Config):
 
 
 _last_applied: LoggingConfig | None = None
+_lock = threading.Lock()
 
 
 def configure_logging(config: LoggingConfig) -> None:
-    """Idempotent: re-applying the same config does not reopen the log file."""
+    """Idempotent: re-applying the same config does not reopen the log file.
+
+    Locked because the caller is not: two cold-start threads could otherwise
+    both pass the check and each attach a handler to the same file, so every
+    record is written twice.
+    """
     global _last_applied
-    effective = config
-    if effective == _last_applied:
-        return
+    with _lock:
+        effective = config
+        if effective == _last_applied:
+            return
 
-    logger = logging.getLogger(_LOGGER_NAME)
-    for handler in list(logger.handlers):
-        logger.removeHandler(handler)
-        handler.close()
-    logger.propagate = False
-    logger.setLevel(logging.DEBUG)
+        formatter = logging.Formatter(_FORMAT)
 
-    formatter = logging.Formatter(_FORMAT)
+        console_handler = logging.StreamHandler()
+        console_handler.setLevel(effective.console_level)
+        console_handler.setFormatter(formatter)
+        handlers: list[logging.Handler] = [console_handler]
 
-    console_handler = logging.StreamHandler()
-    console_handler.setLevel(effective.console_level)
-    console_handler.setFormatter(formatter)
-    logger.addHandler(console_handler)
+        if effective.file is not None:
+            file_path = Path(effective.file.path).expanduser()
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            # One handler shared by every logger: one per logger would open and
+            # rotate the same file once per logger, every night.
+            file_handler = logging.handlers.TimedRotatingFileHandler(
+                file_path, when="midnight", encoding="utf-8"
+            )
+            file_handler.setLevel(effective.file.level)
+            file_handler.setFormatter(formatter)
+            handlers.append(file_handler)
 
-    if effective.file is not None:
-        file_path = Path(effective.file.path).expanduser()
-        file_path.parent.mkdir(parents=True, exist_ok=True)
-        file_handler = logging.handlers.TimedRotatingFileHandler(
-            file_path, when="midnight", encoding="utf-8"
-        )
-        file_handler.setLevel(effective.file.level)
-        file_handler.setFormatter(formatter)
-        logger.addHandler(file_handler)
+        for name in _logger_names():
+            logger = logging.getLogger(name)
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()
+            logger.propagate = False
+            logger.setLevel(logging.DEBUG)
+            for handler in handlers:
+                logger.addHandler(handler)
 
-    _last_applied = effective
+        _last_applied = effective
 
 
 def reset_for_tests() -> None:
@@ -103,10 +143,11 @@ def reset_for_tests() -> None:
     """
     global _last_applied
     _last_applied = None
-    logger = logging.getLogger(_LOGGER_NAME)
-    for handler in list(logger.handlers):
-        logger.removeHandler(handler)
-        handler.close()
-    logger.propagate = True
-    logger.setLevel(logging.NOTSET)
-    logger.addHandler(logging.NullHandler())
+    for name in _logger_names():
+        logger = logging.getLogger(name)
+        for handler in list(logger.handlers):
+            logger.removeHandler(handler)
+            handler.close()
+        logger.propagate = True
+        logger.setLevel(logging.NOTSET)
+        logger.addHandler(logging.NullHandler())

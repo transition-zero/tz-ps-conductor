@@ -69,23 +69,26 @@ repos:
         files: ^backend/.*\.py$
         pass_filenames: false
 
-      - id: backend-mypy-notebooks
-        name: backend mypy on notebooks (strict, via nbqa)
-        entry: bash -c 'cd backend && exec uv run nbqa mypy --disable-error-code=top-level-await test_book.ipynb'
+      # Named rather than globbed: nbqa is run from backend/, so each notebook is
+      # given as a path relative to it, and a notebook outside backend/ still needs
+      # backend's environment to type-check.
+      - id: mypy-notebooks
+        name: mypy on notebooks (strict, via nbqa)
+        entry: bash -c 'cd backend && exec uv run nbqa mypy --disable-error-code=top-level-await test_book.ipynb ../docs/examples/osemosys/atlantis/atlantis.ipynb'
         language: system
-        files: ^backend/.*\.ipynb$
+        files: ^(backend|docs)/.*\.ipynb$
         pass_filenames: false
 
       # A stored output is a rerun of the notebook rather than a change to it, so it
-      # would otherwise dominate the diff; tests/test_notebook_e2e.py executes the
-      # notebook in a fresh kernel, so nothing depends on the outputs being committed.
+      # would otherwise dominate the diff; the notebook tests execute every notebook
+      # in a fresh kernel, so nothing depends on the outputs being committed.
       # Takes the filenames pre-commit passes, so it covers a notebook added later; they
       # are repo-relative, so this one resolves the project with --project instead of cd.
-      - id: backend-nbstripout
-        name: backend nbstripout (no notebook outputs)
+      - id: nbstripout
+        name: nbstripout (no notebook outputs)
         entry: uv run --project backend nbstripout
         language: system
-        files: ^backend/.*\.ipynb$
+        files: ^(backend|docs)/.*\.ipynb$
 
       - id: backend-import-linter
         name: backend import-linter (package boundaries)

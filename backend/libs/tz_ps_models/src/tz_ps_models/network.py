@@ -27,8 +27,9 @@ from tz_ps_models.component import (
     ComponentType,
     component_type_name,
 )
-from tz_ps_models.framework import Framework
-from tz_ps_models.parameter import Parameter
+from tz_ps_models.errors import NoSingleValueError, ValueCountError, ValueKindError
+from tz_ps_models.framework import Framework, resolve_declared_kind, resolve_default
+from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
 
@@ -51,9 +52,9 @@ class NetworkModel(NamedModel):
     (``component.set_parameter`` or ``component.attribute = [...]``); the network
     only projects those series into the wire ``parameters`` list and offers
     read-only views (``parameters_for``, ``effective_value``). A series must have
-    one value per timestep, but because a series is set on a component that does
-    not know the timesteps, that length check is deferred to a future validation
-    step at the network boundary rather than enforced on assignment.
+    one value per timestep. Because a series is set on a component that does not
+    know the timesteps, that check runs at the network boundary - ``validate_values()``,
+    called explicitly and by save and solve - rather than on assignment.
     """
 
     framework_name: str = Field(description="Name of the framework the network is built upon.")
@@ -406,7 +407,48 @@ class NetworkModel(NamedModel):
         self._components[key] = component
         return result
 
-    # -- parameters (per-timestep series) -----------------------------------
+    # -- parameters ---------------------------------------------------------
+
+    def validate_values(self) -> None:
+        """Check every held parameter against what its framework declares.
+
+        Three things: that a parameter's kind matches the framework's - a
+        constant on an attribute that varies loses the axis; that a constant
+        holds exactly one value; and that a series holds one per timestep.
+
+        Called explicitly, and by save and solve. Not called when a parameter is
+        attached: a component does not know the network's timesteps, so
+        validating there would force callers to set them before adding anything
+        that carries values.
+        """
+        for key, component in self._components.items():
+            for parameter in component.parameters:
+                declared = resolve_declared_kind(
+                    component.component_type, parameter.attribute, self.framework_name
+                )
+                if declared is not None and declared is not parameter.value_kind:
+                    raise ValueKindError(
+                        f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as "
+                        f"a {parameter.value_kind.value}, but this framework says it is a "
+                        f"{declared.value}."
+                    )
+                expected = 1 if parameter.value_kind is ValueKind.CONSTANT else len(self.timesteps)
+                if len(parameter.values) == expected:
+                    continue
+                raise ValueCountError(self._describe_value_count(key, parameter, expected))
+
+    @staticmethod
+    def _describe_value_count(key: ComponentKey, parameter: Parameter, expected: int) -> str:
+        where = f" at {dict(parameter.coordinates)}" if parameter.has_coordinates else ""
+        if parameter.value_kind is ValueKind.CONSTANT:
+            return (
+                f"{key.component_type} {key.name!r} holds {len(parameter.values)} values for "
+                f"constant {parameter.attribute!r}{where}, but a constant holds exactly one"
+            )
+        return (
+            f"{key.component_type} {key.name!r} holds {len(parameter.values)} values for "
+            f"{parameter.attribute!r}{where}, but the network has {expected} timesteps"
+        )
 
     def parameters_for(self, key: ComponentKey) -> list[Parameter]:
         """All parameters attached to a component, in attribute order.
@@ -425,15 +467,43 @@ class NetworkModel(NamedModel):
         key: ComponentKey,
         attribute: str,
     ) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
-        """The value in force for a component attribute: series if present, else static.
+        """The value in force for a component attribute.
 
-        Returns ``None`` when the component is not present; otherwise delegates to
-        the component (its series if attached, else its static scalar, else None).
+        In order: the component's series, its static scalar, then the framework's
+        declared default. ``None`` when the component is absent or nothing
+        declares a default. The default is resolved here rather than on the
+        component because only something holding the framework name can resolve a
+        framework fact.
+
+        Raises ``NoSingleValueError`` when the attribute is held at coordinates:
+        there is no one value to answer with, and ``None`` would be
+        indistinguishable from holding nothing.
         """
         component = self._components.get(key)
         if component is None:
             return None
-        return component.effective_value(attribute)
+        # Matched the way resolve_default matches below, or a differently-cased
+        # spelling would skip this and fall through to the default.
+        wanted = NamedModel.normalise_name(attribute, "attribute")
+        at_coordinates = [
+            p
+            for p in component.parameters
+            if p.has_coordinates and NamedModel.normalise_name(p.attribute, "attribute") == wanted
+        ]
+        if at_coordinates:
+            raise NoSingleValueError(
+                f"{key.component_type} {key.name!r} holds {attribute!r} at "
+                f"{len(at_coordinates)} coordinate combination(s), so no single value is "
+                f"in force; read them with parameters_for."
+            )
+        # Read under the spelling the component actually holds. The coordinate
+        # check above and the default lookup below both normalise case, so a
+        # caller asking in another case would otherwise find nothing held and be
+        # answered with the default instead of the value that is there.
+        held_as = component.attribute_spelled(attribute)
+        if held_as is not None and component.holds_a_value(held_as):
+            return component.effective_value(held_as)
+        return resolve_default(component.component_type, attribute, self.framework_name)
 
     def remove_if_present(self, key: ComponentKey) -> ComponentModel | None:
         """Remove an attached component from the network if present.

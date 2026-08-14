@@ -34,6 +34,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
+| `make osemosys-registry` | Regenerate the OSeMOSYS registry in an ephemeral environment. |
+| `make osemosys-registry-check` | Verify the committed OSeMOSYS registry matches its pinned source. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_example.py`.
 
@@ -96,6 +98,23 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   and depends only on `tz_ps_models`; `tz_ps_runner`, `tz_ps_durable_runner` and
   `tz_ps_http` depend on it for those contracts alone, so its database driver is an
   optional extra (`sqlite`). Run `make lint-imports`.
+- **A framework advertises itself by entry point; the composition root discovers it.**
+  Each framework package declares `[project.entry-points."tz_ps_composer.frameworks"]`, and
+  `dependencies.discover_frameworks()` loads them once per process, logging and skipping one
+  that fails. A framework installed but never discovered is the failure to watch for: its
+  defaults read as nothing and no error says why.
+- **Each framework is its own package.** `tz_ps_pypsa` and `tz_ps_osemosys` are siblings in the
+  import-linter layers: neither may import the other, and nothing above may name either. PyPSA
+  generates a typed class per component; OSeMOSYS keeps generic `ComponentModel`s keyed by
+  attribute and coordinates.
+- **OSeMOSYS's registry is generated from tz-osemosys and vendored**, never hand-edited. It
+  answers what a data file cannot: which entity owns a parameter, its index columns, and its
+  default. tz-osemosys pins a conflicting solver stack, so the generator runs in an ephemeral
+  environment and CI checks the artefact for drift (`make osemosys-registry-check`).
+- **Reading an OSeMOSYS model needs a configuration as well as the registry.** otoole's
+  `config.yaml` says what a data file's columns mean, and it can disagree with the registry, so
+  it is checked when loaded. Which *sets* index a parameter is compared, never their order -
+  the configuration is authoritative for order.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
   `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
@@ -159,7 +178,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   over and exists for tests. A new dependency gets a `build_x()` and a `get_x()` there.
   The API builds them all in its FastAPI lifespan, so a bad config or an unopenable
   storage root stops the process starting rather than failing the first request that
-  needs one; the warehouse goes first because building it is what configures logging.
+  needs one; the warehouse goes first so an unopenable storage root stops startup
+  before the runner recovers in-flight jobs against it.
   A dependency that starts something process-wide also gets a `stop_x()`, called from
   the transport's shutdown path and from `reset_dependencies()` — `stop_runner()` is
   the only one so far.
@@ -175,6 +195,24 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
   defaults, because an empty registry is a working one. Do not read the asymmetry as an
   argument for making that one required too.
+- **A parameter is identified by its attribute *and* its coordinates.** One attribute may hold
+  several series - `CapacityFactor` is one per region and timeslice. Coordinates are canonical:
+  names lower-cased and sorted, values left as written. Two coordinate names, or two attribute
+  spellings, differing only by case are refused rather than one silently winning.
+- **A series without coordinates is encoded in its component field; every other parameter is
+  kept as an explicit `Parameter`.** At no coordinates the field and the explicit entry are
+  one logical slot: writing either empties the other, or the attribute would hold two
+  parameters with the same identity.
+- **A series holds one value per timestep, a constant exactly one, and a parameter's kind must
+  match what its framework declares.** All three are checked by `NetworkModel.validate_values()`,
+  called explicitly and by save and solve - not when a parameter is attached, because a
+  component cannot see the network's timesteps.
+- **Framework defaults resolve on read, and are never stored**, which is what keeps a sparse
+  model sparse. Absence is asked with `holds_a_value`, never inferred from `None`. An attribute
+  held at coordinates raises rather than answering: there is no single value in force.
+- **A component cannot reach its framework.** `resolve_default` and `resolve_series_fields`
+  live in `framework.py` and take the framework name; `set_parameter` takes an optional
+  `capable` set so a caller that has already resolved capability can hand it in.
 - **Multi-port components:** PyPSA grows a Link or Process extra ports per network
   instance - `bus2`, `efficiency2`, `p2` - from a rule in its Python, not a row in
   `component_attrs`. The registry therefore carries the *rule*: each multi-port
@@ -191,18 +229,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   **The behaviour is hand-written, only the data is generated.**
   `MultiPortComponentModel` (`tz_ps_pypsa/_multiport.py`) allows extras and refuses
   anything outside the declared family — `extra="forbid"` rejects before any validator
-  runs, so it cannot admit them — and it runs the same check from `model_copy`, which
-  pydantic does not validate, removing a refused value before raising: left in place it
-  would reach the wire and break every later assignment. `model_copy` re-raises that
-  refusal as a `ValidationError`, since outside pydantic's validator machinery it is
-  otherwise a `PydanticCustomError`, which a caller catching `ValidationError` for the
-  same mistake at construction would miss. A generated multi-port model
-  subclasses it and sets `port_attribute_pattern` and `port_bases`, nothing more. It
-  cannot live under `models/`: the generator deletes every file there it did not write.
+  runs, so it cannot admit them — and it removes a refused value before raising: left
+  in place it would reach the wire and break every later assignment. A generated
+  multi-port model subclasses it and sets `port_attribute_pattern` and `port_bases`,
+  nothing more. It cannot live under `models/`: the generator deletes every file there
+  it did not write. `model_copy(update=...)` needs no override, because
+  `ComponentModel` applies the update by assignment and every name in it therefore
+  reaches the same validator.
   There is no upper bound on the port number. A port attribute is series-capable
   exactly when its base is, which no fixed `series_fields` can express: hence
-  `ComponentModel.series_capable`, the hook a multi-port model overrides. **Ask that
-  hook, never a set, when the attribute name is not known in advance** —
+  `ComponentModel.accepts_series`, the hook a multi-port model overrides. It is
+  checked *alongside* any resolved `capable` set rather than instead of it: such a
+  set is incomplete for an expandable type, never a denial. **Ask that hook, never a
+  set alone, when the attribute name is not known in advance** —
   `framework.SeriesCapability` pairs a declared set with the class, and the PyPSA
   import pass (`dynamics.py`) resolves through it; filtering a dynamic frame against
   `ComponentType.series_fields` alone drops a time-varying `efficiency2` silently.
