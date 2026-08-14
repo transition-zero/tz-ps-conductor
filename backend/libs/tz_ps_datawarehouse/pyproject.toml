@@ -7,7 +7,7 @@ dependencies = ["pydantic>=2.7", "tz-ps-models"]
 [project.optional-dependencies]
 # The SQLite job-store adapter. Contracts import nothing from here, so a consumer
 # that only needs a Protocol installs the bare distribution.
-sqlite = ["sqlalchemy>=2", "alembic>=1.13"]
+sqlite = ["sqlalchemy>=2", "alembic>=1.19.1"]
 
 [dependency-groups]
 # Its own tests exercise SqliteJobStore, so they need the driver back.

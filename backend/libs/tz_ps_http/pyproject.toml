@@ -8,7 +8,7 @@ dependencies = [
     "tz-ps-models",
     "tz-ps-datawarehouse",
     "tz-ps-runner",
-    "fastapi>=0.115",
+    "fastapi>=0.141.1",
     "uvicorn>=0.30",
 ]
 
