@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import ComponentModel, ComponentType
@@ -200,3 +201,33 @@ def resolve_series_fields(component: ComponentModel, framework_name: str) -> fro
         if NamedModel.normalise_name(component_type.name, "component type") == target:
             return component_type.series_fields
     return type(component).series_fields
+
+
+@dataclass(frozen=True)
+class SeriesCapability:
+    """Which of one component type's attributes may carry a per-timestep series.
+
+    ``declared`` is the framework's own list, so a solver output is excluded up
+    front. ``component_class`` answers for an attribute whose name the framework
+    derives at runtime, which no declared list can contain.
+    """
+
+    declared: frozenset[str]
+    component_class: type[ComponentModel] | None = None
+
+    def includes(self, attribute: str) -> bool:
+        if attribute in self.declared:
+            return True
+        return self.component_class is not None and self.component_class.series_capable(attribute)
+
+
+def is_series_capable(component: ComponentModel, attribute: str, framework_name: str) -> bool:
+    """Whether ``attribute`` may carry a per-timestep series on ``component``.
+
+    The predicate form of :func:`resolve_series_fields`, and the one to ask when
+    a framework derives attribute names at runtime.
+    """
+    return SeriesCapability(
+        declared=resolve_series_fields(component, framework_name),
+        component_class=type(component),
+    ).includes(attribute)

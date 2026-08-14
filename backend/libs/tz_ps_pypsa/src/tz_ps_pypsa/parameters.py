@@ -48,9 +48,17 @@ def _display_name_for(field_name: str) -> str:
     return field_name.replace("_", " ").title()
 
 
-def _model_class_for(component_type: ComponentType) -> type[ComponentModel]:
+def model_class_or_none(component_type: ComponentType) -> type[ComponentModel] | None:
+    """The generated model class for a component type, or None if there is none."""
     model_cls = getattr(models, component_type.name, None)
-    if not (isinstance(model_cls, type) and issubclass(model_cls, ComponentModel)):
+    if isinstance(model_cls, type) and issubclass(model_cls, ComponentModel):
+        return model_cls
+    return None
+
+
+def _model_class_for(component_type: ComponentType) -> type[ComponentModel]:
+    model_cls = model_class_or_none(component_type)
+    if model_cls is None:
         raise ValueError(f"No generated model for component type {component_type.name!r}")
     return model_cls
 

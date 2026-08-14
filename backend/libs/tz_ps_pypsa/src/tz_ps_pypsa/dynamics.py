@@ -18,25 +18,30 @@ from typing import Any
 
 import pandas as pd
 from tz_ps_models import ComponentKey, NamedModel, NetworkModel
-from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.framework import SeriesCapability, get_framework_or_fallback
 from tz_ps_models.parameter import Parameter
 
+from tz_ps_pypsa.parameters import model_class_or_none
 from tz_ps_pypsa.statics import _get_name, _to_python_scalar
 
 logger = logging.getLogger(__name__)
 
 
-def _series_fields_by_type(framework_name: str) -> dict[str, frozenset[str]]:
-    """Map each component type to its series-capable *input* attributes.
+def _capability_by_type(framework_name: str) -> dict[str, SeriesCapability]:
+    """Map each component type to what an attribute of it may carry.
 
     Read from the framework's ComponentTypes so an output attribute (e.g. a
     solved ``p``) is excluded up front: its column, if present, is skipped
-    silently rather than rejected as non-series-capable. Keyed on the normalised
-    type name so the lookup matches ``resolve_series_fields`` (case-insensitive).
+    silently rather than rejected as non-series-capable. The generated model
+    class comes along because a multi-port type's expanded attributes
+    (``efficiency2``) are not in any declared list. Keyed on the normalised type
+    name so the lookup matches ``resolve_series_fields`` (case-insensitive).
     """
     framework = get_framework_or_fallback(framework_name)
     return {
-        NamedModel.normalise_name(ct.name, "component type"): ct.series_fields
+        NamedModel.normalise_name(ct.name, "component type"): SeriesCapability(
+            declared=ct.series_fields, component_class=model_class_or_none(ct)
+        )
         for ct in framework.component_types
     }
 
@@ -112,13 +117,13 @@ def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_compon
         return
     base_model.timesteps = timesteps
 
-    series_fields = _series_fields_by_type(base_model.framework_name)
+    capability_by_type = _capability_by_type(base_model.framework_name)
     for components in network_components:
         if getattr(components, "empty", False):
             continue
         component_type = _get_name(components, "PyPSA.Components", "name")
         normalised = NamedModel.normalise_name(component_type, "component type")
-        if normalised not in series_fields:
+        if normalised not in capability_by_type:
             # A type the registry doesn't know (e.g. runtime PyPSA newer than the
             # pinned registry): statics imports it as a generic component, but we
             # have no capability metadata to attach its series with. Warn rather
@@ -131,8 +136,8 @@ def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_compon
                     base_model.framework_name,
                 )
             continue
-        capable = series_fields[normalised]
+        capability = capability_by_type[normalised]
         for attribute, frame in _dynamic_frames(components).items():
-            if attribute not in capable:
+            if not capability.includes(attribute):
                 continue
             _attach_series(base_model, component_type, attribute, frame, timesteps)

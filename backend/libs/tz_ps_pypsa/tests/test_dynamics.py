@@ -17,10 +17,35 @@ from tz_ps_pypsa.statics import PyPSAMethods
 SNAPS = pd.Index(["s0", "s1", "s2"])
 
 _GEN_DEFAULTS = {"bus": "", "p_nom": 0.0, "p_max_pu": 1.0, "marginal_cost": 0.0}
+# bus2 and efficiency2 are not registry rows: PyPSA expands them onto the frame
+# per network instance, which is what a multi-port import has to survive.
+_LINK_DEFAULTS = {"bus0": "", "bus1": "", "bus2": "", "efficiency": 1.0, "efficiency2": 1.0}
 
 
 def _frame(columns: dict[str, list[Any]], index: pd.Index = SNAPS) -> pd.DataFrame:
     return pd.DataFrame(columns, index=index)
+
+
+def _group(
+    component_type: str,
+    field_defaults: dict[str, Any],
+    rows: dict[str, dict[str, Any]],
+    dynamic: dict[str, pd.DataFrame] | None,
+) -> SimpleNamespace:
+    static = pd.DataFrame.from_dict(
+        {
+            name: {attr: overrides.get(attr, default) for attr, default in field_defaults.items()}
+            for name, overrides in rows.items()
+        },
+        orient="index",
+    )
+    return SimpleNamespace(
+        empty=bool(static.empty),
+        name=component_type,
+        defaults=pd.DataFrame({"default": field_defaults}),
+        static=static,
+        dynamic=dynamic or {},
+    )
 
 
 def _gen_group(
@@ -28,21 +53,12 @@ def _gen_group(
     dynamic: dict[str, pd.DataFrame] | None = None,
     component_type: str = "Generator",
 ) -> SimpleNamespace:
-    static = pd.DataFrame.from_dict(
-        {
-            name: {attr: overrides.get(attr, default) for attr, default in _GEN_DEFAULTS.items()}
-            for name, overrides in rows.items()
-        },
-        orient="index",
-    )
-    defaults = pd.DataFrame({"default": _GEN_DEFAULTS})
-    return SimpleNamespace(
-        empty=bool(static.empty),
-        name=component_type,
-        defaults=defaults,
-        static=static,
-        dynamic=dynamic or {},
-    )
+    return _group(component_type, _GEN_DEFAULTS, rows, dynamic)
+
+
+def _link_group(dynamic: dict[str, pd.DataFrame]) -> SimpleNamespace:
+    rows = {"electrolyser": {"bus0": "elec", "bus1": "h2", "bus2": "heat"}}
+    return _group("Link", _LINK_DEFAULTS, rows, dynamic)
 
 
 def _network(groups: list[SimpleNamespace], snapshots: Any = SNAPS) -> SimpleNamespace:
@@ -55,6 +71,10 @@ def _import(network: Any) -> Any:
 
 def _solar() -> ComponentKey:
     return ComponentKey("solar", "Generator")
+
+
+def _electrolyser() -> ComponentKey:
+    return ComponentKey("electrolyser", "Link")
 
 
 class TestImportDynamics:
@@ -106,6 +126,36 @@ class TestImportDynamics:
         )
         assert model.effective_value(_solar(), "p_max_pu") == (0.1, 0.2, 0.3)
         assert model.effective_value(_solar(), "p") is None  # the solved output was not attached
+
+    def test_a_series_on_an_expanded_port_attribute_is_imported(self) -> None:
+        # PyPSA stores a time-varying efficiency2 in links_t, and the write path
+        # accepts one. Resolving capability from a fixed set of registry
+        # attributes dropped it here, silently, on the way back in.
+        model = _import(
+            _network([_link_group({"efficiency2": _frame({"electrolyser": [0.2, 0.3, 0.4]})})])
+        )
+
+        assert model.effective_value(_electrolyser(), "efficiency2") == (0.2, 0.3, 0.4)
+
+    def test_a_series_on_a_port_attribute_whose_base_takes_none_is_skipped(self) -> None:
+        # bus1 is a name, so bus2 is a name. Extending capability to the family
+        # must not extend it to families whose base never had it.
+        model = _import(
+            _network([_link_group({"bus2": _frame({"electrolyser": ["a", "b", "c"]})})])
+        )
+
+        assert model.parameters_for(_electrolyser()) == []
+        electrolyser = model.get(_electrolyser())
+        assert electrolyser is not None
+        assert electrolyser.to_wire()["bus2"] == "heat"  # the static port survived untouched
+
+    def test_a_series_on_an_expanded_output_attribute_is_skipped(self) -> None:
+        # p2 expands p1, a solved output, and is skipped exactly as p0 and p1 are.
+        model = _import(
+            _network([_link_group({"p2": _frame({"electrolyser": [10.0, 20.0, 30.0]})})])
+        )
+
+        assert model.effective_value(_electrolyser(), "p2") is None
 
     def test_static_only_network_stores_no_parameters(self) -> None:
         model = _import(

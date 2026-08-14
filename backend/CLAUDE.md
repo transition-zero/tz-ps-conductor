@@ -201,7 +201,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   cannot live under `models/`: the generator deletes every file there it did not write.
   There is no upper bound on the port number. A port attribute is series-capable
   exactly when its base is, which no fixed `series_fields` can express: hence
-  `ComponentModel.series_capable`, the hook a multi-port model overrides.
+  `ComponentModel.series_capable`, the hook a multi-port model overrides. **Ask that
+  hook, never a set, when the attribute name is not known in advance** —
+  `framework.SeriesCapability` pairs a declared set with the class, and the PyPSA
+  import pass (`dynamics.py`) resolves through it; filtering a dynamic frame against
+  `ComponentType.series_fields` alone drops a time-varying `efficiency2` silently.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,

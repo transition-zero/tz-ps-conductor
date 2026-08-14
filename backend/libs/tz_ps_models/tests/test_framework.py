@@ -8,7 +8,12 @@ from typing import Any
 import pytest
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType
-from tz_ps_models.framework import ComponentModelFramework, Framework, resolve_series_fields
+from tz_ps_models.framework import (
+    ComponentModelFramework,
+    Framework,
+    is_series_capable,
+    resolve_series_fields,
+)
 from tz_ps_models.parameter import ParameterType, ValueType
 
 
@@ -371,3 +376,32 @@ def test_resolver_falls_back_to_the_instance_when_framework_lacks_metadata() -> 
 
     generator = _TypedGenerator(name="solar", component_type="Generator")
     assert resolve_series_fields(generator, "unregistered") == frozenset({"p_max_pu"})
+
+
+class _DerivedNames(ComponentModel):
+    """A class whose capable attributes cannot all be listed, as a multi-port
+    model's cannot: `p_max_pu2` is capable because `p_max_pu` is."""
+
+    series_fields = frozenset({"p_max_pu"})
+
+    @classmethod
+    def series_capable(cls, name: str) -> bool:
+        return super().series_capable(name) or name.removesuffix("2") in cls.series_fields
+
+
+def test_a_declared_attribute_is_series_capable() -> None:
+    Framework.register(_FrameworkWithTypes("pypsa", (_generator_type(),)))
+    bare = ComponentModel(name="solar", component_type="Generator")
+    assert is_series_capable(bare, "p_max_pu", "pypsa")
+    assert not is_series_capable(bare, "p_nom", "pypsa")
+
+
+def test_a_runtime_derived_name_is_series_capable_though_no_list_holds_it() -> None:
+    # The framework's ComponentType lists p_max_pu and nothing else, so the
+    # declared set alone answers no; the class is what knows better.
+    Framework.register(_FrameworkWithTypes("pypsa", (_generator_type(),)))
+    generator = _DerivedNames(name="solar", component_type="Generator")
+
+    assert "p_max_pu2" not in resolve_series_fields(generator, "pypsa")
+    assert is_series_capable(generator, "p_max_pu2", "pypsa")
+    assert not is_series_capable(generator, "p_nom2", "pypsa")
