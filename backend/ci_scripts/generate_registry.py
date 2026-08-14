@@ -69,7 +69,6 @@ PORT_EXPANSION = {
 
 # ^bus((?:[2-9]|[1-9]\d+))$ in pypsa/constants.py: at least two, no leading
 # zeros, and no upper bound - PyPSA caps nothing, so neither does this.
-MIN_PORT = 2
 PORT_PATTERN = r"(?:[2-9]|[1-9]\d+)"
 
 
@@ -92,7 +91,7 @@ def port_expansion_for(component: str, attributes: list[dict[str, str]]) -> dict
             # declaration naming one would promise an attribute nothing clones.
             continue
         families.append({"name": name, "base": base, "input": name != _OUTPUT_FAMILY})
-    return {"min_port": MIN_PORT, "port_pattern": PORT_PATTERN, "families": families}
+    return {"port_pattern": PORT_PATTERN, "families": families}
 
 
 class RegistryError(RuntimeError):

@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.2.4
-# Registry hash: sha256:45e2a3805415d119ba55f36a86ac248c38a3c48d832cc7197eb6478602743823
+# Registry hash: sha256:6179e6b8ef73c78cae7b368c1fd03fd5c16235afd53e008c41f952fff5720c55
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """GlobalConstraint component model (input fields only)."""

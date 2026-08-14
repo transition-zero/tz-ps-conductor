@@ -53,7 +53,6 @@ def test_a_multi_port_component_declares_its_expansion_rule(components: dict[str
         "cyclic_delay",
         "p",
     }
-    assert expansion["min_port"] == 2
     # p is the per-port power series the solver writes back, so the input
     # projections skip it exactly as they skip p0 and p1.
     assert {f["name"]: f["input"] for f in expansion["families"]}["p"] is False
@@ -85,7 +84,6 @@ def test_the_declared_rule_matches_the_pypsa_it_was_built_from(
     # and the generator only reads its CSVs. This is what keeps it honest.
     from pypsa.components._types.links import Links
     from pypsa.components._types.processes import Processes
-    from pypsa.constants import RE_PORTS_GE_2
 
     for name, component_class in (("Link", Links), ("Process", Processes)):
         expansion = _expansion(components, name)
@@ -99,9 +97,6 @@ def test_the_declared_rule_matches_the_pypsa_it_was_built_from(
             unsuffixed = family["name"] in component_class._unsuffixed_attrs
             expected = family["name"] if unsuffixed else f"{family['name']}1"
             assert family["base"] == expected, f"{name}.{family['name']}"
-
-        assert RE_PORTS_GE_2.match(f"bus{expansion['min_port']}")
-        assert not RE_PORTS_GE_2.match(f"bus{expansion['min_port'] - 1}")
 
 
 def test_every_multi_port_component_pypsa_declares_is_covered(
@@ -122,8 +117,8 @@ def test_every_multi_port_component_pypsa_declares_is_covered(
 
 def test_the_declared_numbering_matches_pypsas(components: dict[str, Any]) -> None:
     # PORT_PATTERN is transcribed from RE_PORTS_GE_2, which the generator never
-    # reads. Only the two ends were pinned before, so a change to the numbering
-    # itself - an upper bound, or leading zeros - would have gone unnoticed.
+    # reads. The candidates span both ends of the numbering, so an upper bound
+    # or a leading zero appearing upstream fails here.
     import re as _re
 
     from pypsa.constants import RE_PORTS_GE_2
