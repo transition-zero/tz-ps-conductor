@@ -178,11 +178,36 @@ def test_model_copy_does_not_smuggle_an_undeclared_attribute_onto_the_wire() -> 
     # would otherwise reach the warehouse and fail only on the next load.
     link = Link(name="x", bus0="a", bus1="b")
 
-    # Construction reports a ValidationError; model_copy runs the same check
-    # outside pydantic's validator machinery, so it surfaces the underlying
-    # error. Both are ValueError, which is what a caller can rely on.
-    with pytest.raises(ValueError, match="p_nomm"):
+    with pytest.raises(ValidationError) as excinfo:
         link.model_copy(update={"p_nomm": 5})
+
+    assert _error_types(excinfo) == {"extra_forbidden"}
+    assert "p_nomm" in _message(excinfo)
+
+
+def test_model_copy_refuses_the_same_way_construction_does() -> None:
+    # The check runs outside pydantic's validator machinery here, so without
+    # help it raises a bare PydanticCustomError. That is a ValueError but not a
+    # ValidationError, and statics.py catches ValidationError to fall back to a
+    # generic component - so it would miss this and let the refusal escape.
+    link = Link(name="x", bus0="a", bus1="b")
+
+    with pytest.raises(ValidationError) as constructing:
+        Link(name="x", bus0="a", bus1="b", p_nomm=5)  # type: ignore[call-arg]
+    with pytest.raises(ValidationError) as copying:
+        link.model_copy(update={"p_nomm": 5})
+
+    assert _error_types(copying) == _error_types(constructing)
+
+
+def test_model_copy_reports_a_badly_typed_port_attribute_as_a_validation_error() -> None:
+    link = Link(name="x", bus0="a", bus1="b")
+
+    with pytest.raises(ValidationError) as excinfo:
+        link.model_copy(update={"efficiency2": "not-a-number"})
+
+    assert _error_types(excinfo) == {"port_attribute_type"}
+    assert "efficiency2" in _message(excinfo)
 
 
 def test_model_copy_still_admits_a_declared_port_attribute() -> None:

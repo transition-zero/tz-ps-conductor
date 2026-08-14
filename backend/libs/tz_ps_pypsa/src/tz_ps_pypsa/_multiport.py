@@ -115,5 +115,13 @@ class MultiPortComponentModel(ComponentModel):
         when something later tried to load it back.
         """
         copied = super().model_copy(update=update, deep=deep)
-        copied._check_port_attributes()
+        try:
+            copied._check_port_attributes()
+        except PydanticCustomError as refusal:
+            # The check runs outside pydantic here, so it raises its own error
+            # rather than a ValidationError. A caller catching ValidationError
+            # for the same mistake made at construction would miss this one.
+            raise ValidationError.from_exception_data(
+                type(self).__name__, [{"type": refusal, "loc": (), "input": update}]
+            ) from None
         return copied

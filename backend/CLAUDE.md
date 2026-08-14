@@ -193,7 +193,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   anything outside the declared family — `extra="forbid"` rejects before any validator
   runs, so it cannot admit them — and it runs the same check from `model_copy`, which
   pydantic does not validate, removing a refused value before raising: left in place it
-  would reach the wire and break every later assignment. A generated multi-port model
+  would reach the wire and break every later assignment. `model_copy` re-raises that
+  refusal as a `ValidationError`, since outside pydantic's validator machinery it is
+  otherwise a `PydanticCustomError`, which a caller catching `ValidationError` for the
+  same mistake at construction would miss. A generated multi-port model
   subclasses it and sets `port_attribute_pattern` and `port_bases`, nothing more. It
   cannot live under `models/`: the generator deletes every file there it did not write.
   There is no upper bound on the port number. A port attribute is series-capable
