@@ -111,10 +111,52 @@ class TestBuild:
         assert "required" not in spec["WidgetUpdate"]  # merge-patch bodies are partial
 
     def test_discriminator_const_matches_mapping_token(self, registry_row: Row) -> None:
+        # Both are the component type as the models spell it. The plural is the
+        # URL segment, and stays on ComponentTypeName.
         spec = gen.build(_registry({"Widget": _component(registry_row, "widgets")}))
-        assert spec["WidgetInput"]["properties"]["component_type"]["const"] == "widgets"
-        assert spec["ComponentInput"]["discriminator"]["mapping"] == {"widgets": "#/WidgetInput"}
+        assert spec["WidgetInput"]["properties"]["component_type"]["const"] == "Widget"
+        assert spec["ComponentInput"]["discriminator"]["mapping"] == {"Widget": "#/WidgetInput"}
+        assert spec["ComponentTypeName"]["enum"] == ["widgets"]
+        assert spec["ComponentTypeToken"]["enum"] == ["Widget"]
 
     def test_content_hash_is_stable(self, registry_row: Row) -> None:
         registry = _registry({"Widget": _component(registry_row, "widgets")})
         assert gen.build(registry)["x-content-hash"] == gen.build(registry)["x-content-hash"]
+
+
+class TestDiscriminatorAgreesWithTheModels:
+    """The schema's `component_type` value must be the one the models carry.
+
+    Nothing compared the two projections before: the discriminator test above
+    checks the OpenAPI file against itself, so the two drifted - the schema said
+    `links` where every model, every stored network and PyPSA said `Link`.
+    """
+
+    def test_every_schema_const_matches_its_models_literal(self) -> None:
+        import yaml
+        from tz_ps_pypsa import models as generated
+
+        spec = yaml.safe_load(gen.OUTPUT_DEFAULT.read_text(encoding="utf-8"))
+        for component_type in generated.component_types:
+            stem = component_type.name
+            const = spec[f"{stem}Input"]["properties"]["component_type"]["const"]
+            literal = getattr(generated, stem).model_fields["component_type"].default
+            assert const == literal, f"{stem}: schema says {const!r}, model says {literal!r}"
+
+    def test_the_union_mapping_is_keyed_by_the_same_value(self) -> None:
+        import yaml
+
+        spec = yaml.safe_load(gen.OUTPUT_DEFAULT.read_text(encoding="utf-8"))
+        mapping = spec["ComponentInput"]["discriminator"]["mapping"]
+        for stem, target in mapping.items():
+            assert target == f"#/{stem}Input"
+            assert spec[f"{stem}Input"]["properties"]["component_type"]["const"] == stem
+
+    def test_the_url_token_stays_plural(self) -> None:
+        # The path is /networks/{id}/components/{type} and lists components of
+        # one type, so that segment is a collection and keeps its plural.
+        import yaml
+
+        spec = yaml.safe_load(gen.OUTPUT_DEFAULT.read_text(encoding="utf-8"))
+        assert "links" in spec["ComponentTypeName"]["enum"]
+        assert "Link" not in spec["ComponentTypeName"]["enum"]

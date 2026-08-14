@@ -144,21 +144,27 @@ def prop_schema(attr: Attribute) -> dict[str, Any]:
     return schema
 
 
-def _discriminator(list_name: str) -> dict[str, str]:
+def _discriminator(stem: str) -> dict[str, str]:
     """The component_type discriminator property.
+
+    The value is the component type as the models spell it - `Link`, not
+    `links`. The plural belongs to the `{type}` URL segment, which lists a
+    collection; a field inside a body is not a collection, and this one has to
+    match the Literal the generated model carries or the two projections
+    describe different payloads.
 
     NB: it cannot be named `type` -- PyPSA components have a real `type`
     attribute (on Line/Transformer it references the standard type catalogues).
     """
     return {
         "type": "string",
-        "const": list_name,
-        "description": f"Component-type discriminator; always `{list_name}`.",
+        "const": stem,
+        "description": f"Component-type discriminator; always `{stem}`.",
     }
 
 
 def component_properties(
-    list_name: str, attributes: list[Attribute]
+    stem: str, attributes: list[Attribute]
 ) -> tuple[dict[str, Any], list[str]]:
     """Return (properties, required) for one component's input fields."""
     properties: dict[str, Any] = {}
@@ -168,11 +174,11 @@ def component_properties(
             continue
         properties[attr.name] = prop_schema(attr)
         if attr.name == "name":  # discriminator sits right after name
-            properties["component_type"] = _discriminator(list_name)
+            properties["component_type"] = _discriminator(stem)
         if attr.is_required_input:
             required.append(attr.name)
     if "component_type" not in properties:
-        properties["component_type"] = _discriminator(list_name)
+        properties["component_type"] = _discriminator(stem)
     required.insert(required.index("name") + 1 if "name" in required else 0, "component_type")
     return properties, required
 
@@ -222,7 +228,7 @@ def component_schemas(
     expansion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the Input and Update schemas for one component type."""
-    properties, required = component_properties(list_name, attributes)
+    properties, required = component_properties(stem, attributes)
     ports = _port_properties(expansion, properties)
     closed = {"additionalProperties": False}
     return {
@@ -259,18 +265,29 @@ def generic_schemas(list_names: dict[str, str]) -> dict[str, Any]:
             "type": "string",
             "enum": [list_names[stem] for stem in stems],
             "description": (
-                "Registry-derived component-type tokens -- used as URI segments "
-                "and as the `component_type` discriminator value."
+                "Registry-derived component-type tokens, used as URI segments. "
+                "The `{type}` segment lists a collection, so these are plural; "
+                "the `component_type` field inside a body carries the singular "
+                "form the models use -- see ComponentTypeToken."
             ),
-        }
+        },
+        "ComponentTypeToken": {
+            "type": "string",
+            "enum": list(stems),
+            "description": (
+                "Registry-derived component-type names, as they appear in a "
+                "`component_type` field and as the models spell them. The plural "
+                "URI form is ComponentTypeName."
+            ),
+        },
     }
     bodies = (
         (
             "ComponentInput",
             "Input",
             "A component write body for the generic component routes; the "
-            "`component_type` discriminator selects the variant and must match "
-            "the component-type path parameter.",
+            "`component_type` discriminator selects the variant and must name "
+            "the same component type as the path parameter.",
         ),
         (
             "ComponentUpdate",
@@ -284,7 +301,9 @@ def generic_schemas(list_names: dict[str, str]) -> dict[str, Any]:
             "oneOf": [{"$ref": f"#/{stem}{suffix}"} for stem in stems],
             "discriminator": {
                 "propertyName": "component_type",
-                "mapping": {list_names[stem]: f"#/{stem}{suffix}" for stem in stems},
+                # Keyed by the value the variants actually carry, or the
+                # mapping points at schemas whose const it does not match.
+                "mapping": {stem: f"#/{stem}{suffix}" for stem in stems},
             },
         }
     return schemas

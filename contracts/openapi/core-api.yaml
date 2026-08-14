@@ -161,8 +161,20 @@ components:
             cache key.
         component_types:
           type: array
+          description: |
+            Each entry carries both spellings of a component type, because
+            they differ by position and a client cannot derive one from the
+            other: `url_token` is the plural `{type}` path segment, which
+            lists a collection, and `component_type` is the singular value a
+            request body carries.
           items:
-            $ref: './components.gen.yaml#/ComponentTypeName'
+            type: object
+            required: [url_token, component_type]
+            properties:
+              url_token:
+                $ref: './components.gen.yaml#/ComponentTypeName'
+              component_type:
+                $ref: './components.gen.yaml#/ComponentTypeToken'
 
     RunNetwork:
       type: object
@@ -330,9 +342,10 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            Validation error — discriminator/path mismatch, unknown
-            attribute for the component type, wrong value type, or
-            missing required attribute.
+            Validation error: the body's `component_type` names a
+            different component type from the `{type}` path segment,
+            an attribute is unknown for the component type, a value
+            has the wrong type, or a required attribute is missing.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

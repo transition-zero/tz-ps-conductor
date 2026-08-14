@@ -16,9 +16,6 @@ from tz_ps_composer.network import Network
 
 _SPEC = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "components.gen.yaml"
 
-# The two projections spell the discriminator differently: the schema's const is
-# the list_name, the model's Literal is the stem. Each payload below is built for
-# the projection it is checked against.
 _MULTI_PORT = {"bus0": "elec", "bus1": "h2", "bus2": "heat", "efficiency2": 0.2}
 _MISTYPED = {"bus0": "elec", "bus1": "h2", "p_nomm": 5}
 
@@ -110,7 +107,7 @@ def _(multi_port_context: MultiPortContext, payload: str) -> None:
     fields = _PAYLOADS[payload]
     schemas = multi_port_context.schemas
     schema_accepts = Draft202012Validator({"$ref": "#/LinkInput", **schemas}).is_valid(
-        {"name": "candidate", "component_type": "links", **fields}
+        {"name": "candidate", "component_type": "Link", **fields}
     )
     try:
         # A port attribute is a runtime extra, so it is invisible to the type
