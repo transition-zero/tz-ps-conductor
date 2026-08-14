@@ -56,6 +56,7 @@ from tz_ps_pypsa.registry import (
     UNSET,
     Attribute,
     FieldType,
+    PortExpansion,
     interpret_default,
     parse_attributes,
 )
@@ -177,9 +178,7 @@ def component_properties(
     return properties, required
 
 
-def _port_properties(
-    expansion: dict[str, Any] | None, properties: dict[str, Any]
-) -> dict[str, Any]:
+def _port_properties(expansion: PortExpansion | None, properties: dict[str, Any]) -> dict[str, Any]:
     """The `patternProperties` entry admitting a declared port family, if any.
 
     PyPSA grows `bus2`, `efficiency2` and so on per network instance, so they
@@ -192,22 +191,18 @@ def _port_properties(
     """
     if expansion is None:
         return {}
-    admitted = [
-        family
-        for family in expansion["families"]
-        if family["input"] and family["base"] in properties
-    ]
+    admitted = expansion.admitted(properties)
     if not admitted:
         return {}
     # One entry per family, each carrying its own base's schema. Sharing a single
     # entry across the families would type bus2 as a number and delay2 as a
     # string, and any value fitting more than one of them would be refused.
     patterns = {
-        f"^{family['name']}{expansion['port_pattern']}$": {
-            **properties[family["base"]],
+        expansion.pattern_for(family): {
+            **properties[family.base],
             "description": (
-                f"An additional {family['name']} port attribute, expanded from "
-                f"{family['base']}. PyPSA creates these per network instance."
+                f"An additional {family.name} port attribute, expanded from "
+                f"{family.base}. PyPSA creates these per network instance."
             ),
         }
         for family in admitted
@@ -219,7 +214,7 @@ def component_schemas(
     stem: str,
     list_name: str,
     attributes: list[Attribute],
-    expansion: dict[str, Any] | None = None,
+    expansion: PortExpansion | None = None,
 ) -> dict[str, Any]:
     """Build the Input and Update schemas for one component type."""
     properties, required = component_properties(list_name, attributes)
@@ -312,7 +307,8 @@ def build(registry: dict[str, Any]) -> dict[str, Any]:
                 "the ComponentTypeName enum and discriminator mapping."
             )
         list_names[stem] = list_name
-        spec.update(component_schemas(stem, list_name, attributes, component.get("port_expansion")))
+        expansion = PortExpansion.from_registry(component.get("port_expansion"))
+        spec.update(component_schemas(stem, list_name, attributes, expansion))
     spec.update(generic_schemas(list_names))
     spec["x-content-hash"] = content_hash(spec)
     return spec

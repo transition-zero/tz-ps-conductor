@@ -39,7 +39,7 @@ SCHEMA_VERSION = 2
 
 
 @dataclass(frozen=True)
-class PortExpansion:
+class PyPSAPortRule:
     """PyPSA's rule for growing a component extra ports.
 
     A Link or a Process gains `bus2`, `efficiency2` and so on per network
@@ -59,12 +59,12 @@ class PortExpansion:
 _STATIC_FAMILIES = ("bus", "delay", "cyclic_delay")
 _OUTPUT_FAMILY = "p"
 
-PORT_EXPANSION = {
-    "Link": PortExpansion(
+PORT_RULES = {
+    "Link": PyPSAPortRule(
         coefficient="efficiency",
         unsuffixed=frozenset({"efficiency", "delay", "cyclic_delay"}),
     ),
-    "Process": PortExpansion(coefficient="rate", unsuffixed=frozenset()),
+    "Process": PyPSAPortRule(coefficient="rate", unsuffixed=frozenset()),
 }
 
 # ^bus((?:[2-9]|[1-9]\d+))$ in pypsa/constants.py: at least two, no leading
@@ -79,7 +79,7 @@ def port_expansion_for(component: str, attributes: list[dict[str, str]]) -> dict
     from name+"1": Link's `efficiency2` comes from `efficiency`, Process's
     `rate2` from `rate1`. Resolved here so no consumer repeats it.
     """
-    rule = PORT_EXPANSION.get(component)
+    rule = PORT_RULES.get(component)
     if rule is None:
         return None
     declared = {row["attribute"] for row in attributes}

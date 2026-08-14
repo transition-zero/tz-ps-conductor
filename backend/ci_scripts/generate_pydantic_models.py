@@ -48,6 +48,7 @@ from tz_ps_pypsa.registry.vocabulary import (
     UNSET,
     Attribute,
     FieldType,
+    PortExpansion,
     interpret_default,
     parse_attributes,
 )
@@ -350,7 +351,7 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
 
 
 def _port_expansion_lines(
-    stem: str, expansion: dict[str, Any], inputs: list[Attribute]
+    stem: str, expansion: PortExpansion, inputs: list[Attribute]
 ) -> list[str]:
     """The validator that admits a declared port family and refuses the rest.
 
@@ -359,20 +360,13 @@ def _port_expansion_lines(
     this refuses the ones the declaration does not cover, raising pydantic's own
     ``extra_forbidden`` code so a genuine typo looks no different to a caller.
     """
-    declared = {attr.name for attr in inputs}
-    admitted = [
-        family for family in expansion["families"] if family["input"] and family["base"] in declared
-    ]
+    admitted = expansion.admitted({attr.name for attr in inputs})
     if not admitted:
         # An empty alternation matches the empty string, so "2" would be admitted
         # as a port attribute and then fail looking up an empty family.
         raise ValueError(f"{stem}: port_expansion declares no admissible family")
-    bases = {family["name"]: family["base"] for family in admitted}
-    # Longest first only matters if one family name is another plus digits -
-    # `bus` beside `bus1` would make `bus12` ambiguous. The pattern is anchored,
-    # so ordinary prefixes resolve by backtracking either way.
-    names = "|".join(sorted(bases, key=len, reverse=True))
-    pattern = f"^(?P<family>{names}){expansion['port_pattern']}$"
+    bases = {family.name: family.base for family in admitted}
+    pattern = expansion.alternation_pattern(admitted)
     body = _PORT_VALIDATOR.format(pattern=pattern, bases=bases, stem=stem)
     return body.split("\n")
 
@@ -382,7 +376,7 @@ def _model_module(
     list_name: str,
     attributes: list[Attribute],
     header: str,
-    expansion: dict[str, Any] | None = None,
+    expansion: PortExpansion | None = None,
 ) -> str:
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
@@ -566,9 +560,8 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
             )
 
         stems[stem] = list_name
-        files[f"{_snake(stem)}.py"] = _model_module(
-            stem, list_name, attributes, header, component.get("port_expansion")
-        )
+        expansion = PortExpansion.from_registry(component.get("port_expansion"))
+        files[f"{_snake(stem)}.py"] = _model_module(stem, list_name, attributes, header, expansion)
         descriptions[stem] = component["description"]
         parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]
         for attr in parameter_attributes:
