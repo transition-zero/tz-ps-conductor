@@ -236,6 +236,16 @@ def _parse_message(message: str) -> tuple[str, str, int]:
     return title, "\n".join(description_lines), version_number
 
 
+def root_commit_date(root: Path, commit_sha: str) -> datetime:
+    """When the first commit reachable from ``commit_sha`` was authored.
+
+    Every version of a network descends from the same first commit, whichever tip is
+    current, so this is when the record was created.
+    """
+    output = run_git(["rev-list", "--max-parents=0", commit_sha], cwd=root).decode("utf-8")
+    return read_commit_metadata(root, output.split()[0]).created_at
+
+
 def _parse_author_timestamp(author_line: str) -> datetime:
     """`author_line` is `<name> <email> <unix-seconds> <tz-offset>`."""
     parts = author_line.rsplit(" ", 2)

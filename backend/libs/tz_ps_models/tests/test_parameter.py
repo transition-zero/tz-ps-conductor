@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentModel
+from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import ParameterType, ValueType
@@ -113,5 +114,5 @@ def test_framework_returns_registered_framework() -> None:
 
 def test_framework_raises_for_unregistered_framework() -> None:
     p = _parameter_type(framework_name="unknown")
-    with pytest.raises(KeyError, match="not registered"):
+    with pytest.raises(UnknownFrameworkError, match="not registered"):
         _ = p.framework

@@ -1,5 +1,5 @@
 """The document a network is stored as on disk: its current VersionInfo
-alongside the NetworkModel itself.
+alongside the NetworkModel itself, plus the moment the record was created.
 
 Shared by the JSON adapter, which reads and writes it, and the git
 adapter's mirror, which only writes it - a mirror in any other shape would
@@ -10,29 +10,37 @@ adapter.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
 from tz_ps_models import NetworkKey, NetworkModel, VersionInfo
 
 _VERSION_KEY = "version"
 _NETWORK_KEY = "network"
+_CREATED_KEY = "created_at"
 
 
-def dump_network_record(info: VersionInfo, network: NetworkModel) -> str:
+def dump_network_record(info: VersionInfo, network: NetworkModel, created_at: datetime) -> str:
     payload = {
         _VERSION_KEY: info.model_dump(mode="json"),
+        _CREATED_KEY: created_at.isoformat(),
         _NETWORK_KEY: network.model_dump(mode="json"),
     }
     return json.dumps(payload, indent=2) + "\n"
 
 
-def parse_network_record(raw: Any) -> tuple[VersionInfo, NetworkModel]:
+def parse_network_record(raw: Any) -> tuple[VersionInfo, datetime, NetworkModel]:
     """Raises KeyError/TypeError when `raw` is not a record; the caller
     turns that into CorruptRecordError, which needs the path."""
-    return (
-        VersionInfo.model_validate(raw[_VERSION_KEY]),
-        NetworkModel.model_validate(raw[_NETWORK_KEY]),
-    )
+    info = VersionInfo.model_validate(raw[_VERSION_KEY])
+    return (info, _created_at_in(raw, info), NetworkModel.model_validate(raw[_NETWORK_KEY]))
+
+
+def _created_at_in(raw: Any, info: VersionInfo) -> datetime:
+    """A record written before creation time was stored has only its version's
+    timestamp to offer, which is the right answer for one never updated."""
+    stored = raw.get(_CREATED_KEY)
+    return info.created_at if stored is None else datetime.fromisoformat(stored)
 
 
 def parse_network_key(raw: Any) -> NetworkKey:

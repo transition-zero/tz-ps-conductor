@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Set
+from datetime import datetime
 from typing import Any, NamedTuple, overload
 
 from pydantic import (
@@ -30,6 +31,7 @@ from tz_ps_models.component import (
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import Parameter
 from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.version import VersionInfo
 
 
 class NetworkKey(NamedTuple):
@@ -491,6 +493,22 @@ class NetworkModel(NamedModel):
             for c in self._components.values()
             if NamedModel.normalise_name(c.component_type, type_label) == normalised_type
         ]
+
+
+class NetworkRecord(BaseModel):
+    """A stored network's record-level facts, independent of its version history.
+
+    ``created_at`` belongs to the record, not to a version: an adapter that keeps no
+    history still has to report when the network was first written, and must not
+    restamp it on every save.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    key: NetworkKey
+    framework_name: str
+    created_at: datetime
+    current_version: VersionInfo
 
 
 class NetworkDiff(BaseModel):

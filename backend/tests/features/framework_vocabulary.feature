@@ -19,7 +19,7 @@ Feature: Naming a component type, a framework, and the snapshot a solve ran agai
   Scenario: A framework nobody registered is refused by name
     When framework "acme-fw" is fetched
     Then the refusal is an unknown framework
-    And the refusal is still a KeyError
+    And the refusal is a ValueError
 
   Scenario: A solved network carries the snapshot it was solved against
     Given a single-snapshot dispatch network

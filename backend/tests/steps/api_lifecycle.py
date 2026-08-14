@@ -12,13 +12,23 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import InMemoryResultStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_http.routes import runner_dependency
-from tz_ps_models import ComponentKey, ComponentModel, JobId, NetworkModel, SolveResult
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    ExtendedFloat,
+    JobId,
+    NetworkModel,
+    Parameter,
+    SolveResult,
+)
 from tz_ps_runner import LocalSolveWorker, Runner, SolverRegistry
 
 from tests.steps.api_client import (
+    DISPATCH_PER_SNAPSHOT,
     FRAMEWORK,
     OBJECTIVE,
     SNAPSHOT,
+    SNAPSHOTS,
     add_dispatch_components,
     build_client,
     components_url,
@@ -40,6 +50,7 @@ class LifecycleContext:
     response: Response | None = None
     component_responses: list[Response] = field(default_factory=list)
     run_id: str = ""
+    created_at: str = ""
 
 
 @pytest.fixture
@@ -129,6 +140,21 @@ def _with_output(model: NetworkModel, name: str, value: object) -> NetworkModel:
     return solved
 
 
+def _with_series(
+    model: NetworkModel, name: str, values: tuple[ExtendedFloat, ...] = DISPATCH_PER_SNAPSHOT
+) -> NetworkModel:
+    """A solver reporting a value per snapshot, which the statics path cannot produce."""
+    solved = NetworkModel(name=model.name, framework_name=model.framework_name, timesteps=SNAPSHOTS)
+    for component in model.components:
+        solved.add_or_replace(component)
+    generator = solved.get(ComponentKey(component_type="Generator", name=name))
+    assert generator is not None
+    # A component's series_fields covers inputs only, so an output series is attached
+    # the way a solver would attach one: unchecked.
+    generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+    return solved
+
+
 @given("a running API against an empty warehouse")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.client = build_client(lifecycle_context.stack)
@@ -146,6 +172,21 @@ def _(
     lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str, value: str
 ) -> None:
     _start_with_solver(lifecycle_context, job_store, lambda model: _with_output(model, name, value))
+
+
+@given(parsers.parse('a running API whose solver reports a p per snapshot for generator "{name}"'))
+def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str) -> None:
+    _start_with_solver(lifecycle_context, job_store, lambda model: _with_series(model, name))
+
+
+@given(
+    parsers.parse('a running API whose solver reports a p series with a gap for generator "{name}"')
+)
+def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str) -> None:
+    gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
+    _start_with_solver(
+        lifecycle_context, job_store, lambda model: _with_series(model, name, gapped)
+    )
 
 
 @given(parsers.parse('a running API whose solver reports a network on the framework "{name}"'))
@@ -222,6 +263,11 @@ def _(lifecycle_context: LifecycleContext, project: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), networks_url(project))
 
 
+@when("the network's creation time is remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.created_at = _body(lifecycle_context)["created_at"]
+
+
 @when(parsers.parse('network "{network}" of "{project}" is fetched'))
 def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), network_url(project, network))
@@ -273,9 +319,10 @@ def _(lifecycle_context: LifecycleContext, objective: float) -> None:
     assert _body(lifecycle_context)["objective"] == objective
 
 
-@then(parsers.parse('the snapshots are "{snapshot}"'))
-def _(lifecycle_context: LifecycleContext, snapshot: str) -> None:
-    assert _body(lifecycle_context)["snapshots"] == [snapshot]
+@then(parsers.parse("the snapshots are {labels}"))
+def _(lifecycle_context: LifecycleContext, labels: str) -> None:
+    expected = [label.strip().strip('"') for label in labels.split(",")]
+    assert _body(lifecycle_context)["snapshots"] == expected
 
 
 @then(parsers.parse('generator "{name}" reports a p of {value:f}'))
@@ -292,6 +339,35 @@ def _(lifecycle_context: LifecycleContext, name: str, segment: str) -> None:
 @then(parsers.parse('the listing names network "{network}"'))
 def _(lifecycle_context: LifecycleContext, network: str) -> None:
     assert [item["name"] for item in _body(lifecycle_context)["items"]] == [network]
+
+
+@then(parsers.parse('the listing names networks "{first}" then "{second}"'))
+def _(lifecycle_context: LifecycleContext, first: str, second: str) -> None:
+    assert [item["name"] for item in _body(lifecycle_context)["items"]] == [first, second]
+
+
+@then("the network reports the creation time it was created with")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.created_at, "no creation time was remembered"
+    assert _body(lifecycle_context)["created_at"] == lifecycle_context.created_at
+
+
+@then(parsers.parse('generator "{name}" reports a p of {first:f} then {second:f}'))
+def _(lifecycle_context: LifecycleContext, name: str, first: float, second: float) -> None:
+    assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [first, second]
+
+
+@then("every output series has one value per snapshot")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    series = [
+        values
+        for by_field in body["outputs"].values()
+        for by_component in by_field.values()
+        for values in by_component.values()
+    ]
+    assert series, "nothing was reported, so an alignment check proves nothing"
+    assert {len(each) for each in series} == {len(body["snapshots"])}
 
 
 @then('the vocabulary holds "buses", "generators" and "loads"')

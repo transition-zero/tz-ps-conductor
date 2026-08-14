@@ -303,6 +303,45 @@ class TestListing:
         assert warehouse.list("../../etc") == []
 
 
+class TestRecords:
+    def test_get_record_reports_the_current_version(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        warehouse._insert(_network(), title="v1")
+        v2 = warehouse.update(_network(), title="v2")
+        record = warehouse.get_record(_network().network_key)
+        assert record.key == _network().network_key
+        assert record.framework_name == "pypsa"
+        assert record.current_version.version_id == v2.version_id
+
+    def test_get_record_reports_the_first_version_as_the_creation_time(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        v1 = warehouse._insert(_network(), title="v1")
+        warehouse.update(_network(), title="v2")
+        assert warehouse.get_record(_network().network_key).created_at == v1.created_at
+
+    def test_a_branch_off_an_older_version_keeps_the_creation_time(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        v1 = warehouse._insert(_network(), title="v1")
+        warehouse.update(_network(), title="v2")
+        warehouse.update(_network(), title="v3 (from v1)", parent_version_id=v1.version_id)
+        assert warehouse.get_record(_network().network_key).created_at == v1.created_at
+
+    def test_get_record_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
+        with pytest.raises(UnknownNetworkError):
+            warehouse.get_record(_network().network_key)
+
+    def test_list_records_covers_the_same_networks_as_list(
+        self, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        warehouse._insert(_network(project="acme", name="a"), title="v1")
+        warehouse._insert(_network(project="other", name="c"), title="v1")
+        assert [record.key for record in warehouse.list_records()] == warehouse.list()
+        assert [record.key for record in warehouse.list_records("acme")] == warehouse.list("acme")
+
+
 def _project(name: str = "acme", description: str = "") -> ProjectModel:
     return ProjectModel(name=name, description=description)
 

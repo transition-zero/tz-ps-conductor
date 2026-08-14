@@ -70,7 +70,7 @@ def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path
 
 
 def _migrate_network_file(root: Path, path: Path) -> None:
-    info, network = _read_record(path)
+    info, created_at, network = _read_record(path)
     key = network.network_key
     project, name = project_segment(key.project), encode_segment(key.name)
     if _git.resolve_ref(root, _git.network_current_ref(project, name)) is not None:
@@ -84,16 +84,16 @@ def _migrate_network_file(root: Path, path: Path) -> None:
             (_git.network_current_ref(project, name), commit_sha),
         ],
     )
-    _rewrite_mirror(path, info, commit_sha, network)
+    _rewrite_mirror(path, info, commit_sha, network, created_at)
     logger.info("imported network %r (project %r)", key.name, key.project)
 
 
-def _read_record(path: Path) -> tuple[VersionInfo, NetworkModel]:
+def _read_record(path: Path) -> tuple[VersionInfo, datetime, NetworkModel]:
     """The names a lookup uses live in the body; the filename is a lossy slug."""
     raw = json.loads(path.read_text(encoding="utf-8"))
     try:
         return parse_network_record(raw)
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, ValueError):
         log_and_raise(logger, CorruptRecordError(path))
 
 
@@ -112,13 +112,15 @@ def _commit_network(root: Path, name_segment: str, info: VersionInfo, network: N
     )
 
 
-def _rewrite_mirror(path: Path, info: VersionInfo, commit_sha: str, network: NetworkModel) -> None:
+def _rewrite_mirror(
+    path: Path, info: VersionInfo, commit_sha: str, network: NetworkModel, created_at: datetime
+) -> None:
     """Only the version identity changes: the commit now holds the version
     the pre-migration id named, and it has no ancestor in git."""
     migrated = info.model_copy(
         update={"version_id": VersionId(commit_sha), "parent_version_id": None}
     )
-    atomic_write(path, dump_network_record(migrated, network))
+    atomic_write(path, dump_network_record(migrated, network, created_at))
 
 
 def _migrate_project_file(root: Path, path: Path) -> None:

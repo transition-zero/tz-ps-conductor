@@ -26,6 +26,18 @@ Feature: Driving a solve over the HTTP API
     And the objective is 1500.0
     And the snapshots are "now"
     And generator "gas" reports a p of 30.0
+    And every output series has one value per snapshot
+
+  Scenario: A solved series reports one value per snapshot
+    Given a running API whose solver reports a p per snapshot for generator "gas"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the run's results are read
+    Then the API answers 200
+    And the snapshots are "now", "later"
+    And generator "gas" reports a p of 30.0 then 20.0
+    And every output series has one value per snapshot
 
   Scenario: A component is listed under the plural type it was created with
     Given a running API against an empty warehouse
@@ -44,6 +56,30 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
 
+  # created_at names when the network was first written. The default warehouse keeps no
+  # version history, so reading it back off the current version would report the last
+  # save instead, and the listing order would follow whatever was edited most recently.
+  Scenario: Saving a new version does not move a network's creation time
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    Then the API answers 201
+    When the network's creation time is remembered
+    And the dispatch components are added to "acme"/"baseline"
+    And network "baseline" of "acme" is fetched
+    Then the API answers 200
+    And the network reports the creation time it was created with
+
+  Scenario: Networks are listed newest-created first, not most-recently-saved first
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And network "revision" is created in "acme" on the "pypsa" framework
+    And the dispatch components are added to "acme"/"baseline"
+    And the networks of "acme" are listed
+    Then the API answers 200
+    And the listing names networks "revision" then "baseline"
+
   Scenario: The component-type vocabulary is the plural URI spelling
     Given a running API against an empty warehouse
     When the component types are listed
@@ -53,6 +89,15 @@ Feature: Driving a solve over the HTTP API
 
   Scenario: A solved value that is not a finite number is left out of the outputs
     Given a running API whose solver reports generator "gas" with a p of "NaN"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the run's results are read
+    Then the API answers 200
+    And the outputs hold no p for generator "gas"
+
+  Scenario: A series holding one value that is not a finite number is left out whole
+    Given a running API whose solver reports a p series with a gap for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state

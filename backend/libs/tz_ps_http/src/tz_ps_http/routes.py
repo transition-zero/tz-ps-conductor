@@ -1,27 +1,26 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
 from tz_ps_models import (
     ComponentModel,
-    ComponentType,
     Framework,
     Job,
     JobId,
     JobStatus,
-    NetworkModel,
+    NetworkRecord,
     Outcome,
-    UnknownComponentTypeError,
-    VersionInfo,
 )
 from tz_ps_runner import Runner
 
 from tz_ps_composer import ComposerWarehouse, Network, Project, get_runner, get_warehouse
 from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
+from tz_ps_http.errors import ComponentTypeMismatchError
+from tz_ps_http.results import outputs_of
+from tz_ps_http.vocabulary import Vocabulary, every_segment
 
 
 def runner_dependency() -> Runner:
@@ -83,13 +82,13 @@ def create_network(
     response: Response,
     warehouse: WarehouseDep,
 ) -> schemas.Network:
-    # Rejects an unregistered framework, whose component types could not be validated.
-    Framework.get(body.framework)
-    network = Network(name=body.name, framework=body.framework)
+    # An unregistered framework's component types could not be validated.
+    Framework.require_registered(body.framework)
     owner = Project.using(warehouse).get(project)
-    version = owner.save_network(network, title="create network", description=_note_of(request))
+    network = Network(name=body.name, framework=body.framework)
+    owner.save_network(network, title="create network", description=_note_of(request))
     response.headers["Location"] = f"/projects/{project}/networks/{body.name}"
-    return _network_resource(network, created_at=version, current=version)
+    return _network_resource(owner.network_record(body.name))
 
 
 @router.get(
@@ -101,9 +100,9 @@ def create_network(
     description="List the project's networks, newest first.",
 )
 def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
-    owner = Project.using(warehouse).get(project)
-    items = [_stored_network(owner, key.name) for key in owner.list_networks()]
-    return schemas.NetworkPage(items=sorted(items, key=lambda item: item.created_at, reverse=True))
+    records = Project.using(warehouse).get(project).network_records()
+    newest_first = sorted(records, key=lambda record: record.created_at, reverse=True)
+    return schemas.NetworkPage(items=[_network_resource(each) for each in newest_first])
 
 
 @router.get(
@@ -114,23 +113,16 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     tags=["networks"],
 )
 def get_network(project: str, name: str, warehouse: WarehouseDep) -> schemas.Network:
-    return _stored_network(Project.using(warehouse).get(project), name)
+    return _network_resource(Project.using(warehouse).get(project).network_record(name))
 
 
-def _stored_network(owner: Project, name: str) -> schemas.Network:
-    history = owner.network_history(name)
-    return _network_resource(owner.load_network(name), created_at=history[0], current=history[-1])
-
-
-def _network_resource(
-    network: Network, *, created_at: VersionInfo, current: VersionInfo
-) -> schemas.Network:
+def _network_resource(record: NetworkRecord) -> schemas.Network:
     return schemas.Network(
-        project=network.project_name,
-        name=network.name,
-        framework=network.framework_name,
-        created_at=created_at.created_at,
-        version_id=current.version_id,
+        project=record.key.project,
+        name=record.key.name,
+        framework=record.framework_name,
+        created_at=record.created_at,
+        version_id=record.current_version.version_id,
     )
 
 
@@ -148,18 +140,21 @@ def _network_resource(
 def create_component(
     project: str,
     name: str,
-    type: ComponentTypeSegment,
+    component_type: ComponentTypeSegment,
     body: schemas.ComponentCreate,
     request: Request,
     response: Response,
     warehouse: WarehouseDep,
 ) -> schemas.ComponentBody:
-    _require_matching_type(type, body.component_type)
-    network = Project.using(warehouse).get(project).load_network(name)
-    component = network.add(_type_name_of(type), body.name, **body.attributes())
-    network.save(title=f"add {type} {body.name}", description=_note_of(request))
-    response.headers["Location"] = f"/projects/{project}/networks/{name}/components/{type}"
-    return _component_body(component, type)
+    _require_matching_type(component_type, body.component_type)
+    network = _network_in(project, name, warehouse)
+    vocabulary = Vocabulary.of(network.framework_name)
+    declared = vocabulary.component_type_for(component_type)
+    component = network.add(declared.name, body.name, **body.attributes())
+    network.save(title=f"add {component_type} {body.name}", description=_note_of(request))
+    collection = f"/projects/{project}/networks/{name}/components/{component_type}"
+    response.headers["Location"] = collection
+    return _component_body(component, vocabulary)
 
 
 @router.get(
@@ -170,11 +165,12 @@ def create_component(
     tags=["components"],
 )
 def list_components(
-    project: str, name: str, type: ComponentTypeSegment, warehouse: WarehouseDep
+    project: str, name: str, component_type: ComponentTypeSegment, warehouse: WarehouseDep
 ) -> schemas.ComponentPage:
-    network = Project.using(warehouse).get(project).load_network(name)
-    components = network.of_type(_type_name_of(type))
-    return schemas.ComponentPage(items=[_component_body(each, type) for each in components])
+    network = _network_in(project, name, warehouse)
+    vocabulary = Vocabulary.of(network.framework_name)
+    components = network.of_type(vocabulary.component_type_for(component_type).name)
+    return schemas.ComponentPage(items=[_component_body(each, vocabulary) for each in components])
 
 
 @router.get(
@@ -185,9 +181,9 @@ def list_components(
     description="The component types this deployment accepts. Cache on registry_revision.",
 )
 def list_component_types() -> schemas.ComponentTypesResponse:
-    names = sorted(_type_name_by_segment())
+    segments = every_segment()
     return schemas.ComponentTypesResponse(
-        registry_revision=_revision_of(names), component_types=names
+        registry_revision=_revision_of(segments), component_types=segments
     )
 
 
@@ -198,30 +194,13 @@ def _revision_of(segments: list[str]) -> str:
 
 def _require_matching_type(segment: str, discriminator: str) -> None:
     if segment != discriminator:
-        raise UnknownComponentTypeError(
+        raise ComponentTypeMismatchError(
             f"component_type {discriminator!r} does not match the path segment {segment!r}"
         )
 
 
-def _type_name_of(segment: str) -> str:
-    """The data model's singular class name for a plural URI segment."""
-    type_name = _type_name_by_segment().get(segment)
-    if type_name is None:
-        raise UnknownComponentTypeError(f"no component type {segment!r}")
-    return type_name
-
-
-def _type_name_by_segment() -> dict[str, str]:
-    """The public vocabulary is the registry's plural `list_name`; the data model uses
-    the singular class name."""
-    return {
-        component_type.list_name: component_type.name
-        for framework in Framework.get_all()
-        for component_type in framework.component_types
-    }
-
-
-def _component_body(component: ComponentModel, segment: str) -> schemas.ComponentBody:
+def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schemas.ComponentBody:
+    segment = vocabulary.segment_for(component.component_type)
     return {**component.to_wire(), "component_type": segment}
 
 
@@ -245,7 +224,7 @@ def create_run(
     warehouse: WarehouseDep,
     idempotency_key: IdempotencyKey = None,
 ) -> schemas.Run:
-    network = Project.using(warehouse).get(project).load_network(name)
+    network = _network_in(project, name, warehouse)
     job = network.solve(runner=runner, idempotency_key=idempotency_key)
     response.headers["Location"] = f"/runs/{job.job_id}"
 
@@ -281,55 +260,8 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
         run_id=run_id,
         objective=result.objective,
         snapshots=list(result.network.timesteps),
-        outputs=_outputs_of(result.network),
+        outputs=outputs_of(result.network),
     )
-
-
-def _outputs_of(network: NetworkModel) -> dict[str, dict[str, dict[str, list[float]]]]:
-    """Project the solved values onto component_type -> field -> component -> series."""
-    outputs: dict[str, dict[str, dict[str, list[float]]]] = {}
-    declared = _declared_types_of(network.framework_name)
-    for component in network.components:
-        component_type = declared.get(component.component_type)
-        if component_type is not None:
-            _record_solved_values(outputs, component, component_type)
-    return outputs
-
-
-def _record_solved_values(
-    outputs: dict[str, dict[str, dict[str, list[float]]]],
-    component: ComponentModel,
-    component_type: ComponentType,
-) -> None:
-    for field, value in _solved_values(component, component_type):
-        by_field = outputs.setdefault(component_type.list_name, {})
-        by_field.setdefault(field, {})[component.name] = [value]
-
-
-def _declared_types_of(framework_name: str) -> dict[str, ComponentType]:
-    if not Framework.is_registered(framework_name):
-        return {}
-    return {each.name: each for each in Framework.get(framework_name).component_types}
-
-
-def _solved_values(
-    component: ComponentModel, component_type: ComponentType
-) -> Iterator[tuple[str, float]]:
-    """A non-finite value arrives as its sentinel string and is left out rather than
-    widening the contract's numeric series."""
-    fields = {
-        each.name
-        for each in component_type.parameter_types
-        if each.is_output_field and each.supports_series
-    }
-    for field, value in component.metadata.items():
-        if field in fields and isinstance(value, (int, float)) and not isinstance(value, bool):
-            yield field, float(value)
-
-
-def _note_of(request: Request) -> str:
-    """Ties a saved version back to the log line for the request that wrote it."""
-    return f"request urn:uuid:{correlation_id_of(request)}"
 
 
 _RUN_STATUS_BY_JOB_STATUS = {
@@ -360,3 +292,15 @@ def _reason_of(outcome: Outcome) -> str:
     # A solver is allowed to fail without saying why in words, so fall back to the name
     # of the failure category. Without this a failed run would report no error at all.
     return "unknown error" if outcome.failure_reason is None else outcome.failure_reason.value
+
+
+# -- shared ------------------------------------------------------------------
+
+
+def _network_in(project: str, name: str, warehouse: ComposerWarehouse) -> Network:
+    return Project.using(warehouse).get(project).load_network(name)
+
+
+def _note_of(request: Request) -> str:
+    """Ties a saved version back to the log line for the request that wrote it."""
+    return f"request urn:uuid:{correlation_id_of(request)}"

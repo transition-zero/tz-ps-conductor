@@ -23,7 +23,7 @@ from tz_ps_models.job import (
     RecordResult,
     ResultRef,
 )
-from tz_ps_models.network import NetworkDiff, NetworkKey, NetworkModel
+from tz_ps_models.network import NetworkDiff, NetworkKey, NetworkModel, NetworkRecord
 from tz_ps_models.parameter import Parameter, ParameterType, ValueType
 from tz_ps_models.project import ProjectModel
 from tz_ps_models.solve_result import SolveResult
@@ -37,6 +37,7 @@ __all__ = [
     "NetworkModel",
     "NetworkKey",
     "NetworkDiff",
+    "NetworkRecord",
     "ProjectModel",
     "ComponentModel",
     "ComponentModelType",

@@ -19,7 +19,15 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, VersionId, VersionInfo
+from tz_ps_models import (
+    NetworkDiff,
+    NetworkKey,
+    NetworkModel,
+    NetworkRecord,
+    ProjectModel,
+    VersionId,
+    VersionInfo,
+)
 
 
 class ProjectWarehouse(Protocol):
@@ -83,6 +91,13 @@ class ProjectWarehouse(Protocol):
         """
         ...
 
+    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
+        """The same networks as ``list_networks``, with each one's record-level facts.
+
+        Raises the same errors as ``list_networks``.
+        """
+        ...
+
     def list(self) -> list[ProjectModel]:
         """All known project records: the authoritative registry of
         projects, independent of whether each currently has any networks.
@@ -135,6 +150,16 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def get_record(self, key: NetworkKey) -> NetworkRecord:
+        """A network's record-level facts: when it was created, and its current version.
+
+        ``created_at`` is when the record was first written and never moves, whether or
+        not the adapter keeps version history.
+
+        Raises UnknownNetworkError if absent.
+        """
+        ...
+
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         """All versions for a network, oldest first.
 
@@ -164,6 +189,16 @@ class NetworkWarehouse(Protocol):
 
     def exists(self, key: NetworkKey) -> bool:
         """Whether a network record currently exists for this key."""
+        ...
+
+    # Anything annotated `list[...]` must sit above `def list`, here and in every
+    # implementer: after it, `list` in an annotation resolves to the method.
+    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
+        """The same networks as ``list``, with each one's record-level facts.
+
+        One pass over the stored records: a caller must not have to follow up with
+        ``get_record`` or ``get_history`` per network.
+        """
         ...
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:

@@ -13,6 +13,13 @@ ComponentBody = dict[str, Any]
 """One component as it travels on the wire, keyed by attribute name."""
 
 
+class FieldError(BaseModel):
+    location: str
+    """Dotted path to the field that failed, e.g. ``body.name``."""
+
+    message: str
+
+
 class Error(BaseModel):
     """An RFC 9457 problem document. Open to extension members by design, so a client
     ignores what it does not recognise rather than rejecting the body."""
@@ -24,14 +31,25 @@ class Error(BaseModel):
     status: int
     detail: str
     instance: str | None = None
-    errors: list[dict[str, str]] | None = None
+    errors: list[FieldError] | None = None
+
+
+_COMPONENT_REF = "#/components/schemas/{model}"
 
 
 def problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
-    """Error responses for a route's OpenAPI. Spelt out rather than passed as `model`,
-    which FastAPI would file under the route's own media type instead of problem+json."""
-    content = {PROBLEM_JSON: {"schema": Error.model_json_schema()}}
+    """Error responses for a route's OpenAPI. A reference rather than `model`, which
+    FastAPI would file under the route's own media type instead of problem+json;
+    ``problem_schemas`` is what puts the target in the document."""
+    content = {PROBLEM_JSON: {"schema": {"$ref": _COMPONENT_REF.format(model="Error")}}}
     return {status: {"content": content} for status in statuses}
+
+
+def problem_schemas() -> dict[str, Any]:
+    """``Error`` and everything it references, keyed by name, for components/schemas."""
+    schema = Error.model_json_schema(ref_template=_COMPONENT_REF)
+    referenced = schema.pop("$defs", {})
+    return {**referenced, "Error": schema}
 
 
 class RunStatus(StrEnum):
@@ -99,10 +117,20 @@ class Run(BaseModel):
     network: NetworkRef | None = None
 
 
+SeriesByComponent = dict[str, list[float]]
+"""Component name to its series, one value per snapshot."""
+
+SeriesByField = dict[str, SeriesByComponent]
+"""Output field name to the components reporting it."""
+
+OutputsByType = dict[str, SeriesByField]
+"""Public component-type name to the fields its components report."""
+
+
 class RunResults(BaseModel):
     # No defaults: the contract requires all four, and a default would leave them out of
     # the generated schema's required list.
     run_id: str
     objective: float
     snapshots: list[str]
-    outputs: dict[str, dict[str, dict[str, list[float]]]]
+    outputs: OutputsByType

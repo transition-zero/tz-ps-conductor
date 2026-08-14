@@ -94,9 +94,9 @@ def _(vocabulary_context: VocabularyContext) -> None:
     assert isinstance(vocabulary_context.refusal, UnknownFrameworkError)
 
 
-@then("the refusal is still a KeyError")
+@then("the refusal is a ValueError")
 def _(vocabulary_context: VocabularyContext) -> None:
-    assert isinstance(vocabulary_context.refusal, KeyError)
+    assert isinstance(vocabulary_context.refusal, ValueError)
 
 
 @then(parsers.parse('the framework declares "{type_name}" with the list name "{list_name}"'))

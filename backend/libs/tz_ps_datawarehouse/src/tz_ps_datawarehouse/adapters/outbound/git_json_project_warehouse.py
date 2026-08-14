@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionInfo
+from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, VersionInfo
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
@@ -122,12 +122,22 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         return self._networks._insert(network, title=title, description=description)
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
-        name = project_name(project)
-        if not self.exists(name):
-            log_and_raise(logger, UnknownProjectError(name))
+        name = self._require_existing(project)
         keys = self._networks.list(name)
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
+
+    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
+        name = self._require_existing(project)
+        records = self._networks.list_records(name)
+        logger.debug("listed network records for project %r: %d found", name, len(records))
+        return records
+
+    def _require_existing(self, project: str | ProjectModel) -> str:
+        name = project_name(project)
+        if not self.exists(name):
+            log_and_raise(logger, UnknownProjectError(name))
+        return name
 
     def list(self) -> list[ProjectModel]:
         refs = _git.list_refs(self._root, _git.project_ref_glob_prefix())

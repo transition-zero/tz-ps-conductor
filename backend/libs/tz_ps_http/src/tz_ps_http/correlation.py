@@ -22,5 +22,13 @@ class CorrelationIdMiddleware:
 
 
 def correlation_id_of(request: Request) -> str:
-    """The request's id, minting one if the middleware did not run."""
-    return str(getattr(request.state, CORRELATION_ID, None) or uuid.uuid4())
+    """The request's id.
+
+    Raises LookupError when the middleware did not run: minting one here instead would
+    put a different id on the wire from the one in the log, which is what the id exists
+    to make impossible.
+    """
+    correlation_id = getattr(request.state, CORRELATION_ID, None)
+    if not isinstance(correlation_id, str):
+        raise LookupError("CorrelationIdMiddleware did not run for this request")
+    return correlation_id

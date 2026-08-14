@@ -72,6 +72,11 @@ class Framework(Protocol):
         tidied_name = cls._normalise_name(framework_name)
         return tidied_name in _frameworks
 
+    @classmethod
+    def require_registered(cls, framework_name: str) -> None:
+        """Raise UnknownFrameworkError unless this deployment registers the framework."""
+        cls.get(framework_name)
+
     @property
     @abstractmethod
     def name(self) -> str:

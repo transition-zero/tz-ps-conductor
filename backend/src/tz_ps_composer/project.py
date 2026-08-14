@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_models import NetworkKey, ProjectModel, VersionId, VersionInfo
+from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel, VersionId, VersionInfo
 
 from tz_ps_composer.dependencies import ComposerWarehouse, get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
@@ -44,9 +44,12 @@ class Project:
     def list_networks(self) -> list[NetworkKey]:
         return self._warehouse.projects.list_networks(self.name)
 
-    def network_history(self, name: str) -> list[VersionInfo]:
-        """Every saved version of one of this project's networks, oldest first."""
-        return self._warehouse.networks.get_history(NetworkKey(project=self.name, name=name))
+    def network_record(self, name: str) -> NetworkRecord:
+        """One of this project's networks as stored, without loading its components."""
+        return self._warehouse.networks.get_record(NetworkKey(project=self.name, name=name))
+
+    def network_records(self) -> list[NetworkRecord]:
+        return self._warehouse.projects.list_network_records(self.name)
 
     def load_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)

@@ -7,6 +7,7 @@ versions to operate over (see json_network_warehouse.py's module docstring).
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -544,6 +545,62 @@ class TestGetHistory:
     def test_unknown_network_raises(self, network_warehouse: JsonNetworkWarehouse) -> None:
         with pytest.raises(UnknownNetworkError):
             network_warehouse.get_history(_network().network_key)
+
+
+class TestRecords:
+    """This adapter keeps one version, so creation time has to be stored: reading it
+    back off the current version would report the last save."""
+
+    def test_get_record_reports_the_current_version(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(), title="v1")
+        v2 = network_warehouse.update(_network(), title="v2")
+        record = network_warehouse.get_record(_network().network_key)
+        assert record.key == _network().network_key
+        assert record.framework_name == "pypsa"
+        assert record.current_version.version_id == v2.version_id
+
+    def test_an_update_does_not_move_the_creation_time(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        v1 = project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.update(_network(), title="v2")
+        record = network_warehouse.get_record(_network().network_key)
+        assert record.created_at == v1.created_at
+        assert record.current_version.created_at > v1.created_at
+
+    def test_a_record_stored_before_creation_time_was_kept_falls_back_to_its_version(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        info = project_warehouse.add_network(_network(), title="v1")
+        path = next(iter((network_warehouse._root).rglob("*.json")))
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        del stored["created_at"]
+        path.write_text(json.dumps(stored), encoding="utf-8")
+        record = network_warehouse.get_record(_network().network_key)
+        assert record.created_at == info.created_at
+
+    def test_get_record_unknown_network_raises(
+        self, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        with pytest.raises(UnknownNetworkError):
+            network_warehouse.get_record(_network().network_key)
+
+    def test_list_records_covers_the_same_networks_as_list(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project(name="acme"))
+        project_warehouse.create(_project(name="beta"))
+        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
+        project_warehouse.add_network(_network(project="beta", name="c"), title="v1")
+        assert [r.key for r in network_warehouse.list_records()] == network_warehouse.list()
+        assert [r.key for r in network_warehouse.list_records("acme")] == network_warehouse.list(
+            "acme"
+        )
 
 
 class TestListing:

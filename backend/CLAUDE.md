@@ -170,8 +170,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   plug-in seam, `tz_ps_datawarehouse` for a storage contract; otherwise it stays in the
   library that raises it. `tz_ps_models` errors live in
   `libs/tz_ps_models/src/tz_ps_models/errors.py` and subclass `ValueError` via
-  `ModelsError`. `UnknownFrameworkError` also subclasses `KeyError`, which is what the
-  framework registry raised before it was typed.
+  `ModelsError`.
 - **Error responses are RFC 9457 problem documents**, served as
   `application/problem+json`. `Problem` in `tz_ps_http/app.py` is the one place that
   builds one, and `_PROBLEM_BY_ERROR` is where an exception type earns a status code.
@@ -182,7 +181,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   - `instance` is `urn:uuid:<uuid>`, the correlation id `CorrelationIdMiddleware` stamps
     on the request. Absolute and opaque, so it implies no `/requests/{id}` resource. The
     same id is logged with the failure and recorded in the description of any warehouse
-    version the request wrote, so a client quoting it reaches both.
+    version the request wrote, so a client quoting it reaches both. `correlation_id_of`
+    raises rather than minting one when the middleware did not run: a fresh id would put
+    a different value on the wire from the one in the log, which is what the id exists to
+    prevent. Each handler reads it once and passes it to both.
   - The body's `status` is the same integer as the HTTP status. A scenario asserts it
     rather than the code assuming it.
   - An error the app did not map returns a fixed detail and logs the real one.
@@ -191,8 +193,29 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   FastAPI's own failures — a body that fails validation, an unrouted path, a method the
   path does not serve, anything unmapped — do not pass through `_PROBLEM_BY_ERROR`, so
   `create_app` registers a handler for each. Per-field validation failures go in an
-  `errors` extension member; the `Error` schema stays open to extension members because
-  RFC 9457 requires a client to ignore what it does not recognise.
+  `errors` extension member, one `FieldError` each; the `Error` schema stays open to
+  extension members because RFC 9457 requires a client to ignore what it does not
+  recognise.
+
+  A route documents its error responses with `problem_responses(...)`, which emits a
+  `$ref` into `components/schemas`. FastAPI only files a schema there when a route names
+  it as `model`, and that would file it under the route's own media type rather than
+  problem+json — so `create_app` wraps `app.openapi()` to add `problem_schemas()` itself.
+  Do not inline `Error.model_json_schema()` instead: it emits `#/$defs/...` references
+  for anything `Error` names, and nothing resolves those in an OpenAPI document.
+- **A network's `created_at` belongs to the record, not to a version.** `NetworkRecord`
+  (tz_ps_models) carries the key, framework name, creation time and current version, and
+  is what `NetworkWarehouse.get_record` / `list_records` answer with. The JSON adapter
+  stores the creation time in the record document and carries it forward on update
+  rather than restamping it; the git adapter reads it off the first commit reachable from
+  the current one. Reading it back off version history instead would report the last save
+  on the default (`NON_VERSIONED`) backend, which keeps one version and overwrites it, and
+  the network listing's documented newest-first order would follow whatever was edited
+  last. A record written before creation time was stored falls back to its version's
+  timestamp, which is the right answer for one never updated.
+
+  In `NetworkWarehouse` and every implementer, a method annotated `list[...]` must sit
+  above `def list`: after it, `list` in an annotation resolves to the method.
 - **A network is addressed by project and name over HTTP**, matching the key the
   warehouse enforces uniqueness on: `/projects/{project}/networks/{name}`. There is no
   uuid. A project is created explicitly by `POST /projects` before a network can go in
@@ -200,13 +223,25 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `add generators gas`) and describes itself with that request's correlation id.
 - **The public component-type vocabulary is the registry's plural `list_name`**
   (`buses`), while the data model uses the singular class name (`Bus`). `tz_ps_http`
-  owns the translation, built from `Framework.component_types`, because a framework
-  package is the one thing it may not import. `/component-types` reports the union
-  across registered frameworks and digests exactly what it reports for
-  `registry_revision`.
-- **Solved output series are plain numbers.** `extract_solution` folds a non-finite
-  value onto a component as its sentinel string; the results endpoint leaves such a
-  field out rather than widening the contract's numeric series.
+  owns the translation, in `vocabulary.py`, because a framework package is the one thing
+  it may not import. A `Vocabulary` is built at call time from one framework's
+  `component_types`, so no type name is written down here and adding one to the registry
+  changes what the API accepts with no change to this package. A route that holds a
+  network uses that network's framework, never a dictionary flattened across all of them:
+  flattened, a second framework declaring the same `list_name` would silently win.
+  `/component-types` reports the union across registered frameworks and digests exactly
+  what it reports for `registry_revision`. Do not memoise a `Vocabulary` on a framework
+  name: tests register stub frameworks against the same registry.
+- **Every output series is aligned to `snapshots`.** `results.py` projects a solved
+  network into `SolvedSeries` values — component type, field, component, one number per
+  snapshot — and nests them into the wire mapping once, at the boundary. A solver
+  reporting a per-timestep series has it read from `component.parameters`; one reporting a
+  scalar has it repeated to the snapshot count. Only fields that are both `is_output_field`
+  and `supports_series` are reported, because the contract shapes outputs as series and a
+  scalar-only result has no snapshot axis. A non-finite value arrives as its sentinel
+  string and its field is left out rather than widening the contract's numeric series.
+  A component's `series_fields` covers inputs only, so a solver attaches an output series
+  with `set_parameter(..., check_capability=False)`.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start

@@ -20,6 +20,8 @@ NETWORK = "baseline"
 FRAMEWORK = "pypsa"
 OBJECTIVE = 1500.0
 SNAPSHOT = "now"
+SNAPSHOTS = (SNAPSHOT, "later")
+DISPATCH_PER_SNAPSHOT = (30.0, 20.0)
 
 # One bus carrying a 30 MW load and a 100 MW generator priced at 50, so the objective is
 # 30 * 50 and the generator is dispatched to 30 MW.

@@ -30,6 +30,7 @@ from tz_ps_models import (
     NetworkDiff,
     NetworkKey,
     NetworkModel,
+    NetworkRecord,
     ProjectModel,
     VersionId,
     VersionInfo,
@@ -97,6 +98,13 @@ class FakeProjectWarehouse(ProjectWarehouse):
             raise UnknownProjectError(name)
         assert self.networks is not None
         return self.networks.list(name)
+
+    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
+        name = _project_name(project)
+        if name not in self._records:
+            raise UnknownProjectError(name)
+        assert self.networks is not None
+        return self.networks.list_records(name)
 
     def list(self) -> list[ProjectModel]:
         return sorted(self._records.values(), key=lambda project: project.name)
@@ -196,11 +204,30 @@ class FakeNetworkWarehouse(NetworkWarehouse):
     def exists(self, key: NetworkKey) -> bool:
         return key in self._records
 
+    def get_record(self, key: NetworkKey) -> NetworkRecord:
+        versions = self._records.get(key)
+        if versions is None:
+            raise UnknownNetworkError(key)
+        return self._record_of(key, versions)
+
+    def _record_of(
+        self, key: NetworkKey, versions: list[tuple[VersionInfo, NetworkModel]]
+    ) -> NetworkRecord:
+        return NetworkRecord(
+            key=key,
+            framework_name=versions[-1][1].framework_name,
+            created_at=versions[0][0].created_at,
+            current_version=versions[-1][0],
+        )
+
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         versions = self._records.get(key)
         if versions is None:
             raise UnknownNetworkError(key)
         return [info for info, _ in versions]
+
+    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
+        return [self._record_of(key, self._records[key]) for key in self.list(project)]
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         if project is None:

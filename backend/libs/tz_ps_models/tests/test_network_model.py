@@ -8,6 +8,7 @@ from typing import Any, Literal
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
+from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkKey, NetworkModel
 
@@ -146,7 +147,7 @@ class TestFrameworkProperty:
 
     def test_getter_raises_for_unregistered_framework(self) -> None:
         n = NetworkModel(name="n", framework_name="unknown")
-        with pytest.raises(KeyError, match="not registered"):
+        with pytest.raises(UnknownFrameworkError, match="not registered"):
             _ = n.framework
 
     def test_setter_updates_framework_name(self, framework: Framework) -> None:

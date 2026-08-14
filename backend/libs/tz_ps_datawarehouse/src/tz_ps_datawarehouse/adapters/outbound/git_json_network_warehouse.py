@@ -20,9 +20,18 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
-from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, VersionId, VersionInfo
+from tz_ps_models import (
+    NetworkDiff,
+    NetworkKey,
+    NetworkModel,
+    NetworkRecord,
+    ProjectModel,
+    VersionId,
+    VersionInfo,
+)
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
@@ -92,7 +101,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             ],
         )
         info = _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
-        self._write_mirror(project, name, info, save.network)
+        created_at = _git.root_commit_date(self._root, commit_sha)
+        self._write_mirror(project, name, info, save.network, created_at)
         return info
 
     def _commit_network(self, name_segment: str, save: _Save) -> str:
@@ -115,9 +125,16 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
 
     def _write_mirror(
-        self, project: str, name: str, info: VersionInfo, network: NetworkModel
+        self,
+        project: str,
+        name: str,
+        info: VersionInfo,
+        network: NetworkModel,
+        created_at: datetime,
     ) -> None:
-        atomic_write(self._mirror_path_for(project, name), dump_network_record(info, network))
+        atomic_write(
+            self._mirror_path_for(project, name), dump_network_record(info, network, created_at)
+        )
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
@@ -208,6 +225,28 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             changed_components=changed,
         )
 
+    def get_record(self, key: NetworkKey) -> NetworkRecord:
+        project, name = _segments_for(key)
+        current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
+        if current_sha is None:
+            log_and_raise(logger, UnknownNetworkError(key))
+        record = self._record_at(name, current_sha)
+        logger.debug("read record for network %r (project %r)", key.name, key.project)
+        return record
+
+    def _record_at(self, name_segment: str, commit_sha: str) -> NetworkRecord:
+        """The segments in a ref are one-way, so the key comes from the stored network."""
+        content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
+        network = NetworkModel.model_validate_json(content)
+        return NetworkRecord(
+            key=network.network_key,
+            framework_name=network.framework_name,
+            created_at=_git.root_commit_date(self._root, commit_sha),
+            current_version=_to_version_info(
+                commit_sha, _git.read_commit_metadata(self._root, commit_sha)
+            ),
+        )
+
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         project, name = _segments_for(key)
         if _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is None:
@@ -270,29 +309,25 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         logger.debug("exists check for network %r (project %r): %s", key.name, key.project, found)
         return found
 
+    def _records_under(self, name: str | None) -> list[NetworkRecord]:
+        prefix = _git.network_ref_glob_prefix()
+        if name is not None:
+            prefix = f"{prefix}{project_segment(name)}/"
+        refs = _git.list_refs(self._root, prefix)
+        return [
+            self._record_at(ref.split("/")[-2], sha)
+            for ref, sha in refs
+            if ref.endswith("/current")
+        ]
+
+    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
+        name = None if project is None else project_name(project)
+        records = sorted(self._records_under(name), key=lambda record: record.key)
+        logger.debug("listed network records for project %r: %d found", name, len(records))
+        return records
+
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
-        if project is None:
-            keys = self._list_all()
-            logger.debug("listed networks across all projects: %d found", len(keys))
-            return keys
-        name = project_name(project)
-        keys = self._list_for_project(name)
+        name = None if project is None else project_name(project)
+        keys = sorted(record.key for record in self._records_under(name))
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
-
-    def _list_all(self) -> list[NetworkKey]:  # type: ignore[valid-type]
-        return self._keys_under(_git.network_ref_glob_prefix())
-
-    def _list_for_project(self, name: str) -> list[NetworkKey]:  # type: ignore[valid-type]
-        return self._keys_under(f"{_git.network_ref_glob_prefix()}{project_segment(name)}/")
-
-    def _keys_under(self, prefix: str) -> list[NetworkKey]:  # type: ignore[valid-type]
-        refs = _git.list_refs(self._root, prefix)
-        return sorted(self._key_at(ref, sha) for ref, sha in refs if ref.endswith("/current"))
-
-    def _key_at(self, ref: str, commit_sha: str) -> NetworkKey:
-        """The segments in a ref are one-way, so the key comes from the
-        stored network, not from the ref path."""
-        name_segment = ref.split("/")[-2]
-        content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
-        return NetworkModel.model_validate_json(content).network_key

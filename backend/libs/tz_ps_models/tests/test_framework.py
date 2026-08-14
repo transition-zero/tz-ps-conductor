@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType
+from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import ComponentModelFramework, Framework, resolve_series_fields
 from tz_ps_models.parameter import ParameterType, ValueType
 
@@ -106,7 +107,7 @@ def test_get_is_case_insensitive() -> None:
 
 
 def test_get_unregistered_raises() -> None:
-    with pytest.raises(KeyError):
+    with pytest.raises(UnknownFrameworkError):
         Framework.get("missing")
 
 

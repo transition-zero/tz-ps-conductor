@@ -6,7 +6,7 @@ import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import UnknownProjectError
-from tz_ps_models import ComponentModel, Framework, NamedModel, SeriesRemoval
+from tz_ps_models import ComponentModel, Framework, NamedModel, SeriesRemoval, UnknownFrameworkError
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
@@ -238,7 +238,7 @@ class TestFramework:
 
     def test_get_framework_raises_for_unregistered(self) -> None:
         n = Network(name="n", framework="unknown")
-        with pytest.raises(KeyError, match="not registered"):
+        with pytest.raises(UnknownFrameworkError, match="not registered"):
             _ = n.framework
 
     def test_framework_name_getter(self) -> None:

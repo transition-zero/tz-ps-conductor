@@ -22,7 +22,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, VersionId, VersionInfo
+from tz_ps_models import (
+    NetworkDiff,
+    NetworkKey,
+    NetworkModel,
+    NetworkRecord,
+    ProjectModel,
+    VersionId,
+    VersionInfo,
+)
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -61,11 +69,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         except json.JSONDecodeError as exc:
             raise CorruptRecordError(path) from exc
 
-    def _read(self, path: Path) -> tuple[VersionInfo, NetworkModel]:
+    def _read(self, path: Path) -> tuple[VersionInfo, datetime, NetworkModel]:
         raw = self._load(path)
         try:
             return parse_network_record(raw)
-        except (KeyError, TypeError) as exc:
+        except (KeyError, TypeError, ValueError) as exc:
             raise CorruptRecordError(path) from exc
 
     def _key_in(self, path: Path) -> NetworkKey:
@@ -75,8 +83,19 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         except (KeyError, TypeError) as exc:
             raise CorruptRecordError(path) from exc
 
-    def _write(self, path: Path, info: VersionInfo, network: NetworkModel) -> None:
-        atomic_write(path, dump_network_record(info, network))
+    def _record_in(self, path: Path) -> NetworkRecord:
+        info, created_at, network = self._read(path)
+        return NetworkRecord(
+            key=network.network_key,
+            framework_name=network.framework_name,
+            created_at=created_at,
+            current_version=info,
+        )
+
+    def _write(
+        self, path: Path, info: VersionInfo, network: NetworkModel, created_at: datetime
+    ) -> None:
+        atomic_write(path, dump_network_record(info, network, created_at))
 
     def _new_version(
         self,
@@ -106,7 +125,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if path.exists():
             log_and_raise(logger, NetworkAlreadyExistsError(network.network_key))
         info = self._new_version(1, title, description, parent_version_id=None)
-        self._write(path, info, network)
+        self._write(path, info, network, info.created_at)
         logger.info(
             "created network %r (project %r) version %d",
             network.network_key.name,
@@ -127,7 +146,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         path = self._path_for(key)
         if not path.exists():
             log_and_raise(logger, UnknownNetworkError(key))
-        current, _ = self._read(path)
+        current, created_at, _ = self._read(path)
         if parent_version_id is None:
             parent_version_id = current.version_id
         elif parent_version_id != current.version_id:
@@ -135,7 +154,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         info = self._new_version(
             current.version_number + 1, title, description, parent_version_id=parent_version_id
         )
-        self._write(path, info, network)
+        # The record's creation time is carried forward, not restamped.
+        self._write(path, info, network, created_at)
         logger.info(
             "updated network %r (project %r) to version %d",
             key.name,
@@ -148,7 +168,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         path = self._path_for(key)
         if not path.exists():
             log_and_raise(logger, UnknownNetworkError(key))
-        info, network = self._read(path)
+        info, _, network = self._read(path)
         if version_id is not None and version_id != info.version_id:
             log_and_raise(logger, UnknownVersionError(key, version_id))
         logger.debug(
@@ -194,7 +214,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         path = self._path_for(key)
         if not path.exists():
             log_and_raise(logger, UnknownNetworkError(key))
-        info, _ = self._read(path)
+        info, _, _ = self._read(path)
         if version_id != info.version_id:
             log_and_raise(logger, UnknownVersionError(key, version_id))
         log_and_raise(logger, LastVersionError(key, version_id))
@@ -204,36 +224,46 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         logger.debug("exists check for network %r (project %r): %s", key.name, key.project, found)
         return found
 
+    def get_record(self, key: NetworkKey) -> NetworkRecord:
+        path = self._path_for(key)
+        if not path.exists():
+            log_and_raise(logger, UnknownNetworkError(key))
+        record = self._record_in(path)
+        logger.debug("read record for network %r (project %r)", key.name, key.project)
+        return record
+
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         path = self._path_for(key)
         if not path.exists():
             log_and_raise(logger, UnknownNetworkError(key))
-        info, _ = self._read(path)
+        info, _, _ = self._read(path)
         logger.debug("read history for network %r (project %r): 1 version", key.name, key.project)
         return [info]
 
-    def _list_all(self) -> list[NetworkKey]:
+    def _files_in(self, name: str | None) -> list[Path]:
+        if name is not None:
+            project_dir = self._root / project_segment(name)
+            return sorted(project_dir.glob("*.json")) if project_dir.is_dir() else []
         if not self._root.is_dir():
             return []
         return sorted(
-            self._key_in(file)
+            file
             for project_dir in self._root.iterdir()
             if project_dir.is_dir()
             for file in project_dir.glob("*.json")
         )
 
-    def _list_for_project(self, name: str) -> list[NetworkKey]:
-        project_dir = self._root / project_segment(name)
-        if not project_dir.is_dir():
-            return []
-        return sorted(self._key_in(file) for file in project_dir.glob("*.json"))
+    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
+        name = None if project is None else project_name(project)
+        records = sorted(
+            (self._record_in(file) for file in self._files_in(name)),
+            key=lambda record: record.key,
+        )
+        logger.debug("listed network records for project %r: %d found", name, len(records))
+        return records
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
-        if project is None:
-            keys = self._list_all()
-            logger.debug("listed networks across all projects: %d found", len(keys))
-            return keys
-        name = project_name(project)
-        keys = self._list_for_project(name)
+        name = None if project is None else project_name(project)
+        keys = sorted(self._key_in(file) for file in self._files_in(name))
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys

@@ -34,8 +34,9 @@ from tz_ps_composer import (
     stop_runner,
 )
 from tz_ps_http.correlation import CorrelationIdMiddleware, correlation_id_of
+from tz_ps_http.errors import ComponentTypeMismatchError
 from tz_ps_http.routes import router
-from tz_ps_http.schemas import PROBLEM_JSON
+from tz_ps_http.schemas import PROBLEM_JSON, FieldError, problem_schemas
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
 # exception message on the wire.
@@ -93,7 +94,14 @@ class Problem:
 
     def respond(self, request: Request, detail: str, **members: Any) -> JSONResponse:
         correlation_id = correlation_id_of(request)
-        _log(self.status, self.slug, detail, correlation_id)
+        self.log(detail, correlation_id)
+        return self.document(detail, correlation_id, **members)
+
+    def log(self, detail: str, correlation_id: str) -> None:
+        level = logging.ERROR if self.status >= 500 else logging.INFO
+        logger.log(level, "%s %s: %s [urn:uuid:%s]", self.status, self.slug, detail, correlation_id)
+
+    def document(self, detail: str, correlation_id: str, **members: Any) -> JSONResponse:
         body = {
             "type": f"/problems/{self.slug}",
             "title": self.title,
@@ -104,11 +112,6 @@ class Problem:
             **members,
         }
         return JSONResponse(status_code=self.status, content=body, media_type=PROBLEM_JSON)
-
-
-def _log(status: int, slug: str, detail: str, correlation_id: str) -> None:
-    level = logging.ERROR if status >= 500 else logging.INFO
-    logger.log(level, "%s %s: %s [urn:uuid:%s]", status, slug, detail, correlation_id)
 
 
 _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
@@ -128,6 +131,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
+    ComponentTypeMismatchError: Problem(
+        422, "component-type-mismatch", "Component type does not match the path"
+    ),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")
@@ -144,10 +150,12 @@ _PROBLEM_BY_STATUS = {
 async def _handle_invalid_request(request: Request, exc: Exception) -> JSONResponse:
     """Per-field failures go in an extension member rather than flattened into detail."""
     errors = [
-        {"location": _location_of(error["loc"]), "message": error["msg"]}
+        FieldError(location=_location_of(error["loc"]), message=error["msg"])
         for error in cast(RequestValidationError, exc).errors()
     ]
-    return VALIDATION_FAILED.respond(request, "the request is not valid", errors=errors)
+    return VALIDATION_FAILED.respond(
+        request, "the request is not valid", errors=[each.model_dump() for each in errors]
+    )
 
 
 def _location_of(loc: tuple[Any, ...]) -> str:
@@ -162,8 +170,11 @@ async def _handle_http_exception(request: Request, exc: Exception) -> JSONRespon
 
 
 async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("unhandled error [urn:uuid:%s]", correlation_id_of(request))
-    return INTERNAL_ERROR.respond(request, UNMAPPED_DETAIL)
+    correlation_id = correlation_id_of(request)
+    # exception() rather than INTERNAL_ERROR.log(): the traceback is the only record of
+    # what actually failed, since the wire gets fixed wording.
+    logger.exception("%s [urn:uuid:%s]", INTERNAL_ERROR.slug, correlation_id)
+    return INTERNAL_ERROR.document(UNMAPPED_DETAIL, correlation_id)
 
 
 @asynccontextmanager
@@ -196,7 +207,23 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RequestValidationError, _handle_invalid_request)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
+    _register_problem_schemas(app)
     return app
+
+
+def _register_problem_schemas(app: FastAPI) -> None:
+    """FastAPI only files a schema under components when a route names it as ``model``,
+    which would file it under the route's own media type; problem documents are served
+    as problem+json, so the schemas ``problem_responses`` points at are added here."""
+    describe = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        document = describe()
+        schemas = document.setdefault("components", {}).setdefault("schemas", {})
+        schemas.update(problem_schemas())
+        return document
+
+    app.openapi = openapi  # type: ignore[method-assign]
 
 
 app = create_app()
