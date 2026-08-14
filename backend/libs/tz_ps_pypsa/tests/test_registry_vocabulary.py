@@ -13,12 +13,15 @@ depends on:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 import pytest
 from tz_ps_pypsa.registry import (
     UNSET,
     Attribute,
+    PortExpansion,
+    PortFamily,
     Status,
     interpret_default,
     parse_attributes,
@@ -112,3 +115,74 @@ class TestInterpretDefault:
     @pytest.mark.parametrize("raw", ["", "n/a", "None", "  "])
     def test_unset_sentinels(self, raw: str) -> None:
         assert interpret_default(raw) is UNSET
+
+
+_LINK_PORT_EXPANSION = {
+    "port_pattern": r"(?:[2-9]|[1-9]\d+)",
+    "families": [
+        {"name": "bus", "base": "bus1", "input": True},
+        {"name": "efficiency", "base": "efficiency", "input": True},
+        {"name": "p", "base": "p1", "input": False},
+    ],
+}
+
+
+class TestPortExpansion:
+    def test_a_component_that_cannot_grow_ports_parses_to_nothing(self) -> None:
+        assert PortExpansion.from_registry(None) is None
+
+    def test_families_parse_in_registry_order(self) -> None:
+        expansion = PortExpansion.from_registry(_LINK_PORT_EXPANSION)
+        assert expansion is not None
+        assert [f.name for f in expansion.families] == ["bus", "efficiency", "p"]
+        assert expansion.families[0] == PortFamily(name="bus", base="bus1", is_input=True)
+
+    def test_an_output_family_is_never_admitted(self) -> None:
+        # p2 expands p1, a solved output, so admitting it would make the
+        # expansion more permissive than the attribute it expands.
+        expansion = PortExpansion.from_registry(_LINK_PORT_EXPANSION)
+        assert expansion is not None
+        admitted = expansion.admitted({"bus1", "efficiency", "p1"})
+        assert [f.name for f in admitted] == ["bus", "efficiency"]
+
+    def test_a_family_whose_base_is_undeclared_is_not_admitted(self) -> None:
+        # A projection that does not declare the base has nothing to clone, so
+        # promising the family would type its members against nothing.
+        expansion = PortExpansion.from_registry(_LINK_PORT_EXPANSION)
+        assert expansion is not None
+        assert [f.name for f in expansion.admitted({"bus1"})] == ["bus"]
+
+    def test_one_family_gets_an_anchored_pattern(self) -> None:
+        expansion = PortExpansion.from_registry(_LINK_PORT_EXPANSION)
+        assert expansion is not None
+        pattern = re.compile(expansion.pattern_for(expansion.families[0]))
+        assert pattern.match("bus2") and pattern.match("bus1000")
+        assert not pattern.match("bus1") and not pattern.match("bus02")
+        assert not pattern.match("efficiency2")
+
+    def test_the_alternation_captures_which_family_a_name_joins(self) -> None:
+        expansion = PortExpansion.from_registry(_LINK_PORT_EXPANSION)
+        assert expansion is not None
+        admitted = expansion.admitted({"bus1", "efficiency"})
+        pattern = re.compile(expansion.alternation_pattern(admitted))
+
+        assert pattern.match("bus2").group("family") == "bus"  # type: ignore[union-attr]
+        assert pattern.match("efficiency9").group("family") == "efficiency"  # type: ignore[union-attr]
+        assert pattern.match("p2") is None
+
+    def test_the_longest_family_name_wins_when_one_prefixes_another(self) -> None:
+        # `delay` beside `cyclic_delay` is fine, but `bus` beside `bus1` would
+        # make `bus12` ambiguous: the longer alternative has to be tried first.
+        expansion = PortExpansion.from_registry(
+            {
+                "port_pattern": r"(?:[2-9]|[1-9]\d+)",
+                "families": [
+                    {"name": "bus", "base": "b", "input": True},
+                    {"name": "bus1", "base": "b", "input": True},
+                ],
+            }
+        )
+        assert expansion is not None
+        pattern = re.compile(expansion.alternation_pattern(expansion.admitted({"b"})))
+
+        assert pattern.match("bus12").group("family") == "bus1"  # type: ignore[union-attr]
