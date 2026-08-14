@@ -40,6 +40,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -261,104 +262,14 @@ def _parameter_type_literal(attr: Attribute) -> str:
     return "\n".join(lines)
 
 
-_PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile({pattern!r})
-    _PORT_BASE: ClassVar[dict[str, str]] = {bases!r}
-    _PORT_ADAPTER: ClassVar[dict[str, TypeAdapter[Any]]] = {{}}
-
-    @classmethod
-    def _port_adapter(cls, family: str) -> TypeAdapter[Any]:
-        # Built once per family: validate_assignment re-runs the check on every
-        # write, and building a TypeAdapter compiles a core schema each time.
-        if family not in cls._PORT_ADAPTER:
-            base = cls.model_fields[cls._PORT_BASE[family]]
-            cls._PORT_ADAPTER[family] = TypeAdapter(base.annotation)
-        return cls._PORT_ADAPTER[family]
-
-    @classmethod
-    def series_capable(cls, name: str) -> bool:
-        """A port attribute is series-capable exactly when its base is.
-
-        PyPSA expands the coefficient into the dynamic attributes, so a
-        time-varying efficiency2 is as valid as a time-varying efficiency - and
-        no fixed set can name it, since the family is unbounded.
-        """
-        if super().series_capable(name):
-            return True
-        match = cls._PORT_ATTRIBUTE.match(name)
-        return match is not None and super().series_capable(cls._PORT_BASE[match.group("family")])
-
-    def _check_port_attributes(self) -> None:
-        extras = self.__pydantic_extra__
-        if not extras:
-            return
-        admitted: dict[str, str] = {{}}
-        stray: list[str] = []
-        for name in extras:
-            match = self._PORT_ATTRIBUTE.match(name)
-            if match is None:
-                stray.append(name)
-            else:
-                admitted[name] = match.group("family")
-        if stray:
-            # validate_assignment re-runs this after the write, so a refused
-            # value is already on the model. Left there it reaches the wire, and
-            # every later assignment fails again on the same stale name.
-            for name in stray:
-                del extras[name]
-            raise PydanticCustomError(
-                "extra_forbidden",
-                "Extra inputs are not permitted: {{fields}}",
-                {{"fields": ", ".join(sorted(stray))}},
-            )
-        for name, family in admitted.items():
-            try:
-                extras[name] = self._port_adapter(family).validate_python(extras[name])
-            except ValidationError as invalid:
-                # A standalone adapter reports its own location, so without this
-                # the caller is told the value is wrong and never which field.
-                del extras[name]
-                raise PydanticCustomError(
-                    "port_attribute_type",
-                    "{{field}} expands {{base}} and must match it: {{reason}}",
-                    {{
-                        "field": name,
-                        "base": self._PORT_BASE[family],
-                        "reason": invalid.errors()[0]["msg"],
-                    }},
-                ) from None
-
-    @model_validator(mode="after")
-    def _only_declared_port_attributes(self) -> "{stem}":
-        """PyPSA grows these per network instance, so they cannot be fields.
-
-        A matched attribute is coerced against the field it expands, so a port
-        bus is a name and a port coefficient a number, as their bases are.
-        """
-        self._check_port_attributes()
-        return self
-
-    def model_copy(
-        self, *, update: Mapping[str, Any] | None = None, deep: bool = False
-    ) -> "{stem}":
-        """Pydantic applies no validation to ``update``, and extras are allowed
-        here, so an undeclared name would otherwise reach the wire and fail only
-        when something later tried to load it back.
-        """
-        copied = super().model_copy(update=update, deep=deep)
-        copied._check_port_attributes()
-        return copied
-'''
-
-
 def _port_expansion_lines(
     stem: str, expansion: PortExpansion, inputs: list[Attribute]
 ) -> list[str]:
-    """The validator that admits a declared port family and refuses the rest.
+    """The two class variables MultiPortComponentModel asks a subclass to set.
 
-    ``extra="forbid"`` rejects before any model validator runs, so a validator
-    cannot admit anything - the direction has to invert. Extras are allowed and
-    this refuses the ones the declaration does not cover, raising pydantic's own
-    ``extra_forbidden`` code so a genuine typo looks no different to a caller.
+    The behaviour they configure - admitting a declared family and refusing the
+    rest - is hand-written in ``tz_ps_pypsa._multiport``, so only the data is
+    projected here.
     """
     admitted = expansion.admitted({attr.name for attr in inputs})
     if not admitted:
@@ -366,9 +277,61 @@ def _port_expansion_lines(
         # as a port attribute and then fail looking up an empty family.
         raise ValueError(f"{stem}: port_expansion declares no admissible family")
     bases = {family.name: family.base for family in admitted}
-    pattern = expansion.alternation_pattern(admitted)
-    body = _PORT_VALIDATOR.format(pattern=pattern, bases=bases, stem=stem)
-    return body.split("\n")
+    return [
+        "    port_attribute_pattern: ClassVar[re.Pattern[str]] = re.compile(",
+        f"        {expansion.alternation_pattern(admitted)!r}",
+        "    )",
+        f"    port_bases: ClassVar[Mapping[str, str]] = {bases!r}",
+        "",
+    ]
+
+
+@dataclass(frozen=True)
+class _ModuleImports:
+    """What one generated module has to import, before the names are spelled out."""
+
+    is_multi_port: bool
+    has_series_field: bool
+    uses_extended_float: bool
+
+    @property
+    def needs_extended_float(self) -> bool:
+        # A static-or-series field is annotated ``... | Sequence[ExtendedFloat]``,
+        # so a module with any series field imports both Sequence and ExtendedFloat.
+        return self.uses_extended_float or self.has_series_field
+
+    @property
+    def declares_class_var(self) -> bool:
+        return self.has_series_field or self.is_multi_port
+
+
+def _import_lines(imports: _ModuleImports) -> list[str]:
+    """The module's import block, stdlib then third-party then first-party.
+
+    One line per source module: emitting two makes ruff's isort merge them, and
+    the file then no longer matches what the generator produces.
+    """
+    typing_names = ["ClassVar", "Literal"] if imports.declares_class_var else ["Literal"]
+    lines = ["import re"] if imports.is_multi_port else []
+    if imports.is_multi_port or imports.has_series_field:
+        abstract = ["Mapping"] if imports.is_multi_port else []
+        abstract += ["Sequence"] if imports.has_series_field else []
+        lines.append(f"from collections.abc import {', '.join(abstract)}")
+    lines += [
+        f"from typing import {', '.join(typing_names)}",
+        "",
+        "from pydantic import ConfigDict, Field",
+    ]
+    # A multi-port module takes its base class from _multiport, so it imports
+    # ComponentModel only when it does not.
+    exported = ["ExtendedFloat"] if imports.is_multi_port else ["ComponentModel"]
+    if not imports.is_multi_port and imports.needs_extended_float:
+        exported.append("ExtendedFloat")
+    if not imports.is_multi_port or imports.needs_extended_float:
+        lines.append(f"from tz_ps_models import {', '.join(exported)}")
+    if imports.is_multi_port:
+        lines += ["", "from tz_ps_pypsa._multiport import MultiPortComponentModel"]
+    return lines
 
 
 def _model_module(
@@ -380,49 +343,23 @@ def _model_module(
 ) -> str:
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
-    uses_extended = any(
-        _python_type(a, interpret_default(a.default)) == "ExtendedFloat" for a in inputs
-    )
     series = _series_fields(inputs)
-    # A static-or-series field is annotated ``... | Sequence[ExtendedFloat]``, so a
-    # module with any series field imports both Sequence and ExtendedFloat.
-    needs_extended = uses_extended or bool(series)
-    types_import = "from tz_ps_models import ComponentModel" + (
-        ", ExtendedFloat" if needs_extended else ""
+    imports = _ModuleImports(
+        is_multi_port=expansion is not None,
+        has_series_field=bool(series),
+        uses_extended_float=any(
+            _python_type(a, interpret_default(a.default)) == "ExtendedFloat" for a in inputs
+        ),
     )
-    typing_import = (
-        "from typing import ClassVar, Literal" if series else "from typing import Literal"
-    )
+    base_class = "MultiPortComponentModel" if expansion is not None else "ComponentModel"
     lines = [
         header,
         f'"""{stem} component model (input fields only)."""',
         "",
-    ]
-    if expansion is not None:
-        lines.append("import re")
-        typing_import = "from typing import Any, ClassVar, Literal"
-    # One import line: emitting two makes ruff's isort merge them, and the file
-    # then no longer matches what the generator produces.
-    abstract = [
-        name
-        for name, needed in (("Mapping", expansion is not None), ("Sequence", bool(series)))
-        if needed
-    ]
-    if abstract:
-        lines.append(f"from collections.abc import {', '.join(abstract)}")
-    lines += [
-        typing_import,
-        "",
-        "from pydantic import ConfigDict, Field"
-        + (", TypeAdapter, ValidationError, model_validator" if expansion is not None else ""),
-    ]
-    if expansion is not None:
-        lines.append("from pydantic_core import PydanticCustomError")
-    lines += [
-        types_import,
+        *_import_lines(imports),
         "",
         "",
-        f"class {stem}(ComponentModel):",
+        f"class {stem}({base_class}):",
         f'    """{stem} write model; exact validation happens server-side against the registry."""',
         "",
         # A multi-port type allows extras and then refuses the undeclared ones,
