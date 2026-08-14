@@ -156,6 +156,25 @@ class ComponentModel(NamedModel):
             setattr(copied, attribute, value)
         return copied
 
+    def __eq__(self, other: object) -> bool:
+        """Two components are equal when they hold the same data.
+
+        Pydantic's own equality compares every private attribute, which would
+        include ``_static_behind_series``. That is an undo buffer for
+        ``remove_series``, kept for this session only and never serialized, so a
+        component that displaced a scalar would compare unequal to its own
+        reloaded copy - and ``NetworkWarehouse.diff`` would report a change
+        against the version just saved.
+        """
+        if not isinstance(other, ComponentModel):
+            return NotImplemented
+        return (
+            type(self) is type(other)
+            and self.__dict__ == other.__dict__
+            and (self.__pydantic_extra__ or {}) == (other.__pydantic_extra__ or {})
+            and self._explicit_parameters == other._explicit_parameters
+        )
+
     @property
     def component_key(self) -> ComponentKey:
         """The identity a Network enforces uniqueness on. One definition so the
