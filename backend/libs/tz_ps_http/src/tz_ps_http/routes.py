@@ -12,6 +12,7 @@ from tz_ps_models import (
     JobStatus,
     NetworkRecord,
     Outcome,
+    VersionInfo,
 )
 from tz_ps_runner import Runner
 
@@ -86,9 +87,9 @@ def create_network(
     Framework.require_registered(body.framework)
     owner = Project.using(warehouse).get(project)
     network = Network(name=body.name, framework=body.framework)
-    owner.save_network(network, title="create network", description=_note_of(request))
+    info = owner.save_network(network, title="create network", description=_note_of(request))
     response.headers["Location"] = f"/projects/{project}/networks/{body.name}"
-    return _network_resource(owner.network_record(body.name))
+    return _created_network_resource(project, body, info)
 
 
 @router.get(
@@ -123,6 +124,20 @@ def _network_resource(record: NetworkRecord) -> schemas.Network:
         framework=record.framework_name,
         created_at=record.created_at,
         version_id=record.current_version.version_id,
+    )
+
+
+def _created_network_resource(
+    project: str, body: schemas.NetworkCreate, info: VersionInfo
+) -> schemas.Network:
+    """This write created the record, so the version's timestamp is the record's
+    creation time; on any later version the two part company."""
+    return schemas.Network(
+        project=project,
+        name=body.name,
+        framework=body.framework,
+        created_at=info.created_at,
+        version_id=info.version_id,
     )
 
 
@@ -161,7 +176,7 @@ def create_component(
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="list_components",
     response_model=schemas.ComponentPage,
-    responses=schemas.problem_responses(404),
+    responses=schemas.problem_responses(404, 422),
     tags=["components"],
 )
 def list_components(

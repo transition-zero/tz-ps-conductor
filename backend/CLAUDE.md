@@ -216,6 +216,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
   In `NetworkWarehouse` and every implementer, a method annotated `list[...]` must sit
   above `def list`: after it, `list` in an annotation resolves to the method.
+- **A read answers in one call what the caller needs from it.** Where a caller needs more
+  than the stored model, the warehouse has a method that answers with it, rather than the
+  caller following a `get` with a second lookup: `get_version` answers with the model plus
+  the `VersionInfo` it was read at (`NetworkVersion` in tz_ps_models), `get_record` with
+  the record-level facts, and `list_records` with those for a whole project. The mirror of
+  that rule holds too — `list` walks keys only, because a `NetworkRecord` costs three more
+  git calls per network and none of them survive into a key.
 - **A network is addressed by project and name over HTTP**, matching the key the
   warehouse enforces uniqueness on: `/projects/{project}/networks/{name}`. There is no
   uuid. A project is created explicitly by `POST /projects` before a network can go in

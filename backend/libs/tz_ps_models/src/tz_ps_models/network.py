@@ -511,6 +511,16 @@ class NetworkRecord(BaseModel):
     current_version: VersionInfo
 
 
+class NetworkVersion(BaseModel):
+    """One stored version of a network, with the version it was read at, so a caller
+    needing both does not follow the read with a history lookup."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    network: NetworkModel
+    version: VersionInfo
+
+
 class NetworkDiff(BaseModel):
     """Structural difference between an in-memory NetworkModel and a stored
     version of the same network_key."""

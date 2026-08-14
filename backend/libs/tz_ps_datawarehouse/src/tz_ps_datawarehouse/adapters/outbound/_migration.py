@@ -29,6 +29,8 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._records import (
+    MalformedTimestampError,
+    StoredNetwork,
     dump_network_record,
     parse_network_record,
 )
@@ -70,7 +72,8 @@ def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path
 
 
 def _migrate_network_file(root: Path, path: Path) -> None:
-    info, created_at, network = _read_record(path)
+    stored = _read_record(path)
+    info, network = stored.version, stored.network
     key = network.network_key
     project, name = project_segment(key.project), encode_segment(key.name)
     if _git.resolve_ref(root, _git.network_current_ref(project, name)) is not None:
@@ -84,16 +87,16 @@ def _migrate_network_file(root: Path, path: Path) -> None:
             (_git.network_current_ref(project, name), commit_sha),
         ],
     )
-    _rewrite_mirror(path, info, commit_sha, network, created_at)
+    _rewrite_mirror(path, info, commit_sha, network, stored.created_at)
     logger.info("imported network %r (project %r)", key.name, key.project)
 
 
-def _read_record(path: Path) -> tuple[VersionInfo, datetime, NetworkModel]:
+def _read_record(path: Path) -> StoredNetwork:
     """The names a lookup uses live in the body; the filename is a lossy slug."""
     raw = json.loads(path.read_text(encoding="utf-8"))
     try:
         return parse_network_record(raw)
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, MalformedTimestampError):
         log_and_raise(logger, CorruptRecordError(path))
 
 

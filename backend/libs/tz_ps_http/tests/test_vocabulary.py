@@ -10,6 +10,7 @@ from tz_ps_models import (
     Framework,
     NetworkModel,
     UnknownComponentTypeError,
+    UnknownFrameworkError,
 )
 
 FRAMEWORK_NAME = "stub-fw"
@@ -64,9 +65,10 @@ def test_a_class_name_nothing_declares_is_refused(registered: _StubFramework) ->
         Vocabulary.of(FRAMEWORK_NAME).segment_for("Widget")
 
 
-def test_an_unregistered_framework_declares_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_unregistered_framework_is_refused_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
-    assert Vocabulary.of("nobody-registered").segments == []
+    with pytest.raises(UnknownFrameworkError, match="nobody-registered"):
+        Vocabulary.of("nobody-registered")
 
 
 def test_every_segment_spans_the_registered_frameworks(monkeypatch: pytest.MonkeyPatch) -> None:

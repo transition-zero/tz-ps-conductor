@@ -24,6 +24,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    NetworkVersion,
     ProjectModel,
     VersionId,
     VersionInfo,
@@ -138,6 +139,18 @@ class NetworkWarehouse(Protocol):
 
         Raises UnknownNetworkError if key is absent, or UnknownVersionError if
         version_id does not exist for a known key.
+        """
+        ...
+
+    def get_version(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkVersion:
+        """The same network ``get`` answers with, plus the VersionInfo it was read at.
+
+        One pass over the stored record: a caller that has to know which version it
+        loaded must not have to follow up with ``get_history``.
+
+        Raises the same errors as ``get``.
         """
         ...
 

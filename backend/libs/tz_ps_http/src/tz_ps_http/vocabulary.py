@@ -21,9 +21,9 @@ class Vocabulary:
 
     @classmethod
     def of(cls, framework_name: str) -> Vocabulary:
-        """The framework's vocabulary, empty when it is not registered here."""
-        if not Framework.is_registered(framework_name):
-            return cls(())
+        """Raises UnknownFrameworkError when this deployment does not register the
+        framework: a caller wanting no component types has to ask for that itself,
+        or it reports a missing framework as a missing component type."""
         return cls(Framework.get(framework_name).component_types)
 
     @property

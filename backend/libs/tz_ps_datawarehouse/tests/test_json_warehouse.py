@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     CorruptRecordError,
     JsonNetworkWarehouse,
@@ -432,6 +433,37 @@ class TestGet:
             network_warehouse.get(_network().network_key, version_id=VersionId("nope"))
 
 
+class TestGetVersion:
+    def test_reports_the_stored_version_alongside_the_network(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(), title="v1")
+        second = network_warehouse.update(_network(), title="v2")
+        stored = network_warehouse.get_version(_network().network_key)
+        assert (stored.network, stored.version) == (_network(), second)
+
+    def test_reports_the_version_a_named_id_names(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = project_warehouse.add_network(_network(), title="v1")
+        stored = network_warehouse.get_version(_network().network_key, version_id=first.version_id)
+        assert stored.version == first
+
+    def test_unknown_network_raises(self, network_warehouse: JsonNetworkWarehouse) -> None:
+        with pytest.raises(UnknownNetworkError):
+            network_warehouse.get_version(NetworkKey(project="acme", name="missing"))
+
+    def test_unknown_version_raises(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_warehouse.add_network(_network(), title="v1")
+        with pytest.raises(UnknownVersionError):
+            network_warehouse.get_version(_network().network_key, version_id=VersionId("nope"))
+
+
 class TestDiff:
     def test_no_differences(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
@@ -676,6 +708,17 @@ class TestListing:
         assert network_warehouse.list() == [NetworkKey(project="", name="a")]
 
 
+def _stored_file(tmp_path: Path, project_warehouse: JsonProjectWarehouse) -> Path:
+    project_warehouse.create(_project())
+    project_warehouse.add_network(_network(), title="v1")
+    return tmp_path / "networks" / encode_segment("acme") / f"{encode_segment('baseline')}.json"
+
+
+def _rewrite(path: Path, **fields: object) -> None:
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**stored, **fields}), encoding="utf-8")
+
+
 class TestCorruptRecord:
     def test_list_raises_on_a_malformed_network_file(
         self,
@@ -714,6 +757,30 @@ class TestCorruptRecord:
         path = tmp_path / "networks" / encode_segment("acme") / f"{encode_segment('baseline')}.json"
         path.write_text("{}", encoding="utf-8")
         with pytest.raises(CorruptRecordError):
+            network_warehouse.get(_network().network_key)
+
+    def test_get_raises_on_a_creation_time_that_is_not_a_timestamp(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        path = _stored_file(tmp_path, project_warehouse)
+        _rewrite(path, created_at="the day before yesterday")
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.get(_network().network_key)
+
+    def test_get_raises_a_validation_error_on_a_body_the_model_refuses(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        """A body the model cannot read is a model failure, not a corrupt record:
+        ValidationError is a ValueError, so the two are one `except` apart."""
+        path = _stored_file(tmp_path, project_warehouse)
+        _rewrite(path, network={"name": "baseline", "timesteps": "not a list"})
+        with pytest.raises(ValidationError):
             network_warehouse.get(_network().network_key)
 
 
