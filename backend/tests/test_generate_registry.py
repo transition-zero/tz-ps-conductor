@@ -3,12 +3,15 @@
 PyPSA grows extra ports per network instance - `bus2`, `efficiency2` - from a rule
 in code rather than a row in `component_attrs`. The registry generator only reads
 those CSVs, so the rule has to be declared alongside it. These tests are what stop
-the declaration drifting from what PyPSA actually does.
+the declaration drifting from what PyPSA actually does: which component types can
+grow ports, which families they grow, which attribute each expands, and how the
+ports are numbered.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -99,6 +102,33 @@ def test_the_declared_rule_matches_the_pypsa_it_was_built_from(
             assert family["base"] == expected, f"{name}.{family['name']}"
 
 
+def test_every_family_pypsa_expands_is_declared(components: dict[str, Any]) -> None:
+    # The family names are hand-written in generate_registry.py, and the test
+    # above only walks the ones we declared - so a family PyPSA adds upstream
+    # would go unnoticed. This asks PyPSA instead: attach a port and read back
+    # which attributes it grew. Port 7 rather than 2, so an attribute whose own
+    # name happens to end in the digit cannot be mistaken for an expansion.
+    import pypsa
+
+    network = pypsa.Network()
+    for bus in ("b0", "b1", "b7"):
+        network.add("Bus", bus)
+
+    declared_by_list_name = {
+        entry["list_name"]: {f["name"] for f in entry["port_expansion"]["families"]}
+        for entry in components.values()
+        if "port_expansion" in entry
+    }
+    for component_name, entry in components.items():
+        if "port_expansion" not in entry:
+            continue
+        network.add(component_name, "x", bus0="b0", bus1="b1", bus7="b7")
+        grown = network.c[entry["list_name"]]
+        expanded = set(grown.defaults.index) | set(grown.dynamic)
+        families = {match.group(1) for name in expanded if (match := re.fullmatch(r"(.+)7", name))}
+        assert families == declared_by_list_name[entry["list_name"]], component_name
+
+
 def test_every_multi_port_component_pypsa_declares_is_covered(
     components: dict[str, Any],
 ) -> None:
@@ -119,10 +149,8 @@ def test_the_declared_numbering_matches_pypsas(components: dict[str, Any]) -> No
     # PORT_PATTERN is transcribed from RE_PORTS_GE_2, which the generator never
     # reads. The candidates span both ends of the numbering, so an upper bound
     # or a leading zero appearing upstream fails here.
-    import re as _re
-
     from pypsa.constants import RE_PORTS_GE_2
 
-    ours = _re.compile(f"^bus{_expansion(components, 'Link')['port_pattern']}$")
+    ours = re.compile(f"^bus{_expansion(components, 'Link')['port_pattern']}$")
     for candidate in ("bus1", "bus2", "bus9", "bus02", "bus10", "bus1000", "bus1x", "bus", "bus-1"):
         assert bool(ours.match(candidate)) is bool(RE_PORTS_GE_2.match(candidate)), candidate
