@@ -1869,7 +1869,7 @@ TransformerTypeUpdate:
     codegen needs it).
   properties: *id017
   additionalProperties: false
-ComponentTypeName:
+ComponentTypeUrlSegment:
   type: string
   enum:
   - buses
@@ -1887,10 +1887,9 @@ ComponentTypeName:
   - stores
   - transformers
   - transformer_types
-  description: Registry-derived component-type tokens, used as URI segments. The `{type}`
-    segment lists a collection, so these are plural; the `component_type` field inside a body
-    carries the singular form the models use -- see ComponentTypeToken.
-ComponentTypeToken:
+  description: The plural `{type}` path segment, which addresses the collection of components
+    of one type, e.g. `links`. A request body names its type differently -- see ComponentTypeDiscriminator.
+ComponentTypeDiscriminator:
   type: string
   enum:
   - Bus
@@ -1908,8 +1907,9 @@ ComponentTypeToken:
   - Store
   - Transformer
   - TransformerType
-  description: Registry-derived component-type names, as they appear in a `component_type`
-    field and as the models spell them. The plural URI form is ComponentTypeName.
+  description: The singular value a component body carries in its `component_type` field,
+    e.g. `Link`. Nothing in this document references it - each component schema states its
+    own value as a const - but core-api.yaml does. The plural path form is ComponentTypeUrlSegment.
 ComponentInput:
   description: A component write body for the generic component routes; the `component_type`
     discriminator selects the variant and must name the same component type as the path parameter.
@@ -1983,4 +1983,4 @@ ComponentUpdate:
       Store: '#/StoreUpdate'
       Transformer: '#/TransformerUpdate'
       TransformerType: '#/TransformerTypeUpdate'
-x-content-hash: sha256:0a02fc9edf1669e175713ceeb7cbf5e809a7ea83e1dae57f7a3a1922fa29531e
+x-content-hash: sha256:3c256ea43be563e48be62581c71bfe529d4e5dc9ea8447e1a3959b6a3a1f90c4

@@ -52,6 +52,17 @@ def test_the_generated_schema_admits_the_declared_family(schemas: dict[str, Any]
     assert _valid(schemas, "LinkInput", _ELECTROLYSER)
 
 
+def test_a_body_is_refused_for_the_undeclared_field_not_the_discriminator(
+    schemas: dict[str, Any],
+) -> None:
+    # _TYPO differs from a good body in two ways at once - the field AND, before
+    # this change, the discriminator. A control differing only by the field is
+    # what proves additionalProperties is still doing the work.
+    good = {"name": "x", "component_type": "Link", "bus0": "a", "bus1": "b"}
+    assert _valid(schemas, "LinkInput", good)
+    assert not _valid(schemas, "LinkInput", {**good, "p_nomm": 5})
+
+
 def test_the_generated_schema_no_longer_accepts_anything_at_all(
     schemas: dict[str, Any],
 ) -> None:

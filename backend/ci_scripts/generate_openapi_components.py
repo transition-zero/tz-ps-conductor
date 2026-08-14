@@ -7,10 +7,11 @@ Projects the registry artefact (``pypsa.gen.json``, produced by
     registry status with **no** default (``Attribute.is_required_input`` --
     fields with defaults are filled by the framework, so writes may omit them)
   - ``<Type>Update`` -- same properties, no required (JSON Merge Patch bodies)
-  - ``ComponentTypeName`` / ``ComponentInput`` / ``ComponentUpdate`` -- the
-    generic component route family: every registry component with at least
-    one input field. Components with none (e.g. SubNetwork -- wholly derived
-    by PyPSA, every attribute is Output) are omitted entirely.
+  - ``ComponentTypeUrlSegment`` / ``ComponentTypeDiscriminator`` /
+    ``ComponentInput`` / ``ComponentUpdate`` -- the generic component route
+    family: every registry component with at least one input field.
+    Components with none (e.g. SubNetwork -- wholly derived by PyPSA, every
+    attribute is Output) are omitted entirely.
 
 The registry is a verbatim snapshot of upstream (typos and all); its
 interpretation -- vocabulary enums, typed row parsing, default handling --
@@ -147,11 +148,9 @@ def prop_schema(attr: Attribute) -> dict[str, Any]:
 def _discriminator(stem: str) -> dict[str, str]:
     """The component_type discriminator property.
 
-    The value is the component type as the models spell it - `Link`, not
-    `links`. The plural belongs to the `{type}` URL segment, which lists a
-    collection; a field inside a body is not a collection, and this one has to
-    match the Literal the generated model carries or the two projections
-    describe different payloads.
+    The const must equal the ``Literal`` on the generated Pydantic model
+    (``Link``, not ``links``), or the two projections describe different
+    payloads for the same request.
 
     NB: it cannot be named `type` -- PyPSA components have a real `type`
     attribute (on Line/Transformer it references the standard type catalogues).
@@ -223,7 +222,6 @@ def _port_properties(
 
 def component_schemas(
     stem: str,
-    list_name: str,
     attributes: list[Attribute],
     expansion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -258,26 +256,29 @@ def component_schemas(
 
 
 def generic_schemas(list_names: dict[str, str]) -> dict[str, Any]:
-    """Build ComponentTypeName / ComponentInput / ComponentUpdate across all components."""
+    """Build the schemas shared across component types, not tied to one of them."""
     stems = list(list_names)
     schemas: dict[str, Any] = {
-        "ComponentTypeName": {
+        # Named for where each value goes. `Name`/`Token` said the opposite of
+        # what they held: the plural was described as a token, the singular as
+        # a name, and a client could not tell which belonged in a URL.
+        "ComponentTypeUrlSegment": {
             "type": "string",
             "enum": [list_names[stem] for stem in stems],
             "description": (
-                "Registry-derived component-type tokens, used as URI segments. "
-                "The `{type}` segment lists a collection, so these are plural; "
-                "the `component_type` field inside a body carries the singular "
-                "form the models use -- see ComponentTypeToken."
+                "The plural `{type}` path segment, which addresses the collection "
+                "of components of one type, e.g. `links`. A request body names its "
+                "type differently -- see ComponentTypeDiscriminator."
             ),
         },
-        "ComponentTypeToken": {
+        "ComponentTypeDiscriminator": {
             "type": "string",
             "enum": list(stems),
             "description": (
-                "Registry-derived component-type names, as they appear in a "
-                "`component_type` field and as the models spell them. The plural "
-                "URI form is ComponentTypeName."
+                "The singular value a component body carries in its `component_type` "
+                "field, e.g. `Link`. Nothing in this document references it - each "
+                "component schema states its own value as a const - but core-api.yaml "
+                "does. The plural path form is ComponentTypeUrlSegment."
             ),
         },
     }
@@ -301,8 +302,7 @@ def generic_schemas(list_names: dict[str, str]) -> dict[str, Any]:
             "oneOf": [{"$ref": f"#/{stem}{suffix}"} for stem in stems],
             "discriminator": {
                 "propertyName": "component_type",
-                # Keyed by the value the variants actually carry, or the
-                # mapping points at schemas whose const it does not match.
+                # Must key on the same value as each variant's const.
                 "mapping": {stem: f"#/{stem}{suffix}" for stem in stems},
             },
         }
@@ -328,10 +328,10 @@ def build(registry: dict[str, Any]) -> dict[str, Any]:
         if list_name in list_names.values():
             raise ValueError(
                 f"{stem}: duplicate list_name {list_name!r} in registry -- would corrupt "
-                "the ComponentTypeName enum and discriminator mapping."
+                "the ComponentTypeUrlSegment enum."
             )
         list_names[stem] = list_name
-        spec.update(component_schemas(stem, list_name, attributes, component.get("port_expansion")))
+        spec.update(component_schemas(stem, attributes, component.get("port_expansion")))
     spec.update(generic_schemas(list_names))
     spec["x-content-hash"] = content_hash(spec)
     return spec

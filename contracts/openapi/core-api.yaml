@@ -18,8 +18,9 @@ info:
 
     Component request and response bodies are strongly typed per
     component type and form a discriminated union: the `component_type`
-    property selects the concrete schema and must match the `{type}`
-    path segment; a mismatch is rejected with 422. The available
+    property selects the concrete schema and must name the same component
+    type as the `{type}` path segment - `Link` for `links`. Naming a
+    different type is rejected with 422. The available
     component types and their fields are defined by the modelling
     framework this deployment is configured with — discover them at
     runtime via `GET /component-types`.
@@ -90,9 +91,10 @@ components:
       in: path
       required: true
       schema:
-        $ref: './components.gen.yaml#/ComponentTypeName'
+        $ref: './components.gen.yaml#/ComponentTypeUrlSegment'
       description: |
-        A component-type token. Discover the accepted set at runtime via
+        The plural path segment for a component type, e.g. `links`. Discover
+        the accepted set at runtime via
         GET /component-types. Tokens admitted by the schema but not
         enabled in a deployment are rejected with 422.
     RunId:
@@ -163,18 +165,19 @@ components:
           type: array
           description: |
             Each entry carries both spellings of a component type, because
-            they differ by position and a client cannot derive one from the
-            other: `url_token` is the plural `{type}` path segment, which
-            lists a collection, and `component_type` is the singular value a
-            request body carries.
+            the two spellings cannot be derived from each other by any rule,
+            so both are given: `url_token` is the plural `{type}` path
+            segment, and `component_type` is the singular value a request
+            body carries.
           items:
             type: object
             required: [url_token, component_type]
+            additionalProperties: false
             properties:
               url_token:
-                $ref: './components.gen.yaml#/ComponentTypeName'
+                $ref: './components.gen.yaml#/ComponentTypeUrlSegment'
               component_type:
-                $ref: './components.gen.yaml#/ComponentTypeToken'
+                $ref: './components.gen.yaml#/ComponentTypeDiscriminator'
 
     RunNetwork:
       type: object
@@ -310,8 +313,8 @@ paths:
       operationId: create_component
       summary: Create a component.
       description: |
-        The body's `component_type` discriminator must match the `{type}`
-        path segment. Attributes are stored sparsely — supply only the
+        The body's `component_type` discriminator must name the same
+        component type as the `{type}` path segment: `Link` for `links`. Attributes are stored sparsely — supply only the
         fields you intend to set. Unset fields take their default
         values, documented per field in the component schemas.
       requestBody:
