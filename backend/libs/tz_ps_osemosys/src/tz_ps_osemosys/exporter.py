@@ -7,6 +7,9 @@ placement rule.
 from __future__ import annotations
 
 import csv
+import os
+import shutil
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -33,6 +36,7 @@ from tz_ps_osemosys.errors import (
 from tz_ps_osemosys.mapping import SINGLETON_TYPES, placement
 from tz_ps_osemosys.registry import VALUE_COLUMN
 from tz_ps_osemosys.validity import (
+    METADATA_FILE,
     SET_ALIASES,
     SINGLETON_NAMES,
     YEAR_SET,
@@ -66,18 +70,51 @@ def export_folder(network: NetworkModel, config: OsemosysConfig, out_dir: str | 
     reject_undeclared_files(directory, {*config.sets, *config.parameters})
     directory.mkdir(parents=True, exist_ok=True)
 
-    for name, columns, rows in files:
-        path = directory / f"{name}.csv"
-        if rows is None:
+    # Staged in a sibling folder and moved in below, rather than written straight
+    # into the destination: a write that fails part way would otherwise leave a
+    # folder holding neither the model it had nor the one being written. The
+    # sibling shares the destination's filesystem, so the moves are renames.
+    staged = Path(tempfile.mkdtemp(dir=directory.parent, prefix=".osemosys-export-"))
+    try:
+        for name, columns, rows in files:
             # Sparse by design: a parameter no component states is simply absent,
-            # exactly as it was in the source. Any file a previous export left
-            # here is removed, or it would be read back as data the network no
-            # longer holds.
-            path.unlink(missing_ok=True)
-            continue
-        _write(path, columns, rows)
-    write_metadata(directory, _metadata_records(network))
+            # exactly as it was in the source. Nothing is staged for it, so any
+            # file a previous export left behind is removed when the swap runs,
+            # or it would be read back as data the network no longer holds.
+            if rows is not None:
+                _write(staged / f"{name}.csv", columns, rows)
+        write_metadata(staged, _metadata_records(network))
+        _swap_into_place(directory, staged, [f"{name}.csv" for name, _, _ in files])
+    finally:
+        shutil.rmtree(staged, ignore_errors=True)
     return directory
+
+
+def _swap_into_place(directory: Path, staged: Path, csv_names: list[str]) -> None:
+    """Move the staged files in, or leave the destination exactly as it was.
+
+    Only the files an export owns are touched, so anything else in the folder
+    survives - which a wholesale folder swap would not manage.
+    """
+    owned = [*csv_names, METADATA_FILE]
+    previous = {
+        name: (directory / name).read_bytes() for name in owned if (directory / name).is_file()
+    }
+    try:
+        for name in owned:
+            source, destination = staged / name, directory / name
+            if source.is_file():
+                os.replace(source, destination)
+            elif destination.is_file():
+                destination.unlink()
+    except OSError:
+        for name in owned:
+            destination = directory / name
+            if destination.is_file():
+                destination.unlink()
+        for name, body in previous.items():
+            (directory / name).write_bytes(body)
+        raise
 
 
 def _metadata_records(network: NetworkModel) -> list[dict[str, Any]]:
