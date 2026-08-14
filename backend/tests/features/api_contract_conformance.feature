@@ -12,9 +12,15 @@ Feature: The running API matches the published contract
   Scenario: Every operation the contract defines is served
     Then every path and method in the contract is served
     And each is served under the operation id the contract gives it
+    And no path and method is served that the contract does not define
 
   Scenario: Every response status the contract documents is described
     Then every status code the contract documents is described by the app
+
+  # The other direction: a status the app describes and the contract omits used to pass
+  # silently, which is how list_components gained a 422 the published contract never got.
+  Scenario: Every response status the app describes is published
+    Then every status code the app describes is documented by the contract
 
   Scenario: Every required field of a success body is present
     Then each documented success body requires the fields the contract requires

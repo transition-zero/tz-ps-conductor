@@ -203,6 +203,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   problem+json — so `create_app` wraps `app.openapi()` to add `problem_schemas()` itself.
   Do not inline `Error.model_json_schema()` instead: it emits `#/$defs/...` references
   for anything `Error` names, and nothing resolves those in an OpenAPI document.
+
+  The same wrapper drops the 422 FastAPI describes on every operation that takes a
+  parameter at all: an operation whose only parameters are path strings can never serve
+  one, and publishing it would advertise an error that cannot arrive. What a route
+  declares in `problem_responses(...)` is therefore what the document says, and
+  `contracts/openapi/core-api.yaml` must agree with it **both ways** — the conformance
+  scenarios assert that every status the contract documents is described and every status
+  the app describes is documented, because the one-directional check that came first let
+  `list_components` gain a 422 the contract never got.
 - **A network's `created_at` belongs to the record, not to a version.** `NetworkRecord`
   (tz_ps_models) carries the key, framework name, creation time and current version, and
   is what `NetworkWarehouse.get_record` / `list_records` answer with. The JSON adapter
@@ -216,13 +225,16 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
   In `NetworkWarehouse` and every implementer, a method annotated `list[...]` must sit
   above `def list`: after it, `list` in an annotation resolves to the method.
-- **A read answers in one call what the caller needs from it.** Where a caller needs more
-  than the stored model, the warehouse has a method that answers with it, rather than the
-  caller following a `get` with a second lookup: `get_version` answers with the model plus
-  the `VersionInfo` it was read at (`NetworkVersion` in tz_ps_models), `get_record` with
-  the record-level facts, and `list_records` with those for a whole project. The mirror of
-  that rule holds too — `list` walks keys only, because a `NetworkRecord` costs three more
-  git calls per network and none of them survive into a key.
+- **A read answers in one call what the caller needs from it, and there is one read per
+  shape.** `NetworkWarehouse` reads a network three ways and no more: `get_version` for
+  the model with the `VersionInfo` it was read at (`NetworkVersion` in tz_ps_models),
+  `get_record` for the record-level facts without the model, and `list_records` for those
+  across a project. There is no plain `get`: it returned a strict subset of `get_version`,
+  so every implementer carried a method the port did not need. An adapter wanting the
+  model alone internally — the git adapter's `diff`, which would otherwise pay a
+  `cat-file` for metadata it drops — uses a private helper, not a public method. The
+  mirror of the rule holds too: `list` walks keys only, because a `NetworkRecord` costs
+  three more git calls per network and none of them survive into a key.
 - **A network is addressed by project and name over HTTP**, matching the key the
   warehouse enforces uniqueness on: `/projects/{project}/networks/{name}`. There is no
   uuid. A project is created explicitly by `POST /projects` before a network can go in

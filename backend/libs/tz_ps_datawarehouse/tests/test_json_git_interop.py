@@ -65,7 +65,7 @@ class TestGitWritesAreReadableByJson:
         git.projects.create(ProjectModel(name="acme"))
         git.projects.add_network(_network(), title="v1")
 
-        assert _json_pair(tmp_path).networks.get(KEY).network_key == KEY
+        assert _json_pair(tmp_path).networks.get_version(KEY).network.network_key == KEY
 
     def test_json_sees_the_current_version_after_a_git_update(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -73,7 +73,7 @@ class TestGitWritesAreReadableByJson:
         git.projects.add_network(_network(), title="v1")
         git.networks.update(_network(components=(_bus("b1"),)), title="v2")
 
-        stored = _json_pair(tmp_path).networks.get(KEY)
+        stored = _json_pair(tmp_path).networks.get_version(KEY).network
 
         assert [component.name for component in stored.components] == ["b1"]
 
@@ -113,7 +113,7 @@ class TestRoundTrip:
 
         _git_pair(tmp_path)
 
-        stored = _json_pair(tmp_path).networks.get(KEY)
+        stored = _json_pair(tmp_path).networks.get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
 
     def test_json_then_git_then_json_still_reads_the_project(self, tmp_path: Path) -> None:
@@ -136,6 +136,6 @@ class TestRoundTrip:
 
         back = _json_pair(tmp_path)
         assert back.networks.list() == [KEY, NetworkKey(project="acme", name="second")]
-        assert [component.name for component in back.networks.get(KEY).components] == [
-            "added-on-git"
-        ]
+        assert [
+            component.name for component in back.networks.get_version(KEY).network.components
+        ] == ["added-on-git"]

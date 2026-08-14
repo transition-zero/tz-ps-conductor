@@ -71,6 +71,19 @@ def test_an_unregistered_framework_is_refused_by_name(monkeypatch: pytest.Monkey
         Vocabulary.of("nobody-registered")
 
 
+def test_of_registered_answers_none_for_an_unregistered_framework(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
+    assert Vocabulary.of_registered("nobody-registered") is None
+
+
+def test_of_registered_answers_the_vocabulary_for_a_registered_one(
+    registered: _StubFramework,
+) -> None:
+    assert Vocabulary.of_registered(FRAMEWORK_NAME) == Vocabulary.of(FRAMEWORK_NAME)
+
+
 def test_every_segment_spans_the_registered_frameworks(monkeypatch: pytest.MonkeyPatch) -> None:
     one = _StubFramework("one", (_component_type("Bus", "buses"),))
     two = _StubFramework("two", (_component_type("Load", "loads"),))

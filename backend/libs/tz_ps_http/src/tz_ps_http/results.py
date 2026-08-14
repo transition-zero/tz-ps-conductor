@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel
+from tz_ps_models import ComponentModel, ComponentType, NetworkModel
 
 from tz_ps_http.schemas import OutputsByType
 from tz_ps_http.vocabulary import Vocabulary
@@ -33,11 +33,11 @@ def outputs_of(network: NetworkModel) -> OutputsByType:
 
 
 def _solved_series(network: NetworkModel) -> list[SolvedSeries]:
-    if not Framework.is_registered(network.framework_name):
+    vocabulary = Vocabulary.of_registered(network.framework_name)
+    if vocabulary is None:
         # Which fields are outputs is the framework's to say, so an unregistered one
         # has no outputs to report rather than an unreportable network.
         return []
-    vocabulary = Vocabulary.of(network.framework_name)
     snapshot_count = len(network.timesteps)
     return [
         series

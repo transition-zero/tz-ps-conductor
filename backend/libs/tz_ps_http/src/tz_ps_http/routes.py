@@ -89,7 +89,7 @@ def create_network(
     network = Network(name=body.name, framework=body.framework)
     info = owner.save_network(network, title="create network", description=_note_of(request))
     response.headers["Location"] = f"/projects/{project}/networks/{body.name}"
-    return _created_network_resource(project, body, info)
+    return _network_resource(_created_record(network, info))
 
 
 @router.get(
@@ -127,17 +127,15 @@ def _network_resource(record: NetworkRecord) -> schemas.Network:
     )
 
 
-def _created_network_resource(
-    project: str, body: schemas.NetworkCreate, info: VersionInfo
-) -> schemas.Network:
-    """This write created the record, so the version's timestamp is the record's
-    creation time; on any later version the two part company."""
-    return schemas.Network(
-        project=project,
-        name=body.name,
-        framework=body.framework,
+def _created_record(network: Network, info: VersionInfo) -> NetworkRecord:
+    """The record the write just created, read off the network as written rather than
+    as requested: this is a first version, so its timestamp is the record's creation
+    time, and on any later version the two part company."""
+    return NetworkRecord(
+        key=network.model.network_key,
+        framework_name=network.model.framework_name,
         created_at=info.created_at,
-        version_id=info.version_id,
+        current_version=info,
     )
 
 

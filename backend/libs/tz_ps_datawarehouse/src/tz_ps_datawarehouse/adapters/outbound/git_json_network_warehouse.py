@@ -184,12 +184,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-    def get(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkModel:
-        _, name = _segments_for(key)
-        commit_sha = self._commit_for(key, version_id)
-        logger.debug("read network %r (project %r) version %s", key.name, key.project, commit_sha)
-        return self._network_at(name, commit_sha)
-
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkVersion:
@@ -216,7 +210,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         return commit_sha
 
     def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
-        stored = self.get(network.network_key, version_id=version_id)
+        stored = self._network_for(network.network_key, version_id=version_id)
         old_components = {c.component_key: c for c in stored.components}
         new_components = {c.component_key: c for c in network.components}
         added = tuple(c for key, c in new_components.items() if key not in old_components)
@@ -241,6 +235,11 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             removed_components=removed,
             changed_components=changed,
         )
+
+    def _network_for(self, key: NetworkKey, *, version_id: VersionId | None) -> NetworkModel:
+        """The stored model alone, so a diff pays nothing for commit metadata it drops."""
+        _, name = _segments_for(key)
+        return self._network_at(name, self._commit_for(key, version_id))
 
     def get_record(self, key: NetworkKey) -> NetworkRecord:
         project, name = _segments_for(key)

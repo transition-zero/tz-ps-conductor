@@ -77,6 +77,14 @@ def _(conformance_context: ConformanceContext) -> None:
     assert not missing, f"the contract defines operations the app does not serve: {missing}"
 
 
+@then("no path and method is served that the contract does not define")
+def _(conformance_context: ConformanceContext) -> None:
+    unpublished = set(_operations(conformance_context.served)) - set(
+        _operations(conformance_context.contract)
+    )
+    assert not unpublished, f"the app serves operations the contract does not define: {unpublished}"
+
+
 @then("each is served under the operation id the contract gives it")
 def _(conformance_context: ConformanceContext) -> None:
     served = _operations(conformance_context.served)
@@ -91,12 +99,27 @@ def _(conformance_context: ConformanceContext) -> None:
 @then("every status code the contract documents is described by the app")
 def _(conformance_context: ConformanceContext) -> None:
     served = _operations(conformance_context.served)
-    undocumented = {
-        operation["operationId"]: set(operation["responses"]) - set(served[key]["responses"])
+    undescribed = {
+        operation["operationId"]: sorted(
+            set(operation["responses"]) - set(served[key]["responses"])
+        )
         for key, operation in _operations(conformance_context.contract).items()
         if set(operation["responses"]) - set(served[key]["responses"])
     }
-    assert not undocumented, f"the app describes no response for: {undocumented}"
+    assert not undescribed, f"the app describes no response for: {undescribed}"
+
+
+@then("every status code the app describes is documented by the contract")
+def _(conformance_context: ConformanceContext) -> None:
+    documented = _operations(conformance_context.contract)
+    unpublished = {
+        operation["operationId"]: sorted(
+            set(operation["responses"]) - set(documented[key]["responses"])
+        )
+        for key, operation in _operations(conformance_context.served).items()
+        if key in documented and set(operation["responses"]) - set(documented[key]["responses"])
+    }
+    assert not unpublished, f"the contract documents no response for: {unpublished}"
 
 
 @then("each documented success body requires the fields the contract requires")

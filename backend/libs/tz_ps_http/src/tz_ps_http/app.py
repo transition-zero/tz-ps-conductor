@@ -10,6 +10,7 @@ from typing import Any, Protocol, cast
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
@@ -207,23 +208,44 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RequestValidationError, _handle_invalid_request)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
-    _register_problem_schemas(app)
+    _describe_openapi(app)
     return app
 
 
-def _register_problem_schemas(app: FastAPI) -> None:
-    """FastAPI only files a schema under components when a route names it as ``model``,
-    which would file it under the route's own media type; problem documents are served
-    as problem+json, so the schemas ``problem_responses`` points at are added here."""
+def _describe_openapi(app: FastAPI) -> None:
     describe = app.openapi
+    silent_about_validation = _operations_not_declaring_a_validation_response()
 
     def openapi() -> dict[str, Any]:
         document = describe()
         schemas = document.setdefault("components", {}).setdefault("schemas", {})
+        # FastAPI only files a schema under components when a route names it as
+        # `model`, which would file it under the route's own media type; problem
+        # documents are served as problem+json.
         schemas.update(problem_schemas())
+        _drop_validation_responses(document, silent_about_validation)
         return document
 
     app.openapi = openapi  # type: ignore[method-assign]
+
+
+def _operations_not_declaring_a_validation_response() -> set[str]:
+    """Read off the router rather than `app.routes`, which holds the included router
+    itself rather than the routes in it."""
+    return {
+        route.operation_id
+        for route in router.routes
+        if isinstance(route, APIRoute) and route.operation_id and 422 not in route.responses
+    }
+
+
+def _drop_validation_responses(document: dict[str, Any], operation_ids: set[str]) -> None:
+    """FastAPI describes a 422 on every operation that takes a parameter at all, so an
+    operation whose only parameters are path strings advertises one it cannot serve."""
+    for path_item in document["paths"].values():
+        for operation in path_item.values():
+            if isinstance(operation, dict) and operation.get("operationId") in operation_ids:
+                operation.get("responses", {}).pop("422", None)
 
 
 app = create_app()

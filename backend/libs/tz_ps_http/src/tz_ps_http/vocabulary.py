@@ -22,9 +22,16 @@ class Vocabulary:
     @classmethod
     def of(cls, framework_name: str) -> Vocabulary:
         """Raises UnknownFrameworkError when this deployment does not register the
-        framework: a caller wanting no component types has to ask for that itself,
-        or it reports a missing framework as a missing component type."""
+        framework, so a missing framework is not reported as a missing component type."""
         return cls(Framework.get(framework_name).component_types)
+
+    @classmethod
+    def of_registered(cls, framework_name: str) -> Vocabulary | None:
+        """None where `of` would raise, for a caller with an answer for a framework
+        this deployment does not register."""
+        if not Framework.is_registered(framework_name):
+            return None
+        return cls.of(framework_name)
 
     @property
     def segments(self) -> list[str]:

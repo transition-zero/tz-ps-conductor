@@ -109,7 +109,7 @@ class TestInsert:
         info = warehouse._insert(_network(), title="v1")
         assert info.version_number == 1
         assert info.parent_version_id is None
-        assert warehouse.get(_network().network_key) == _network()
+        assert warehouse.get_version(_network().network_key).network == _network()
 
     def test_insert_writes_a_mirror_the_json_adapter_can_read(
         self, tmp_path: Path, warehouse: GitJSONNetworkWarehouse
@@ -171,28 +171,6 @@ class TestUpdate:
         assert v3.version_number == 2  # 1 + v1's version_number, not 1 + tip's
 
 
-class TestGet:
-    def test_get_returns_the_current_version_by_default(
-        self, warehouse: GitJSONNetworkWarehouse
-    ) -> None:
-        warehouse._insert(_network(), title="v1")
-        assert warehouse.get(_network().network_key) == _network()
-
-    def test_get_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
-            warehouse.get(_network().network_key)
-
-    def test_get_a_specific_version_id(self, warehouse: GitJSONNetworkWarehouse) -> None:
-        v1 = warehouse._insert(_network(), title="v1")
-        warehouse.update(_network(), title="v2")
-        assert warehouse.get(_network().network_key, version_id=v1.version_id) == _network()
-
-    def test_get_unknown_version_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
-        warehouse._insert(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
-            warehouse.get(_network().network_key, version_id=VersionId("nope"))
-
-
 class TestGetVersion:
     def test_reports_the_current_version_by_default(
         self, warehouse: GitJSONNetworkWarehouse
@@ -206,7 +184,7 @@ class TestGetVersion:
         v1 = warehouse._insert(_network(), title="v1")
         warehouse.update(_network(), title="v2")
         stored = warehouse.get_version(_network().network_key, version_id=v1.version_id)
-        assert stored.version == v1
+        assert (stored.network, stored.version) == (_network(), v1)
 
     def test_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
         with pytest.raises(UnknownNetworkError):

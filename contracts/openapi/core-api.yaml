@@ -391,6 +391,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The `{type}` segment is not a component type of the network's
+            framework, or that framework is not registered in this
+            deployment.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
     post:
       tags: [components]
       operationId: create_component

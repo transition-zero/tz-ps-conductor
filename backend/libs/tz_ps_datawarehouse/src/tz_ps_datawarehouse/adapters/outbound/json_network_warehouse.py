@@ -168,9 +168,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-    def get(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkModel:
-        return self.get_version(key, version_id=version_id).network
-
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkVersion:
@@ -189,7 +186,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return NetworkVersion(network=stored.network, version=stored.version)
 
     def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
-        stored = self.get(network.network_key, version_id=version_id)
+        stored = self.get_version(network.network_key, version_id=version_id).network
         old_components = {c.component_key: c for c in stored.components}
         new_components = {c.component_key: c for c in network.components}
         added = tuple(c for key, c in new_components.items() if key not in old_components)

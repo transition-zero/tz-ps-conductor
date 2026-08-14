@@ -10,11 +10,10 @@ adapter.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from tz_ps_models import NetworkKey, NetworkModel, VersionInfo
+from tz_ps_models import NetworkKey, NetworkModel, NetworkVersion, VersionInfo
 
 _VERSION_KEY = "version"
 _NETWORK_KEY = "network"
@@ -29,11 +28,11 @@ class MalformedTimestampError(ValueError):
     """
 
 
-@dataclass(frozen=True)
-class StoredNetwork:
-    version: VersionInfo
+class StoredNetwork(NetworkVersion):
+    """What a record document holds: a NetworkVersion plus when the record was
+    created, which no version carries."""
+
     created_at: datetime
-    network: NetworkModel
 
 
 def dump_network_record(info: VersionInfo, network: NetworkModel, created_at: datetime) -> str:

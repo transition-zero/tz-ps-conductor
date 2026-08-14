@@ -145,7 +145,7 @@ class TestCaseSensitivity:
         key = NetworkKey(project="acme", name="Baseline")
         assert not network_warehouse.exists(key)
         with pytest.raises(UnknownNetworkError):
-            network_warehouse.get(key)
+            network_warehouse.get_version(key)
 
     def test_list_reports_the_exact_stored_names_not_the_slugs(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
@@ -345,7 +345,7 @@ class TestUpdate:
         info = network_warehouse.update(updated, title="Adds a solar plant")
         assert info.version_number == 2
         assert info.title == "Adds a solar plant"
-        assert network_warehouse.get(_network().network_key).components == (bus,)
+        assert network_warehouse.get_version(_network().network_key).network.components == (bus,)
 
     def test_update_unknown_network_raises(self, network_warehouse: JsonNetworkWarehouse) -> None:
         with pytest.raises(UnknownNetworkError):
@@ -390,58 +390,17 @@ class TestUpdate:
             network_warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
 
 
-class TestGet:
-    def test_get_returns_the_current_version_by_default(
+class TestGetVersion:
+    def test_reports_the_current_version_by_default(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
         updated = _network()
-        bus = ComponentModel(name="bus_1", component_type="Bus")
-        updated.set_components([bus])
-        network_warehouse.update(updated, title="v2")
-        result = network_warehouse.get(_network().network_key)
-        assert result == updated
-
-    def test_get_current_version_id_succeeds(
-        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
-        result = network_warehouse.get(_network().network_key, version_id=first.version_id)
-        assert result == _network()
-
-    def test_get_a_superseded_version_id_raises(
-        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
-        network_warehouse.update(_network(), title="v2")
-        with pytest.raises(UnknownVersionError):
-            network_warehouse.get(_network().network_key, version_id=first.version_id)
-
-    def test_get_unknown_network_raises(self, network_warehouse: JsonNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
-            network_warehouse.get(NetworkKey(project="acme", name="missing"))
-
-    def test_get_unknown_version_raises(
-        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
-            network_warehouse.get(_network().network_key, version_id=VersionId("nope"))
-
-
-class TestGetVersion:
-    def test_reports_the_stored_version_alongside_the_network(
-        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
-        second = network_warehouse.update(_network(), title="v2")
+        updated.set_components([ComponentModel(name="bus_1", component_type="Bus")])
+        second = network_warehouse.update(updated, title="v2")
         stored = network_warehouse.get_version(_network().network_key)
-        assert (stored.network, stored.version) == (_network(), second)
+        assert (stored.network, stored.version) == (updated, second)
 
     def test_reports_the_version_a_named_id_names(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
@@ -449,7 +408,16 @@ class TestGetVersion:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
         stored = network_warehouse.get_version(_network().network_key, version_id=first.version_id)
-        assert stored.version == first
+        assert (stored.network, stored.version) == (_network(), first)
+
+    def test_a_superseded_version_id_raises(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.update(_network(), title="v2")
+        with pytest.raises(UnknownVersionError):
+            network_warehouse.get_version(_network().network_key, version_id=first.version_id)
 
     def test_unknown_network_raises(self, network_warehouse: JsonNetworkWarehouse) -> None:
         with pytest.raises(UnknownNetworkError):
@@ -757,7 +725,7 @@ class TestCorruptRecord:
         path = tmp_path / "networks" / encode_segment("acme") / f"{encode_segment('baseline')}.json"
         path.write_text("{}", encoding="utf-8")
         with pytest.raises(CorruptRecordError):
-            network_warehouse.get(_network().network_key)
+            network_warehouse.get_version(_network().network_key)
 
     def test_get_raises_on_a_creation_time_that_is_not_a_timestamp(
         self,
@@ -768,7 +736,7 @@ class TestCorruptRecord:
         path = _stored_file(tmp_path, project_warehouse)
         _rewrite(path, created_at="the day before yesterday")
         with pytest.raises(CorruptRecordError):
-            network_warehouse.get(_network().network_key)
+            network_warehouse.get_version(_network().network_key)
 
     def test_get_raises_a_validation_error_on_a_body_the_model_refuses(
         self,
@@ -781,7 +749,7 @@ class TestCorruptRecord:
         path = _stored_file(tmp_path, project_warehouse)
         _rewrite(path, network={"name": "baseline", "timesteps": "not a list"})
         with pytest.raises(ValidationError):
-            network_warehouse.get(_network().network_key)
+            network_warehouse.get_version(_network().network_key)
 
 
 class TestPersistsAcrossInstances:
@@ -800,7 +768,7 @@ class TestPersistsAcrossInstances:
         second_networks = JsonNetworkWarehouse(tmp_path)
         second_projects = JsonProjectWarehouse(tmp_path, second_networks)
         assert second_projects.get("acme").description == "Acme's networks"
-        assert second_networks.get(network.network_key) == network
+        assert second_networks.get_version(network.network_key).network == network
 
 
 class TestReferentialIntegrity:

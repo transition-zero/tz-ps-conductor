@@ -92,7 +92,7 @@ class TestAwkwardNames:
         warehouses.projects.add_network(_network(HOLDER, name), title="v1")
 
         assert warehouses.networks.exists(key)
-        assert warehouses.networks.get(key).name == name
+        assert warehouses.networks.get_version(key).network.name == name
         assert warehouses.networks.list() == [key]
 
     def test_a_network_round_trips_inside_an_awkwardly_named_project(
@@ -104,7 +104,7 @@ class TestAwkwardNames:
         warehouses.projects.add_network(_network(name, "baseline"), title="v1")
 
         assert warehouses.projects.list_networks(name) == [key]
-        assert warehouses.networks.get(key).project_name == name
+        assert warehouses.networks.get_version(key).network.project_name == name
 
 
 class TestReservedAndColliding:

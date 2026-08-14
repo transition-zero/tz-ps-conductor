@@ -152,9 +152,6 @@ class FakeNetworkWarehouse(NetworkWarehouse):
         versions.append((info, network))
         return info
 
-    def get(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkModel:
-        return self.get_version(key, version_id=version_id).network
-
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkVersion:
@@ -169,7 +166,7 @@ class FakeNetworkWarehouse(NetworkWarehouse):
         raise UnknownVersionError(key, version_id)
 
     def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
-        stored = self.get(network.network_key, version_id=version_id)
+        stored = self.get_version(network.network_key, version_id=version_id).network
         old_components = {c.component_key: c for c in stored.components}
         new_components = {c.component_key: c for c in network.components}
         added = tuple(c for key, c in new_components.items() if key not in old_components)
@@ -320,40 +317,6 @@ class TestUpdate:
         project_warehouse.add_network(_network(), title="v1")
         with pytest.raises(UnknownVersionError):
             warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
-
-
-class TestGet:
-    def test_get_returns_latest_by_default(
-        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
-        updated = _network()
-        updated.set_components([])
-        warehouse.update(updated, title="v2")
-        result = warehouse.get(_network().network_key)
-        assert result == updated
-
-    def test_get_specific_version(
-        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
-        warehouse.update(_network(), title="v2")
-        result = warehouse.get(_network().network_key, version_id=first.version_id)
-        assert result == _network()
-
-    def test_get_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
-            warehouse.get(NetworkKey(project="acme", name="missing"))
-
-    def test_get_unknown_version_raises(
-        self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
-            warehouse.get(_network().network_key, version_id=VersionId("nope"))
 
 
 class TestGetVersion:
