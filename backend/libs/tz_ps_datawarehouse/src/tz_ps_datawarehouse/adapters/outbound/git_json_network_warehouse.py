@@ -196,7 +196,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
 
     def _commit_for(self, key: NetworkKey, version_id: VersionId | None) -> str:
-        """The commit a read resolves to: the current tip, or the named version."""
         project, name = _segments_for(key)
         current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
         if current_sha is None:
@@ -329,7 +328,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         return found
 
     def _current_tips_under(self, name: str | None) -> list[tuple[str, str]]:
-        """Each network's name segment and the commit its `current` ref points at."""
         prefix = _git.network_ref_glob_prefix()
         if name is not None:
             prefix = f"{prefix}{project_segment(name)}/"

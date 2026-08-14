@@ -128,9 +128,8 @@ def _network_resource(record: NetworkRecord) -> schemas.Network:
 
 
 def _created_record(network: Network, info: VersionInfo) -> NetworkRecord:
-    """The record the write just created, read off the network as written rather than
-    as requested: this is a first version, so its timestamp is the record's creation
-    time, and on any later version the two part company."""
+    """Only sound for a first version, where the write created the record and so the
+    version's timestamp is the record's; on any later version the two part company."""
     return NetworkRecord(
         key=network.model.network_key,
         framework_name=network.model.framework_name,

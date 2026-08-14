@@ -27,8 +27,7 @@ class Vocabulary:
 
     @classmethod
     def of_registered(cls, framework_name: str) -> Vocabulary | None:
-        """None where `of` would raise, for a caller with an answer for a framework
-        this deployment does not register."""
+        """None where ``of`` would raise."""
         if not Framework.is_registered(framework_name):
             return None
         return cls.of(framework_name)

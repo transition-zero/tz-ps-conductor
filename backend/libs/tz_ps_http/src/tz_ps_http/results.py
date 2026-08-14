@@ -35,8 +35,9 @@ def outputs_of(network: NetworkModel) -> OutputsByType:
 def _solved_series(network: NetworkModel) -> list[SolvedSeries]:
     vocabulary = Vocabulary.of_registered(network.framework_name)
     if vocabulary is None:
-        # Which fields are outputs is the framework's to say, so an unregistered one
-        # has no outputs to report rather than an unreportable network.
+        # Do not raise here instead: results are read back long after the solve, and a
+        # deployment that no longer registers the framework can still report the run's
+        # objective and snapshots.
         return []
     snapshot_count = len(network.timesteps)
     return [

@@ -21,17 +21,11 @@ _CREATED_KEY = "created_at"
 
 
 class MalformedTimestampError(ValueError):
-    """A stored creation time that is not a timestamp.
-
-    Named so a caller can catch it without also catching pydantic's
-    ValidationError, which is a ValueError too.
-    """
+    """Its own type so a caller can catch a bad timestamp without also catching
+    pydantic's ValidationError, which is a ValueError too."""
 
 
 class StoredNetwork(NetworkVersion):
-    """What a record document holds: a NetworkVersion plus when the record was
-    created, which no version carries."""
-
     created_at: datetime
 
 
