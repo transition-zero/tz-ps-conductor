@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -115,21 +116,31 @@ def _drops_an_index_position(name: str, indices: tuple[str, ...]) -> bool:
     )
 
 
-def _reject_duplicate_names(path: str | Path, text: str) -> None:
-    """Refuse a configuration naming the same entry twice.
+class _RejectDuplicateKeys(yaml.SafeLoader):
+    """A loader that refuses a mapping naming the same key twice.
 
     YAML keeps the last of duplicate keys, so the earlier declaration - and any
-    difference between them - would disappear without a word.
+    difference between them - would disappear without a word. The parser decides
+    what a key is, rather than the text being scanned for one: a quoted name is
+    the same declaration as an unquoted one and has to be refused the same way.
     """
-    names = [
-        line.split(":", 1)[0] for line in text.splitlines() if line[:1].isalnum() or line[:1] == "_"
-    ]
-    repeated = sorted({name for name, count in Counter(names).items() if count > 1})
-    if repeated:
-        raise MalformedConfigError(
-            f"{path} declares {', '.join(repeated)} more than once; only the last of "
-            f"each would be read."
-        )
+
+
+def _construct_mapping(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False) -> Any:
+    seen: set[Any] = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in seen:
+            raise MalformedConfigError(
+                f"declares {key} more than once; only the last of each would be read."
+            )
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+
+
+_RejectDuplicateKeys.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping
+)
 
 
 def load_config(path: str | Path) -> OsemosysConfig:
@@ -141,8 +152,11 @@ def load_config(path: str | Path) -> OsemosysConfig:
     model file and fails with an error of its own about the same declaration.
     """
     text = Path(path).read_text(encoding="utf-8")
-    _reject_duplicate_names(path, text)
-    raw = yaml.safe_load(text)
+    try:
+        raw = yaml.load(text, Loader=_RejectDuplicateKeys)
+    except MalformedConfigError as exc:
+        # The loader cannot name the file it was handed a string from.
+        raise MalformedConfigError(f"{path} {exc}") from exc
     if not isinstance(raw, dict):
         raise MalformedConfigError(
             f"{path} holds {type(raw).__name__}, not a mapping of set and parameter names"
