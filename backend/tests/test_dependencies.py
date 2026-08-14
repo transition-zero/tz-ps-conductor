@@ -357,3 +357,139 @@ class TestStorageConfig:
         _use_config(monkeypatch, write_config, tmp_path, {"warehouse": {"root_path": "/data"}})
         with pytest.raises(InvalidConfigError, match="'warehouse'.*'storage'"):
             get_config(StorageConfig)
+
+
+def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> None:
+    """The importer's dropped-parameter warning is the only signal that data was
+    discarded, and the framework-load traceback the only signal a framework is
+    missing. Both must reach the configured sink, not Python's lastResort stderr.
+    """
+    import logging
+
+    from tz_ps_composer.logging_config import LoggingConfig, configure_logging, reset_for_tests
+
+    log_file = tmp_path / "composer.log"
+    reset_for_tests()
+    try:
+        configure_logging(
+            LoggingConfig.model_validate(
+                {"console_level": "CRITICAL", "file": {"path": str(log_file), "level": "INFO"}}
+            )
+        )
+        logging.getLogger("tz_ps_osemosys.importer").warning("dropped 5 row(s)")
+        logging.getLogger("tz_ps_composer.dependencies").warning("framework failed to load")
+        logging.getLogger("tz_ps_datawarehouse.x").warning("warehouse warning")
+        for handler in logging.getLogger("tz_ps_datawarehouse").handlers:
+            handler.flush()
+        for name in ("tz_ps_osemosys", "tz_ps_composer"):
+            for handler in logging.getLogger(name).handlers:
+                handler.flush()
+    finally:
+        written = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
+        reset_for_tests()
+
+    assert "dropped 5 row(s)" in written
+    assert "framework failed to load" in written
+    assert "warehouse warning" in written
+
+
+def test_every_package_that_logs_is_configured() -> None:
+    """A package left out still logs, to Python's lastResort handler: bare
+    stderr, no timestamp or level, and unaffected by the configured levels. It
+    reads as if that package logged nothing.
+    """
+    import subprocess
+
+    from tz_ps_composer.logging_config import _logger_names
+
+    backend = Path(__file__).resolve().parents[1]
+    found = subprocess.run(
+        ["git", "grep", "-l", "getLogger(__name__)", "--", "src", "libs"],
+        cwd=backend,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert found, "expected some module to take a logger"
+
+    packages = set()
+    for path in found:
+        parts = path.split("/")
+        packages.add(parts[1])
+
+    uncovered = sorted(packages - set(_logger_names()))
+    assert not uncovered, (
+        f"{', '.join(uncovered)} log through getLogger(__name__) but are not "
+        f"configured, so their records go to bare stderr instead of the sink."
+    )
+
+
+def test_discovering_no_frameworks_at_all_says_so(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Finding nothing at all is logged too, not just a framework that fails to
+    load. It is the shape a packaging mistake takes - every default resolves to
+    nothing and the value-kind check stops running - so it must not pass silently.
+    """
+    import importlib.metadata
+    import logging
+
+    from tz_ps_composer import dependencies
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_: [])
+    monkeypatch.setattr(dependencies, "_frameworks_discovered", False)
+
+    with caplog.at_level(logging.WARNING, logger="tz_ps_composer.dependencies"):
+        dependencies.discover_frameworks()
+
+    assert "no framework" in caplog.text.lower()
+
+
+def test_a_framework_that_fails_to_load_is_reported_and_skipped(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # One broken plugin must not take the others down, and the traceback is the
+    # only record of why a framework is missing.
+    import importlib.metadata
+    import logging
+    from types import SimpleNamespace
+
+    from tz_ps_composer import dependencies
+
+    def _raise() -> None:
+        raise RuntimeError("boom")
+
+    # A complete entry point: logging_config reads .value off the same group.
+    broken = SimpleNamespace(name="broken", value="broken_pkg:Framework", load=_raise)
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_: [broken])
+    monkeypatch.setattr(dependencies, "_frameworks_discovered", False)
+
+    with caplog.at_level(logging.ERROR, logger="tz_ps_composer.dependencies"):
+        dependencies.discover_frameworks()
+
+    assert "broken" in caplog.text
+    assert "boom" in caplog.text
+
+
+@pytest.mark.parametrize("entry_point", ["get_warehouse", "get_runner"])
+def test_logging_is_configured_before_frameworks_are_discovered(
+    entry_point: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A framework that fails to load is reported by discover_frameworks, so
+    # configuring the sink afterwards would send that record to bare stderr -
+    # the exact fault the sink configuration exists to fix.
+    from tz_ps_composer import dependencies
+
+    order: list[str] = []
+    monkeypatch.setattr(
+        dependencies, "configure_logging", lambda *_: order.append("configure_logging")
+    )
+    monkeypatch.setattr(dependencies, "discover_frameworks", lambda: order.append("discover"))
+    monkeypatch.setattr(dependencies, "build_warehouse", lambda: object())
+    monkeypatch.setattr(dependencies, "build_runner", lambda: object())
+    monkeypatch.setattr(dependencies, "_warehouse", None)
+    monkeypatch.setattr(dependencies, "_runner", None)
+
+    getattr(dependencies, entry_point)()
+
+    assert order == ["configure_logging", "discover"]

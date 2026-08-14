@@ -20,7 +20,7 @@ fi
 
 # --package selects the API member; its pypsa extra adds the solver. The DBOS runtime
 # is a core dependency. Keep the extras in step with the Dockerfile.
-uv sync --package tz-ps-http --extra pypsa
+uv sync --package tz-ps-http --extra pypsa --extra osemosys
 # --no-sync: the sync above is authoritative, and a plain `uv run` would sync again
 # without the extras.
 exec uv run --no-sync tz-ps-http

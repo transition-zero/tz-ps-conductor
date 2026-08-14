@@ -18,6 +18,8 @@ dependencies = [
 [project.optional-dependencies]
 # The PyPSA framework and solver (adds the pypsa runtime).
 pypsa = ["tz-ps-pypsa", "tz-ps-solver-pypsa"]
+# The OSeMOSYS framework (adds otoole, and pandas through it).
+osemosys = ["tz-ps-osemosys"]
 # No `http` extra: tz-ps-http depends on this package, so an extra here would make
 # the two depend on each other. Install the API with `uv sync --package tz-ps-http`.
 
@@ -80,6 +82,14 @@ target-version = "py311"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
+# Versions the code generators must run against. Inert data, not a dependency
+# group: tz-osemosys pins a solver stack that contradicts this workspace's PyPSA
+# pins, and uv resolves groups even when they are never installed - so pinning it
+# here and installing it into an ephemeral environment is the only way both can
+# coexist. Bump deliberately; the artefact is only reproducible against a known input.
+[tool.tz-ps.codegen-pins]
+tz-osemosys = "0.4.0"
+
 [tool.mypy]
 strict = true
 # Each source root is a package base so files map to their real import names
@@ -92,6 +102,7 @@ namespace_packages = true
 mypy_path = [
     "src",
     "libs/tz_ps_pypsa/src",
+    "libs/tz_ps_osemosys/src",
     "libs/tz_ps_datawarehouse/src",
     "libs/tz_ps_models/src",
     "libs/tz_ps_ports/src",
@@ -111,6 +122,13 @@ module = ["nbclient.*", "nbformat.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
+# otoole ships no py.typed marker. It is reached from one function in
+# tz_ps_osemosys.io and nowhere else, so the untyped surface is one call.
+[[tool.mypy.overrides]]
+module = ["otoole.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
 # Architectural boundaries between the workspace packages, enforced by
 # import-linter (`uv run lint-imports`, run as a pre-commit hook via `make lint`).
 # All packages install into one shared venv, so nothing at the Python level
@@ -119,6 +137,7 @@ follow_imports = "skip"
 root_packages = [
     "tz_ps_composer",
     "tz_ps_pypsa",
+    "tz_ps_osemosys",
     "tz_ps_datawarehouse",
     "tz_ps_models",
     "tz_ps_ports",
@@ -137,6 +156,7 @@ type = "forbidden"
 source_modules = [
     "tz_ps_composer",
     "tz_ps_pypsa",
+    "tz_ps_osemosys",
     "tz_ps_datawarehouse",
     "tz_ps_models",
     "tz_ps_ports",
@@ -158,7 +178,7 @@ layers = [
     "tz_ps_http",
     "tz_ps_composer",
     "tz_ps_solver_pypsa | tz_ps_runner | tz_ps_durable_runner",
-    "tz_ps_pypsa | tz_ps_datawarehouse | tz_ps_ports",
+    "tz_ps_pypsa | tz_ps_osemosys | tz_ps_datawarehouse | tz_ps_ports",
     "tz_ps_models",
 ]
 
@@ -168,7 +188,7 @@ layers = [
 name = "the runner does not know about frameworks"
 type = "forbidden"
 source_modules = ["tz_ps_runner"]
-forbidden_modules = ["tz_ps_pypsa"]
+forbidden_modules = ["tz_ps_pypsa", "tz_ps_osemosys"]
 
 # The HTTP adapter stays solver-agnostic: it may use the composer, but binding a
 # framework or solver is the deployment layer's job (entry-point discovery).
@@ -179,6 +199,7 @@ source_modules = ["tz_ps_http"]
 forbidden_modules = [
     "tz_ps_solver_pypsa",
     "tz_ps_pypsa",
+    "tz_ps_osemosys",
 ]
 
 # The durable adapters must not reach the runner they plug into, nor any entry point,
@@ -193,12 +214,14 @@ forbidden_modules = [
     "tz_ps_http",
     "tz_ps_solver_pypsa",
     "tz_ps_pypsa",
+    "tz_ps_osemosys",
 ]
 
 [tool.coverage.run]
 source = [
     "tz_ps_composer",
     "tz_ps_pypsa",
+    "tz_ps_osemosys",
     "tz_ps_models",
     "tz_ps_ports",
     "tz_ps_datawarehouse",
@@ -221,6 +244,7 @@ tz-ps-datawarehouse = { workspace = true }
 tz-ps-http = { workspace = true }
 tz-ps-durable-runner = { workspace = true }
 tz-ps-ports = { workspace = true }
+tz-ps-osemosys = { workspace = true }
 tz-ps-pypsa = { workspace = true }
 tz-ps-runner = { workspace = true }
 tz-ps-solver-pypsa = { workspace = true }

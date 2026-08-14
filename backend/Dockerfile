@@ -6,7 +6,7 @@ COPY . /app
 
 # --package selects the API member; its pypsa extra adds the solver. The DBOS runtime
 # is a core dependency, so it needs no extra. --frozen needs uv.lock in sync.
-RUN uv sync --frozen --no-dev --package tz-ps-http --extra pypsa
+RUN uv sync --frozen --no-dev --package tz-ps-http --extra pypsa --extra osemosys
 
 # Run the console script straight from the synced venv: `uv run` would sync again at
 # container start, reinstalling the dev group this image dropped. The image ships its

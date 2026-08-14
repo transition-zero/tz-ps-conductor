@@ -11,7 +11,7 @@ from tz_ps_models.errors import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
-from tz_ps_models.framework import Framework
+from tz_ps_models.framework import Framework, resolve_series_fields
 from tz_ps_models.job import (
     FailureReason,
     Job,
@@ -70,4 +70,5 @@ __all__ = [
     "Outcome",
     "Job",
     "NetworkRef",
+    "resolve_series_fields",
 ]

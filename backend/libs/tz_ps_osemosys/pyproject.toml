@@ -1,0 +1,37 @@
+[project]
+name = "tz-ps-osemosys"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    # Reads and writes the GNU MathProg datafiles published OSeMOSYS models come
+    # as, and publishes the configuration that says what a data file's columns
+    # mean. Confined to tz_ps_osemosys.io; pandas arrives behind it.
+    "otoole>=1.1",
+    "pydantic>=2.7",
+    # otoole publishes its model schema as a YAML configuration; reading one is
+    # how a data file's columns get their meaning.
+    "pyyaml>=6",
+    "tz-ps-models",
+]
+
+# The composer resolves a network's framework from a registry keyed by name and
+# may not import this package - the import-linter contracts forbid it - so the
+# composition root discovers it here instead.
+[project.entry-points."tz_ps_composer.frameworks"]
+tz-ps-osemosys = "tz_ps_osemosys.framework:OsemosysFramework"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_osemosys"]
+
+[tool.uv.sources]
+tz-ps-models = { workspace = true }
+
+[tool.pytest.ini_options]
+# Lets this member run in isolation - `uv run --directory libs/tz_ps_osemosys
+# pytest` makes this file the rootdir and runs only tz_ps_osemosys's own suite.
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]

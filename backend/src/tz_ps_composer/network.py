@@ -16,8 +16,10 @@ from tz_ps_models import (
     Framework,
     NetworkModel,
     NetworkRef,
+    Parameter,
     VersionId,
     VersionInfo,
+    resolve_series_fields,
 )
 from tz_ps_runner import Runner, SolveJob
 
@@ -81,8 +83,11 @@ class Network:
         A network never persisted (version is None) is created; one already
         persisted is updated at its currently-held version. Raises
         UnknownProjectError if self.project doesn't name an existing,
-        created project.
+        created project. A network is validated before it is stored, so a
+        parameter whose kind contradicts the framework raises ValueKindError and
+        a wrong value count raises ValueCountError.
         """
+        self._model.validate_values()
         project = self.project
         return project.save_network(self, title=title, description=description)
 
@@ -214,6 +219,24 @@ class Network:
     def of_type(self, component_type: str | ComponentType | type[ComponentModel]) -> list[Any]:
         """All components of one type, in insertion order."""
         return self._model.of_type(component_type)
+
+    def set_parameter(self, component: ComponentModel, parameter: Parameter) -> None:
+        """Attach a parameter to a component of this network.
+
+        Whether the attribute may hold a series is resolved here rather than by
+        the caller: a component cannot reach its framework, and a framework that
+        declares capability from a registry rather than from generated classes -
+        as OSeMOSYS does - is invisible to it.
+        """
+        key = ComponentKey(component_type=component.component_type, name=component.name)
+        if self._model.get(key) is not component:
+            raise UnknownComponentError(
+                f"{component.name!r} of type {component.component_type!r} is not in "
+                f"{self.name!r}, so the parameter would attach to nothing this network holds."
+            )
+        component.set_parameter(
+            parameter, capable=resolve_series_fields(component, self.framework_name)
+        )
 
     def add(self, component_type: str, name: str, **attributes: object) -> ComponentModel:
         """Create, validate and attach a component.
@@ -351,7 +374,11 @@ class Network:
         outcome on the job rather than an exception — awaited or not. Omit ``runner`` to
         use the shared one. ``idempotency_key`` makes a retried submission return the
         first job instead of solving again; unlike a solve failure it does raise,
-        IdempotencyConflictError, when the key was used for another network."""
+        IdempotencyConflictError, when the key was used for another network. It also
+        validates the network before anything is submitted, so a parameter whose
+        kind contradicts the framework raises ValueKindError and a wrong value
+        count raises ValueCountError."""
+        self._model.validate_values()
         resolved = runner or get_runner()
         job_id = resolved.solve(
             self._model,

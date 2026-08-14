@@ -1,24 +1,35 @@
-"""The Parameter value type: a per-timestep series attached to a component.
+"""The Parameter value type: one attribute's values, attached to a component.
 
-A Parameter carries a component's per-timestep values for one attribute; within
-its component it is identified by that attribute alone.
+A Parameter carries one attribute's values for one component; within its
+component it is identified by that attribute and its coordinates.
 
-Every varying value aligns to the network's timesteps; a per-timestep series is
-the only representation supported today. Other representations (a constant, or a
-repeating daily/weekly/monthly profile) are future work and would arrive with an
-explicit representation axis when the first one is built.
+``ValueKind`` says whether those values vary: a series aligns to the network's
+timesteps, a constant is a single value. A repeating daily or weekly profile
+would be a third kind and is not built.
 
 Framework-neutral: no pandas/pypsa import.
 """
 
 from __future__ import annotations
 
+import json
 import math
+from collections import Counter
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
+from tz_ps_models.errors import CoordinateCollisionError, ValueCountError
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
 if TYPE_CHECKING:
@@ -45,6 +56,59 @@ def _finite_or_sentinel(value: Any) -> Any:
     if number == -math.inf:
         return "-Infinity"
     return value
+
+
+Coordinates: TypeAlias = tuple[tuple[str, str], ...]
+CoordinatesInput: TypeAlias = "Mapping[str, str] | Iterable[tuple[str, str]] | None"
+
+
+def normalise_coordinates(value: CoordinatesInput) -> Coordinates:
+    """Coordinates in canonical form: names lower-cased, pairs sorted by name.
+
+    Values keep the case they were written in. A region code or a fuel name is
+    meaningful as written - ``NG`` and ``ng`` may be different fuels - whereas a
+    coordinate name is not, so ``REGION`` and ``region`` are the same coordinate.
+    """
+    if value is None:
+        return ()
+    pairs = value.items() if isinstance(value, Mapping) else value
+    normalised = []
+    for name, member in pairs:
+        if member is None:
+            # str(None) would turn a missing value into the real coordinate
+            # "None", which a row genuinely naming "None" would then collide with.
+            raise CoordinateCollisionError(f"coordinate {str(name).lower()!r} has no value")
+        normalised.append((str(name).lower(), str(member)))
+    collisions = sorted(
+        name for name, count in Counter(name for name, _ in normalised).items() if count > 1
+    )
+    if collisions:
+        raise CoordinateCollisionError(
+            f"coordinate name(s) {', '.join(collisions)} given more than once, "
+            f"differing only by case"
+        )
+    return tuple(sorted(normalised))
+
+
+def coordinates_key(coordinates: Coordinates) -> str:
+    """A canonical string for a coordinate set, usable as a lookup key.
+
+    Compact JSON with sorted keys, so two coordinate sets written in a different
+    order produce the same key and can be compared or stored as one.
+    """
+    return json.dumps(dict(coordinates), sort_keys=True, separators=(",", ":"))
+
+
+class ValueKind(StrEnum):
+    """Whether a parameter's values vary over the network's timesteps.
+
+    A constant carries one value rather than a series of identical ones, which
+    is what stops a yes/no flag or an unchanging operating life becoming a
+    27-long run of the same number.
+    """
+
+    SERIES = "series"
+    CONSTANT = "constant"
 
 
 class ValueType(StrEnum):
@@ -92,9 +156,21 @@ class ParameterType(NamedModel):
 
     is_output_field: bool = Field(description="Is the field the result of solving the model")
 
+    default: ExtendedFloat | None = Field(
+        default=None,
+        description="Value in force when a component states none. Never stored on a component.",
+    )
+    """The framework's default for this attribute.
+
+    Sparse sources state only the values that differ from it, so a component
+    holding nothing is not missing data - it is using the default. Resolution
+    happens on read (``NetworkModel.effective_value``); nothing is written, which
+    is what keeps a 23-technology, 27-year model at hundreds of stored rows
+    rather than tens of thousands."""
+
 
 class Parameter(BaseModel):
-    """A frozen per-timestep series for one attribute of one component.
+    """One attribute's values for one component, frozen.
 
     Carries no component identity: a parameter is projected from, and attached to,
     the component that owns it (see ``ComponentModel.parameters``). The network
@@ -105,7 +181,41 @@ class Parameter(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     attribute: str
+    coordinates: Coordinates = ()
+    value_kind: ValueKind = ValueKind.SERIES
     values: tuple[ExtendedFloat, ...]
+
+    @field_validator("coordinates", mode="before")
+    @classmethod
+    def _normalise_coordinates(cls, value: Any) -> Any:
+        return normalise_coordinates(value)
+
+    @model_validator(mode="after")
+    def _a_constant_holds_exactly_one_value(self) -> Parameter:
+        # Unlike a series length, this needs no network to judge, so deferring it
+        # to validate_values would let a bad constant be stored and serialised
+        # first.
+        if self.value_kind is ValueKind.CONSTANT and len(self.values) != 1:
+            raise ValueCountError(
+                f"{self.attribute!r} is a constant holding {len(self.values)} values; "
+                f"a constant holds exactly one."
+            )
+        return self
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
+        """Pydantic applies no validator to ``update``, so the whole model is
+        revalidated - every invariant this class states is reachable here."""
+        if update is None:
+            return super().model_copy(deep=deep)
+        return type(self).model_validate({**dict(self), **dict(update)})
+
+    @property
+    def has_coordinates(self) -> bool:
+        return bool(self.coordinates)
+
+    @property
+    def coordinates_key(self) -> str:
+        return coordinates_key(self.coordinates)
 
     @field_validator("values", mode="before")
     @classmethod
@@ -120,3 +230,13 @@ class Parameter(BaseModel):
     @field_serializer("values")
     def _serialize_values(self, data: tuple[ExtendedFloat, ...]) -> list[ExtendedFloat]:
         return list(data)
+
+    @model_serializer(mode="wrap")
+    def _serialize_model(self, handler: Any) -> dict[str, Any]:
+        """Omit coordinates and value kind from the wire when they are the default."""
+        data: dict[str, Any] = handler(self)
+        if not self.has_coordinates:
+            data.pop("coordinates", None)
+        if self.value_kind is ValueKind.SERIES:
+            data.pop("value_kind", None)
+        return data
