@@ -100,21 +100,18 @@ class ComponentModel(NamedModel):
     component_type: str
 
     series_fields: ClassVar[frozenset[str]] = frozenset()
+    """Attributes that may carry a per-timestep series (as well as a static
+    scalar). Empty on the framework-neutral base; a framework's generated models
+    override it with the capable attributes for their type."""
 
     @classmethod
     def series_capable(cls, name: str) -> bool:
         """Whether `name` may hold a per-timestep series on this component.
 
-        A subclass whose capable attributes cannot be enumerated overrides this -
-        PyPSA expands a multi-port coefficient per network instance, so
-        `efficiency2` is capable exactly when `efficiency` is, and no fixed set
-        can list it.
+        A subclass overrides this rather than `series_fields` when a framework
+        derives attribute names at runtime, so no fixed set can list them.
         """
         return name in cls.series_fields
-
-    """Attributes that may carry a per-timestep series (as well as a static
-    scalar). Empty on the framework-neutral base; a framework's generated models
-    override it with the capable attributes for their type."""
 
     _static_behind_series: dict[str, MetadataValue] = PrivateAttr(default_factory=dict)
     """The scalar a field held before a series overwrote it, keyed by attribute.
