@@ -274,17 +274,17 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         return cls._PORT_ADAPTER[family]
 
     @classmethod
-    def series_capable(cls, name: str) -> bool:
+    def accepts_series(cls, name: str) -> bool:
         """A port attribute is series-capable exactly when its base is.
 
         PyPSA expands the coefficient into the dynamic attributes, so a
         time-varying efficiency2 is as valid as a time-varying efficiency - and
         no fixed set can name it, since the family is unbounded.
         """
-        if super().series_capable(name):
+        if super().accepts_series(name):
             return True
         match = cls._PORT_ATTRIBUTE.match(name)
-        return match is not None and super().series_capable(cls._PORT_BASE[match.group("family")])
+        return match is not None and super().accepts_series(cls._PORT_BASE[match.group("family")])
 
     def _check_port_attributes(self) -> None:
         extras = self.__pydantic_extra__
@@ -343,7 +343,9 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         here, so an undeclared name would otherwise reach the wire and fail only
         when something later tried to load it back.
         """
-        copied = super().model_copy(update=update, deep=deep)
+        # Annotated because the base returns Any: it cannot name the subclass it
+        # is copying, and mypy refuses to return an Any from a concrete type.
+        copied: "{stem}" = super().model_copy(update=update, deep=deep)
         copied._check_port_attributes()
         return copied
 '''

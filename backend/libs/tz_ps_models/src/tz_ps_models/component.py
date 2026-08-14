@@ -114,21 +114,20 @@ class ComponentModel(NamedModel):
     component_type: str
 
     series_fields: ClassVar[frozenset[str]] = frozenset()
-
-    @classmethod
-    def series_capable(cls, name: str) -> bool:
-        """Whether `name` may hold a per-timestep series on this component.
-
-        A subclass whose capable attributes cannot be enumerated overrides this -
-        PyPSA expands a multi-port coefficient per network instance, so
-        `efficiency2` is capable exactly when `efficiency` is, and no fixed set
-        can list it.
-        """
-        return name in cls.series_fields
-
     """Attributes that may carry a per-timestep series (as well as a static
     scalar). Empty on the framework-neutral base; a framework's generated models
     override it with the capable attributes for their type."""
+
+    @classmethod
+    def accepts_series(cls, name: str) -> bool:
+        """Whether ``name`` may hold a per-timestep series on this component.
+
+        A subclass whose capable attributes cannot be enumerated overrides this -
+        PyPSA expands a multi-port coefficient per network instance, so
+        ``efficiency2`` is capable exactly when ``efficiency`` is, and no fixed
+        set can list it.
+        """
+        return name in cls.series_fields
 
     _static_behind_series: dict[str, MetadataValue] = PrivateAttr(default_factory=dict)
     """The scalar a field held before a parameter overwrote it, keyed by attribute.
@@ -203,7 +202,7 @@ class ComponentModel(NamedModel):
         # a rejected assignment take the attribute's previous value with it.
         if _is_series_value(value):
             self._reject_a_second_spelling(name)
-            if not type(self).series_capable(name):
+            if not type(self).accepts_series(name):
                 raise ValueError(f"attribute {name!r} is not series-capable for this component")
             if len(value) == 0:
                 self._clear_field(name)
@@ -326,7 +325,7 @@ class ComponentModel(NamedModel):
                 continue
             if _is_series_value(v):
                 # A series is only valid on a series-capable attribute.
-                if not cls.series_capable(k):
+                if not cls.accepts_series(k):
                     raise ValueError(f"attribute {k!r} is not series-capable for this component")
                 continue
             if not cls.is_metadata_value(v):
@@ -363,16 +362,23 @@ class ComponentModel(NamedModel):
         validation (restore of a generic component whose ``series_fields`` may be
         empty even though the attribute was capable when written).
 
-        ``capable`` is checked instead of the component's own ``series_fields``.
-        A component cannot reach its framework, so a framework that declares
-        capability without generated classes is invisible to it: the caller
-        resolves capability once, through ``resolve_series_fields``, and passes
-        it here. The check stays on; only where the answer comes from changes.
+        ``capable`` is checked alongside the component's own ``accepts_series``,
+        not instead of it. A component cannot reach its framework, so a framework
+        that declares capability without generated classes is invisible to it:
+        the caller resolves capability once, through ``resolve_series_fields``,
+        and passes it here. The two are unioned because a resolved set can be
+        *incomplete* rather than exhaustive - a multi-port type expands its
+        attributes per network instance, so no set names them all, and reading
+        that absence as a denial would refuse a legitimate write.
         """
         self._reject_a_second_spelling(parameter.attribute)
         governs_this = parameter.value_kind is ValueKind.SERIES
         allowed = type(self).series_fields if capable is None else capable
-        if check_capability and governs_this and parameter.attribute not in allowed:
+        # The union of the two, not one instead of the other. A resolved set is
+        # incomplete rather than exhaustive for a type whose ports expand per
+        # network instance: nothing can enumerate `efficiency2`.
+        accepted = parameter.attribute in allowed or type(self).accepts_series(parameter.attribute)
+        if check_capability and governs_this and not accepted:
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
             )

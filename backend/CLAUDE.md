@@ -231,7 +231,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   in place it would reach the wire and break every later assignment. There is no
   upper bound on the port number. A port attribute is series-capable exactly when
   its base is, which no fixed `series_fields` can express: hence
-  `ComponentModel.series_capable`, the hook a multi-port model overrides.
+  `ComponentModel.accepts_series`, the hook a multi-port model overrides. It is
+  checked *alongside* any resolved `capable` set rather than instead of it: such a
+  set is incomplete for an expandable type, never a denial.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
