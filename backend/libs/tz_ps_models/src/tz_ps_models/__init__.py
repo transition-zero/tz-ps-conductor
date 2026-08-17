@@ -8,6 +8,7 @@ from tz_ps_models.component import (
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
     ModelsError,
+    UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnpinnedNetworkError,
@@ -32,7 +33,7 @@ from tz_ps_models.network import (
 from tz_ps_models.parameter import Parameter, ParameterType, ValueType
 from tz_ps_models.project import ProjectModel
 from tz_ps_models.run import NetworkRef, Run, RunCreateResult, RunId
-from tz_ps_models.solve_result import SolveResult
+from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
 from tz_ps_models.types import ExtendedFloat, NamedModel, require_addressable_name
 from tz_ps_models.version import VersionId, VersionInfo
 
@@ -54,6 +55,7 @@ __all__ = [
     "ComponentType",
     "SeriesRemoval",
     "ModelsError",
+    "UnknownAttributeError",
     "UnknownComponentTypeError",
     "UnknownFrameworkError",
     "UnpinnedNetworkError",
@@ -67,7 +69,10 @@ __all__ = [
     "JobStatus",
     "RecordResult",
     "ResultRef",
-    "SolveResult",
+    "OBJECTIVE",
+    "SOLVE_TIME",
+    "RunAttribute",
+    "RunResult",
     "Outcome",
     "Job",
     "Run",

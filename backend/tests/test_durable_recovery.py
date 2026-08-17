@@ -23,7 +23,7 @@ from tz_ps_durable_runner import (
     shutdown,
     workflows_url,
 )
-from tz_ps_models import JobId, JobStatus, NetworkModel, SolveResult
+from tz_ps_models import JobId, JobStatus, NetworkModel, RunResult
 from tz_ps_runner import Runner, SolverRegistry
 
 from tests.support.durable_child import ATTEMPTS, FRAMEWORK, SENTINEL
@@ -45,10 +45,10 @@ class CompletingSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("recovered\n")
-        return SolveResult(network=model, objective=0.0)
+        return RunResult(framework_name=model.framework_name)
 
 
 @pytest.fixture

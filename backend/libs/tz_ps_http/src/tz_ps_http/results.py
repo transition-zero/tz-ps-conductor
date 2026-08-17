@@ -1,7 +1,7 @@
-"""Projection of a solved network onto the results body.
+"""Projection of a run's result parameters onto the results body.
 
-A solver reports an output either as a per-timestep series or as one scalar covering the
-whole horizon; both leave this module as a series aligned to the network's timesteps, as
+A solver reports an output either as a per-timestep series or as one constant covering
+the whole horizon; both leave this module as a series aligned to the run's snapshots, as
 the contract requires.
 """
 
@@ -12,7 +12,8 @@ import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from tz_ps_models import ComponentModel, ComponentType, NetworkModel
+from tz_ps_models import ComponentKey, ComponentType, Parameter, RunResult
+from tz_ps_models.parameter import ValueKind
 
 from tz_ps_http.schemas import OutputsByType
 from tz_ps_http.vocabulary import Vocabulary
@@ -36,67 +37,63 @@ class SolvedSeries:
     values: list[float]
 
 
-def outputs_of(network: NetworkModel) -> OutputsByType:
-    return _nested(_solved_series(network))
+def outputs_of(result: RunResult) -> OutputsByType:
+    return _nested(_solved_series(result))
 
 
-def _solved_series(network: NetworkModel) -> list[SolvedSeries]:
-    vocabulary = Vocabulary.of_registered(network.framework_name)
+def _solved_series(result: RunResult) -> list[SolvedSeries]:
+    vocabulary = Vocabulary.of_registered(result.framework_name)
     if vocabulary is None:
         # Do not raise here instead: results are read back long after the solve, and a
         # deployment that no longer registers the framework can still report the run's
         # objective and snapshots.
         return []
-    snapshot_count = len(network.timesteps)
     return [
         series
-        for component_type in vocabulary.declared_types
-        for component in network.of_type(component_type)
-        for series in _series_of(component, component_type, snapshot_count)
+        for key, parameters in result.result_parameters.items()
+        for series in _series_of(vocabulary, key, parameters, len(result.timesteps))
     ]
 
 
 def _series_of(
-    component: ComponentModel, component_type: ComponentType, snapshot_count: int
+    vocabulary: Vocabulary,
+    key: ComponentKey,
+    parameters: Sequence[Parameter],
+    snapshot_count: int,
 ) -> Iterator[SolvedSeries]:
-    for field_name in _output_fields_of(component, component_type):
-        value = component.effective_value(field_name)
-        values = _aligned(value, snapshot_count)
-        if values is None:
-            _log_non_finite(value, f"{component_type.list_name}.{field_name}", component.name)
-            continue
-        yield SolvedSeries(component_type.list_name, field_name, component.name, values)
+    component_type = vocabulary.declared_type_named(key.component_type)
+    if component_type is None:
+        return
+    reportable = _reportable_fields(component_type)
+    for parameter in parameters:
+        values = _aligned(parameter, snapshot_count)
+        if parameter.attribute in reportable and not parameter.has_coordinates and values:
+            yield SolvedSeries(
+                component_type=component_type.list_name,
+                field_name=parameter.attribute,
+                component_name=key.name,
+                values=values,
+            )
 
 
-def _log_non_finite(value: object, field: str, component_name: str) -> None:
-    """An unset field and a string-valued output are both absent by design; only a number
-    that is not finite is a solved result the body cannot carry."""
-    if _is_non_finite(value):
-        logger.info("dropped non-finite output %s of component %r", field, component_name)
+def _reportable_fields(component_type: ComponentType) -> frozenset[str]:
+    """Only the fields that can carry a time series: the contract shapes outputs as
+    series, and a scalar-only result has no snapshot axis to repeat along."""
+    return frozenset(
+        each.name
+        for each in component_type.parameter_types
+        if each.is_output_field and each.supports_series
+    )
 
 
-def _is_non_finite(value: object) -> bool:
-    values = value if isinstance(value, tuple) else (value,)
-    return any(_is_non_finite_scalar(each) for each in values)
-
-
-def _is_non_finite_scalar(value: object) -> bool:
-    if isinstance(value, str):
-        return value in _NON_FINITE_SENTINELS
-    return isinstance(value, float) and not math.isfinite(value)
-
-
-def _output_fields_of(component: ComponentModel, component_type: ComponentType) -> list[str]:
-    """The type's declared outputs, plus the ones only this component can name: a
-    three-port link reports a `p2` no list of parameter types reaches."""
-    declared = [each.name for each in component_type.parameter_types if each.is_output_field]
-    return [*declared, *component_type.expanded_output_fields(component)]
-
-
-def _aligned(value: object, snapshot_count: int) -> list[float] | None:
-    """None where the field is unset or any value is non-finite, which is left out
-    rather than widening the contract's numeric series."""
-    values = value if isinstance(value, tuple) else (value,) * snapshot_count
+def _aligned(parameter: Parameter, snapshot_count: int) -> list[float] | None:
+    """None where any value is non-finite, which is left out rather than widening the
+    contract's numeric series."""
+    values = (
+        parameter.values * snapshot_count
+        if parameter.value_kind is ValueKind.CONSTANT
+        else parameter.values
+    )
     numbers = []
     for each in values:
         number = _number_of(each)

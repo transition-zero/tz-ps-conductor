@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
 from tz_ps_models import (
+    OBJECTIVE,
     ComponentModel,
     ComponentType,
     Framework,
@@ -291,9 +292,9 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
     result = runner.result(JobId(run_id))
     return schemas.RunResults(
         run_id=run_id,
-        objective=result.objective,
-        snapshots=list(result.network.timesteps),
-        outputs=outputs_of(result.network),
+        objective=float(result.attribute(OBJECTIVE)),
+        snapshots=list(result.timesteps),
+        outputs=outputs_of(result),
     )
 
 

@@ -13,7 +13,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
-from tz_ps_models import ComponentKey, JobStatus, NetworkModel, SolveResult
+from tz_ps_models import ComponentKey, JobStatus, NetworkModel, RunResult
 from tz_ps_runner import Runner
 
 from tz_ps_composer.dependencies import (
@@ -70,10 +70,9 @@ def test_a_durable_solve_succeeds(durable_runner: Runner, dispatch_model: Networ
 
     assert durable_runner.status(job_id) is JobStatus.SUCCEEDED, durable_runner.outcome(job_id)
     result = durable_runner.result(job_id)
-    assert isinstance(result, SolveResult)
-    generator = result.network.get(ComponentKey(name="gen_1", component_type="Generator"))
-    assert generator is not None
-    assert generator.metadata["p"] == pytest.approx(500.0)
+    assert isinstance(result, RunResult)
+    dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
+    assert [float(value) for value in dispatch[0].values] == pytest.approx([500.0])
 
 
 def test_the_job_record_outlives_the_runner(

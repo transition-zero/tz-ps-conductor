@@ -20,7 +20,7 @@ from tz_ps_models import (
     RecordResult,
     Run,
     RunId,
-    SolveResult,
+    RunResult,
 )
 from tz_ps_ports import Executor
 
@@ -114,7 +114,7 @@ class Runner:
         """The terminal outcome of a job, or None until it finishes."""
         return self.jobs.get(job_id).outcome
 
-    def result(self, job_id: JobId) -> SolveResult:
+    def result(self, job_id: JobId) -> RunResult:
         """The solved results; raises JobNotFinishedError unless the job has succeeded."""
         outcome = self.outcome(job_id)
         if outcome is None or not outcome.is_success or outcome.result_ref is None:

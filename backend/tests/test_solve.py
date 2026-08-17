@@ -8,7 +8,7 @@ import tz_ps_pypsa
 from tz_ps_datawarehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import NetworkModel, SolveResult
+from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunResult
 from tz_ps_runner import (
     FailureReason,
     JobId,
@@ -34,10 +34,13 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
-        return SolveResult(network=model, objective=1.23)
+        return RunResult(
+            framework_name=model.framework_name,
+            attributes=(RunAttribute(name=OBJECTIVE, value=1.23),),
+        )
 
 
 class _RaisingExecutor:
@@ -83,7 +86,7 @@ def test_successful_solve_reads_back_results_through_the_job(
     job = _settled(_network().solve(runner=_durable_runner(build_durable_runner)))
 
     assert job.status() is JobStatus.SUCCEEDED
-    assert job.result() == SolveResult(network=_network().model, objective=1.23)
+    assert job.result().attribute(OBJECTIVE) == 1.23
 
 
 def test_job_failure_is_a_failed_job_not_an_exception(

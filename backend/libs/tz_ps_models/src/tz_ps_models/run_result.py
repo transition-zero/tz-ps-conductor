@@ -1,0 +1,50 @@
+"""What one solve produced: run-level numbers and the values it wrote per component.
+
+Not a copy of the solved network. A stored result holds only output fields, so an
+input and an output stay distinguishable once written.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from pydantic import BaseModel, ConfigDict
+
+from tz_ps_models.component import ComponentKey
+from tz_ps_models.errors import UnknownAttributeError
+from tz_ps_models.parameter import Parameter
+from tz_ps_models.types import ExtendedFloat
+
+OBJECTIVE = "objective"
+SOLVE_TIME = "solve_time"
+
+
+class RunAttribute(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    value: ExtendedFloat
+
+
+class RunResult(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    framework_name: str = ""
+    """Which framework the result parameters' component types belong to. Without it a
+    stored result cannot be read on its own, since a component type name means nothing
+    outside the framework that declares it."""
+
+    timesteps: tuple[str, ...] = ()
+    """The labels the result parameters are indexed by, chosen by the solver: a network
+    that declares none is solved against the axis its framework invents."""
+
+    attributes: tuple[RunAttribute, ...] = ()
+    result_parameters: Mapping[ComponentKey, tuple[Parameter, ...]] = {}
+
+    def attribute(self, name: str) -> ExtendedFloat:
+        """Raises UnknownAttributeError rather than answering None, which a caller
+        could not tell from an attribute whose value is absent."""
+        for attribute in self.attributes:
+            if attribute.name == name:
+                return attribute.value
+        raise UnknownAttributeError(f"this run produced no {name!r}")

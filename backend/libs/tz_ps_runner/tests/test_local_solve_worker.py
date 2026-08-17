@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 import pytest
 from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunStore
-from tz_ps_models import NetworkModel, RunId, SolveResult
+from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunId, RunResult
 from tz_ps_ports import Executor, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
@@ -28,14 +28,17 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return self._behaviour != "unprovisioned"
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "boom":
             raise RuntimeError("solver crashed")
         if self._behaviour == "transient":
             raise TransientSolveError("licence server refused the connection")
-        return SolveResult(network=model, objective=1.0)
+        return RunResult(
+            framework_name=model.framework_name,
+            attributes=(RunAttribute(name=OBJECTIVE, value=1.0),),
+        )
 
 
 def _run(runner: Runner, behaviour: str) -> Outcome:
@@ -52,8 +55,8 @@ def test_success_stores_results_and_succeeds(runner: Runner) -> None:
     assert outcome.is_success is True
     assert outcome.result_ref is not None
     result = runner.results.get(outcome.result_ref)
-    assert isinstance(result, SolveResult)
-    assert result.network.name == "n"
+    assert isinstance(result, RunResult)
+    assert result.attribute(OBJECTIVE) == 1.0
 
 
 def test_solve_failure_maps_its_reason(runner: Runner) -> None:
@@ -118,7 +121,7 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(runner: Runner
         def is_provisioned(self) -> bool:
             return True
 
-        def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+        def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
             raise malformed
 
     runner.solvers.register(_Malformed())

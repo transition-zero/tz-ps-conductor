@@ -19,7 +19,7 @@ from tz_ps_datawarehouse import InMemoryResultWarehouse, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
-from tz_ps_models import NetworkModel, SolveResult
+from tz_ps_models import NetworkModel, RunResult
 from tz_ps_runner import Runner, SolverRegistry
 
 FRAMEWORK = "crash-test"
@@ -37,12 +37,12 @@ class BlockingSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("child\n")
         (self._state_dir / SENTINEL).write_text("solving")
         time.sleep(_BLOCK_SECONDS)
-        return SolveResult(network=model, objective=0.0)
+        return RunResult(framework_name=model.framework_name)
 
 
 def main(state_dir: Path) -> None:

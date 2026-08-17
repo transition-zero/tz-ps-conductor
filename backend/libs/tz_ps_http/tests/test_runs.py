@@ -8,7 +8,7 @@ from httpx import Response
 from tz_ps_datawarehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import FailureReason, JobId, NetworkModel, SolveResult
+from tz_ps_models import OBJECTIVE, FailureReason, JobId, NetworkModel, RunAttribute, RunResult
 from tz_ps_ports import SolveFailure
 from tz_ps_runner import Runner, SolverRegistry
 from tz_ps_testing.fixtures import BuildDurableRunner
@@ -33,12 +33,15 @@ class _StubSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "infeasible without a detail":
             raise SolveFailure(FailureReason.INFEASIBLE)
-        return SolveResult(network=model, objective=1.23)
+        return RunResult(
+            framework_name=model.framework_name,
+            attributes=(RunAttribute(name=OBJECTIVE, value=1.23),),
+        )
 
 
 class _NoopExecutor:

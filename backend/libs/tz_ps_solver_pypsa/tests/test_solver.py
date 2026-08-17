@@ -4,11 +4,22 @@ import importlib.util
 
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
-from tz_ps_models import ComponentKey, FailureReason, NetworkModel
+from tz_ps_models import (
+    OBJECTIVE,
+    SOLVE_TIME,
+    ComponentKey,
+    FailureReason,
+    Framework,
+    NetworkModel,
+    Parameter,
+)
+from tz_ps_models.parameter import ValueKind
 from tz_ps_ports import SolveFailure
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_solver_pypsa.solver import PyPSASolver, _failure_reason
-from tz_ps_solver_pypsa.statics import export_pypsa_network, extract_solution
+from tz_ps_solver_pypsa.statics import export_pypsa_network, extract_results
+
+_GENERATOR = ComponentKey(name="gen_1", component_type="Generator")
 
 
 def _pypsa_installed() -> bool:
@@ -84,58 +95,84 @@ def test_export_rejects_a_network_with_multiple_timesteps() -> None:
         export_pypsa_network(model)
 
 
-@requires_pypsa
-def test_extract_solution_folds_outputs_onto_inputs() -> None:
-    model = _single_bus_network(generator_capacity=2000)
+def _solved_generator(model: NetworkModel) -> tuple[Parameter, ...]:
     solved = export_pypsa_network(model)
     solved.optimize(include_objective_constant=False)
-
-    result = extract_solution(model, solved)
-
-    generator = result.get(ComponentKey(name="gen_1", component_type="Generator"))
-    assert generator is not None
-    assert generator.metadata["bus"] == "zone_1"  # input preserved
-    assert generator.metadata["p"] == pytest.approx(500.0)  # solved output folded in
+    return extract_results(model, solved).parameters[_GENERATOR]
 
 
 @requires_pypsa
-def test_extract_solution_folds_a_whole_horizon_output_onto_inputs() -> None:
-    model = _expandable_network()
-    solved = export_pypsa_network(model)
-    solved.optimize(include_objective_constant=False)
+def test_extract_results_reports_a_solved_output() -> None:
+    parameters = _solved_generator(_single_bus_network(generator_capacity=2000))
 
-    result = extract_solution(model, solved)
-
-    generator = result.get(ComponentKey(name="gen_1", component_type="Generator"))
-    assert generator is not None
-    assert generator.metadata["p_nom_opt"] == pytest.approx(500.0)
+    dispatch = next(each for each in parameters if each.attribute == "p")
+    assert [float(value) for value in dispatch.values] == pytest.approx([500.0])
 
 
 @requires_pypsa
-def test_extract_solution_leaves_an_input_as_the_caller_spelled_it() -> None:
-    """pypsa's static frame carries the inputs too, so an unfiltered read would
-    overwrite them with whatever pypsa normalised them to."""
-    model = _expandable_network()
-    solved = export_pypsa_network(model)
-    solved.optimize(include_objective_constant=False)
+def test_extract_results_reports_a_whole_horizon_output() -> None:
+    """The capacity an expansion chose is one number covering every snapshot, so it is a
+    constant rather than a series."""
+    parameters = _solved_generator(_expandable_network())
 
-    result = extract_solution(model, solved)
-
-    generator = result.get(ComponentKey(name="gen_1", component_type="Generator"))
-    assert generator is not None
-    assert generator.metadata["p_nom"] == pytest.approx(0.0)
-    assert generator.metadata["marginal_cost"] == pytest.approx(10.0)
+    capacity = next(each for each in parameters if each.attribute == "p_nom_opt")
+    assert capacity.value_kind is ValueKind.CONSTANT
+    assert [float(value) for value in capacity.values] == pytest.approx([500.0])
 
 
 @requires_pypsa
-def test_solve_returns_a_solved_network_with_dispatch() -> None:
+def test_extract_results_copies_no_input_field() -> None:
+    """An input and an output have to stay distinguishable once stored, which copying
+    the component's own metadata would end. pypsa's static frame carries both."""
+    parameters = _solved_generator(_expandable_network())
+
+    reported = {each.attribute for each in parameters}
+    assert reported.isdisjoint({"bus", "p_nom", "marginal_cost", "capital_cost"})
+
+
+@requires_pypsa
+def test_extract_results_reports_only_fields_the_framework_calls_outputs() -> None:
+    parameters = _solved_generator(_single_bus_network(generator_capacity=2000))
+
+    framework = Framework.get(FRAMEWORK_NAME)
+    outputs = {
+        each.name for each in framework.parameters_by_type("Generator") if each.is_output_field
+    }
+    assert {each.attribute for each in parameters} <= outputs
+
+
+@requires_pypsa
+def test_solve_reports_the_dispatch_and_the_objective() -> None:
     result = PyPSASolver().solve(_single_bus_network(generator_capacity=2000), {})
 
-    generator = result.network.get(ComponentKey(name="gen_1", component_type="Generator"))
-    assert generator is not None
-    assert generator.metadata["p"] == pytest.approx(500.0)
+    dispatch = next(each for each in result.result_parameters[_GENERATOR] if each.attribute == "p")
+    assert [float(value) for value in dispatch.values] == pytest.approx([500.0])
     # 500 MW at a marginal cost of 10.
-    assert result.objective == pytest.approx(5000.0)
+    assert result.attribute(OBJECTIVE) == pytest.approx(5000.0)
+
+
+@requires_pypsa
+def test_solve_reports_how_long_it_took() -> None:
+    result = PyPSASolver().solve(_single_bus_network(generator_capacity=2000), {})
+
+    assert float(result.attribute(SOLVE_TIME)) >= 0.0
+
+
+@requires_pypsa
+def test_solve_names_the_framework_its_component_types_belong_to() -> None:
+    result = PyPSASolver().solve(_single_bus_network(generator_capacity=2000), {})
+
+    # Compared through the registry, which tidies a name, rather than by spelling.
+    assert Framework.get(result.framework_name) is Framework.get(FRAMEWORK_NAME)
+
+
+@requires_pypsa
+def test_solve_indexes_its_values_by_the_snapshot_pypsa_invented() -> None:
+    """The input network declares no timesteps, so without this the values would have
+    no axis to align to."""
+    result = PyPSASolver().solve(_single_bus_network(generator_capacity=2000), {})
+
+    assert len(result.timesteps) == 1
 
 
 @requires_pypsa

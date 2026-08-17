@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from tz_ps_models import ResultRef, SolveResult
+from tz_ps_models import ResultRef, RunResult
 
 
 class ResultWarehouse(Protocol):
-    def put(self, results: SolveResult) -> ResultRef: ...
+    def put(self, results: RunResult) -> ResultRef: ...
 
-    def get(self, ref: ResultRef) -> SolveResult:
+    def get(self, ref: ResultRef) -> RunResult:
         """Resolve a ref to its results, or raise UnknownResultError."""
         ...

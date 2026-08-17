@@ -7,12 +7,19 @@ duck-typed importer in tz_ps_pypsa.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import pypsa
-from pypsa.components import Components
-from tz_ps_models import ComponentModel, NetworkModel
-from tz_ps_models.component import MetadataValue
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    ExtendedFloat,
+    Framework,
+    NetworkModel,
+    Parameter,
+)
 
 
 def export_pypsa_network(model: NetworkModel) -> pypsa.Network:
@@ -42,27 +49,33 @@ def _reject_time_varying(model: NetworkModel) -> None:
         raise ValueError("solving a network with multiple timesteps is not yet supported")
 
 
-def extract_solution(model: NetworkModel, solved: pypsa.Network) -> NetworkModel:
-    """Fold the solved single-snapshot outputs onto the input model's components."""
+def extract_results(model: NetworkModel, solved: pypsa.Network) -> SolvedValues:
+    """Read back only what the solve produced, driven by the framework's output fields.
+
+    Nothing from the input is copied: a component's own metadata is what the caller
+    already holds, and copying it would make an input and an output indistinguishable
+    once stored.
+    """
     snapshot = _single_snapshot(solved)
-    result = NetworkModel(
-        name=model.name,
-        framework_name=model.framework_name,
-        # The labels the solved values are indexed by. A network built without timesteps
-        # is solved against the one pypsa invents, so reading them back off the input
-        # model would leave the outputs with no axis to align to.
+    # The label the solved values are indexed by. A network built without timesteps is
+    # solved against the one pypsa invents, so reading it back off the input model would
+    # leave the outputs with no axis to align to.
+    return SolvedValues(
         timesteps=(str(snapshot),),
+        parameters={
+            ComponentKey(name=component.name, component_type=component.component_type): outputs
+            for component in model.components
+            if (outputs := _solved_outputs(model, solved, component, snapshot))
+        },
     )
-    for component in model.components:
-        outputs = _solved_outputs(solved, component.component_type, component.name, snapshot)
-        result.add_or_replace(
-            ComponentModel(
-                component_type=component.component_type,
-                name=component.name,
-                **{**component.metadata, **outputs},
-            )
-        )
-    return result
+
+
+@dataclass(frozen=True)
+class SolvedValues:
+    """The result parameters of one solve and the axis they are indexed by."""
+
+    timesteps: tuple[str, ...]
+    parameters: Mapping[ComponentKey, tuple[Parameter, ...]]
 
 
 def _single_snapshot(solved: pypsa.Network) -> Any:
@@ -73,47 +86,33 @@ def _single_snapshot(solved: pypsa.Network) -> Any:
 
 
 def _solved_outputs(
-    solved: pypsa.Network, component_type: str, name: str, snapshot: Any
-) -> dict[str, MetadataValue]:
-    components = solved.components[component_type]
-    return {
-        **_static_outputs(components, name),
-        **_dynamic_outputs(components, name, snapshot),
-    }
+    model: NetworkModel, solved: pypsa.Network, component: ComponentModel, snapshot: Any
+) -> tuple[Parameter, ...]:
+    """One component's solved values, one Parameter per output field pypsa reported."""
+    dynamic = solved.components[component.component_type].dynamic
+    return tuple(
+        Parameter(attribute=attribute, values=(_to_value(dynamic[attribute].at[snapshot, name]),))
+        for attribute in _output_fields(model, component)
+        if attribute in dynamic and (name := component.name) in dynamic[attribute].columns
+    )
 
 
-def _dynamic_outputs(components: Components, name: str, snapshot: Any) -> dict[str, MetadataValue]:
-    """One component's solved per-snapshot values (its dispatch, prices, flows)."""
-    return {
-        attribute: _to_scalar(frame.at[snapshot, name])
-        for attribute, frame in components.dynamic.items()
-        if name in frame.columns
-    }
+def _output_fields(model: NetworkModel, component: ComponentModel) -> list[str]:
+    """The framework decides what an output is; a solver reporting an extra column is
+    not enough to make one."""
+    framework = Framework.get(model.framework_name)
+    return [
+        each.name
+        for each in framework.parameters_by_type(component.component_type)
+        if each.is_output_field
+    ]
 
 
-def _static_outputs(components: Components, name: str) -> dict[str, MetadataValue]:
-    """One component's solved whole-horizon values, such as p_nom_opt."""
-    static = components.static
-    return {
-        attribute: _to_scalar(static.at[name, attribute])
-        for attribute in _output_attributes(components)
-        if attribute in static.columns and name in static.index
-    }
-
-
-def _output_attributes(components: Components) -> list[str]:
-    """Only what pypsa marks Output, or the static frame's inputs would overwrite the
-    metadata the caller supplied with pypsa's normalised spelling of it."""
-    defaults = components.defaults
-    return [str(attribute) for attribute in defaults.index[defaults["status"] == "Output"]]
-
-
-def _to_scalar(value: Any) -> MetadataValue:
-    """Coerce a numpy scalar to a native scalar; non-finite floats become sentinels."""
-    scalar = value.item() if hasattr(value, "item") else value
-    if isinstance(scalar, float):
-        if math.isnan(scalar):
-            return "NaN"
-        if math.isinf(scalar):
-            return "Infinity" if scalar > 0 else "-Infinity"
-    return scalar  # type: ignore[no-any-return]
+def _to_value(value: Any) -> ExtendedFloat:
+    """Coerce a numpy scalar to a native float; non-finite floats become sentinels."""
+    scalar = float(value.item() if hasattr(value, "item") else value)
+    if math.isnan(scalar):
+        return "NaN"
+    if math.isinf(scalar):
+        return "Infinity" if scalar > 0 else "-Infinity"
+    return scalar

@@ -8,15 +8,26 @@ import threading
 from collections.abc import Mapping
 
 from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunStore
-from tz_ps_models import JobId, JobStatus, NetworkModel, Outcome, SolveResult
+from tz_ps_models import (
+    OBJECTIVE,
+    JobId,
+    JobStatus,
+    NetworkModel,
+    Outcome,
+    RunAttribute,
+    RunResult,
+)
 from tz_ps_runner import Runner, SolveJob
 from tz_ps_runner.worker import LocalSolveWorker
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
 
 
-def _solved(name: str) -> SolveResult:
-    return SolveResult(network=NetworkModel(name=name, framework_name="acme-fw"), objective=1.0)
+def _solved(name: str) -> RunResult:
+    return RunResult(
+        framework_name="acme-fw",
+        attributes=(RunAttribute(name=OBJECTIVE, value=1.0),),
+    )
 
 
 class _Solver:
@@ -25,7 +36,7 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         return _solved(model.name)
 
 

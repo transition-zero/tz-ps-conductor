@@ -40,15 +40,22 @@ class Vocabulary:
             raise UnknownComponentTypeError(f"no component type {segment!r}")
         return matching
 
-    def declared_type_for(self, type_name: str) -> ComponentType:
-        """The declared type a stored ``component_type`` names, matched the way the data
-        model matches it, which is lowercased. A network can hold a component stored as
-        ``bus`` against a framework declaring ``Bus`` - an importer chooses the casing -
-        and ``of_type`` finds it, so reading it back must find it too rather than refuse
-        a component the same request just listed.
+    def declared_type_named(self, type_name: str) -> ComponentType | None:
+        """The declared type a stored ``component_type`` names, or None where this
+        framework declares no such type — which a stored result can still name, because
+        the registry it was solved against may have moved on.
+
+        Matched the way the data model matches it, which is lowercased. A network can
+        hold a component stored as ``bus`` against a framework declaring ``Bus`` - an
+        importer chooses the casing - and ``of_type`` finds it, so reading it back must
+        find it too rather than refuse a component the same request just listed.
         """
         wanted = _tidied(type_name)
-        matching = next((e for e in self.declared_types if _tidied(e.name) == wanted), None)
+        return next((each for each in self.declared_types if _tidied(each.name) == wanted), None)
+
+    def declared_type_for(self, type_name: str) -> ComponentType:
+        """As ``declared_type_named``, for a caller that cannot go on without one."""
+        matching = self.declared_type_named(type_name)
         if matching is None:
             raise UnknownComponentTypeError(f"no component type named {type_name!r}")
         return matching
