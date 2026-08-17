@@ -24,10 +24,12 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
+    RunStore,
     StorageConfig,
     WarehouseKind,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
@@ -153,6 +155,7 @@ def build_runner() -> Runner:
     return start_durable_runner(
         DurableRunnerRequest(
             storage=storage,
+            runs=build_run_store(storage),
             jobs=build_job_store(storage),
             solvers=build_solvers(),
             config=get_config(DurableConfig),
@@ -170,6 +173,10 @@ def build_job_store(storage: StorageConfig) -> DurableJobStore:
     """The one place a storage backend is named; `kind` gains a branch when a
     second one exists."""
     return SqliteJobStore(storage.jobs_url())
+
+
+def build_run_store(storage: StorageConfig) -> RunStore:
+    return SqliteRunStore(storage.jobs_url())
 
 
 def build_warehouse() -> ComposerWarehouse:

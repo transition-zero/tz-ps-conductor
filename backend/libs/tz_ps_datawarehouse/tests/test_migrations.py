@@ -21,6 +21,9 @@ from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import (
 )
 from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import METADATA
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_models import RunId
+
+RUN = RunId("run-1")
 
 
 def test_migrating_to_head_leaves_nothing_for_autogenerate_to_do(database_url: str) -> None:
@@ -45,7 +48,7 @@ def test_a_fresh_database_is_stamped_at_head(database_url: str) -> None:
 
 def test_migrating_twice_is_a_no_op(database_url: str) -> None:
     store = SqliteJobStore(database_url)
-    job_id = store.create().job_id
+    job_id = store.create(RUN)
 
     assert SqliteJobStore(database_url).exists(job_id)
 

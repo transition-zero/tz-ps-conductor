@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore
+from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult
 from tz_ps_ports import Executor
@@ -38,7 +38,10 @@ def runner_executor() -> Executor:
 
 
 @pytest.fixture
-def runner(job_store: JobStore, runner_executor: Executor) -> Runner:
+def runner(run_store: RunStore, job_store: JobStore, runner_executor: Executor) -> Runner:
     return Runner(
-        job_store=job_store, result_warehouse=InMemoryResultWarehouse(), executor=runner_executor
+        run_store=run_store,
+        job_store=job_store,
+        result_warehouse=InMemoryResultWarehouse(),
+        executor=runner_executor,
     )

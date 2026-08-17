@@ -11,6 +11,7 @@ from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_http.routes import runner_dependency
 from tz_ps_models import (
     ComponentKey,
@@ -108,11 +109,14 @@ class _InlineExecutor:
         self._worker.run(job_id, model, params)
 
 
-def _stub_runner(job_store: SqliteJobStore, solved: SolvedNetwork) -> Runner:
+def _stub_runner(
+    run_store: SqliteRunStore, job_store: SqliteJobStore, solved: SolvedNetwork
+) -> Runner:
     solvers = SolverRegistry()
     solvers.register(_StubSolver(solved))
     executor = _InlineExecutor()
     runner = Runner(
+        run_store=run_store,
         job_store=job_store,
         result_warehouse=InMemoryResultWarehouse(),
         solvers=solvers,
@@ -164,41 +168,72 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 
 def _start_with_solver(
-    context: LifecycleContext, job_store: SqliteJobStore, solved: SolvedNetwork
+    context: LifecycleContext,
+    run_store: SqliteRunStore,
+    job_store: SqliteJobStore,
+    solved: SolvedNetwork,
 ) -> None:
-    runner = _stub_runner(job_store, solved)
+    runner = _stub_runner(run_store, job_store, solved)
     context.client = build_client(context.stack, {runner_dependency: lambda: runner})
 
 
 @given(parsers.parse('a running API whose solver reports generator "{name}" with a p of "{value}"'))
 def _(
-    lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str, value: str
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    job_store: SqliteJobStore,
+    name: str,
+    value: str,
 ) -> None:
-    _start_with_solver(lifecycle_context, job_store, lambda model: _with_output(model, name, value))
+    _start_with_solver(
+        lifecycle_context, run_store, job_store, lambda model: _with_output(model, name, value)
+    )
 
 
 @given(parsers.parse('a running API whose solver reports a p per snapshot for generator "{name}"'))
-def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str) -> None:
-    _start_with_solver(lifecycle_context, job_store, lambda model: _with_series(model, name))
+def _(
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    job_store: SqliteJobStore,
+    name: str,
+) -> None:
+    _start_with_solver(
+        lifecycle_context, run_store, job_store, lambda model: _with_series(model, name)
+    )
 
 
 @given(
     parsers.parse('a running API whose solver reports a p series with a gap for generator "{name}"')
 )
-def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str) -> None:
+def _(
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    job_store: SqliteJobStore,
+    name: str,
+) -> None:
     gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
     _start_with_solver(
-        lifecycle_context, job_store, lambda model: _with_series(model, name, gapped)
+        lifecycle_context, run_store, job_store, lambda model: _with_series(model, name, gapped)
     )
 
 
 @given(parsers.parse('a running API whose solver reports a network on the framework "{name}"'))
-def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str) -> None:
-    _start_with_solver(lifecycle_context, job_store, lambda model: _copy_of(model, name))
+def _(
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    job_store: SqliteJobStore,
+    name: str,
+) -> None:
+    _start_with_solver(lifecycle_context, run_store, job_store, lambda model: _copy_of(model, name))
 
 
 @given(parsers.parse('a running API whose solver reports a component of type "{type_name}"'))
-def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, type_name: str) -> None:
+def _(
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    job_store: SqliteJobStore,
+    type_name: str,
+) -> None:
     undeclared: dict[str, Any] = {"component_type": type_name, "name": "thing", "p": 1.0}
 
     def _solved(model: NetworkModel) -> NetworkModel:
@@ -206,7 +241,7 @@ def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, type_name:
         solved.add_or_replace(ComponentModel(**undeclared))
         return solved
 
-    _start_with_solver(lifecycle_context, job_store, _solved)
+    _start_with_solver(lifecycle_context, run_store, job_store, _solved)
 
 
 @given(parsers.parse('project "{project}" holds network "{network}" with the dispatch components'))

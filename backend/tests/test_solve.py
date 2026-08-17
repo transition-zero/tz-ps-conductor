@@ -7,6 +7,7 @@ from collections.abc import Mapping
 import tz_ps_pypsa
 from tz_ps_datawarehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import (
     FailureReason,
@@ -96,11 +97,16 @@ def test_job_failure_is_a_failed_job_not_an_exception(
     assert outcome.failure_reason is FailureReason.INFEASIBLE
 
 
-def test_dispatch_failure_records_a_failed_job(job_store: SqliteJobStore) -> None:
+def test_dispatch_failure_records_a_failed_job(
+    run_store: SqliteRunStore, job_store: SqliteJobStore
+) -> None:
     # The executor cannot even accept the work; solve() records DISPATCH_ERROR and
     # returns rather than propagating, so this one is terminal without waiting.
     runner = Runner(
-        job_store=job_store, result_warehouse=InMemoryResultWarehouse(), executor=_RaisingExecutor()
+        run_store=run_store,
+        job_store=job_store,
+        result_warehouse=InMemoryResultWarehouse(),
+        executor=_RaisingExecutor(),
     )
 
     job = _network().solve(runner=runner)

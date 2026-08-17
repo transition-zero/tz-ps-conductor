@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_datawarehouse import DurableJobStore, InMemoryResultWarehouse, StorageConfig
+from tz_ps_datawarehouse import (
+    DurableJobStore,
+    InMemoryResultWarehouse,
+    RunStore,
+    StorageConfig,
+)
 from tz_ps_durable_runner import (
     DbosExecutor,
     DurableConfig,
@@ -18,6 +23,7 @@ from tz_ps_runner import Runner, SolverRegistry
 @dataclass(frozen=True)
 class DurableRunnerRequest:
     storage: StorageConfig
+    runs: RunStore
     jobs: DurableJobStore
     solvers: SolverRegistry
     config: DurableConfig
@@ -27,6 +33,7 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
     """Starting also fails whatever the previous process left with no workflow to run
     it, which is what a bump of the pinned application version leaves behind."""
     runner = Runner(
+        run_store=request.runs,
         job_store=request.jobs,
         result_warehouse=InMemoryResultWarehouse(),
         solvers=request.solvers,

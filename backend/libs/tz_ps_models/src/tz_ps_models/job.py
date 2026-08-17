@@ -8,18 +8,10 @@ from typing import NewType
 
 from pydantic import BaseModel, ConfigDict
 
-from tz_ps_models.version import VersionId
+from tz_ps_models.run import RunId
 
 # Opaque correlation id linking a submission to its later completion.
 JobId = NewType("JobId", str)
-
-
-class NetworkRef(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    project: str
-    name: str
-    version_id: VersionId | None = None
 
 
 class FailureReason(Enum):
@@ -60,19 +52,6 @@ class RecordResult(Enum):
     CONFLICT = "conflict"  # a *different* terminal status was refused
 
 
-class JobCreateResult(BaseModel):
-    """The disposition of a ``create`` call.
-
-    ``is_new`` is False only when an idempotency key replayed an existing job, and is
-    what tells a caller not to dispatch the work a second time.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    job_id: JobId
-    is_new: bool
-
-
 class ResultRef(BaseModel):
     """An opaque results locator; v1 keys the in-memory store, later a blob/parquet object."""
 
@@ -108,11 +87,12 @@ class Outcome(BaseModel):
 
 
 class Job(BaseModel):
-    """``network`` is None for a run from a model that was never saved."""
+    """``run_id`` names the solve this job is one attempt at; a retry is a second job
+    against the same run."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     job_id: JobId
+    run_id: RunId
     status: JobStatus
     outcome: Outcome | None = None
-    network: NetworkRef | None = None

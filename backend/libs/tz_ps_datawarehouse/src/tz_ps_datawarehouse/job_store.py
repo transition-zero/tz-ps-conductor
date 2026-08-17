@@ -1,4 +1,4 @@
-"""The JobStore outbound (driven) port: the domain's record of a run, keyed by job id,
+"""The JobStore outbound (driven) port: one attempt to execute a run, keyed by job id,
 and the dispatch tracking a durable executor needs on top of it.
 """
 
@@ -6,31 +6,16 @@ from __future__ import annotations
 
 from typing import NamedTuple, Protocol
 
-from tz_ps_models import Job, JobCreateResult, JobId, JobStatus, NetworkRef, Outcome, RecordResult
+from tz_ps_models import Job, JobId, JobStatus, Outcome, RecordResult, RunId
 
 
 class JobStore(Protocol):
-    def create(
-        self, network: NetworkRef | None = None, *, idempotency_key: str | None = None
-    ) -> JobCreateResult:
-        """Create a job in the SUBMITTED state and report the disposition.
+    def create(self, run_id: RunId) -> JobId:
+        """Create a job in the SUBMITTED state as an attempt at ``run_id``.
 
-        ``network`` records which stored network and version the run is for; None when
-        the run came from a model that was never saved.
-
-        ``idempotency_key`` lets a client retry a submission it never got an answer for
-        without queueing the work twice. An implementer must guarantee:
-
-        - key None — always a fresh job, ``is_new`` True, and nothing recorded against
-          any key.
-        - key "" — raises EmptyIdempotencyKeyError. That is what an unset or defaulted
-          config value looks like, and claiming it would collapse unrelated submissions
-          onto one job. A caller wanting no deduplication passes None.
-        - key unseen — a fresh job, ``is_new`` True, with the key recorded *in the same
-          atomic step* as the job. Two concurrent claims on one key must not both create.
-        - key seen, same ``network`` — the existing job id, ``is_new`` False.
-        - key seen, different ``network`` — raises IdempotencyConflictError. Returning
-          the original job would silently run something other than what was asked for.
+        Deduplicating a resubmission is the run's job, not this one: a retry of a run
+        that failed is a second attempt at the same solve and must create a second
+        record here.
         """
         ...
 
@@ -62,8 +47,8 @@ class JobStore(Protocol):
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
-    def list(self) -> list[Job]:
-        """Every job, in creation order."""
+    def list(self, run_id: RunId | None = None) -> list[Job]:
+        """Jobs in creation order, optionally only the attempts at one run."""
         ...
 
 

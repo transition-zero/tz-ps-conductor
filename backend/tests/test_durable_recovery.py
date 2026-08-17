@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import InMemoryResultWarehouse, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
     DurableConfig,
@@ -61,6 +62,7 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         jobs = SqliteJobStore(storage.jobs_url())
         config = DurableConfig()
         runner = Runner(
+            run_store=SqliteRunStore(storage.jobs_url()),
             job_store=jobs,
             result_warehouse=InMemoryResultWarehouse(),
             solvers=solvers,

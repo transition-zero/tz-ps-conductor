@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, overload
 
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -396,7 +396,7 @@ class Network:
     def solve(
         self,
         *,
-        params: Mapping[str, object] | None = None,
+        params: Mapping[str, JsonValue] | None = None,
         runner: Runner | None = None,
         idempotency_key: str | None = None,
     ) -> SolveJob:
@@ -404,9 +404,10 @@ class Network:
         suspends until the completion callback records a terminal outcome. Every solve
         failure (no solver, unprovisioned runtime, infeasible model) arrives as a failed
         outcome on the job rather than an exception — awaited or not. Omit ``runner`` to
-        use the shared one. ``idempotency_key`` makes a retried submission return the
-        first job instead of solving again; unlike a solve failure it does raise,
-        IdempotencyConflictError, when the key was used for another network. It also
+        use the shared one. ``params`` is stored with the run, so it holds only what
+        JSON can. ``idempotency_key`` makes a retried submission return the first
+        solve's job instead of solving again; unlike a solve failure it does raise,
+        IdempotencyConflictError, when the key was used for another request. It also
         validates the network before anything is submitted, so a parameter whose
         kind contradicts the framework raises ValueKindError and a wrong value
         count raises ValueCountError."""

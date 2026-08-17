@@ -8,7 +8,9 @@ import pytest
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_durable_runner import fail_stranded_jobs
-from tz_ps_models import FailureReason, JobId, JobStatus, Outcome, RecordResult
+from tz_ps_models import FailureReason, JobId, JobStatus, Outcome, RecordResult, RunId
+
+RUN = RunId("run-1")
 
 
 class RecordingCompletion:
@@ -27,7 +29,7 @@ def store(tmp_path: Path) -> SqliteJobStore:
 
 
 def test_a_job_that_was_never_dispatched_is_failed(store: SqliteJobStore) -> None:
-    job_id = store.create().job_id
+    job_id = store.create(RUN)
 
     assert fail_stranded_jobs(store, RecordingCompletion(store)) == [job_id]
 
@@ -39,7 +41,7 @@ def test_a_job_that_was_never_dispatched_is_failed(store: SqliteJobStore) -> Non
 
 def test_the_failure_goes_through_the_completion_seam(store: SqliteJobStore) -> None:
     # Not straight to the store: the seam is what releases anything waiting.
-    job_id = store.create().job_id
+    job_id = store.create(RUN)
     completion = RecordingCompletion(store)
 
     fail_stranded_jobs(store, completion)
@@ -48,7 +50,7 @@ def test_the_failure_goes_through_the_completion_seam(store: SqliteJobStore) -> 
 
 
 def test_a_finished_job_is_left_alone(store: SqliteJobStore) -> None:
-    job_id = store.create().job_id
+    job_id = store.create(RUN)
     store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE))
 
     assert fail_stranded_jobs(store, RecordingCompletion(store)) == []

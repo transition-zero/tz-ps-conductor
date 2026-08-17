@@ -6,30 +6,36 @@ A new backend joins via the `job_store` fixture's params, not by copying asserti
 from __future__ import annotations
 
 import logging
-import threading
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from tz_ps_datawarehouse import IdempotencyConflictError, JobStore, UnknownJobError
+from tz_ps_datawarehouse import JobStore, UnknownJobError
 from tz_ps_models import (
     FailureReason,
     JobId,
     JobStatus,
-    NetworkRef,
     Outcome,
     RecordResult,
     ResultRef,
+    RunId,
 )
+
+# A job names the run it is an attempt at; no adapter checks that the run exists,
+# because SQLite enforces a foreign key only with a per-connection pragma.
+RUN = RunId("run-1")
 
 
 def test_a_new_job_starts_submitted(job_store: JobStore) -> None:
-    job = job_store.get(job_store.create().job_id)
+    job = job_store.get(job_store.create(RUN))
 
     assert job.status is JobStatus.SUBMITTED
 
 
+def test_a_new_job_names_the_run_it_attempts(job_store: JobStore) -> None:
+    assert job_store.get(job_store.create(RUN)).run_id == RUN
+
+
 def test_mark_running_advances_a_live_job(job_store: JobStore) -> None:
-    job_id = job_store.create().job_id
+    job_id = job_store.create(RUN)
 
     job_store.mark_running(job_id)
 
@@ -43,7 +49,7 @@ def test_get_raises_for_an_unknown_job(job_store: JobStore) -> None:
 
 
 def test_exists_answers_without_raising(job_store: JobStore) -> None:
-    assert job_store.exists(job_store.create().job_id)
+    assert job_store.exists(job_store.create(RUN))
     assert not job_store.exists(JobId("nope"))
 
 
@@ -52,10 +58,17 @@ def test_listing_is_empty_for_a_fresh_store(job_store: JobStore) -> None:
 
 
 def test_listing_returns_every_created_job(job_store: JobStore) -> None:
-    first = job_store.create().job_id
-    second = job_store.create().job_id
+    first = job_store.create(RUN)
+    second = job_store.create(RUN)
 
     assert {job.job_id for job in job_store.list()} == {first, second}
+
+
+def test_listing_by_run_returns_only_that_run_s_attempts(job_store: JobStore) -> None:
+    retried = [job_store.create(RUN), job_store.create(RUN)]
+    job_store.create(RunId("run-2"))
+
+    assert [job.job_id for job in job_store.list(RUN)] == retried
 
 
 def test_mark_running_on_an_unknown_job_raises(job_store: JobStore) -> None:
@@ -69,7 +82,7 @@ def test_record_outcome_on_an_unknown_job_raises(job_store: JobStore) -> None:
 
 
 def test_a_late_mark_running_does_not_resurrect_a_succeeded_job(job_store: JobStore) -> None:
-    job_id = job_store.create().job_id
+    job_id = job_store.create(RUN)
     job_store.record_outcome(job_id, Outcome.success(ResultRef(key="results-1")))
 
     assert job_store.mark_running(job_id) is JobStatus.SUCCEEDED
@@ -81,13 +94,13 @@ def test_a_late_mark_running_does_not_resurrect_a_succeeded_job(job_store: JobSt
 
 
 def test_mark_running_returns_running_when_applied(job_store: JobStore) -> None:
-    assert job_store.mark_running(job_store.create().job_id) is JobStatus.RUNNING
+    assert job_store.mark_running(job_store.create(RUN)) is JobStatus.RUNNING
 
 
 def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write(
     job_store: JobStore,
 ) -> None:
-    job_id = job_store.create().job_id
+    job_id = job_store.create(RUN)
     job_store.record_outcome(job_id, Outcome.success(ResultRef(key="results-1")))
 
     job_store.mark_running(job_id)
@@ -102,7 +115,7 @@ def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write(
 def test_a_conflicting_terminal_write_is_refused_and_logged(
     job_store: JobStore, caplog: pytest.LogCaptureFixture
 ) -> None:
-    job_id = job_store.create().job_id
+    job_id = job_store.create(RUN)
 
     job_store.record_outcome(job_id, Outcome.success(ResultRef(key="first")))
     with caplog.at_level(logging.ERROR):
@@ -120,7 +133,7 @@ def test_a_conflicting_terminal_write_is_refused_and_logged(
 def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate(
     job_store: JobStore,
 ) -> None:
-    job_id = job_store.create().job_id
+    job_id = job_store.create(RUN)
 
     assert job_store.record_outcome(job_id, Outcome.success(ResultRef(key="first"))) is (
         RecordResult.APPLIED
@@ -134,84 +147,21 @@ def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate(
     assert job.outcome.result_ref == ResultRef(key="first")
 
 
-def test_a_job_from_an_unsaved_model_has_no_network(job_store: JobStore) -> None:
-    job = job_store.get(job_store.create().job_id)
-
-    assert job.network is None
-
-
-def test_the_network_ref_outlives_a_terminal_write(job_store: JobStore) -> None:
-    network = NetworkRef(project="demo", name="grid")
-    job_id = job_store.create(network).job_id
+def test_the_run_outlives_a_terminal_write(job_store: JobStore) -> None:
+    job_id = job_store.create(RUN)
 
     job_store.record_outcome(job_id, Outcome.success(ResultRef(key="k")))
 
-    job = job_store.get(job_id)
-    assert job.network == network
+    assert job_store.get(job_id).run_id == RUN
 
 
 def test_listing_is_ordered_by_creation(job_store: JobStore) -> None:
-    created = [job_store.create().job_id for _ in range(5)]
+    created = [job_store.create(RUN) for _ in range(5)]
 
     assert [job.job_id for job in job_store.list()] == created
 
 
-def test_a_replayed_idempotency_key_returns_the_first_job(job_store: JobStore) -> None:
-    network = NetworkRef(project="acme", name="baseline")
-
-    first = job_store.create(network, idempotency_key="retry-me")
-    second = job_store.create(network, idempotency_key="retry-me")
-
-    assert second.job_id == first.job_id
-
-
-def test_a_replayed_idempotency_key_does_not_create_a_second_job(job_store: JobStore) -> None:
-    network = NetworkRef(project="acme", name="baseline")
-
-    job_store.create(network, idempotency_key="retry-me")
-    job_store.create(network, idempotency_key="retry-me")
-
-    assert len(job_store.list()) == 1
-
-
-def test_a_first_claim_on_an_idempotency_key_is_new(job_store: JobStore) -> None:
-    assert job_store.create(idempotency_key="fresh").is_new is True
-
-
-def test_a_replayed_claim_on_an_idempotency_key_is_not_new(job_store: JobStore) -> None:
-    job_store.create(idempotency_key="retry-me")
-
-    assert job_store.create(idempotency_key="retry-me").is_new is False
-
-
-def test_creating_without_an_idempotency_key_never_dedups(job_store: JobStore) -> None:
-    assert job_store.create().job_id != job_store.create().job_id
-
-
-def test_an_idempotency_key_replayed_for_another_network_raises(job_store: JobStore) -> None:
-    job_store.create(NetworkRef(project="acme", name="baseline"), idempotency_key="retry-me")
-
-    with pytest.raises(IdempotencyConflictError):
-        job_store.create(NetworkRef(project="acme", name="expansion"), idempotency_key="retry-me")
-
-
-def test_concurrent_claims_on_one_idempotency_key_create_one_job(job_store: JobStore) -> None:
-    """The unique index settles this, not a lock: a second writer's insert loses and
-    is replayed onto the winner's job."""
-    network = NetworkRef(project="acme", name="baseline")
-    start = threading.Barrier(8)
-
-    def claim() -> JobId:
-        start.wait()
-        return job_store.create(network, idempotency_key="retry-me").job_id
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        job_ids = {future.result() for future in [pool.submit(claim) for _ in range(8)]}
-
-    assert len(job_ids) == 1
-    assert len(job_store.list()) == 1
-
-
-def test_an_empty_idempotency_key_is_rejected(job_store: JobStore) -> None:
-    with pytest.raises(ValueError):
-        job_store.create(idempotency_key="")
+def test_a_retry_of_a_run_is_a_second_job(job_store: JobStore) -> None:
+    """Deduplicating a resubmission is the run store's job; this one never collapses
+    two attempts at the same solve."""
+    assert job_store.create(RUN) != job_store.create(RUN)

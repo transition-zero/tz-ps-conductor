@@ -13,6 +13,7 @@ from tz_ps_models import (
     JobId,
     JobStatus,
     NetworkRecord,
+    NetworkRef,
     Outcome,
     VersionInfo,
 )
@@ -255,12 +256,16 @@ def create_run(
     job = network.solve(runner=runner, idempotency_key=idempotency_key)
     response.headers["Location"] = _path_of("runs", job.job_id)
 
-    return _to_run(runner.get_job(job.job_id))
+    created = runner.get_job(job.job_id)
+    return _to_run(created, runner.get_run(created.run_id).network)
 
 
 @router.get("/runs", operation_id="list_runs", response_model=list[schemas.Run], tags=["runs"])
 def list_runs(runner: RunnerDep) -> list[schemas.Run]:
-    return [_to_run(job) for job in runner.list_jobs()]
+    # Two reads, not one per job: a job records which run it attempts, and the run is
+    # what names the network.
+    networks = {run.run_id: run.network for run in runner.list_runs()}
+    return [_to_run(job, networks.get(job.run_id)) for job in runner.list_jobs()]
 
 
 @router.get(
@@ -271,7 +276,8 @@ def list_runs(runner: RunnerDep) -> list[schemas.Run]:
     tags=["runs"],
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
-    return _to_run(runner.get_job(JobId(run_id)))
+    job = runner.get_job(JobId(run_id))
+    return _to_run(job, runner.get_run(job.run_id).network)
 
 
 @router.get(
@@ -299,12 +305,12 @@ _RUN_STATUS_BY_JOB_STATUS = {
 }
 
 
-def _to_run(job: Job) -> schemas.Run:
+def _to_run(job: Job, network: NetworkRef | None) -> schemas.Run:
     return schemas.Run(
         id=job.job_id,
         status=_RUN_STATUS_BY_JOB_STATUS[job.status],
         error=_error_of(job),
-        network=job.network,
+        network=network,
     )
 
 

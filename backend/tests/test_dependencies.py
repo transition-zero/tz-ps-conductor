@@ -13,6 +13,7 @@ from tz_ps_datawarehouse import (
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
+    RunRequest,
     StorageConfig,
     WarehouseKind,
 )
@@ -251,7 +252,7 @@ class TestGetRunner:
 
     def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
         before = get_runner()
-        job_id = before.jobs.create().job_id
+        job_id = before.jobs.create(before.runs.create(RunRequest()).run_id)
 
         reset_dependencies()
 

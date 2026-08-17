@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from tz_ps_datawarehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import FailureReason, JobId, NetworkModel, SolveResult
 from tz_ps_ports import SolveFailure
 from tz_ps_runner import Runner, SolverRegistry
@@ -68,9 +69,12 @@ def make_solving_runner(build_durable_runner: BuildDurableRunner) -> Callable[[s
 
 
 @pytest.fixture
-def noop_runner(job_store: SqliteJobStore) -> Runner:
+def noop_runner(run_store: SqliteRunStore, job_store: SqliteJobStore) -> Runner:
     return Runner(
-        job_store=job_store, result_warehouse=InMemoryResultWarehouse(), executor=_NoopExecutor()
+        run_store=run_store,
+        job_store=job_store,
+        result_warehouse=InMemoryResultWarehouse(),
+        executor=_NoopExecutor(),
     )
 
 

@@ -168,13 +168,19 @@ class UnknownJobError(KeyError):
         self.job_id = job_id
 
 
+class UnknownRunError(KeyError):
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"no run with id {run_id!r}")
+        self.run_id = run_id
+
+
 class IdempotencyConflictError(RuntimeError):
     """Deliberately not a KeyError: the key is known and present — the operation is
     refused by a state precondition, not a missing or duplicate key.
     """
 
     def __init__(self, idempotency_key: str) -> None:
-        super().__init__(f"idempotency key {idempotency_key!r} was used for another network")
+        super().__init__(f"idempotency key {idempotency_key!r} was used for another request")
         self.idempotency_key = idempotency_key
 
 

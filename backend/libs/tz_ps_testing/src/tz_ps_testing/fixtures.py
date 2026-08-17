@@ -8,6 +8,7 @@ import pytest
 
 if TYPE_CHECKING:
     from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+    from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
     from tz_ps_runner import Runner, SolverRegistry
 
 BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
@@ -41,6 +42,14 @@ def job_store(database_url: str) -> SqliteJobStore:
 
 
 @pytest.fixture
+def run_store(database_url: str) -> SqliteRunStore:
+    """Runs and jobs share one database, so this is the same file as ``job_store``."""
+    from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+
+    return SqliteRunStore(database_url)
+
+
+@pytest.fixture
 def durable_state_path(tmp_path: Path) -> Path:
     return tmp_path
 
@@ -55,6 +64,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
     # dependency at all.
     from tz_ps_datawarehouse import InMemoryResultWarehouse, StorageConfig
     from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+    from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
     from tz_ps_durable_runner import (
         DbosExecutor,
         DurableConfig,
@@ -70,6 +80,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
         jobs = SqliteJobStore(storage.jobs_url())
         config = DurableConfig(backoff_seconds=0.01, backoff_rate=1.0)
         runner = Runner(
+            run_store=SqliteRunStore(storage.jobs_url()),
             job_store=jobs,
             result_warehouse=InMemoryResultWarehouse(),
             solvers=solvers,

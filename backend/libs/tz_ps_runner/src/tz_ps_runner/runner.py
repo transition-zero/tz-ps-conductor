@@ -7,7 +7,8 @@ import threading
 from collections.abc import Mapping
 from concurrent.futures import Future
 
-from tz_ps_datawarehouse import JobStore, ResultWarehouse
+from pydantic import JsonValue
+from tz_ps_datawarehouse import JobStore, ResultWarehouse, RunRequest, RunStore
 from tz_ps_models import (
     FailureReason,
     Job,
@@ -17,6 +18,8 @@ from tz_ps_models import (
     NetworkRef,
     Outcome,
     RecordResult,
+    Run,
+    RunId,
     SolveResult,
 )
 from tz_ps_ports import Executor
@@ -32,11 +35,13 @@ class Runner:
     def __init__(
         self,
         *,
+        run_store: RunStore,
         job_store: JobStore,
         result_warehouse: ResultWarehouse,
         executor: Executor,
         solvers: SolverRegistry | None = None,
     ) -> None:
+        self.runs = run_store
         self.jobs = job_store
         self.results = result_warehouse
         self.solvers: SolverRegistry = solvers or SolverRegistry()
@@ -51,22 +56,28 @@ class Runner:
     def solve(
         self,
         model: NetworkModel,
-        params: Mapping[str, object],
+        params: Mapping[str, JsonValue],
         *,
         network: NetworkRef | None = None,
         idempotency_key: str | None = None,
     ) -> JobId:
-        """Create a job, hand it to the executor, and return its id.
+        """Record the solve, hand a job for it to the executor, and return the job's id.
 
         Callers read the job back by calling status/outcome/result on this runner, so
         the stores stay hidden inside it. ``network`` records which stored network the
-        run is for, and is None for a model that was never saved. ``idempotency_key``
-        makes a retried submission return the first job instead of queueing a second;
-        it raises IdempotencyConflictError if the key was used for another network."""
-        claim = self.jobs.create(network, idempotency_key=idempotency_key)
+        solve is for, and is None for a model that was never saved. ``idempotency_key``
+        makes a retried submission return the first solve's job instead of queueing a
+        second; it raises IdempotencyConflictError if the key was used for another
+        request."""
+        request = RunRequest(network=network, solve_params=dict(params))
+        claim = self.runs.create(request, idempotency_key=idempotency_key)
         if not claim.is_new:
-            return claim.job_id
-        job_id = claim.job_id
+            return self._latest_attempt_at(claim.run_id)
+        return self._dispatch(self.jobs.create(claim.run_id), model, params)
+
+    def _dispatch(
+        self, job_id: JobId, model: NetworkModel, params: Mapping[str, JsonValue]
+    ) -> JobId:
         try:
             self.executor.solve(job_id, model, params)
         except Exception as exc:
@@ -79,6 +90,15 @@ class Runner:
                 ),
             )
         return job_id
+
+    def _latest_attempt_at(self, run_id: RunId) -> JobId:
+        return self.jobs.list(run_id)[-1].job_id
+
+    def get_run(self, run_id: RunId) -> Run:
+        return self.runs.get(run_id)
+
+    def list_runs(self, network: NetworkRef | None = None) -> list[Run]:
+        return self.runs.list(network)
 
     def get_job(self, job_id: JobId) -> Job:
         return self.jobs.get(job_id)

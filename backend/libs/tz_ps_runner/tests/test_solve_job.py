@@ -7,7 +7,7 @@ import asyncio
 import threading
 from collections.abc import Mapping
 
-from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore
+from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunStore
 from tz_ps_models import JobId, JobStatus, NetworkModel, Outcome, SolveResult
 from tz_ps_runner import Runner, SolveJob
 from tz_ps_runner.worker import LocalSolveWorker
@@ -57,10 +57,15 @@ async def _awaited(job: SolveJob) -> SolveJob:
     return await job
 
 
-def test_await_wakes_on_the_completion_event_without_polling(job_store: JobStore) -> None:
+def test_await_wakes_on_the_completion_event_without_polling(
+    run_store: RunStore, job_store: JobStore
+) -> None:
     executor = _ThreadedExecutor()
     runner = Runner(
-        job_store=job_store, result_warehouse=InMemoryResultWarehouse(), executor=executor
+        run_store=run_store,
+        job_store=job_store,
+        result_warehouse=InMemoryResultWarehouse(),
+        executor=executor,
     )
     executor.worker = runner.worker
     runner.solvers.register(_Solver())
@@ -76,14 +81,26 @@ def test_await_wakes_on_the_completion_event_without_polling(job_store: JobStore
     assert job.result() == _solved("n")
 
 
-def test_await_survives_the_completion_landing_on_another_replica(job_store: JobStore) -> None:
+def test_await_survives_the_completion_landing_on_another_replica(
+    run_store: RunStore, job_store: JobStore
+) -> None:
     # Two runners on one pair of stores stand in for two copies of the service
     # sharing a database. One copy submits the solve and awaits it; the "job done"
     # call arrives at the other copy, so the awaiting one never has its future set
     # and can only wake by polling the store.
     jobs, results = job_store, InMemoryResultWarehouse()
-    submitting = Runner(job_store=jobs, result_warehouse=results, executor=_RemoteQueueExecutor())
-    notified = Runner(job_store=jobs, result_warehouse=results, executor=_RemoteQueueExecutor())
+    submitting = Runner(
+        run_store=run_store,
+        job_store=jobs,
+        result_warehouse=results,
+        executor=_RemoteQueueExecutor(),
+    )
+    notified = Runner(
+        run_store=run_store,
+        job_store=jobs,
+        result_warehouse=results,
+        executor=_RemoteQueueExecutor(),
+    )
 
     async def await_while_the_other_replica_is_notified() -> SolveJob:
         job = SolveJob(job_id=submitting.solve(_model(), {}), runner=submitting, poll_seconds=0.01)

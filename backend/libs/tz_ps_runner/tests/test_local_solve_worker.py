@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore
-from tz_ps_models import NetworkModel, SolveResult
+from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunStore
+from tz_ps_models import NetworkModel, RunId, SolveResult
 from tz_ps_ports import Executor, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
@@ -15,6 +15,8 @@ from tz_ps_runner import (
     Runner,
     SolveFailure,
 )
+
+RUN = RunId("run-1")
 
 
 class _Solver:
@@ -38,7 +40,7 @@ class _Solver:
 
 def _run(runner: Runner, behaviour: str) -> Outcome:
     runner.solvers.register(_Solver(behaviour))
-    job_id = runner.jobs.create().job_id
+    job_id = runner.jobs.create(RUN)
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
     job = runner.jobs.get(job_id)
     assert job.outcome is not None
@@ -72,7 +74,7 @@ def test_unprovisioned_solver_fails_cleanly(runner: Runner) -> None:
 
 
 def test_no_solver_for_framework_is_no_solver_found(runner: Runner) -> None:
-    job_id = runner.jobs.create().job_id
+    job_id = runner.jobs.create(RUN)
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="unregistered"), {})
     job = runner.jobs.get(job_id)
     assert job.outcome is not None
@@ -81,7 +83,7 @@ def test_no_solver_for_framework_is_no_solver_found(runner: Runner) -> None:
 
 def test_a_transient_failure_escapes_the_worker(runner: Runner) -> None:
     runner.solvers.register(_Solver("transient"))
-    job_id = runner.jobs.create().job_id
+    job_id = runner.jobs.create(RUN)
 
     with pytest.raises(TransientSolveError):
         runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
@@ -91,7 +93,7 @@ def test_a_transient_failure_records_no_outcome(runner: Runner) -> None:
     # Recording here would make the job terminal and there would be nothing left to
     # retry.
     runner.solvers.register(_Solver("transient"))
-    job_id = runner.jobs.create().job_id
+    job_id = runner.jobs.create(RUN)
 
     with pytest.raises(TransientSolveError):
         runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
@@ -120,7 +122,7 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(runner: Runner
             raise malformed
 
     runner.solvers.register(_Malformed())
-    job_id = runner.jobs.create().job_id
+    job_id = runner.jobs.create(RUN)
 
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
 
@@ -131,14 +133,15 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(runner: Runner
 
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(
-    unreachable_job_store: JobStore, runner_executor: Executor
+    run_store: RunStore, unreachable_job_store: JobStore, runner_executor: Executor
 ) -> None:
     runner = Runner(
+        run_store=run_store,
         job_store=unreachable_job_store,
         result_warehouse=InMemoryResultWarehouse(),
         executor=runner_executor,
     )
     runner.solvers.register(_Solver("ok"))
-    job_id = runner.jobs.create().job_id
+    job_id = runner.jobs.create(RUN)
 
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})  # must not raise

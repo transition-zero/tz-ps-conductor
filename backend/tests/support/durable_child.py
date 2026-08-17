@@ -17,6 +17,7 @@ from pathlib import Path
 
 from tz_ps_datawarehouse import InMemoryResultWarehouse, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import Runner, SolverRegistry
@@ -51,6 +52,7 @@ def main(state_dir: Path) -> None:
     jobs = SqliteJobStore(storage.jobs_url())
     config = DurableConfig()
     runner = Runner(
+        run_store=SqliteRunStore(storage.jobs_url()),
         job_store=jobs,
         result_warehouse=InMemoryResultWarehouse(),
         solvers=solvers,
