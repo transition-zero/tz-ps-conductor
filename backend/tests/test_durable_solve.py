@@ -86,7 +86,7 @@ def test_the_job_record_outlives_the_runner(
 
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
-    assert job.outcome.result_ref is not None
+    assert job.outcome.is_success
 
 
 def test_the_solve_ran_through_the_durable_executor(durable_runner: Runner) -> None:

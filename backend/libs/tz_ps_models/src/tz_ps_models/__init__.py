@@ -21,7 +21,6 @@ from tz_ps_models.job import (
     JobStatus,
     Outcome,
     RecordResult,
-    ResultRef,
 )
 from tz_ps_models.network import (
     NetworkDiff,
@@ -68,7 +67,6 @@ __all__ = [
     "FailureReason",
     "JobStatus",
     "RecordResult",
-    "ResultRef",
     "OBJECTIVE",
     "SOLVE_TIME",
     "RunAttribute",

@@ -1,5 +1,5 @@
-"""``outcome_json`` holds the Pydantic ``Outcome`` verbatim, so ``FailureReason`` and
-``ResultRef`` survive a restart intact; DBOS's own workflow status can express
+"""``outcome_json`` holds the Pydantic ``Outcome`` verbatim, so ``FailureReason``
+and its detail survive a restart intact; DBOS's own workflow status can express
 neither.
 """
 

@@ -15,7 +15,6 @@ from tz_ps_models import (
     JobStatus,
     Outcome,
     RecordResult,
-    ResultRef,
     RunId,
 )
 
@@ -78,19 +77,19 @@ def test_mark_running_on_an_unknown_job_raises(job_store: JobStore) -> None:
 
 def test_record_outcome_on_an_unknown_job_raises(job_store: JobStore) -> None:
     with pytest.raises(UnknownJobError):
-        job_store.record_outcome(JobId("nope"), Outcome.success(ResultRef(key="k")))
+        job_store.record_outcome(JobId("nope"), Outcome.success())
 
 
 def test_a_late_mark_running_does_not_resurrect_a_succeeded_job(job_store: JobStore) -> None:
     job_id = job_store.create(RUN)
-    job_store.record_outcome(job_id, Outcome.success(ResultRef(key="results-1")))
+    job_store.record_outcome(job_id, Outcome.success())
 
     assert job_store.mark_running(job_id) is JobStatus.SUCCEEDED
 
     job = job_store.get(job_id)
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
-    assert job.outcome.result_ref == ResultRef(key="results-1")
+    assert job.outcome.is_success
 
 
 def test_mark_running_returns_running_when_applied(job_store: JobStore) -> None:
@@ -101,7 +100,7 @@ def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write(
     job_store: JobStore,
 ) -> None:
     job_id = job_store.create(RUN)
-    job_store.record_outcome(job_id, Outcome.success(ResultRef(key="results-1")))
+    job_store.record_outcome(job_id, Outcome.success())
 
     job_store.mark_running(job_id)
     assert job_store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE)) is (
@@ -117,7 +116,7 @@ def test_a_conflicting_terminal_write_is_refused_and_logged(
 ) -> None:
     job_id = job_store.create(RUN)
 
-    job_store.record_outcome(job_id, Outcome.success(ResultRef(key="first")))
+    job_store.record_outcome(job_id, Outcome.success())
     with caplog.at_level(logging.ERROR):
         result = job_store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
 
@@ -127,30 +126,28 @@ def test_a_conflicting_terminal_write_is_refused_and_logged(
     job = job_store.get(job_id)
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
-    assert job.outcome.result_ref == ResultRef(key="first")
+    assert job.outcome.is_success
 
 
 def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate(
     job_store: JobStore,
 ) -> None:
     job_id = job_store.create(RUN)
+    first = Outcome.failure(FailureReason.TIMED_OUT, detail="the first detail")
+    second = Outcome.failure(FailureReason.TIMED_OUT, detail="the second detail")
 
-    assert job_store.record_outcome(job_id, Outcome.success(ResultRef(key="first"))) is (
-        RecordResult.APPLIED
-    )
-    assert job_store.record_outcome(job_id, Outcome.success(ResultRef(key="second"))) is (
-        RecordResult.DUPLICATE
-    )
+    assert job_store.record_outcome(job_id, first) is RecordResult.APPLIED
+    assert job_store.record_outcome(job_id, second) is RecordResult.DUPLICATE
 
     job = job_store.get(job_id)
     assert job.outcome is not None
-    assert job.outcome.result_ref == ResultRef(key="first")
+    assert job.outcome.detail == "the first detail"
 
 
 def test_the_run_outlives_a_terminal_write(job_store: JobStore) -> None:
     job_id = job_store.create(RUN)
 
-    job_store.record_outcome(job_id, Outcome.success(ResultRef(key="k")))
+    job_store.record_outcome(job_id, Outcome.success())
 
     assert job_store.get(job_id).run_id == RUN
 

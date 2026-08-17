@@ -114,12 +114,16 @@ class Runner:
         """The terminal outcome of a job, or None until it finishes."""
         return self.jobs.get(job_id).outcome
 
+    def run_of(self, job_id: JobId) -> RunId:
+        """The inbound seam's view of which solve a job is an attempt at."""
+        return self.jobs.get(job_id).run_id
+
     def result(self, job_id: JobId) -> RunResult:
         """The solved results; raises JobNotFinishedError unless the job has succeeded."""
-        outcome = self.outcome(job_id)
-        if outcome is None or not outcome.is_success or outcome.result_ref is None:
-            raise JobNotFinishedError(job_id, self.status(job_id).value)
-        return self.results.get(outcome.result_ref)
+        job = self.jobs.get(job_id)
+        if job.outcome is None or not job.outcome.is_success:
+            raise JobNotFinishedError(job_id, job.status.value)
+        return self.results.get(job.run_id)
 
     def terminal_future(self, job_id: JobId) -> Future[Outcome]:
         """A thread-safe future resolved with the job's terminal outcome by the
@@ -155,5 +159,10 @@ class Runner:
         """The inbound seam's completion entry point; reports the disposition
         (see JobStore.record_outcome). Idempotent on redelivery."""
         record_result = self.jobs.record_outcome(job_id, outcome)
+        if record_result is RecordResult.APPLIED and outcome.is_success:
+            # Every completion path converges here, and the results are already stored
+            # by the time it does, so this is where a run can honestly be called
+            # finished.
+            self.runs.finish(self.run_of(job_id))
         self._notify_waiter(job_id)
         return record_result

@@ -40,7 +40,7 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.job_store import DurableJobStore, JobStore, PendingDispatch
-from tz_ps_datawarehouse.result_warehouse import ResultWarehouse
+from tz_ps_datawarehouse.result_warehouse import ResultParameterQuery, ResultWarehouse
 from tz_ps_datawarehouse.run_store import RunRequest, RunStore
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
 
@@ -60,6 +60,7 @@ __all__ = [
     "NetworkWarehouse",
     "PendingDispatch",
     "ProjectWarehouse",
+    "ResultParameterQuery",
     "ResultWarehouse",
     "RunRequest",
     "RunStore",

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from tz_ps_models.component import ComponentKey
 from tz_ps_models.errors import UnknownAttributeError
@@ -40,6 +40,17 @@ class RunResult(BaseModel):
 
     attributes: tuple[RunAttribute, ...] = ()
     result_parameters: Mapping[ComponentKey, tuple[Parameter, ...]] = {}
+
+    @model_validator(mode="after")
+    def _order_each_component_s_parameters(self) -> RunResult:
+        """The order a component's parameters come in carries no meaning, so it is
+        canonical here rather than left to whatever a store happens to return."""
+        ordered = {
+            key: tuple(sorted(parameters, key=lambda each: (each.attribute, each.coordinates_key)))
+            for key, parameters in self.result_parameters.items()
+        }
+        object.__setattr__(self, "result_parameters", ordered)
+        return self
 
     def attribute(self, name: str) -> ExtendedFloat:
         """Raises UnknownAttributeError rather than answering None, which a caller

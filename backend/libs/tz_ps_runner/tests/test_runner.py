@@ -7,9 +7,8 @@ from collections.abc import Mapping
 import pytest
 from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunStore, UnknownJobError
 from tz_ps_models import NetworkModel, NetworkRef, RunId, VersionId
-from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, ResultRef, Runner
+from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, Runner
 
-RUN = RunId("run-1")
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 
 
@@ -79,8 +78,8 @@ def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
     assert executor.calls == [job_id]
 
 
-def test_get_job_returns_the_tracked_job(runner: Runner) -> None:
-    job_id = runner.jobs.create(RUN)
+def test_get_job_returns_the_tracked_job(runner: Runner, run_id: RunId) -> None:
+    job_id = runner.jobs.create(run_id)
 
     assert runner.get_job(job_id).job_id == job_id
 
@@ -90,15 +89,15 @@ def test_get_job_raises_for_an_unknown_job(runner: Runner) -> None:
         runner.get_job(JobId("nope"))
 
 
-def test_list_jobs_returns_every_tracked_job(runner: Runner) -> None:
-    first = runner.jobs.create(RUN)
-    second = runner.jobs.create(RUN)
+def test_list_jobs_returns_every_tracked_job(runner: Runner, run_id: RunId) -> None:
+    first = runner.jobs.create(run_id)
+    second = runner.jobs.create(run_id)
 
     assert {job.job_id for job in runner.list_jobs()} == {first, second}
 
 
-def test_update_job_status_records_the_outcome(runner: Runner) -> None:
-    job_id = runner.jobs.create(RUN)
+def test_update_job_status_records_the_outcome(runner: Runner, run_id: RunId) -> None:
+    job_id = runner.jobs.create(run_id)
 
     runner.update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
 
@@ -106,13 +105,13 @@ def test_update_job_status_records_the_outcome(runner: Runner) -> None:
     assert job.status is JobStatus.FAILED
 
 
-def test_update_job_status_is_idempotent(runner: Runner) -> None:
-    job_id = runner.jobs.create(RUN)
-    first = Outcome.success(ResultRef(key="results/first"))
+def test_update_job_status_is_idempotent(runner: Runner, run_id: RunId) -> None:
+    job_id = runner.jobs.create(run_id)
+    first = Outcome.success()
 
     runner.update_job_status(job_id, first)
     # A redelivery of the same terminal status is a no-op; first write wins.
-    runner.update_job_status(job_id, Outcome.success(ResultRef(key="results/second")))
+    runner.update_job_status(job_id, Outcome.success())
 
     job = runner.jobs.get(job_id)
     assert job.outcome == first

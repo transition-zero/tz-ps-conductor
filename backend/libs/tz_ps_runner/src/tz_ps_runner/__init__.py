@@ -10,7 +10,6 @@ from tz_ps_models import (
     NetworkRef,
     Outcome,
     RecordResult,
-    ResultRef,
 )
 from tz_ps_ports import Executor, SolveFailure, Solver
 
@@ -28,7 +27,6 @@ __all__ = [
     "RecordResult",
     "FailureReason",
     "Outcome",
-    "ResultRef",
     "SolveFailure",
     "JobNotFinishedError",
     "UnknownSolverError",

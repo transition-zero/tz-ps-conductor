@@ -52,27 +52,20 @@ class RecordResult(Enum):
     CONFLICT = "conflict"  # a *different* terminal status was refused
 
 
-class ResultRef(BaseModel):
-    """An opaque results locator; v1 keys the in-memory store, later a blob/parquet object."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    key: str
-
-
 class Outcome(BaseModel):
     """The terminal disposition of a job; build via :meth:`success` / :meth:`failure`."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     is_success: bool
-    result_ref: ResultRef | None = None
     failure_reason: FailureReason | None = None
     detail: str | None = None
 
     @classmethod
-    def success(cls, result_ref: ResultRef) -> Outcome:
-        return cls(is_success=True, result_ref=result_ref)
+    def success(cls) -> Outcome:
+        # No results locator: the run id is the key, so a second identifier for
+        # the same results would have nothing to say.
+        return cls(is_success=True)
 
     @classmethod
     def failure(cls, reason: FailureReason, detail: str | None = None) -> Outcome:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, ResultRef, VersionId
+from tz_ps_models import NetworkKey, VersionId
 
 
 class UnknownNetworkError(KeyError):
@@ -185,9 +185,9 @@ class IdempotencyConflictError(RuntimeError):
 
 
 class UnknownResultError(KeyError):
-    def __init__(self, ref: ResultRef) -> None:
-        super().__init__(f"no results stored for ref {ref.key!r}")
-        self.ref = ref
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"no results stored for run {run_id!r}")
+        self.run_id = run_id
 
 
 class EmptyIdempotencyKeyError(ValueError):

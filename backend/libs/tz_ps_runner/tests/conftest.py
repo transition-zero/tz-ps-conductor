@@ -8,9 +8,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunStore
+from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunRequest, RunStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
-from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult
+from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult, RunId
 from tz_ps_ports import Executor
 from tz_ps_runner import Runner
 
@@ -30,6 +30,12 @@ class UnreachableJobStore(SqliteJobStore):
 @pytest.fixture
 def unreachable_job_store(database_url: str) -> UnreachableJobStore:
     return UnreachableJobStore(database_url)
+
+
+@pytest.fixture
+def run_id(run_store: RunStore) -> RunId:
+    """A real run: recording a success stamps the run it belongs to as finished."""
+    return run_store.create(RunRequest()).run_id
 
 
 @pytest.fixture

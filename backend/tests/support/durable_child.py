@@ -15,7 +15,10 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from tz_ps_datawarehouse import InMemoryResultWarehouse, StorageConfig
+from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
+    DuckDbResultWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
@@ -54,7 +57,7 @@ def main(state_dir: Path) -> None:
     runner = Runner(
         run_store=SqliteRunStore(storage.jobs_url()),
         job_store=jobs,
-        result_warehouse=InMemoryResultWarehouse(),
+        result_warehouse=DuckDbResultWarehouse(storage.results_path()),
         solvers=solvers,
         executor=DbosExecutor(jobs, config.retry_policy()),
     )

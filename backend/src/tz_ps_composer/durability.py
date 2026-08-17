@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from tz_ps_datawarehouse import (
     DurableJobStore,
-    InMemoryResultWarehouse,
+    ResultWarehouse,
     RunStore,
     StorageConfig,
 )
@@ -25,6 +25,7 @@ class DurableRunnerRequest:
     storage: StorageConfig
     runs: RunStore
     jobs: DurableJobStore
+    results: ResultWarehouse
     solvers: SolverRegistry
     config: DurableConfig
 
@@ -35,7 +36,7 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
     runner = Runner(
         run_store=request.runs,
         job_store=request.jobs,
-        result_warehouse=InMemoryResultWarehouse(),
+        result_warehouse=request.results,
         solvers=request.solvers,
         executor=DbosExecutor(request.jobs, request.config.retry_policy()),
     )

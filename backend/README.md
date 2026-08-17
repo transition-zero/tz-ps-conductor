@@ -212,9 +212,9 @@ reason `retries_exhausted`.
   Moving to Postgres is a connection-string change. This constrains DBOS only:
   because completion travels the runner's inbound seam rather than `DBOS.recv`, a
   future webhook or queue consumer reporting outcomes need not share that database.
-- **Results are not durable yet.** `ResultWarehouse` is still in memory, so after a
-  restart a job that *completed before* the crash reads `SUCCEEDED` but its
-  results are gone. Jobs that DBOS re-runs repopulate them.
+- **Results are parquet files under the storage root**, one directory per run, read
+  with DuckDB. A run that finished before a restart still answers for its objective
+  and its result parameters afterwards.
 - **The application version is pinned, and bumping it is a deliberate act.** DBOS
   recovers a workflow only when its executor id *and* application version match the
   current process. Left derived, that version is a hash of the workflow source, so

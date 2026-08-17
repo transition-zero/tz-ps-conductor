@@ -31,7 +31,6 @@ from tz_ps_models import (
     NetworkModel,
     Outcome,
     ProjectModel,
-    ResultRef,
     RunId,
     VersionId,
 )
@@ -458,7 +457,7 @@ class TestJobStoreLogging:
         """A refusal that does not raise cannot go through log_and_raise, and it is a
         genuine fault rather than an expected miss, so it keeps its own ERROR record."""
         job_id = job_store.create(RUN)
-        job_store.record_outcome(job_id, Outcome.success(ResultRef(key="k")))
+        job_store.record_outcome(job_id, Outcome.success())
         with caplog.at_level(logging.ERROR, logger=_JOB_STORE_LOGGER):
             job_store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE, "no"))
         assert [record.levelno for record in caplog.records] == [logging.ERROR]

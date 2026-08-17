@@ -28,7 +28,6 @@ from tz_ps_models import (
     JobStatus,
     Outcome,
     RecordResult,
-    ResultRef,
     RunId,
 )
 
@@ -64,15 +63,15 @@ def test_the_run_survives_reopening(database_url: str) -> None:
     assert SqliteJobStore(database_url).get(job_id).run_id == RUN
 
 
-def test_a_result_ref_survives_reopening(database_url: str) -> None:
+def test_a_successful_outcome_survives_reopening(database_url: str) -> None:
     store = SqliteJobStore(database_url)
     job_id = store.create(RUN)
-    store.record_outcome(job_id, Outcome.success(ResultRef(key="results-42")))
+    store.record_outcome(job_id, Outcome.success())
 
     job = SqliteJobStore(database_url).get(job_id)
 
     assert job.outcome is not None
-    assert job.outcome.result_ref == ResultRef(key="results-42")
+    assert job.outcome.is_success
 
 
 # A failure reason a later version added: valid JSON this version's Outcome cannot validate.
@@ -116,7 +115,7 @@ def test_an_unreadable_outcome_leaves_a_succeeded_job_without_one(database_url: 
     """There is no honest stand-in: the reference to the results is what was lost."""
     store = SqliteJobStore(database_url)
     job_id = store.create(RUN)
-    store.record_outcome(job_id, Outcome.success(ResultRef(key="results-42")))
+    store.record_outcome(job_id, Outcome.success())
     _overwrite_outcome(database_url, job_id, '{"is_success":true,"medium":"parquet"}')
 
     job = SqliteJobStore(database_url).get(job_id)
@@ -152,7 +151,7 @@ def test_pending_dispatches_lists_only_non_terminal_jobs(job_store: DurableJobSt
     running = job_store.create(RUN)
     job_store.mark_running(running)
     succeeded = job_store.create(RUN)
-    job_store.record_outcome(succeeded, Outcome.success(ResultRef(key="k")))
+    job_store.record_outcome(succeeded, Outcome.success())
     failed = job_store.create(RUN)
     job_store.record_outcome(failed, Outcome.failure(FailureReason.TIMED_OUT))
 
@@ -197,7 +196,7 @@ def test_concurrent_writers_do_not_lose_outcomes(job_store: DurableJobStore) -> 
 
     def record(job_id: JobId) -> None:
         barrier.wait()
-        job_store.record_outcome(job_id, Outcome.success(ResultRef(key=f"r-{job_id}")))
+        job_store.record_outcome(job_id, Outcome.success())
 
     threads = [threading.Thread(target=record, args=(job_id,)) for job_id in job_ids]
     for thread in threads:
@@ -239,7 +238,7 @@ def test_two_stores_racing_a_terminal_write_refuse_the_loser(database_url: str) 
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [
-            pool.submit(record, winner, Outcome.success(ResultRef(key="k"))),
+            pool.submit(record, winner, Outcome.success()),
             pool.submit(record, loser, Outcome.failure(FailureReason.TIMED_OUT)),
         ]
         results = {future.result() for future in futures}
