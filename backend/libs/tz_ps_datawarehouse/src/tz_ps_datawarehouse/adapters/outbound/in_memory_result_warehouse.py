@@ -6,10 +6,10 @@ import uuid
 from tz_ps_models import ResultRef, SolveResult
 
 from tz_ps_datawarehouse.errors import UnknownResultError
-from tz_ps_datawarehouse.result_store import ResultStore
+from tz_ps_datawarehouse.result_warehouse import ResultWarehouse
 
 
-class InMemoryResultStore(ResultStore):
+class InMemoryResultWarehouse(ResultWarehouse):
     def __init__(self) -> None:
         self._results: dict[str, SolveResult] = {}
         self._lock = threading.Lock()

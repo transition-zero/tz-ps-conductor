@@ -98,18 +98,18 @@ class SqliteJobStore(DurableJobStore):
         logger.info("created job %r", job_id)
         return job_id
 
-    def get(self, job_id: JobId) -> Job | None:
+    def get(self, job_id: JobId) -> Job:
         with self._engine.connect() as connection:
-            job = self._read(connection, job_id)
+            job = self._require(connection, job_id)
         logger.debug("read job %r", job_id)
         return job
 
-    def list_jobs(self) -> list[Job]:
+    def exists(self, job_id: JobId) -> bool:
         with self._engine.connect() as connection:
-            rows = connection.execute(select(JOBS).order_by(JOBS.c.sequence))
-            jobs = [_to_job(row) for row in rows]
-        logger.debug("listed jobs: %d found", len(jobs))
-        return jobs
+            row = connection.execute(
+                select(JOBS.c.job_id).where(JOBS.c.job_id == job_id)
+            ).one_or_none()
+        return row is not None
 
     def mark_running(self, job_id: JobId) -> JobStatus:
         with self._engine.begin() as connection:
@@ -146,6 +146,15 @@ class SqliteJobStore(DurableJobStore):
             dispatches = [PendingDispatch(JobId(row.job_id), row.workflow_id) for row in rows]
         logger.debug("listed pending dispatches: %d found", len(dispatches))
         return dispatches
+
+    # Anything annotated `list[...]` must sit above `def list`, here and in every
+    # implementer: after it, `list` in an annotation resolves to the method.
+    def list(self) -> list[Job]:
+        with self._engine.connect() as connection:
+            rows = connection.execute(select(JOBS).order_by(JOBS.c.sequence))
+            jobs = [_to_job(row) for row in rows]
+        logger.debug("listed jobs: %d found", len(jobs))
+        return jobs
 
     def _require(self, connection: Connection, job_id: JobId) -> Job:
         job = self._read(connection, job_id)

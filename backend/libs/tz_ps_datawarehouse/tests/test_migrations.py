@@ -47,7 +47,7 @@ def test_migrating_twice_is_a_no_op(database_url: str) -> None:
     store = SqliteJobStore(database_url)
     job_id = store.create().job_id
 
-    assert SqliteJobStore(database_url).get(job_id) is not None
+    assert SqliteJobStore(database_url).exists(job_id)
 
 
 def test_the_version_table_travels_with_the_jobs_table(database_url: str) -> None:
@@ -82,7 +82,7 @@ def test_concurrent_first_construction_migrates_once(database_url: str) -> None:
     engine = create_engine(database_url)
     with engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT count(*) FROM alembic_version").scalar() == 1
-    assert stores[0].list_jobs() == []
+    assert stores[0].list() == []
 
 
 def test_the_journal_mode_is_wal_after_a_contended_first_construction(
@@ -141,7 +141,7 @@ def test_a_disk_io_error_on_the_first_open_is_retried(
 
     monkeypatch.setattr(_sqlite_engine, "_migrate_once", fail_once)
 
-    assert SqliteJobStore(database_url).list_jobs() == []
+    assert SqliteJobStore(database_url).list() == []
     assert len(attempts) == 2
 
 

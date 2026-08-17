@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultStore, JobStore, UnknownJobError
+from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, UnknownJobError
 from tz_ps_models import NetworkModel
 from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, ResultRef, Runner
 
@@ -19,7 +19,9 @@ class _RecordingExecutor:
 
 
 def _runner_dispatching_to(job_store: JobStore, executor: Executor) -> Runner:
-    return Runner(job_store=job_store, result_store=InMemoryResultStore(), executor=executor)
+    return Runner(
+        job_store=job_store, result_warehouse=InMemoryResultWarehouse(), executor=executor
+    )
 
 
 def test_solve_creates_a_job_and_delegates_to_the_executor(job_store: JobStore) -> None:
@@ -29,7 +31,7 @@ def test_solve_creates_a_job_and_delegates_to_the_executor(job_store: JobStore) 
     job_id = runner.solve(NetworkModel(name="n", framework_name="pypsa"), {})
 
     assert executor.calls == [job_id]
-    assert runner.jobs.get(job_id) is not None
+    assert runner.jobs.exists(job_id)
 
 
 def test_a_replayed_idempotency_key_returns_the_first_job(job_store: JobStore) -> None:
@@ -79,7 +81,6 @@ def test_update_job_status_records_the_outcome(runner: Runner) -> None:
     runner.update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
 
     job = runner.jobs.get(job_id)
-    assert job is not None
     assert job.status is JobStatus.FAILED
 
 
@@ -92,5 +93,4 @@ def test_update_job_status_is_idempotent(runner: Runner) -> None:
     runner.update_job_status(job_id, Outcome.success(ResultRef(key="results/second")))
 
     job = runner.jobs.get(job_id)
-    assert job is not None
     assert job.outcome == first

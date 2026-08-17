@@ -15,7 +15,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from tz_ps_datawarehouse import InMemoryResultStore, StorageConfig
+from tz_ps_datawarehouse import InMemoryResultWarehouse, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
 from tz_ps_models import NetworkModel, SolveResult
@@ -52,7 +52,7 @@ def main(state_dir: Path) -> None:
     config = DurableConfig()
     runner = Runner(
         job_store=jobs,
-        result_store=InMemoryResultStore(),
+        result_warehouse=InMemoryResultWarehouse(),
         solvers=solvers,
         executor=DbosExecutor(jobs, config.retry_policy()),
     )

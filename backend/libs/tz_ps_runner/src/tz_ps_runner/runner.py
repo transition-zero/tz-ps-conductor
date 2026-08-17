@@ -7,7 +7,7 @@ import threading
 from collections.abc import Mapping
 from concurrent.futures import Future
 
-from tz_ps_datawarehouse import JobStore, ResultStore, UnknownJobError
+from tz_ps_datawarehouse import JobStore, ResultWarehouse
 from tz_ps_models import (
     FailureReason,
     Job,
@@ -33,12 +33,12 @@ class Runner:
         self,
         *,
         job_store: JobStore,
-        result_store: ResultStore,
+        result_warehouse: ResultWarehouse,
         executor: Executor,
         solvers: SolverRegistry | None = None,
     ) -> None:
         self.jobs = job_store
-        self.results = result_store
+        self.results = result_warehouse
         self.solvers: SolverRegistry = solvers or SolverRegistry()
         self._waiters: dict[JobId, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
@@ -81,18 +81,18 @@ class Runner:
         return job_id
 
     def get_job(self, job_id: JobId) -> Job:
-        return self._require_job(job_id)
+        return self.jobs.get(job_id)
 
     def list_jobs(self) -> list[Job]:
-        return self.jobs.list_jobs()
+        return self.jobs.list()
 
     def status(self, job_id: JobId) -> JobStatus:
         """The current lifecycle status of a job."""
-        return self._require_job(job_id).status
+        return self.jobs.get(job_id).status
 
     def outcome(self, job_id: JobId) -> Outcome | None:
         """The terminal outcome of a job, or None until it finishes."""
-        return self._require_job(job_id).outcome
+        return self.jobs.get(job_id).outcome
 
     def result(self, job_id: JobId) -> SolveResult:
         """The solved results; raises JobNotFinishedError unless the job has succeeded."""
@@ -100,12 +100,6 @@ class Runner:
         if outcome is None or not outcome.is_success or outcome.result_ref is None:
             raise JobNotFinishedError(job_id, self.status(job_id).value)
         return self.results.get(outcome.result_ref)
-
-    def _require_job(self, job_id: JobId) -> Job:
-        job = self.jobs.get(job_id)
-        if job is None:
-            raise UnknownJobError(job_id)
-        return job
 
     def terminal_future(self, job_id: JobId) -> Future[Outcome]:
         """A thread-safe future resolved with the job's terminal outcome by the

@@ -152,7 +152,7 @@ backend/
 - `tz_ps_models` — the base layer: network, component, framework, and job/outcome models; imports no sibling package.
 - `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
-- `tz_ps_datawarehouse` — persistence for networks, projects, jobs and results: the `NetworkWarehouse`, `ProjectWarehouse`, `JobStore` and `ResultStore` contracts plus their JSON, SQLite and in-memory adapters.
+- `tz_ps_datawarehouse` — persistence for networks, projects, jobs and results: the `NetworkWarehouse`, `ProjectWarehouse`, `JobStore` and `ResultWarehouse` contracts plus their JSON, SQLite and in-memory adapters.
 - `tz_ps_runner` — the solve seam: submits jobs, dispatches to solvers via the registry, and records outcomes; ships the in-process executor.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
@@ -212,7 +212,7 @@ reason `retries_exhausted`.
   Moving to Postgres is a connection-string change. This constrains DBOS only:
   because completion travels the runner's inbound seam rather than `DBOS.recv`, a
   future webhook or queue consumer reporting outcomes need not share that database.
-- **Results are not durable yet.** `ResultStore` is still in memory, so after a
+- **Results are not durable yet.** `ResultWarehouse` is still in memory, so after a
   restart a job that *completed before* the crash reads `SUCCEEDED` but its
   results are gone. Jobs that DBOS re-runs repopulate them.
 - **The application version is pinned, and bumping it is a deliberate act.** DBOS

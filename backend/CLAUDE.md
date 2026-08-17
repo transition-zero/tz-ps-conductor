@@ -123,9 +123,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   it is checked when loaded. Which *sets* index a parameter is compared, never their order -
   the configuration is authoritative for order.
 - **A contract lives with the package that owns the concept:** the storage contracts
-  (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
-  `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
-  by depending on the storage package — never by re-export through a consumer.
+  (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultWarehouse`) live in
+  `tz_ps_datawarehouse` beside the adapters that implement them, so a contract is
+  reached by depending on the storage package — never by re-export through a consumer.
   `tz_ps_ports` holds the compute and execution seams, `Solver` and `Executor`.
 - **Contracts at the package root, driver-backed adapters at their module path:** the
   root `tz_ps_datawarehouse` re-exports contracts, errors, and the stdlib-only JSON
@@ -405,7 +405,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   arguments and keeps it, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** Being a deployment
   decision is not the test: `Runner`'s four collaborators all are. `job_store`,
-  `result_store` and `executor` are required because the composition root picks each of
+  `result_warehouse` and `executor` are required because the composition root picks each of
   them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
   defaults, because an empty registry is a working one. Do not read the asymmetry as an
   argument for making that one required too.

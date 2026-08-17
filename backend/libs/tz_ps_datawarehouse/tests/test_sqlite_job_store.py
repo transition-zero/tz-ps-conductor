@@ -39,7 +39,6 @@ def test_a_job_survives_reopening_the_database(database_url: str) -> None:
 
     job = SqliteJobStore(database_url).get(job_id)
 
-    assert job is not None
     assert job.status is JobStatus.SUBMITTED
 
 
@@ -52,7 +51,6 @@ def test_a_failure_reason_and_detail_survive_reopening(database_url: str) -> Non
 
     job = SqliteJobStore(database_url).get(job_id)
 
-    assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.INFEASIBLE
@@ -66,7 +64,6 @@ def test_the_network_ref_survives_reopening(database_url: str) -> None:
 
     job = SqliteJobStore(database_url).get(job_id)
 
-    assert job is not None
     assert job.network == network
 
 
@@ -77,7 +74,6 @@ def test_a_result_ref_survives_reopening(database_url: str) -> None:
 
     job = SqliteJobStore(database_url).get(job_id)
 
-    assert job is not None
     assert job.outcome is not None
     assert job.outcome.result_ref == ResultRef(key="results-42")
 
@@ -101,7 +97,7 @@ def test_a_job_whose_outcome_is_unreadable_does_not_fail_the_listing(database_ur
     store.record_outcome(unreadable, Outcome.failure(FailureReason.TIMED_OUT))
     _overwrite_outcome(database_url, unreadable, _NEWER_OUTCOME)
 
-    jobs = SqliteJobStore(database_url).list_jobs()
+    jobs = SqliteJobStore(database_url).list()
 
     assert [job.job_id for job in jobs] == [readable, unreadable]
 
@@ -114,7 +110,6 @@ def test_an_unreadable_outcome_leaves_a_failed_job_reporting_a_failure(database_
 
     job = SqliteJobStore(database_url).get(job_id)
 
-    assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.UNKNOWN
@@ -129,7 +124,6 @@ def test_an_unreadable_outcome_leaves_a_succeeded_job_without_one(database_url: 
 
     job = SqliteJobStore(database_url).get(job_id)
 
-    assert job is not None
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is None
 
@@ -161,7 +155,6 @@ def test_an_unreadable_network_ref_is_reported_as_absent(database_url: str) -> N
 
     job = SqliteJobStore(database_url).get(job_id)
 
-    assert job is not None
     assert job.network is None
 
 
@@ -231,10 +224,10 @@ def test_concurrent_writers_do_not_lose_outcomes(job_store: DurableJobStore) -> 
         thread.join()
 
     assert job_store.pending_dispatches() == []
-    assert all(job.status is JobStatus.SUCCEEDED for job in job_store.list_jobs())
+    assert all(job.status is JobStatus.SUCCEEDED for job in job_store.list())
 
 
-def test_list_jobs_order_survives_the_clock_going_backwards(database_url: str) -> None:
+def test_listing_order_survives_the_clock_going_backwards(database_url: str) -> None:
     """created_at is data, not the sort key: it cannot separate two rows written in
     one microsecond, and an adjusted clock would reorder history already written."""
     store = SqliteJobStore(database_url)
@@ -248,7 +241,7 @@ def test_list_jobs_order_survives_the_clock_going_backwards(database_url: str) -
                 .values(created_at=f"2020-01-01T00:00:{59 - offset:02d}+00:00")
             )
 
-    assert [job.job_id for job in store.list_jobs()] == created
+    assert [job.job_id for job in store.list()] == created
 
 
 def test_two_stores_racing_a_terminal_write_refuse_the_loser(database_url: str) -> None:

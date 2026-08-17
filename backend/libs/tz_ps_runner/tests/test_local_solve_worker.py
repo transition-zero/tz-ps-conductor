@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultStore, JobStore
+from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_ports import Executor, TransientSolveError
 from tz_ps_runner import (
@@ -41,7 +41,6 @@ def _run(runner: Runner, behaviour: str) -> Outcome:
     job_id = runner.jobs.create().job_id
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
     job = runner.jobs.get(job_id)
-    assert job is not None
     assert job.outcome is not None
     return job.outcome
 
@@ -76,7 +75,6 @@ def test_no_solver_for_framework_is_no_solver_found(runner: Runner) -> None:
     job_id = runner.jobs.create().job_id
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="unregistered"), {})
     job = runner.jobs.get(job_id)
-    assert job is not None
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
@@ -99,7 +97,6 @@ def test_a_transient_failure_records_no_outcome(runner: Runner) -> None:
         runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
 
     job = runner.jobs.get(job_id)
-    assert job is not None
     assert job.outcome is None
     assert job.status is not JobStatus.FAILED
 
@@ -128,7 +125,6 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(runner: Runner
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
 
     job = runner.jobs.get(job_id)
-    assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.SOLVER_ERROR
@@ -139,7 +135,7 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
 ) -> None:
     runner = Runner(
         job_store=unreachable_job_store,
-        result_store=InMemoryResultStore(),
+        result_warehouse=InMemoryResultWarehouse(),
         executor=runner_executor,
     )
     runner.solvers.register(_Solver("ok"))

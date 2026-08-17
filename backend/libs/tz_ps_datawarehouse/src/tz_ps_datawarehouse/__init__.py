@@ -14,7 +14,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
     GitJSONProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.in_memory_result_store import InMemoryResultStore
+from tz_ps_datawarehouse.adapters.outbound.in_memory_result_warehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
@@ -39,7 +39,7 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.job_store import DurableJobStore, JobStore, PendingDispatch
-from tz_ps_datawarehouse.result_store import ResultStore
+from tz_ps_datawarehouse.result_warehouse import ResultWarehouse
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
 
 # The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
@@ -58,11 +58,11 @@ __all__ = [
     "NetworkWarehouse",
     "PendingDispatch",
     "ProjectWarehouse",
-    "ResultStore",
+    "ResultWarehouse",
     # adapters
     "GitJSONNetworkWarehouse",
     "GitJSONProjectWarehouse",
-    "InMemoryResultStore",
+    "InMemoryResultWarehouse",
     "JsonNetworkWarehouse",
     "JsonProjectWarehouse",
     # errors

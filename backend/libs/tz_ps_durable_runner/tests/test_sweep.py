@@ -32,7 +32,6 @@ def test_a_job_that_was_never_dispatched_is_failed(store: SqliteJobStore) -> Non
     assert fail_stranded_jobs(store, RecordingCompletion(store)) == [job_id]
 
     job = store.get(job_id)
-    assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.DISPATCH_ERROR

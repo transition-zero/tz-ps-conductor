@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import tz_ps_pypsa
-from tz_ps_datawarehouse import InMemoryResultStore
+from tz_ps_datawarehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_models import NetworkModel, SolveResult
 from tz_ps_runner import (
@@ -100,7 +100,7 @@ def test_dispatch_failure_records_a_failed_job(job_store: SqliteJobStore) -> Non
     # The executor cannot even accept the work; solve() records DISPATCH_ERROR and
     # returns rather than propagating, so this one is terminal without waiting.
     runner = Runner(
-        job_store=job_store, result_store=InMemoryResultStore(), executor=_RaisingExecutor()
+        job_store=job_store, result_warehouse=InMemoryResultWarehouse(), executor=_RaisingExecutor()
     )
 
     job = _network().solve(runner=runner)

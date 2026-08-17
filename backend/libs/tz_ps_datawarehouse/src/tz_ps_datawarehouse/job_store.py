@@ -34,9 +34,11 @@ class JobStore(Protocol):
         """
         ...
 
-    def get(self, job_id: JobId) -> Job | None: ...
+    def get(self, job_id: JobId) -> Job:
+        """Load a job by id. Raises UnknownJobError if absent."""
+        ...
 
-    def list_jobs(self) -> list[Job]: ...
+    def exists(self, job_id: JobId) -> bool: ...
 
     def mark_running(self, job_id: JobId) -> JobStatus:
         """Advance a job to RUNNING and return its status after the call.
@@ -56,6 +58,12 @@ class JobStore(Protocol):
         refused — a genuine fault the adapter logs, which an out-of-process caller
         should alert on and ack, never retry. Raises UnknownJobError if absent.
         """
+        ...
+
+    # Anything annotated `list[...]` must sit above `def list`, here and in every
+    # implementer: after it, `list` in an annotation resolves to the method.
+    def list(self) -> list[Job]:
+        """Every job, in creation order."""
         ...
 
 

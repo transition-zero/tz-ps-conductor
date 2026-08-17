@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import InMemoryResultStore
+from tz_ps_datawarehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_http.routes import runner_dependency
 from tz_ps_models import (
@@ -114,7 +114,7 @@ def _stub_runner(job_store: SqliteJobStore, solved: SolvedNetwork) -> Runner:
     executor = _InlineExecutor()
     runner = Runner(
         job_store=job_store,
-        result_store=InMemoryResultStore(),
+        result_warehouse=InMemoryResultWarehouse(),
         solvers=solvers,
         executor=executor,
     )

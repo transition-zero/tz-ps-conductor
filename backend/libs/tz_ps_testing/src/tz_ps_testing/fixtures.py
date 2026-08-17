@@ -53,7 +53,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
     # Imported inside the body, not at module scope: this module is a pytest11 plugin
     # and so loads for every suite in the workspace, including ones with no durable
     # dependency at all.
-    from tz_ps_datawarehouse import InMemoryResultStore, StorageConfig
+    from tz_ps_datawarehouse import InMemoryResultWarehouse, StorageConfig
     from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
     from tz_ps_durable_runner import (
         DbosExecutor,
@@ -71,7 +71,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
         config = DurableConfig(backoff_seconds=0.01, backoff_rate=1.0)
         runner = Runner(
             job_store=jobs,
-            result_store=InMemoryResultStore(),
+            result_warehouse=InMemoryResultWarehouse(),
             solvers=solvers,
             executor=DbosExecutor(jobs, config.retry_policy()),
         )

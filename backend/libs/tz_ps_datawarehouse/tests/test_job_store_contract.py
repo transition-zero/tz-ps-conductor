@@ -25,7 +25,6 @@ from tz_ps_models import (
 def test_a_new_job_starts_submitted(job_store: JobStore) -> None:
     job = job_store.get(job_store.create().job_id)
 
-    assert job is not None
     assert job.status is JobStatus.SUBMITTED
 
 
@@ -35,23 +34,28 @@ def test_mark_running_advances_a_live_job(job_store: JobStore) -> None:
     job_store.mark_running(job_id)
 
     job = job_store.get(job_id)
-    assert job is not None
     assert job.status is JobStatus.RUNNING
 
 
-def test_get_is_none_for_an_unknown_job(job_store: JobStore) -> None:
-    assert job_store.get(JobId("nope")) is None
+def test_get_raises_for_an_unknown_job(job_store: JobStore) -> None:
+    with pytest.raises(UnknownJobError):
+        job_store.get(JobId("nope"))
 
 
-def test_list_jobs_is_empty_for_a_fresh_store(job_store: JobStore) -> None:
-    assert job_store.list_jobs() == []
+def test_exists_answers_without_raising(job_store: JobStore) -> None:
+    assert job_store.exists(job_store.create().job_id)
+    assert not job_store.exists(JobId("nope"))
 
 
-def test_list_jobs_returns_every_created_job(job_store: JobStore) -> None:
+def test_listing_is_empty_for_a_fresh_store(job_store: JobStore) -> None:
+    assert job_store.list() == []
+
+
+def test_listing_returns_every_created_job(job_store: JobStore) -> None:
     first = job_store.create().job_id
     second = job_store.create().job_id
 
-    assert {job.job_id for job in job_store.list_jobs()} == {first, second}
+    assert {job.job_id for job in job_store.list()} == {first, second}
 
 
 def test_mark_running_on_an_unknown_job_raises(job_store: JobStore) -> None:
@@ -71,7 +75,6 @@ def test_a_late_mark_running_does_not_resurrect_a_succeeded_job(job_store: JobSt
     assert job_store.mark_running(job_id) is JobStatus.SUCCEEDED
 
     job = job_store.get(job_id)
-    assert job is not None
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
     assert job.outcome.result_ref == ResultRef(key="results-1")
@@ -93,7 +96,6 @@ def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write(
     )
 
     job = job_store.get(job_id)
-    assert job is not None
     assert job.status is JobStatus.SUCCEEDED
 
 
@@ -110,7 +112,6 @@ def test_a_conflicting_terminal_write_is_refused_and_logged(
     assert any("conflicting outcome" in record.message for record in caplog.records)
 
     job = job_store.get(job_id)
-    assert job is not None
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
     assert job.outcome.result_ref == ResultRef(key="first")
@@ -129,7 +130,6 @@ def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate(
     )
 
     job = job_store.get(job_id)
-    assert job is not None
     assert job.outcome is not None
     assert job.outcome.result_ref == ResultRef(key="first")
 
@@ -137,7 +137,6 @@ def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate(
 def test_a_job_from_an_unsaved_model_has_no_network(job_store: JobStore) -> None:
     job = job_store.get(job_store.create().job_id)
 
-    assert job is not None
     assert job.network is None
 
 
@@ -148,14 +147,13 @@ def test_the_network_ref_outlives_a_terminal_write(job_store: JobStore) -> None:
     job_store.record_outcome(job_id, Outcome.success(ResultRef(key="k")))
 
     job = job_store.get(job_id)
-    assert job is not None
     assert job.network == network
 
 
-def test_list_jobs_is_ordered_by_creation(job_store: JobStore) -> None:
+def test_listing_is_ordered_by_creation(job_store: JobStore) -> None:
     created = [job_store.create().job_id for _ in range(5)]
 
-    assert [job.job_id for job in job_store.list_jobs()] == created
+    assert [job.job_id for job in job_store.list()] == created
 
 
 def test_a_replayed_idempotency_key_returns_the_first_job(job_store: JobStore) -> None:
@@ -173,7 +171,7 @@ def test_a_replayed_idempotency_key_does_not_create_a_second_job(job_store: JobS
     job_store.create(network, idempotency_key="retry-me")
     job_store.create(network, idempotency_key="retry-me")
 
-    assert len(job_store.list_jobs()) == 1
+    assert len(job_store.list()) == 1
 
 
 def test_a_first_claim_on_an_idempotency_key_is_new(job_store: JobStore) -> None:
@@ -211,7 +209,7 @@ def test_concurrent_claims_on_one_idempotency_key_create_one_job(job_store: JobS
         job_ids = {future.result() for future in [pool.submit(claim) for _ in range(8)]}
 
     assert len(job_ids) == 1
-    assert len(job_store.list_jobs()) == 1
+    assert len(job_store.list()) == 1
 
 
 def test_an_empty_idempotency_key_is_rejected(job_store: JobStore) -> None:

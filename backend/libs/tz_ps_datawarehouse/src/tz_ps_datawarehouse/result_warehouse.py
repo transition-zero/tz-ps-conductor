@@ -1,4 +1,4 @@
-"""The ResultStore outbound (driven) port: the bytes behind a ``ResultRef``."""
+"""The ResultWarehouse outbound (driven) port: the bytes behind a ``ResultRef``."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Protocol
 from tz_ps_models import ResultRef, SolveResult
 
 
-class ResultStore(Protocol):
+class ResultWarehouse(Protocol):
     def put(self, results: SolveResult) -> ResultRef: ...
 
     def get(self, ref: ResultRef) -> SolveResult:

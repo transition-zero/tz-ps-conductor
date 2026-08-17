@@ -85,7 +85,6 @@ def test_the_job_record_outlives_the_runner(
     # A store opened fresh against the same file is what a restarted process sees.
     job = SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).get(job_id)
 
-    assert job is not None
     assert job.status is JobStatus.SUCCEEDED
     assert job.outcome is not None
     assert job.outcome.result_ref is not None

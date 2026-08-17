@@ -13,7 +13,7 @@ import logging
 from collections.abc import Mapping
 from typing import Protocol
 
-from tz_ps_datawarehouse import ResultStore
+from tz_ps_datawarehouse import ResultWarehouse
 from tz_ps_models import FailureReason, JobId, JobStatus, NetworkModel, Outcome, RecordResult
 from tz_ps_ports import SolveFailure, Solver, TransientSolveError
 
@@ -33,7 +33,7 @@ class JobLifecycle(Protocol):
 
 class LocalSolveWorker:
     def __init__(
-        self, solvers: SolverRegistry, results: ResultStore, lifecycle: JobLifecycle
+        self, solvers: SolverRegistry, results: ResultWarehouse, lifecycle: JobLifecycle
     ) -> None:
         self._solvers = solvers
         self._results = results

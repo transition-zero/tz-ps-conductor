@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultStore, StorageConfig
+from tz_ps_datawarehouse import InMemoryResultWarehouse, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_durable_runner import (
     DbosExecutor,
@@ -62,7 +62,7 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         config = DurableConfig()
         runner = Runner(
             job_store=jobs,
-            result_store=InMemoryResultStore(),
+            result_warehouse=InMemoryResultWarehouse(),
             solvers=solvers,
             executor=DbosExecutor(jobs, config.retry_policy()),
         )
@@ -104,7 +104,7 @@ def test_a_solve_killed_mid_flight_completes_after_a_restart(
     tmp_path: Path, relaunch: Callable[[], Runner]
 ) -> None:
     job_id = _kill_child_mid_solve(tmp_path)
-    assert SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).get(job_id) is not None
+    assert SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).exists(job_id)
 
     runner = relaunch()
 
@@ -130,6 +130,5 @@ def test_the_job_survives_the_kill_as_non_terminal(tmp_path: Path) -> None:
 
     job = SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).get(job_id)
 
-    assert job is not None
     assert job.status is not JobStatus.SUCCEEDED
     assert job.outcome is None
