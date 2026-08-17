@@ -13,6 +13,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import ComponentKey, JobStatus, NetworkModel, RunResult
 from tz_ps_runner import Runner
 
@@ -64,29 +65,27 @@ def _wait_until(predicate: Callable[[], bool]) -> None:
 
 
 def test_a_durable_solve_succeeds(durable_runner: Runner, dispatch_model: NetworkModel) -> None:
-    job_id = durable_runner.solve(dispatch_model, {})
+    run_id = durable_runner.solve(dispatch_model, {})
 
-    _wait_until(lambda: durable_runner.outcome(job_id) is not None)
+    _wait_until(lambda: durable_runner.outcome(run_id) is not None)
 
-    assert durable_runner.status(job_id) is JobStatus.SUCCEEDED, durable_runner.outcome(job_id)
-    result = durable_runner.result(job_id)
+    assert durable_runner.status(run_id) is JobStatus.SUCCEEDED, durable_runner.outcome(run_id)
+    result = durable_runner.result(run_id)
     assert isinstance(result, RunResult)
     dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
     assert [float(value) for value in dispatch[0].values] == pytest.approx([500.0])
 
 
-def test_the_job_record_outlives_the_runner(
+def test_the_run_record_outlives_the_runner(
     durable_runner: Runner, dispatch_model: NetworkModel, tmp_path: Path
 ) -> None:
-    job_id = durable_runner.solve(dispatch_model, {})
-    _wait_until(lambda: durable_runner.outcome(job_id) is not None)
+    run_id = durable_runner.solve(dispatch_model, {})
+    _wait_until(lambda: durable_runner.outcome(run_id) is not None)
 
     # A store opened fresh against the same file is what a restarted process sees.
-    job = SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).get(job_id)
+    reopened = SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url())
 
-    assert job.status is JobStatus.SUCCEEDED
-    assert job.outcome is not None
-    assert job.outcome.is_success
+    assert reopened.get(run_id).finished_at is not None
 
 
 def test_the_solve_ran_through_the_durable_executor(durable_runner: Runner) -> None:

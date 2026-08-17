@@ -17,7 +17,7 @@ from tz_ps_runner import (
     SolveFailure,
     SolverRegistry,
 )
-from tz_ps_runner.solve_job import SolveJob
+from tz_ps_runner.solve_run import SolveRun
 from tz_ps_testing.fixtures import BuildDurableRunner
 
 from tz_ps_composer.network import Network
@@ -60,9 +60,9 @@ def _durable_runner(build: BuildDurableRunner, behaviour: str = "ok") -> Runner:
     return build(solvers)
 
 
-def _settled(job: SolveJob) -> SolveJob:
+def _settled(job: SolveRun) -> SolveRun:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    job.runner.terminal_future(job.job_id).result(timeout=_TIMEOUT_SECONDS)
+    job.runner.terminal_future(job.run_id).result(timeout=_TIMEOUT_SECONDS)
     return job
 
 
@@ -129,7 +129,7 @@ def test_a_replayed_idempotency_key_solves_once(
     first = _settled(network.solve(runner=runner, idempotency_key="retry-me"))
     second = network.solve(runner=runner, idempotency_key="retry-me")
 
-    assert second.job_id == first.job_id
+    assert second.run_id == first.run_id
     assert len(runner.list_jobs()) == 1
 
 

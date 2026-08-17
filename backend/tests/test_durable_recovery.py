@@ -26,10 +26,10 @@ from tz_ps_durable_runner import (
     shutdown,
     workflows_url,
 )
-from tz_ps_models import JobId, JobStatus, NetworkModel, RunResult
+from tz_ps_models import JobStatus, NetworkModel, RunId, RunResult
 from tz_ps_runner import Runner, SolverRegistry
 
-from tests.support.durable_child import ATTEMPTS, FRAMEWORK, SENTINEL
+from tests.support.durable_child import ATTEMPTS, FRAMEWORK, RUN_ID, SENTINEL
 
 _CHILD = Path(__file__).parent / "support" / "durable_child.py"
 _TIMEOUT_SECONDS = 60.0
@@ -94,7 +94,7 @@ def _wait_until(predicate: Callable[[], bool]) -> None:
     raise AssertionError("condition not met within timeout")
 
 
-def _kill_child_mid_solve(state_dir: Path) -> JobId:
+def _kill_child_mid_solve(state_dir: Path) -> RunId:
     child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir)])
     try:
         _wait_until((state_dir / SENTINEL).exists)
@@ -102,28 +102,28 @@ def _kill_child_mid_solve(state_dir: Path) -> JobId:
         # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
         child.kill()
     child.wait(timeout=_TIMEOUT_SECONDS)
-    return JobId((state_dir / "job_id.txt").read_text())
+    return RunId((state_dir / RUN_ID).read_text())
 
 
 def test_a_solve_killed_mid_flight_completes_after_a_restart(
     tmp_path: Path, relaunch: Callable[[], Runner]
 ) -> None:
-    job_id = _kill_child_mid_solve(tmp_path)
-    assert SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).exists(job_id)
+    run_id = _kill_child_mid_solve(tmp_path)
+    assert SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).exists(run_id)
 
     runner = relaunch()
 
-    _wait_until(lambda: runner.outcome(job_id) is not None)
-    assert runner.status(job_id) is JobStatus.SUCCEEDED, runner.outcome(job_id)
+    _wait_until(lambda: runner.outcome(run_id) is not None)
+    assert runner.status(run_id) is JobStatus.SUCCEEDED, runner.outcome(run_id)
 
 
 def test_the_recovered_solve_is_a_second_attempt(
     tmp_path: Path, relaunch: Callable[[], Runner]
 ) -> None:
-    job_id = _kill_child_mid_solve(tmp_path)
+    run_id = _kill_child_mid_solve(tmp_path)
 
     runner = relaunch()
-    _wait_until(lambda: runner.outcome(job_id) is not None)
+    _wait_until(lambda: runner.outcome(run_id) is not None)
 
     # Two entries means the solver itself ran again, not that a stale record was
     # re-read.
@@ -131,9 +131,10 @@ def test_the_recovered_solve_is_a_second_attempt(
 
 
 def test_the_job_survives_the_kill_as_non_terminal(tmp_path: Path) -> None:
-    job_id = _kill_child_mid_solve(tmp_path)
+    run_id = _kill_child_mid_solve(tmp_path)
+    jobs_url = StorageConfig(root_path=str(tmp_path)).jobs_url()
 
-    job = SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).get(job_id)
+    attempt = SqliteJobStore(jobs_url).list(run_id)[-1]
 
-    assert job.status is not JobStatus.SUCCEEDED
-    assert job.outcome is None
+    assert attempt.status is not JobStatus.SUCCEEDED
+    assert attempt.outcome is None

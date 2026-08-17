@@ -258,7 +258,7 @@ class TestGetRunner:
 
         after = get_runner()
         assert after is not before
-        assert after.get_job(job_id).job_id == job_id
+        assert after.jobs.get(job_id).job_id == job_id
 
 
 def _slow_build_runner() -> Runner:

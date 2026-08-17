@@ -11,11 +11,11 @@ from tz_ps_models import (
     ComponentType,
     Framework,
     Job,
-    JobId,
     JobStatus,
     NetworkRecord,
-    NetworkRef,
     Outcome,
+    Run,
+    RunId,
     VersionInfo,
 )
 from tz_ps_runner import Runner
@@ -254,19 +254,17 @@ def create_run(
     idempotency_key: IdempotencyKey = None,
 ) -> schemas.Run:
     network = _network_in(project, name, warehouse)
-    job = network.solve(runner=runner, idempotency_key=idempotency_key)
-    response.headers["Location"] = _path_of("runs", job.job_id)
-
-    created = runner.get_job(job.job_id)
-    return _to_run(created, runner.get_run(created.run_id).network)
+    submitted = network.solve(runner=runner, idempotency_key=idempotency_key)
+    response.headers["Location"] = _path_of("runs", submitted.run_id)
+    return _to_run(runner.get_run(submitted.run_id), runner.latest_attempt(submitted.run_id))
 
 
 @router.get("/runs", operation_id="list_runs", response_model=list[schemas.Run], tags=["runs"])
 def list_runs(runner: RunnerDep) -> list[schemas.Run]:
-    # Two reads, not one per job: a job records which run it attempts, and the run is
-    # what names the network.
-    networks = {run.run_id: run.network for run in runner.list_runs()}
-    return [_to_run(job, networks.get(job.run_id)) for job in runner.list_jobs()]
+    # Two reads, not one per run: a run's state is its most recent attempt's, and
+    # the attempts arrive in creation order, so the last one written wins.
+    attempts = {job.run_id: job for job in runner.list_jobs()}
+    return [_to_run(run, attempts.get(run.run_id)) for run in runner.list_runs()]
 
 
 @router.get(
@@ -277,8 +275,7 @@ def list_runs(runner: RunnerDep) -> list[schemas.Run]:
     tags=["runs"],
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
-    job = runner.get_job(JobId(run_id))
-    return _to_run(job, runner.get_run(job.run_id).network)
+    return _to_run(runner.get_run(RunId(run_id)), runner.latest_attempt(RunId(run_id)))
 
 
 @router.get(
@@ -289,7 +286,7 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     tags=["runs"],
 )
 def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResults:
-    result = runner.result(JobId(run_id))
+    result = runner.result(RunId(run_id))
     return schemas.RunResults(
         run_id=run_id,
         objective=float(result.attribute(OBJECTIVE)),
@@ -306,13 +303,21 @@ _RUN_STATUS_BY_JOB_STATUS = {
 }
 
 
-def _to_run(job: Job, network: NetworkRef | None) -> schemas.Run:
+def _to_run(run: Run, attempt: Job | None) -> schemas.Run:
+    """``attempt`` is None only for a run nothing has been dispatched for yet, which
+    reads the same as one still queued."""
     return schemas.Run(
-        id=job.job_id,
-        status=_RUN_STATUS_BY_JOB_STATUS[job.status],
-        error=_error_of(job),
-        network=network,
+        id=run.run_id,
+        status=_run_status_of(attempt),
+        error=_error_of(attempt) if attempt else None,
+        network=run.network,
     )
+
+
+def _run_status_of(attempt: Job | None) -> schemas.RunStatus:
+    if attempt is None:
+        return schemas.RunStatus.QUEUED
+    return _RUN_STATUS_BY_JOB_STATUS[attempt.status]
 
 
 def _error_of(job: Job) -> str | None:

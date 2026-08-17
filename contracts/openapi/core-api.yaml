@@ -537,8 +537,11 @@ paths:
       summary: Submit an asynchronous optimisation run.
       description: |
         Queues an optimisation run for the network and returns
-        immediately with a job reference. Poll GET /runs/{id} until the
+        immediately with the run's id. Poll GET /runs/{id} until the
         status is terminal, then retrieve GET /runs/{id}/results.
+
+        A run is the solve itself, not one attempt at it: a retried attempt
+        reports under the same id, and results attach to the run.
 
         Send an Idempotency-Key to make a retry safe: a replay returns 202 and
         the original run rather than queueing a second one. The body carries

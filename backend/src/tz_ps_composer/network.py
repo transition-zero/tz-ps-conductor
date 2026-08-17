@@ -22,7 +22,7 @@ from tz_ps_models import (
     VersionInfo,
     resolve_series_fields,
 )
-from tz_ps_runner import Runner, SolveJob
+from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.dependencies import ComposerWarehouse, get_runner, get_warehouse
 from tz_ps_composer.errors import (
@@ -399,27 +399,27 @@ class Network:
         params: Mapping[str, JsonValue] | None = None,
         runner: Runner | None = None,
         idempotency_key: str | None = None,
-    ) -> SolveJob:
-        """Trigger a solve and return a SolveJob without waiting; awaiting the job
+    ) -> SolveRun:
+        """Trigger a solve and return a SolveRun without waiting; awaiting the run
         suspends until the completion callback records a terminal outcome. Every solve
         failure (no solver, unprovisioned runtime, infeasible model) arrives as a failed
-        outcome on the job rather than an exception — awaited or not. Omit ``runner`` to
+        outcome on the run rather than an exception — awaited or not. Omit ``runner`` to
         use the shared one. ``params`` is stored with the run, so it holds only what
-        JSON can. ``idempotency_key`` makes a retried submission return the first
-        solve's job instead of solving again; unlike a solve failure it does raise,
+        JSON can. ``idempotency_key`` makes a retried submission return the first run
+        instead of solving again; unlike a solve failure it does raise,
         IdempotencyConflictError, when the key was used for another request. It also
         validates the network before anything is submitted, so a parameter whose
         kind contradicts the framework raises ValueKindError and a wrong value
         count raises ValueCountError."""
         self._model.validate_values()
         resolved = runner or get_runner()
-        job_id = resolved.solve(
+        run_id = resolved.solve(
             self._model,
             params or {},
             network=self._network_ref(),
             idempotency_key=idempotency_key,
         )
-        return SolveJob(job_id, resolved)
+        return SolveRun(run_id, resolved)
 
     def _network_ref(self) -> NetworkRef | None:
         if self._version is None:

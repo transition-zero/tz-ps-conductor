@@ -27,6 +27,7 @@ from tz_ps_runner import Runner, SolverRegistry
 
 FRAMEWORK = "crash-test"
 SENTINEL = "solving.sentinel"
+RUN_ID = "run_id.txt"
 ATTEMPTS = "attempts.log"
 _BLOCK_SECONDS = 600
 
@@ -70,8 +71,8 @@ def main(state_dir: Path) -> None:
         )
     )
 
-    job_id = runner.solve(NetworkModel(name="crash-me", framework_name=FRAMEWORK), {})
-    (state_dir / "job_id.txt").write_text(job_id)
+    run_id = runner.solve(NetworkModel(name="crash-me", framework_name=FRAMEWORK), {})
+    (state_dir / RUN_ID).write_text(run_id)
     time.sleep(_BLOCK_SECONDS)
 
 

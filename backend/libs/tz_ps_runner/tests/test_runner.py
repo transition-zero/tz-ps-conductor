@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunStore, UnknownJobError
+from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunStore, UnknownRunError
 from tz_ps_models import NetworkModel, NetworkRef, RunId, VersionId
 from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, Runner
 
@@ -35,20 +35,19 @@ def test_solve_creates_a_job_and_delegates_to_the_executor(
     executor = _RecordingExecutor()
     runner = _runner_dispatching_to(run_store, job_store, executor)
 
-    job_id = runner.solve(NetworkModel(name="n", framework_name="pypsa"), {})
+    run_id = runner.solve(NetworkModel(name="n", framework_name="pypsa"), {})
 
-    assert executor.calls == [job_id]
-    assert runner.jobs.exists(job_id)
+    assert executor.calls == [runner.latest_attempt(run_id).job_id]
 
 
 def test_solve_records_the_run_the_job_attempts(run_store: RunStore, job_store: JobStore) -> None:
     runner = _runner_dispatching_to(run_store, job_store, _RecordingExecutor())
 
-    job_id = runner.solve(
+    run_id = runner.solve(
         NetworkModel(name="n", framework_name="pypsa"), {"solver": "highs"}, network=BASELINE
     )
 
-    run = run_store.get(runner.get_job(job_id).run_id)
+    run = run_store.get(run_id)
     assert run.network == BASELINE
     assert run.solve_params == {"solver": "highs"}
 
@@ -72,21 +71,22 @@ def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
     runner = _runner_dispatching_to(run_store, job_store, executor)
     model = NetworkModel(name="n", framework_name="pypsa")
 
-    job_id = runner.solve(model, {}, idempotency_key="retry-me")
+    run_id = runner.solve(model, {}, idempotency_key="retry-me")
     runner.solve(model, {}, idempotency_key="retry-me")
 
-    assert executor.calls == [job_id]
+    assert executor.calls == [runner.latest_attempt(run_id).job_id]
 
 
-def test_get_job_returns_the_tracked_job(runner: Runner, run_id: RunId) -> None:
-    job_id = runner.jobs.create(run_id)
+def test_the_latest_attempt_is_the_run_s_most_recent_job(runner: Runner, run_id: RunId) -> None:
+    runner.jobs.create(run_id)
+    retried = runner.jobs.create(run_id)
 
-    assert runner.get_job(job_id).job_id == job_id
+    assert runner.latest_attempt(run_id).job_id == retried
 
 
-def test_get_job_raises_for_an_unknown_job(runner: Runner) -> None:
-    with pytest.raises(UnknownJobError):
-        runner.get_job(JobId("nope"))
+def test_reading_an_unknown_run_raises(runner: Runner) -> None:
+    with pytest.raises(UnknownRunError):
+        runner.status(RunId("nope"))
 
 
 def test_list_jobs_returns_every_tracked_job(runner: Runner, run_id: RunId) -> None:

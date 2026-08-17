@@ -8,7 +8,13 @@ from collections.abc import Mapping
 from concurrent.futures import Future
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import JobStore, ResultWarehouse, RunRequest, RunStore
+from tz_ps_datawarehouse import (
+    JobStore,
+    ResultWarehouse,
+    RunRequest,
+    RunStore,
+    UnknownRunError,
+)
 from tz_ps_models import (
     FailureReason,
     Job,
@@ -24,7 +30,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import Executor
 
-from tz_ps_runner.errors import JobNotFinishedError
+from tz_ps_runner.errors import RunNotFinishedError
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.worker import LocalSolveWorker
 
@@ -60,24 +66,24 @@ class Runner:
         *,
         network: NetworkRef | None = None,
         idempotency_key: str | None = None,
-    ) -> JobId:
-        """Record the solve, hand a job for it to the executor, and return the job's id.
+    ) -> RunId:
+        """Record the solve, hand a job for it to the executor, and return the run's id.
 
-        Callers read the job back by calling status/outcome/result on this runner, so
-        the stores stay hidden inside it. ``network`` records which stored network the
-        solve is for, and is None for a model that was never saved. ``idempotency_key``
-        makes a retried submission return the first solve's job instead of queueing a
-        second; it raises IdempotencyConflictError if the key was used for another
-        request."""
+        A run is what a caller addresses: status/outcome/result on this runner all take
+        one, and the job attempting it stays inside. ``network`` records which stored
+        network the solve is for, and is None for a model that was never saved.
+        ``idempotency_key`` makes a retried submission return the first run instead of
+        solving again; it raises IdempotencyConflictError if the key was used for
+        another request."""
         request = RunRequest(network=network, solve_params=dict(params))
         claim = self.runs.create(request, idempotency_key=idempotency_key)
-        if not claim.is_new:
-            return self._latest_attempt_at(claim.run_id)
-        return self._dispatch(self.jobs.create(claim.run_id), model, params)
+        if claim.is_new:
+            self._dispatch(self.jobs.create(claim.run_id), model, params)
+        return claim.run_id
 
     def _dispatch(
         self, job_id: JobId, model: NetworkModel, params: Mapping[str, JsonValue]
-    ) -> JobId:
+    ) -> None:
         try:
             self.executor.solve(job_id, model, params)
         except Exception as exc:
@@ -89,10 +95,17 @@ class Runner:
                     FailureReason.DISPATCH_ERROR, detail=f"{type(exc).__name__}: {exc}"
                 ),
             )
-        return job_id
 
-    def _latest_attempt_at(self, run_id: RunId) -> JobId:
-        return self.jobs.list(run_id)[-1].job_id
+    def latest_attempt(self, run_id: RunId) -> Job:
+        """The job whose state is the run's; a retry makes a later one authoritative.
+
+        Raises UnknownRunError if there is no such run.
+        """
+        attempts = self.jobs.list(run_id)
+        if not attempts:
+            self.runs.get(run_id)  # raises UnknownRunError, which is the honest answer
+            raise UnknownRunError(run_id)
+        return attempts[-1]
 
     def get_run(self, run_id: RunId) -> Run:
         return self.runs.get(run_id)
@@ -100,51 +113,52 @@ class Runner:
     def list_runs(self, network: NetworkRef | None = None) -> list[Run]:
         return self.runs.list(network)
 
-    def get_job(self, job_id: JobId) -> Job:
-        return self.jobs.get(job_id)
-
     def list_jobs(self) -> list[Job]:
+        """Every attempt, in creation order, so a caller can index them by run."""
         return self.jobs.list()
 
-    def status(self, job_id: JobId) -> JobStatus:
-        """The current lifecycle status of a job."""
-        return self.jobs.get(job_id).status
+    def status(self, run_id: RunId) -> JobStatus:
+        """The current lifecycle status of a run."""
+        return self.latest_attempt(run_id).status
 
-    def outcome(self, job_id: JobId) -> Outcome | None:
-        """The terminal outcome of a job, or None until it finishes."""
-        return self.jobs.get(job_id).outcome
+    def outcome(self, run_id: RunId) -> Outcome | None:
+        """The terminal outcome of a run, or None until it finishes."""
+        return self.latest_attempt(run_id).outcome
 
     def run_of(self, job_id: JobId) -> RunId:
         """The inbound seam's view of which solve a job is an attempt at."""
         return self.jobs.get(job_id).run_id
 
-    def result(self, job_id: JobId) -> RunResult:
-        """The solved results; raises JobNotFinishedError unless the job has succeeded."""
-        job = self.jobs.get(job_id)
-        if job.outcome is None or not job.outcome.is_success:
-            raise JobNotFinishedError(job_id, job.status.value)
-        return self.results.get(job.run_id)
+    def result(self, run_id: RunId) -> RunResult:
+        """The solved results; raises RunNotFinishedError unless the run has succeeded."""
+        attempt = self.latest_attempt(run_id)
+        if attempt.outcome is None or not attempt.outcome.is_success:
+            raise RunNotFinishedError(run_id, attempt.status.value)
+        return self.results.get(run_id)
 
-    def terminal_future(self, job_id: JobId) -> Future[Outcome]:
-        """A thread-safe future resolved with the job's terminal outcome by the
-        completion seam (``update_job_status``); pre-resolved if it already finished."""
+    def terminal_future(self, run_id: RunId) -> Future[Outcome]:
+        """A thread-safe future resolved with the run's terminal outcome by the
+        completion seam (``update_job_status``); pre-resolved if it already finished.
+
+        Keyed by the attempt, because that is what a completion reports.
+        """
+        attempt = self.latest_attempt(run_id)
         with self._waiters_lock:
-            outcome = self.outcome(job_id)
-            if outcome is None:
-                return self._waiters.setdefault(job_id, Future())
+            if attempt.outcome is None:
+                return self._waiters.setdefault(attempt.job_id, Future())
         resolved: Future[Outcome] = Future()
-        resolved.set_result(outcome)
+        resolved.set_result(attempt.outcome)
         return resolved
 
-    def discard_waiter(self, job_id: JobId) -> None:
+    def discard_waiter(self, run_id: RunId) -> None:
         """Drop a waiter the poll fallback, not the completion event, woke."""
         with self._waiters_lock:
-            self._waiters.pop(job_id, None)
+            self._waiters.pop(self.latest_attempt(run_id).job_id, None)
 
     def _notify_waiter(self, job_id: JobId) -> None:
         with self._waiters_lock:
             waiter = self._waiters.pop(job_id, None)
-        outcome = self.outcome(job_id)
+        outcome = self.jobs.get(job_id).outcome
         if waiter is not None and outcome is not None:
             waiter.set_result(outcome)
 

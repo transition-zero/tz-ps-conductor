@@ -1,5 +1,5 @@
 """The zero-DI solve path end to end: discovery resolves the real solver, and the
-returned SolveJob is read back un-awaited (polling) or awaited (event-driven)."""
+returned SolveRun is read back un-awaited (polling) or awaited (event-driven)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import OBJECTIVE, ComponentKey, Parameter, RunResult
-from tz_ps_runner import JobStatus, SolveJob
+from tz_ps_runner import JobStatus, SolveRun
 
 from tz_ps_composer.network import Network
 
@@ -68,7 +68,7 @@ def test_unawaited_solve_is_a_passive_job_polled_to_completion(dispatch_network:
 
 
 def test_awaited_solve_suspends_until_the_outcome_is_recorded(dispatch_network: Network) -> None:
-    async def solve_and_await() -> SolveJob:
+    async def solve_and_await() -> SolveRun:
         return await dispatch_network.solve()
 
     job = asyncio.run(asyncio.wait_for(solve_and_await(), timeout=_SOLVE_TIMEOUT_SECONDS))

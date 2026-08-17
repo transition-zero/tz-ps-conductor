@@ -1,4 +1,4 @@
-"""SolveJob awaiting: wake on the completion event; fall back to polling the store
+"""SolveRun awaiting: wake on the completion event; fall back to polling the store
 when the completion lands on a different replica."""
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from tz_ps_models import (
     RunAttribute,
     RunResult,
 )
-from tz_ps_runner import Runner, SolveJob
+from tz_ps_runner import Runner, SolveRun
 from tz_ps_runner.worker import LocalSolveWorker
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
@@ -64,8 +64,8 @@ def _model() -> NetworkModel:
     return NetworkModel(name="n", framework_name="faux")
 
 
-async def _awaited(job: SolveJob) -> SolveJob:
-    return await job
+async def _awaited(run: SolveRun) -> SolveRun:
+    return await run
 
 
 def test_await_wakes_on_the_completion_event_without_polling(
@@ -81,15 +81,15 @@ def test_await_wakes_on_the_completion_event_without_polling(
     executor.worker = runner.worker
     runner.solvers.register(_Solver())
 
-    async def solve_and_await() -> SolveJob:
+    async def solve_and_await() -> SolveRun:
         # An hour-long poll interval: only the completion event can wake this in time.
-        job = SolveJob(job_id=runner.solve(_model(), {}), runner=runner, poll_seconds=3600)
-        return await asyncio.wait_for(_awaited(job), timeout=_AWAIT_TIMEOUT_SECONDS)
+        run = SolveRun(run_id=runner.solve(_model(), {}), runner=runner, poll_seconds=3600)
+        return await asyncio.wait_for(_awaited(run), timeout=_AWAIT_TIMEOUT_SECONDS)
 
-    job = asyncio.run(solve_and_await())
+    run = asyncio.run(solve_and_await())
 
-    assert job.status() is JobStatus.SUCCEEDED
-    assert job.result() == _solved("n")
+    assert run.status() is JobStatus.SUCCEEDED
+    assert run.result() == _solved("n")
 
 
 def test_await_survives_the_completion_landing_on_another_replica(
@@ -113,17 +113,17 @@ def test_await_survives_the_completion_landing_on_another_replica(
         executor=_RemoteQueueExecutor(),
     )
 
-    async def await_while_the_other_replica_is_notified() -> SolveJob:
-        job = SolveJob(job_id=submitting.solve(_model(), {}), runner=submitting, poll_seconds=0.01)
-        waiting = asyncio.ensure_future(_awaited(job))
+    async def await_while_the_other_replica_is_notified() -> SolveRun:
+        run = SolveRun(run_id=submitting.solve(_model(), {}), runner=submitting, poll_seconds=0.01)
+        waiting = asyncio.ensure_future(_awaited(run))
         await asyncio.sleep(0.05)
         assert not waiting.done()  # nothing has completed yet
-        results.put(notified.run_of(job.job_id), _solved("n"))
-        notified.update_job_status(job.job_id, Outcome.success())
+        results.put(run.run_id, _solved("n"))
+        notified.update_job_status(notified.latest_attempt(run.run_id).job_id, Outcome.success())
         return await asyncio.wait_for(waiting, timeout=_AWAIT_TIMEOUT_SECONDS)
 
-    job = asyncio.run(await_while_the_other_replica_is_notified())
+    run = asyncio.run(await_while_the_other_replica_is_notified())
 
-    assert job.status() is JobStatus.SUCCEEDED
-    assert job.result() == _solved("n")
+    assert run.status() is JobStatus.SUCCEEDED
+    assert run.result() == _solved("n")
     assert not submitting._waiters  # the poll fallback left no waiter behind
