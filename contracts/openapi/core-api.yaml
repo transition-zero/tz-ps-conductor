@@ -314,9 +314,10 @@ paths:
       summary: Create a component.
       description: |
         The body's `component_type` discriminator must name the same
-        component type as the `{type}` path segment: `Link` for `links`. Attributes are stored sparsely — supply only the
-        fields you intend to set. Unset fields take their default
-        values, documented per field in the component schemas.
+        component type as the `{type}` path segment: `Link` for `links`.
+        Attributes are stored sparsely — supply only the fields you intend
+        to set. Unset fields take their default values, documented per
+        field in the component schemas.
       requestBody:
         required: true
         content:
