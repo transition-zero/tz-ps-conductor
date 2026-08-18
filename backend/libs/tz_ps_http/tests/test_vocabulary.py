@@ -96,3 +96,32 @@ def test_a_segment_two_frameworks_share_is_reported_once(monkeypatch: pytest.Mon
     two = _StubFramework("two", (_component_type("Node", "buses"),))
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
     assert every_segment() == ["buses"]
+
+
+def test_one_url_token_naming_two_types_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `every_segment` collapses a shared segment because the two strings are equal and
+    # nothing is lost. A shared segment naming *different* types cannot collapse: one
+    # name would be dropped, and which one depended on registration order.
+    one = _StubFramework("one", (_component_type("Bus", "buses"),))
+    two = _StubFramework("two", (_component_type("Node", "buses"),))
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
+
+    from tz_ps_http.errors import AmbiguousComponentTypeError
+    from tz_ps_http.vocabulary import every_spelling
+
+    with pytest.raises(AmbiguousComponentTypeError) as raised:
+        every_spelling()
+
+    assert "buses" in str(raised.value)
+    assert "Bus" in str(raised.value) and "Node" in str(raised.value)
+
+
+def test_the_same_type_declared_twice_is_not_ambiguous(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two frameworks agreeing on both spellings is a duplicate, not a conflict.
+    one = _StubFramework("one", (_component_type("Bus", "buses"),))
+    two = _StubFramework("two", (_component_type("Bus", "buses"),))
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
+
+    from tz_ps_http.vocabulary import every_spelling
+
+    assert every_spelling() == [("buses", "Bus")]

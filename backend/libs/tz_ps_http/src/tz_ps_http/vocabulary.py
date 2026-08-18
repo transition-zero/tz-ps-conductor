@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 from tz_ps_models import ComponentType, Framework, UnknownComponentTypeError
 
+from tz_ps_http.errors import AmbiguousComponentTypeError
+
 
 @dataclass(frozen=True)
 class Vocabulary:
@@ -62,9 +64,13 @@ def every_spelling() -> list[tuple[str, str]]:
     `storage_units`/`StorageUnit` do not share one transformation - so a client is given
     both rather than left to guess which belongs in a URL and which in a body.
     """
-    declared = {
-        each.list_name: each.name
-        for framework in Framework.get_all()
-        for each in framework.component_types
-    }
+    declared: dict[str, str] = {}
+    for framework in Framework.get_all():
+        for each in framework.component_types:
+            held = declared.setdefault(each.list_name, each.name)
+            if held != each.name:
+                raise AmbiguousComponentTypeError(
+                    f"{each.list_name!r} names {held!r} in one registered framework and "
+                    f"{each.name!r} in another; the catalogue cannot answer for both"
+                )
     return sorted(declared.items())

@@ -223,10 +223,18 @@ components:
             required: [url_token, component_type]
             additionalProperties: false
             properties:
+              # Open strings, not the enums in components.gen.yaml. Those are
+              # generated from one framework's registry, while this catalogue is
+              # assembled at runtime from every framework the deployment
+              # registers - so a PyPSA + OSeMOSYS install returns 29 types
+              # against a 15-entry enum. Discovering that set is what this
+              # endpoint is for; constraining it to build time defeats it.
               url_token:
-                $ref: './components.gen.yaml#/ComponentTypeUrlSegment'
+                type: string
+                description: The plural `{type}` path segment, e.g. `links`.
               component_type:
-                $ref: './components.gen.yaml#/ComponentTypeDiscriminator'
+                type: string
+                description: The singular value a request body carries, e.g. `Link`.
 
     RunNetwork:
       type: object
@@ -259,7 +267,7 @@ components:
       description: |
         Results of a completed run: the objective value plus output
         series addressable as
-        `outputs.{component_type}.{field}.{component_name}`. Every
+        `outputs.{url_token}.{field}.{component_name}`. Every
         series is aligned to the `snapshots` array.
       required: [run_id, objective, snapshots, outputs]
       properties:
@@ -273,7 +281,10 @@ components:
           description: Snapshot labels the output series are indexed by.
         outputs:
           type: object
-          description: component_type → output field → component name → series.
+          description: |
+            url_token → output field → component name → series. Keyed by the
+            plural, the spelling that addresses the collection, not by the
+            singular a component body carries.
           additionalProperties:
             type: object
             additionalProperties:
