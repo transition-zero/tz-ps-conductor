@@ -16,14 +16,18 @@ from typing import NamedTuple
 import pytest
 from filelock import FileLock, Timeout
 from tz_ps_datawarehouse import (
+    GitCommandError,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
+    NetworkAlreadyExistsError,
     NetworkWarehouse,
+    ProjectAlreadyExistsError,
     ProjectWarehouse,
     VersionConflictError,
 )
+from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, VersionId
 
 PROJECT = "acme"
@@ -136,6 +140,87 @@ def _let_another_writer_land_mid_commit(
         return commit_sha
 
     networks._commit_network = commit_then_hand_over  # type: ignore[method-assign]
+
+
+class TestACreateThatLosesTheRace:
+    """A create asserts the record is absent, so losing the race is a duplicate rather
+    than a lost update: the same answer the JSON adapter gives, and the one the HTTP
+    problem vocabulary spells `network-exists` / `project-exists`.
+    """
+
+    def _git(self, root: Path) -> Warehouses:
+        networks = GitJSONNetworkWarehouse(root)
+        return Warehouses(GitJSONProjectWarehouse(root, networks), networks)
+
+    def test_a_network_another_writer_created_is_a_duplicate(self, tmp_path: Path) -> None:
+        warehouses = self._git(tmp_path)
+        warehouses.projects.create(ProjectModel(name=PROJECT))
+        _let_another_creator_land_mid_commit(warehouses)
+
+        with pytest.raises(NetworkAlreadyExistsError):
+            warehouses.projects.add_network(_network(), title="create network")
+
+    def test_a_project_another_writer_created_is_a_duplicate(self, tmp_path: Path) -> None:
+        warehouses = self._git(tmp_path)
+        _let_another_creator_land_mid_project_commit(warehouses)
+
+        with pytest.raises(ProjectAlreadyExistsError):
+            warehouses.projects.create(ProjectModel(name=PROJECT))
+
+    def test_the_network_the_winner_created_survives(self, tmp_path: Path) -> None:
+        warehouses = self._git(tmp_path)
+        warehouses.projects.create(ProjectModel(name=PROJECT))
+        _let_another_creator_land_mid_commit(warehouses)
+        with pytest.raises(NetworkAlreadyExistsError):
+            warehouses.projects.add_network(_network(), title="create network")
+
+        assert warehouses.networks.get_version(KEY).version.title == "the other create"
+
+    def test_a_git_failure_that_is_not_a_race_still_escapes(self, tmp_path: Path) -> None:
+        # The translation reads the ref back rather than git's message, so a failure
+        # that left the ref alone must not be reported as a duplicate.
+        warehouses = self._git(tmp_path)
+        warehouses.projects.create(ProjectModel(name=PROJECT))
+        networks = warehouses.networks
+        assert isinstance(networks, GitJSONNetworkWarehouse)
+
+        def refuse(root: Path, updates: list[_git.RefUpdate]) -> None:
+            raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(_git, "update_refs", refuse)
+            with pytest.raises(GitCommandError):
+                warehouses.projects.add_network(_network(), title="create network")
+
+
+def _let_another_creator_land_mid_commit(warehouses: Warehouses) -> None:
+    """Create the same network from another writer while this one is mid-commit."""
+    networks = warehouses.networks
+    assert isinstance(networks, GitJSONNetworkWarehouse)
+    commit_network = networks._commit_network
+
+    def commit_then_hand_over(name_segment: str, save: object) -> str:
+        networks._commit_network = commit_network  # type: ignore[method-assign]
+        commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
+        warehouses.projects.add_network(_network(), title="the other create")
+        return commit_sha
+
+    networks._commit_network = commit_then_hand_over  # type: ignore[method-assign]
+
+
+def _let_another_creator_land_mid_project_commit(warehouses: Warehouses) -> None:
+    """Create the same project from another writer while this one is mid-commit."""
+    projects = warehouses.projects
+    assert isinstance(projects, GitJSONProjectWarehouse)
+    commit_onto = projects._commit_onto
+
+    def commit_then_hand_over(ref: str, tree_sha: str, title: str) -> str:
+        projects._commit_onto = commit_onto  # type: ignore[method-assign]
+        commit_sha = commit_onto(ref, tree_sha, title)
+        projects.create(ProjectModel(name=PROJECT))
+        return commit_sha
+
+    projects._commit_onto = commit_then_hand_over  # type: ignore[method-assign]
 
 
 class TestAStaleParentOnTheNonVersionedAdapter:

@@ -28,6 +28,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJSONNetworkWarehouse,
 )
 from tz_ps_datawarehouse.errors import (
+    GitCommandError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     UnknownProjectError,
@@ -49,37 +50,67 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     def _mirror_path_for(self, name: str) -> Path:
         return self._mirror_root / f"{project_segment(name)}.json"
 
-    def _commit_project(self, project: ProjectModel, *, title: str) -> None:
+    def _commit_project(self, project: ProjectModel, *, title: str, expected: str | None) -> None:
+        """``expected`` is the sha the ref must still hold, or None to write unguarded.
+
+        A create passes ``_git.UNBORN`` so a second creator is refused rather than
+        silently overwriting the first. An update passes None: ProjectWarehouse.update
+        writes in place and documents no conflict, and the JSON adapter lets the last
+        writer win, so guarding here would make the two adapters disagree.
+        """
         segment = project_segment(project.name)
         content = project.model_dump_json(indent=2) + "\n"
         blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
         tree_sha = _git.write_single_entry_tree(self._root, f"{segment}.json", blob_sha)
         ref = _git.project_current_ref(segment)
+        commit_sha = self._commit_onto(ref, tree_sha, title)
+        if expected is None:
+            _git.update_ref(self._root, ref, commit_sha)
+        else:
+            self._point_ref_at(project, ref, commit_sha, expected)
+        atomic_write(self._mirror_path_for(project.name), content)
+
+    def _commit_onto(self, ref: str, tree_sha: str, title: str) -> str:
         parent_sha = _git.resolve_ref(self._root, ref)
         version_number = 1
         if parent_sha is not None:
             version_number = _git.read_commit_metadata(self._root, parent_sha).version_number + 1
         identity = _git.resolve_commit_identity(self._root)
-        commit_sha = _git.commit_tree(
+        return _git.commit_tree(
             self._root, tree_sha, parent_sha, title, "", version_number, identity
         )
-        # Guarded on what the ref held when parent_sha was read, so a project another
-        # writer changed in between fails rather than losing that writer's commit.
-        _git.update_refs(self._root, [_git.RefUpdate(ref, commit_sha, parent_sha or _git.UNBORN)])
-        atomic_write(self._mirror_path_for(project.name), content)
+
+    def _point_ref_at(
+        self, project: ProjectModel, ref: str, commit_sha: str, expected: str
+    ) -> None:
+        try:
+            _git.update_refs(self._root, [_git.RefUpdate(ref, commit_sha, expected)])
+        except GitCommandError:
+            self._reject_a_duplicate(project, ref, expected)
+            raise
+
+    def _reject_a_duplicate(self, project: ProjectModel, ref: str, expected: str) -> None:
+        """Read the ref back rather than parse git's message. Returning means git failed
+        for its own reasons, and the caller rethrows.
+        """
+        found = _git.resolve_ref(self._root, ref) or _git.UNBORN
+        # The caller asserted the project was absent and it is now present, so another
+        # writer created it. Without this the race is a 500 rather than a 409.
+        if found != expected and expected == _git.UNBORN:
+            log_and_raise(logger, ProjectAlreadyExistsError(project.name))
 
     def create(self, project: ProjectModel) -> None:
         ref = _git.project_current_ref(project_segment(project.name))
         if _git.resolve_ref(self._root, ref) is not None:
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))
-        self._commit_project(project, title="Create project")
+        self._commit_project(project, title="Create project", expected=_git.UNBORN)
         logger.info("created project %r", project.name)
 
     def update(self, project: ProjectModel) -> None:
         ref = _git.project_current_ref(project_segment(project.name))
         if _git.resolve_ref(self._root, ref) is None:
             log_and_raise(logger, UnknownProjectError(project.name))
-        self._commit_project(project, title="Update project")
+        self._commit_project(project, title="Update project", expected=None)
         logger.info("updated project %r", project.name)
 
     def get(self, name: str) -> ProjectModel:
@@ -88,7 +119,9 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         if current_sha is None:
             if name == "":
                 model = ProjectModel(name="")
-                self._commit_project(model, title="Materialize unassigned project")
+                # Unguarded: this is a read, and two readers racing to materialize the
+                # reserved project write the same body, so neither may be refused.
+                self._commit_project(model, title="Materialize unassigned project", expected=None)
                 logger.info("materialized the reserved unassigned project")
                 return model
             log_and_raise(logger, UnknownProjectError(name))

@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 import pytest
@@ -10,6 +12,8 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
+    GitJSONNetworkWarehouse,
+    GitJSONProjectWarehouse,
     InMemoryResultStore,
     NetworkWarehouse,
     VersionConflictError,
@@ -265,6 +269,20 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
 @given("an API to send failing requests to")
 def _(problem_context: ProblemContext) -> None:
     problem_context.client = build_client(problem_context.stack)
+
+
+@given("an API whose warehouse is git-backed")
+def _(problem_context: ProblemContext) -> None:
+    """The other adapter behind the same routes. Nothing else exercises it over HTTP,
+    and it is the one whose duplicate creates answered with the wrong problem type."""
+    root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
+    networks = GitJSONNetworkWarehouse(root)
+    warehouse = ComposerWarehouse(
+        networks=networks, projects=GitJSONProjectWarehouse(root, networks)
+    )
+    problem_context.client = build_client(
+        problem_context.stack, {warehouse_dependency: lambda: warehouse}
+    )
 
 
 @given("an API whose warehouse reports every write as superseded")

@@ -173,6 +173,22 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   is not the stored one can only be a read that has been superseded — it reports
   `VersionConflictError`, not `UnknownVersionError`, which would tell a client the
   version it just read does not exist.
+
+  **A guard that fails says which failure it was, and the answer is the caller's, not
+  the mechanism's.** A create guards on `_git.UNBORN`, so a ref that was absent and is
+  now present means another writer created the record: that is
+  `NetworkAlreadyExistsError` / `ProjectAlreadyExistsError`, the same answer the JSON
+  adapter gives and the same `network-exists` / `project-exists` the contract publishes.
+  Only a ref that moved from a real sha is `VersionConflictError`. Read the ref back to
+  tell the two apart, and rethrow when it did not move at all — that is git failing for
+  its own reasons, and reporting it as a duplicate would hide it. A duplicate must not
+  depend on which backend a deployment configured, so
+  `api_problem_documents.feature` runs the duplicate slugs against a git-backed
+  warehouse as well as the default one.
+
+  `ProjectWarehouse.update` is deliberately unguarded on both adapters. It documents an
+  in-place write and carries no version for a caller to hold, so the last writer wins;
+  guarding it in git alone would fail a write the JSON adapter accepts.
 - **A record the models cannot read costs its own row, not the query.** The stored
   models forbid unknown fields and unknown enum members, so a row written by a newer
   vocabulary fails to validate; `_load` in `sqlite_job_store.py` logs it with the stored

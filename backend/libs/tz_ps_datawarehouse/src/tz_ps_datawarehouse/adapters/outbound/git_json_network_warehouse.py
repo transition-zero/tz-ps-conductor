@@ -126,11 +126,18 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             raise
 
     def _reject_a_moved_tip(self, key: NetworkKey, current_ref: str, expected: str) -> None:
-        """Read the ref back rather than parse git's message: a moved tip is a lost
-        update, and anything else is git failing for its own reasons."""
+        """Read the ref back rather than parse git's message: what it holds now says
+        which failure this was. Returning means git failed for its own reasons, and
+        the caller rethrows.
+        """
         found = _git.resolve_ref(self._root, current_ref) or _git.UNBORN
-        if found != expected:
-            log_and_raise(logger, VersionConflictError(key, VersionId(expected), VersionId(found)))
+        if found == expected:
+            return
+        if expected == _git.UNBORN:
+            # The caller asserted the network was absent and it is now present, so
+            # another writer created it: a duplicate, not a lost update.
+            log_and_raise(logger, NetworkAlreadyExistsError(key))
+        log_and_raise(logger, VersionConflictError(key, VersionId(expected), VersionId(found)))
 
     def _commit_network(self, name_segment: str, save: _Save) -> str:
         content = save.network.model_dump_json(indent=2) + "\n"

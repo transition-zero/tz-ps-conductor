@@ -40,6 +40,23 @@ Feature: Every API error is an RFC 9457 problem document
       | a path with no route                    | 404    | not-found              |
       | a method the path does not serve        | 405    | method-not-allowed     |
 
+  # The git adapter is a second implementation behind the same routes, and its create
+  # path answers from a ref guard rather than from an exists check. A duplicate has to
+  # read the same on both backends, or the problem vocabulary depends on a deployment
+  # setting the client cannot see.
+  Scenario Outline: <case> is <status> <slug> on a git-backed warehouse
+    Given an API whose warehouse is git-backed
+    When the request that provokes <case> is sent
+    Then the failure is <status>
+    And the failure is served as application/problem+json
+    And the failure type reads "/problems/<slug>"
+    And the failure status in the body is <status>
+
+    Examples:
+      | case                                    | status | slug            |
+      | a network name already in the project   | 409    | network-exists  |
+      | a project name already in the warehouse | 409    | project-exists  |
+
   # These three are the responses FastAPI writes itself, which were plain
   # application/json with a bare detail before this feature existed.
   Scenario: A body that fails validation reports each field separately
