@@ -10,18 +10,31 @@ mistyped `p_nomm` is caught by the validator rather than by pydantic.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
-from tz_ps_pypsa.models import Link, Process
+from tz_ps_models import ComponentModel, ComponentType
+from tz_ps_pypsa.models import Link, Process, component_types
 
 
 def _error_types(excinfo: pytest.ExceptionInfo[ValidationError]) -> set[str]:
     return {error["type"] for error in excinfo.value.errors()}
 
 
+def _locations(excinfo: pytest.ExceptionInfo[ValidationError]) -> set[str]:
+    # One error per refused attribute, each under its own name, so a transport can
+    # report it as a per-field failure rather than leave the caller reading prose.
+    return {".".join(str(part) for part in error["loc"]) for error in excinfo.value.errors()}
+
+
+_PORTS: dict[str, Any] = {"bus0": "a", "bus1": "b"}
+"""A plain ComponentModel takes its attributes as extras, which mypy cannot check."""
+
+
 def _message(excinfo: pytest.ExceptionInfo[ValidationError]) -> str:
-    # A model-level validator reports no `loc`, so the offending names live in
-    # the message.
+    """The wording, which names the base attribute rather than the refused one - the
+    refused one is the location."""
     return " ".join(error["msg"] for error in excinfo.value.errors())
 
 
@@ -56,7 +69,7 @@ def test_a_mistyped_attribute_is_still_refused() -> None:
         Link(name="x", bus0="a", bus1="b", p_nomm=5)  # type: ignore[call-arg]
 
     assert _error_types(excinfo) == {"extra_forbidden"}
-    assert "p_nomm" in _message(excinfo)
+    assert _locations(excinfo) == {"p_nomm"}
 
 
 @pytest.mark.parametrize("field", ["bus2", "bus9", "bus1000"])
@@ -75,7 +88,7 @@ def test_anything_outside_the_declared_numbering_is_refused(field: str) -> None:
         Link(name="x", bus0="a", bus1="b", **{field: "c"})  # type: ignore[arg-type]
 
     assert _error_types(excinfo) == {"extra_forbidden"}
-    assert field in _message(excinfo)
+    assert _locations(excinfo) == {field}
 
 
 def test_additional_ports_need_not_be_contiguous() -> None:
@@ -201,7 +214,7 @@ def test_a_badly_typed_port_attribute_is_named_in_the_error(field: str, value: o
     with pytest.raises(ValidationError) as excinfo:
         Link(name="x", bus0="a", bus1="b", **{field: value})  # type: ignore[arg-type]
 
-    assert field in _message(excinfo)
+    assert _locations(excinfo) == {field}
 
 
 def test_a_port_attribute_carries_a_series_where_its_base_can() -> None:
@@ -225,3 +238,37 @@ def test_a_port_attribute_whose_base_takes_no_series_still_refuses_one() -> None
 def test_a_series_on_an_undeclared_attribute_is_still_refused() -> None:
     with pytest.raises(ValueError):
         Link(name="x", bus0="a", bus1="b", p_nomm=[1.0, 2.0])  # type: ignore[call-arg]
+
+
+class TestTheExpandedOutputPattern:
+    """The other half of the port declaration: the write models carry the input
+    families, and this names the outputs a solve reports per instance."""
+
+    def _link_type(self) -> ComponentType:
+        return next(each for each in component_types if each.name == "Link")
+
+    def test_a_multi_port_type_declares_one(self) -> None:
+        assert self._link_type().expanded_output_pattern is not None
+
+    def test_a_single_port_type_declares_none(self) -> None:
+        generator = next(each for each in component_types if each.name == "Generator")
+        assert generator.expanded_output_pattern is None
+
+    def test_a_solved_port_flow_is_named(self) -> None:
+        link = ComponentModel(component_type="Link", name="electrolyser", **_PORTS)
+        link.p2 = -2.9
+
+        assert self._link_type().expanded_output_fields(link) == ["p2"]
+
+    def test_an_input_port_attribute_is_not_named(self) -> None:
+        # bus2 and efficiency2 are what a caller writes, not what a solve reports.
+        link = Link(name="l", bus0="a", bus1="b", bus2="c", efficiency2=0.2)  # type: ignore[call-arg]
+
+        assert self._link_type().expanded_output_fields(link) == []
+
+    def test_the_unsuffixed_output_is_left_to_the_parameter_types(self) -> None:
+        # p1 is a declared ParameterType, so matching it here would report it twice.
+        link = ComponentModel(component_type="Link", name="l", **_PORTS)
+        link.p1 = -10.0
+
+        assert self._link_type().expanded_output_fields(link) == []

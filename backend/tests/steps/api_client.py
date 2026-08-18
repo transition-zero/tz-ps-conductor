@@ -55,6 +55,37 @@ EXPANSION_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "loads", "name": "demand", "bus": "zone_1", "p_set": 30.0},
 )
 
+COUPLED_OBJECTIVE = 1000.0
+COUPLED_PORT_FLOW = -5.0
+
+# An electrolyser taking power to hydrogen and recovering waste heat: a third port,
+# which PyPSA grows per network instance. 10 MW of hydrogen at 0.5 efficiency draws
+# 20 MW, so the objective is 20 * 50, and the heat port carries 0.25 * 20.
+COUPLED_COMPONENTS: tuple[dict[str, Any], ...] = (
+    {"component_type": "buses", "name": "zone_1"},
+    {"component_type": "buses", "name": "h2"},
+    {"component_type": "buses", "name": "heat"},
+    {
+        "component_type": "generators",
+        "name": "gas",
+        "bus": "zone_1",
+        "p_nom": 100.0,
+        "marginal_cost": 50.0,
+    },
+    {"component_type": "loads", "name": "d_h2", "bus": "h2", "p_set": 10.0},
+    {"component_type": "loads", "name": "d_heat", "bus": "heat", "p_set": 5.0},
+    {
+        "component_type": "links",
+        "name": "electrolyser",
+        "bus0": "zone_1",
+        "bus1": "h2",
+        "bus2": "heat",
+        "p_nom": 100.0,
+        "efficiency": 0.5,
+        "efficiency2": 0.25,
+    },
+)
+
 _TERMINAL = ("succeeded", "failed", "cancelled")
 _POLL_TIMEOUT_SECONDS = 120.0
 

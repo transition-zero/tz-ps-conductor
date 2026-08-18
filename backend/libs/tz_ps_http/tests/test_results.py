@@ -30,6 +30,7 @@ class _StubFramework(Framework):
                 name="Widget",
                 list_name="widgets",
                 framework_name=FRAMEWORK_NAME,
+                expanded_output_pattern=r"^flow[2-9]$",
                 parameter_types=(
                     ParameterType(
                         name="capacity_opt",
@@ -93,5 +94,25 @@ def test_a_non_finite_output_is_left_out(solved_widget: NetworkModel) -> None:
 
 def test_an_unset_output_is_left_out(solved_widget: NetworkModel) -> None:
     solved_widget.add_or_replace(ComponentModel(component_type="Widget", name="w1"))
+
+    assert outputs_of(solved_widget) == {}
+
+
+def test_an_output_only_the_component_can_name_is_reported(
+    solved_widget: NetworkModel,
+) -> None:
+    # A widget grows a port per instance, so no parameter type reaches "flow2".
+    widget = ComponentModel(component_type="Widget", name="w1", **{"capacity_opt": 7.0})
+    widget.flow2 = -3.0
+    solved_widget.add_or_replace(widget)
+
+    assert outputs_of(solved_widget)["widgets"]["flow2"] == {"w1": [-3.0, -3.0]}
+
+
+def test_an_input_the_pattern_does_not_match_stays_out_of_the_outputs(
+    solved_widget: NetworkModel,
+) -> None:
+    widget = ComponentModel(component_type="Widget", name="w1", **{"flow_limit": 5.0})
+    solved_widget.add_or_replace(widget)
 
     assert outputs_of(solved_widget) == {}

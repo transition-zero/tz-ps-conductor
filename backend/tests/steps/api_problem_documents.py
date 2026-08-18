@@ -150,6 +150,24 @@ def _a_component_write(client: TestClient) -> Response:
     return post(client, components_url("buses"), {"component_type": "buses", "name": "zone_1"})
 
 
+def _two_undeclared_port_attributes(client: TestClient) -> Response:
+    """A multi-port component refuses through its own validator rather than through
+    pydantic's extra check, so it is the other way a per-field failure is reported."""
+    store_dispatch_network(client)
+    return post(
+        client,
+        components_url("links"),
+        {
+            "component_type": "links",
+            "name": "electrolyser",
+            "bus0": "zone_1",
+            "bus1": "zone_1",
+            "bus02": "zone_1",
+            "nonsense": 1,
+        },
+    )
+
+
 def _duplicate_component(client: TestClient) -> Response:
     store_dispatch_network(client)
     return post(client, components_url("buses"), {"component_type": "buses", "name": "zone_1"})
@@ -226,6 +244,7 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "an attribute nothing declares": _an_attribute_nothing_declares,
     "an attribute of the wrong type": _an_attribute_of_the_wrong_type,
     "a component missing a required attribute": _a_missing_required_attribute,
+    "two undeclared port attributes": _two_undeclared_port_attributes,
     "a component already in the network": _duplicate_component,
     "a component write": _a_component_write,
     "a network name already in the project": _duplicate_network,
@@ -312,6 +331,14 @@ def _(problem_context: ProblemContext, location: str) -> None:
     errors = _body(problem_context)["errors"]
     assert [error["location"] for error in errors] == [location]
     assert errors[0]["message"]
+
+
+@then(parsers.parse("the failure lists {locations} as the fields that failed"))
+def _(problem_context: ProblemContext, locations: str) -> None:
+    expected = [each.strip().strip('"') for each in locations.split(",")]
+    errors = _body(problem_context)["errors"]
+    assert sorted(error["location"] for error in errors) == sorted(expected)
+    assert all(error["message"] for error in errors)
 
 
 @then("the failure detail names no exception")

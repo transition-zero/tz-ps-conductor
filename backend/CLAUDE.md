@@ -377,6 +377,25 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `ComponentModel.accepts_series`, the hook a multi-port model overrides. It is
   checked *alongside* any resolved `capable` set rather than instead of it: such a
   set is incomplete for an expandable type, never a denial.
+
+  **A port's solved flow is an output no parameter type can name.** The write models
+  carry the *input* families; `ComponentType.expanded_output_pattern` is the other half
+  of the same declaration, generated from the families marked `input: false`, and
+  `expanded_output_fields` reads the matching names off a component. `results.py` adds
+  those to the outputs it takes from `parameter_types`, so a three-port link reports
+  `p2` and a four-port one `p3`. Without it the solver computes the flow and the API
+  drops it. The set is per instance, so it is read off the component, not the type; and
+  it is asked of the `ComponentType` rather than of the component class, because a
+  solved network's components are plain `ComponentModel`s that `extract_solution` built,
+  not the generated multi-port class.
+
+  **A refused port attribute reports under its own name.** A model validator's own
+  raise reports the model rather than the field, so the generated `_refuse` helper
+  raises through `ValidationError.from_exception_data` with one `InitErrorDetails` per
+  attribute, each carrying `loc`. That is what lets `invalid-component-attributes` name
+  `body.bus02`, and what lets two stray attributes be fixed in one round trip rather
+  than one each. Keep the refused value out of the model before raising, as the
+  `extra_forbidden` branch already did.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,

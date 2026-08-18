@@ -45,6 +45,23 @@ Feature: Driving a solve over the HTTP API
     And the objective is 1800.0
     And generator "gas" reports a p_nom_opt of 30.0
 
+  # A third port is grown per network instance, so no parameter type names p2 and the
+  # results projection has to read it off the component. Without that the solver
+  # computes the waste-heat flow and the API never reports it.
+  Scenario: A three-port link reports the flow on its extra port
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the sector-coupling components are added to "acme"/"baseline"
+    Then every component was created
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the objective is 1000.0
+    And link "electrolyser" reports a p2 of -5.0
+
   Scenario: A solved series reports one value per snapshot
     Given a running API whose solver reports a p per snapshot for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components

@@ -58,7 +58,7 @@ def _solved_series(network: NetworkModel) -> list[SolvedSeries]:
 def _series_of(
     component: ComponentModel, component_type: ComponentType, snapshot_count: int
 ) -> Iterator[SolvedSeries]:
-    for field_name in _output_fields_of(component_type):
+    for field_name in _output_fields_of(component, component_type):
         value = component.effective_value(field_name)
         values = _aligned(value, snapshot_count)
         if values is None:
@@ -85,8 +85,11 @@ def _is_non_finite_scalar(value: object) -> bool:
     return isinstance(value, float) and not math.isfinite(value)
 
 
-def _output_fields_of(component_type: ComponentType) -> list[str]:
-    return [each.name for each in component_type.parameter_types if each.is_output_field]
+def _output_fields_of(component: ComponentModel, component_type: ComponentType) -> list[str]:
+    """The type's declared outputs, plus the ones only this component can name: a
+    three-port link reports a `p2` no list of parameter types reaches."""
+    declared = [each.name for each in component_type.parameter_types if each.is_output_field]
+    return [*declared, *component_type.expanded_output_fields(component)]
 
 
 def _aligned(value: object, snapshot_count: int) -> list[float] | None:

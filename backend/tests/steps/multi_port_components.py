@@ -155,11 +155,9 @@ def _(multi_port_context: MultiPortContext) -> None:
 
 @then(parsers.parse('the refusal names "{attribute}"'))
 def _(multi_port_context: MultiPortContext, attribute: str) -> None:
-    # In the message or in the attribute, because a multi-port model refuses the body
-    # rather than one field and names the attribute in its wording.
     refusal = multi_port_context.refusal
     assert isinstance(refusal, InvalidComponentAttributesError), refusal
-    assert attribute in str(refusal)
+    assert [failure.attribute for failure in refusal.failures] == [attribute]
 
 
 @then("the attach is accepted")

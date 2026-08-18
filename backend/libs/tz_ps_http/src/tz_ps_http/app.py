@@ -87,9 +87,8 @@ def _no_members(_exc: Exception) -> dict[str, Any]:
 
 
 def _named(attribute: str) -> tuple[str, ...]:
-    """Empty where the framework refused the body rather than one field, which leaves
-    the location as plain "body" instead of the "body." an empty segment would make.
-    A multi-port model refuses this way: the attribute is named in the message."""
+    """Empty where a framework refused the body rather than one field, which leaves the
+    location as plain "body" instead of the "body." an empty segment would make."""
     return (attribute,) if attribute else ()
 
 

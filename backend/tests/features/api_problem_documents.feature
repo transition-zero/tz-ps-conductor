@@ -55,6 +55,16 @@ Feature: Every API error is an RFC 9457 problem document
     When the request that provokes an attribute of the wrong type is sent
     Then the failure lists "body.p_nom" as the field that failed
 
+  # A multi-port component refuses through a validator of its own rather than through
+  # pydantic's extra check, and one entry per attribute is what lets a client fix them
+  # in one round trip rather than one each.
+  Scenario: Two attributes a multi-port component refuses are reported one each
+    Given an API to send failing requests to
+    When the request that provokes two undeclared port attributes is sent
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.bus02", "body.nonsense" as the fields that failed
+
   # Two requests read one network and both write it. The second must be refused rather
   # than overwrite the first, and told so - not told the version it read is missing.
   Scenario: A write against a superseded version is 409 version-conflict

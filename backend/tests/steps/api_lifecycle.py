@@ -24,6 +24,7 @@ from tz_ps_models import (
 from tz_ps_runner import LocalSolveWorker, Runner, SolverRegistry
 
 from tests.steps.api_client import (
+    COUPLED_COMPONENTS,
     DISPATCH_PER_SNAPSHOT,
     EXPANSION_COMPONENTS,
     FRAMEWORK,
@@ -239,6 +240,13 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     )
 
 
+@when(parsers.parse('the sector-coupling components are added to "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    lifecycle_context.component_responses = add_components(
+        _client(lifecycle_context), COUPLED_COMPONENTS, project, network
+    )
+
+
 @when(parsers.parse('a run is submitted for "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     response = post(_client(lifecycle_context), f"{network_url(project, network)}/runs")
@@ -321,8 +329,11 @@ def _(lifecycle_context: LifecycleContext, project: str, framework: str) -> None
 
 @then("every component was created")
 def _(lifecycle_context: LifecycleContext) -> None:
-    statuses = [response.status_code for response in lifecycle_context.component_responses]
-    assert statuses == [201, 201, 201], [r.json() for r in lifecycle_context.component_responses]
+    responses = lifecycle_context.component_responses
+    assert responses, "no components were posted"
+    assert [response.status_code for response in responses] == [201] * len(responses), [
+        response.json() for response in responses
+    ]
 
 
 @then("the run succeeded")
@@ -344,6 +355,11 @@ def _(lifecycle_context: LifecycleContext, labels: str) -> None:
 @then(parsers.parse('generator "{name}" reports a p of {value:f}'))
 def _(lifecycle_context: LifecycleContext, name: str, value: float) -> None:
     assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [value]
+
+
+@then(parsers.parse('link "{name}" reports a p{port:d} of {value:f}'))
+def _(lifecycle_context: LifecycleContext, name: str, port: int, value: float) -> None:
+    assert _body(lifecycle_context)["outputs"]["links"][f"p{port}"][name] == [value]
 
 
 @then(parsers.parse('generator "{name}" reports a p_nom_opt of {value:f}'))
