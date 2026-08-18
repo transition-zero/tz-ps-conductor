@@ -1,0 +1,364 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Generator
+from contextlib import ExitStack
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, cast
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
+from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse import (
+    GitJSONNetworkWarehouse,
+    GitJSONProjectWarehouse,
+    InMemoryResultStore,
+    NetworkWarehouse,
+    VersionConflictError,
+)
+from tz_ps_http.routes import warehouse_dependency
+from tz_ps_models import NetworkModel, VersionId, VersionInfo
+
+from tests.steps.api_client import (
+    NETWORK,
+    PROJECT,
+    build_client,
+    components_url,
+    create_network,
+    create_project,
+    delete,
+    get,
+    network_url,
+    networks_url,
+    poll_until_terminal,
+    post,
+    store_dispatch_network,
+)
+from tz_ps_composer import ComposerWarehouse, get_runner, get_warehouse
+
+_UNMAPPED = "an unmapped failure"
+
+
+@dataclass
+class ProblemContext:
+    stack: ExitStack
+    client: TestClient | None = None
+    response: Response | None = None
+
+
+@pytest.fixture
+def problem_context() -> Generator[ProblemContext, None, None]:
+    with ExitStack() as stack:
+        yield ProblemContext(stack)
+
+
+def _client(context: ProblemContext) -> TestClient:
+    assert context.client is not None, "no API has been started"
+    return context.client
+
+
+def _body(context: ProblemContext) -> Any:
+    assert context.response is not None, "no request has been sent"
+    return context.response.json()
+
+
+class _BrokenWarehouse:
+    """Stands in for a dependency that fails in a way nothing maps to a status code."""
+
+    def __getattr__(self, name: str) -> Any:
+        raise RuntimeError("the connection string names a host that does not exist")
+
+
+class _SupersededNetworks:
+    """A network warehouse that answers every write the way a real one does when
+    another request moved the network on first.
+
+    Two concurrent writes cannot be staged over HTTP - the route reads and writes in
+    one request - so the refusal is produced here and the adapters' own suites are
+    what prove they detect it.
+    """
+
+    def __init__(self, networks: NetworkWarehouse) -> None:
+        self._networks = networks
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._networks, name)
+
+    def update(self, network: NetworkModel, **_options: Any) -> VersionInfo:
+        raise VersionConflictError(
+            network.network_key, VersionId("the-version-read"), VersionId("the-version-now")
+        )
+
+
+def _superseding_warehouse() -> ComposerWarehouse:
+    real = get_warehouse()
+    return ComposerWarehouse(
+        networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)),
+        projects=real.projects,
+    )
+
+
+def _unknown_project(client: TestClient) -> Response:
+    return get(client, networks_url("ghost"))
+
+
+def _unknown_network(client: TestClient) -> Response:
+    create_project(client)
+    return get(client, network_url(PROJECT, "ghost"))
+
+
+def _unknown_run(client: TestClient) -> Response:
+    return get(client, "/runs/does-not-exist")
+
+
+def _unregistered_framework(client: TestClient) -> Response:
+    create_project(client)
+    return create_network(client, framework="acme-fw")
+
+
+def _undeclared_component_type(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    return post(client, components_url("widgets"), {"component_type": "widgets", "name": "thing"})
+
+
+def _mismatched_discriminator(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    return post(client, components_url("buses"), {"component_type": "generators", "name": "zone_2"})
+
+
+def _add_generator(client: TestClient, **attributes: Any) -> Response:
+    store_dispatch_network(client)
+    body = {"component_type": "generators", "name": "coal", **attributes}
+    return post(client, components_url("generators"), body)
+
+
+def _an_attribute_nothing_declares(client: TestClient) -> Response:
+    return _add_generator(client, bus="zone_1", nonsense=1)
+
+
+def _an_attribute_of_the_wrong_type(client: TestClient) -> Response:
+    return _add_generator(client, bus="zone_1", p_nom="abc")
+
+
+def _a_missing_required_attribute(client: TestClient) -> Response:
+    return _add_generator(client)
+
+
+def _a_component_write(client: TestClient) -> Response:
+    # The project and the network are created, not updated, so only the component
+    # write reaches the warehouse method the superseding scenario refuses.
+    create_project(client)
+    create_network(client)
+    return post(client, components_url("buses"), {"component_type": "buses", "name": "zone_1"})
+
+
+def _two_undeclared_port_attributes(client: TestClient) -> Response:
+    """A multi-port component refuses through its own validator rather than through
+    pydantic's extra check, so it is the other way a per-field failure is reported."""
+    store_dispatch_network(client)
+    return post(
+        client,
+        components_url("links"),
+        {
+            "component_type": "links",
+            "name": "electrolyser",
+            "bus0": "zone_1",
+            "bus1": "zone_1",
+            "bus02": "zone_1",
+            "nonsense": 1,
+        },
+    )
+
+
+def _duplicate_component(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    return post(client, components_url("buses"), {"component_type": "buses", "name": "zone_1"})
+
+
+def _duplicate_network(client: TestClient) -> Response:
+    create_project(client)
+    create_network(client)
+    return create_network(client)
+
+
+def _duplicate_project(client: TestClient) -> Response:
+    create_project(client)
+    return create_project(client)
+
+
+def _results_before_the_end(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    run_id = post(client, f"{network_url()}/runs").json()["id"]
+    return get(client, f"/runs/{run_id}/results")
+
+
+def _results_lost_to_a_restart(client: TestClient) -> Response:
+    """Emptying the result store is what a restart does to it: the job record is durable
+    and the results are not, so the job still reads SUCCEEDED."""
+    store_dispatch_network(client)
+    run_id = post(client, f"{network_url()}/runs").json()["id"]
+    poll_until_terminal(client, run_id)
+    get_runner().results = InMemoryResultStore()
+    return get(client, f"/runs/{run_id}/results")
+
+
+def _unparseable_body(client: TestClient) -> Response:
+    return post(client, "/projects", {"description": "no name here"})
+
+
+def _blank_project_name(client: TestClient) -> Response:
+    return post(client, "/projects", {"name": " "})
+
+
+def _padded_project_name(client: TestClient) -> Response:
+    return post(client, "/projects", {"name": "acme "})
+
+
+def _network_name_holding_a_slash(client: TestClient) -> Response:
+    create_project(client)
+    return create_network(client, network="north/south")
+
+
+def _blank_framework(client: TestClient) -> Response:
+    create_project(client)
+    return create_network(client, framework=" ")
+
+
+def _no_such_route(client: TestClient) -> Response:
+    return get(client, "/nothing-serves-this")
+
+
+def _wrong_method(client: TestClient) -> Response:
+    return delete(client, f"/projects/{PROJECT}/networks/{NETWORK}")
+
+
+def _unmapped(client: TestClient) -> Response:
+    return get(client, networks_url())
+
+
+_REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
+    "an unknown project": _unknown_project,
+    "an unknown network": _unknown_network,
+    "an unknown run": _unknown_run,
+    "a framework this deployment lacks": _unregistered_framework,
+    "a component type nothing declares": _undeclared_component_type,
+    "a body naming a different type": _mismatched_discriminator,
+    "an attribute nothing declares": _an_attribute_nothing_declares,
+    "an attribute of the wrong type": _an_attribute_of_the_wrong_type,
+    "a component missing a required attribute": _a_missing_required_attribute,
+    "two undeclared port attributes": _two_undeclared_port_attributes,
+    "a component already in the network": _duplicate_component,
+    "a component write": _a_component_write,
+    "a network name already in the project": _duplicate_network,
+    "a project name already in the warehouse": _duplicate_project,
+    "results asked for before the run ends": _results_before_the_end,
+    "results a restart lost": _results_lost_to_a_restart,
+    "a body that does not parse": _unparseable_body,
+    "a project name of only spaces": _blank_project_name,
+    "a project name padded with a space": _padded_project_name,
+    "a network name holding a slash": _network_name_holding_a_slash,
+    "a framework name of only spaces": _blank_framework,
+    "a path with no route": _no_such_route,
+    "a method the path does not serve": _wrong_method,
+    _UNMAPPED: _unmapped,
+}
+
+
+@given("an API to send failing requests to")
+def _(problem_context: ProblemContext) -> None:
+    problem_context.client = build_client(problem_context.stack)
+
+
+@given("an API whose warehouse is git-backed")
+def _(problem_context: ProblemContext) -> None:
+    """The other adapter behind the same routes. Nothing else exercises it over HTTP,
+    and it is the one whose duplicate creates answered with the wrong problem type."""
+    root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
+    networks = GitJSONNetworkWarehouse(root)
+    warehouse = ComposerWarehouse(
+        networks=networks, projects=GitJSONProjectWarehouse(root, networks)
+    )
+    problem_context.client = build_client(
+        problem_context.stack, {warehouse_dependency: lambda: warehouse}
+    )
+
+
+@given("an API whose warehouse reports every write as superseded")
+def _(problem_context: ProblemContext) -> None:
+    problem_context.client = build_client(
+        problem_context.stack, {warehouse_dependency: _superseding_warehouse}
+    )
+
+
+@given("an API whose warehouse raises an error nobody mapped")
+def _(problem_context: ProblemContext) -> None:
+    problem_context.client = build_client(
+        problem_context.stack, {warehouse_dependency: _BrokenWarehouse}
+    )
+
+
+@when(parsers.parse("the request that provokes {case} is sent"))
+def _(problem_context: ProblemContext, case: str) -> None:
+    problem_context.response = _REQUEST_BY_CASE[case](_client(problem_context))
+
+
+@then(parsers.parse("the failure is {status:d}"))
+def _(problem_context: ProblemContext, status: int) -> None:
+    assert problem_context.response is not None
+    assert problem_context.response.status_code == status, _body(problem_context)
+
+
+@then("the failure is served as application/problem+json")
+def _(problem_context: ProblemContext) -> None:
+    assert problem_context.response is not None
+    assert problem_context.response.headers["content-type"].startswith("application/problem+json")
+
+
+@then("the failure carries a type, title, status and detail")
+def _(problem_context: ProblemContext) -> None:
+    assert {"type", "title", "status", "detail"} <= set(_body(problem_context))
+
+
+@then(parsers.parse('the failure type reads "{problem_type}"'))
+def _(problem_context: ProblemContext, problem_type: str) -> None:
+    assert _body(problem_context)["type"] == problem_type
+
+
+@then(parsers.parse("the failure status in the body is {status:d}"))
+def _(problem_context: ProblemContext, status: int) -> None:
+    assert problem_context.response is not None
+    assert _body(problem_context)["status"] == problem_context.response.status_code == status
+
+
+@then("the failure instance is a urn:uuid")
+def _(problem_context: ProblemContext) -> None:
+    assert _body(problem_context)["instance"].startswith("urn:uuid:")
+
+
+@then("the failure lists the field that failed")
+def _(problem_context: ProblemContext) -> None:
+    errors = _body(problem_context)["errors"]
+    assert [error["location"] for error in errors] == ["body.name"]
+    assert errors[0]["message"]
+
+
+@then(parsers.parse('the failure lists "{location}" as the field that failed'))
+def _(problem_context: ProblemContext, location: str) -> None:
+    errors = _body(problem_context)["errors"]
+    assert [error["location"] for error in errors] == [location]
+    assert errors[0]["message"]
+
+
+@then(parsers.parse("the failure lists {locations} as the fields that failed"))
+def _(problem_context: ProblemContext, locations: str) -> None:
+    expected = [each.strip().strip('"') for each in locations.split(",")]
+    errors = _body(problem_context)["errors"]
+    assert sorted(error["location"] for error in errors) == sorted(expected)
+    assert all(error["message"] for error in errors)
+
+
+@then("the failure detail names no exception")
+def _(problem_context: ProblemContext) -> None:
+    assert "host that does not exist" not in _body(problem_context)["detail"]

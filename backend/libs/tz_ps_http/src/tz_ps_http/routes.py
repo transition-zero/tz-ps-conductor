@@ -1,13 +1,28 @@
 from __future__ import annotations
 
+import hashlib
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, Response, status
-from tz_ps_models import Job, JobId, JobStatus, Outcome
+from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
+from tz_ps_models import (
+    ComponentModel,
+    Framework,
+    Job,
+    JobId,
+    JobStatus,
+    NetworkRecord,
+    Outcome,
+    VersionInfo,
+)
 from tz_ps_runner import Runner
 
-from tz_ps_composer import ComposerWarehouse, Project, get_runner, get_warehouse
-from tz_ps_http.schemas import Run, RunResults, RunStatus
+from tz_ps_composer import ComposerWarehouse, Network, Project, get_runner, get_warehouse
+from tz_ps_http import schemas
+from tz_ps_http.correlation import correlation_id_of
+from tz_ps_http.errors import ComponentTypeMismatchError
+from tz_ps_http.results import outputs_of
+from tz_ps_http.vocabulary import Vocabulary, every_segment
 
 
 def runner_dependency() -> Runner:
@@ -21,18 +36,198 @@ def warehouse_dependency() -> ComposerWarehouse:
 RunnerDep = Annotated[Runner, Depends(runner_dependency)]
 WarehouseDep = Annotated[ComposerWarehouse, Depends(warehouse_dependency)]
 
-
 # A header rather than a field in the request body to follow convention - other REST
 # APIs (Stripe, Square) take this approach, and there is an IETF draft for this header.
 IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 
+# The contract spells these path segments `type` and `id`; aliasing keeps that spelling
+# without shadowing the builtins here.
+ComponentTypeSegment = Annotated[str, Path(alias="type")]
+RunIdSegment = Annotated[str, Path(alias="id")]
+
 router = APIRouter()
+
+
+# -- projects ----------------------------------------------------------------
+
+
+@router.post(
+    "/projects",
+    operation_id="create_project",
+    status_code=status.HTTP_201_CREATED,
+    response_model=schemas.Project,
+    responses=schemas.problem_responses(409, 422),
+    tags=["projects"],
+    description="Create a project. A network belongs to one, so this comes first.",
+)
+def create_project(body: schemas.ProjectCreate, warehouse: WarehouseDep) -> schemas.Project:
+    project = Project.using(warehouse).create(body.name, body.description)
+    return schemas.Project(name=project.name, description=project.description)
+
+
+# -- networks ----------------------------------------------------------------
+
+
+@router.post(
+    "/projects/{project}/networks",
+    operation_id="create_network",
+    status_code=status.HTTP_201_CREATED,
+    response_model=schemas.Network,
+    responses=schemas.problem_responses(404, 409, 422),
+    tags=["networks"],
+    description="Create an empty network at version 1.",
+)
+def create_network(
+    project: str,
+    body: schemas.NetworkCreate,
+    request: Request,
+    response: Response,
+    warehouse: WarehouseDep,
+) -> schemas.Network:
+    # An unregistered framework's component types could not be validated.
+    Framework.require_registered(body.framework)
+    owner = Project.using(warehouse).get(project)
+    network = Network(name=body.name, framework=body.framework)
+    info = owner.save_network(network, title="create network", description=_note_of(request))
+    response.headers["Location"] = _path_of("projects", project, "networks", body.name)
+    return _network_resource(_created_record(network, info))
+
+
+@router.get(
+    "/projects/{project}/networks",
+    operation_id="list_networks",
+    response_model=schemas.NetworkPage,
+    responses=schemas.problem_responses(404),
+    tags=["networks"],
+    description="List the project's networks, newest first.",
+)
+def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
+    records = Project.using(warehouse).get(project).network_records()
+    newest_first = sorted(records, key=lambda record: record.created_at, reverse=True)
+    return schemas.NetworkPage(items=[_network_resource(each) for each in newest_first])
+
+
+@router.get(
+    "/projects/{project}/networks/{name}",
+    operation_id="get_network",
+    response_model=schemas.Network,
+    responses=schemas.problem_responses(404),
+    tags=["networks"],
+)
+def get_network(project: str, name: str, warehouse: WarehouseDep) -> schemas.Network:
+    return _network_resource(Project.using(warehouse).get(project).network_record(name))
+
+
+def _network_resource(record: NetworkRecord) -> schemas.Network:
+    return schemas.Network(
+        project=record.key.project,
+        name=record.key.name,
+        framework=record.framework_name,
+        created_at=record.created_at,
+        version_id=record.current_version.version_id,
+    )
+
+
+def _created_record(network: Network, info: VersionInfo) -> NetworkRecord:
+    """Only sound for a first version, where the write created the record and so the
+    version's timestamp is the record's; on any later version the two part company."""
+    return NetworkRecord(
+        key=network.model.network_key,
+        framework_name=network.model.framework_name,
+        created_at=info.created_at,
+        current_version=info,
+    )
+
+
+# -- components --------------------------------------------------------------
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/components/{type}",
+    operation_id="create_component",
+    status_code=status.HTTP_201_CREATED,
+    responses=schemas.problem_responses(404, 409, 422),
+    tags=["components"],
+    description="Append one component to the network and save a new version.",
+)
+def create_component(
+    project: str,
+    name: str,
+    component_type: ComponentTypeSegment,
+    body: schemas.ComponentCreate,
+    request: Request,
+    response: Response,
+    warehouse: WarehouseDep,
+) -> schemas.ComponentBody:
+    _require_matching_type(component_type, body.component_type)
+    network = _network_in(project, name, warehouse)
+    vocabulary = Vocabulary.of(network.framework_name)
+    declared = vocabulary.component_type_for(component_type)
+    component = network.add(declared.name, body.name, **body.attributes())
+    network.save(title=f"add {component_type} {body.name}", description=_note_of(request))
+    response.headers["Location"] = _path_of(
+        "projects", project, "networks", name, "components", component_type
+    )
+    return _component_body(component, vocabulary)
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/components/{type}",
+    operation_id="list_components",
+    response_model=schemas.ComponentPage,
+    responses=schemas.problem_responses(404, 422),
+    tags=["components"],
+)
+def list_components(
+    project: str, name: str, component_type: ComponentTypeSegment, warehouse: WarehouseDep
+) -> schemas.ComponentPage:
+    network = _network_in(project, name, warehouse)
+    vocabulary = Vocabulary.of(network.framework_name)
+    components = network.of_type(vocabulary.component_type_for(component_type).name)
+    return schemas.ComponentPage(items=[_component_body(each, vocabulary) for each in components])
+
+
+@router.get(
+    "/component-types",
+    operation_id="list_component_types",
+    response_model=schemas.ComponentTypesResponse,
+    tags=["registry"],
+    description="The component types this deployment accepts. Cache on registry_revision.",
+)
+def list_component_types() -> schemas.ComponentTypesResponse:
+    segments = every_segment()
+    return schemas.ComponentTypesResponse(
+        registry_revision=_revision_of(segments), component_types=segments
+    )
+
+
+def _revision_of(segments: list[str]) -> str:
+    """Changes only when the component-type catalogue does, so it is a cache key."""
+    return "sha256:" + hashlib.sha256("\n".join(segments).encode("utf-8")).hexdigest()
+
+
+def _require_matching_type(segment: str, discriminator: str) -> None:
+    if segment != discriminator:
+        raise ComponentTypeMismatchError(
+            f"component_type {discriminator!r} does not match the path segment {segment!r}"
+        )
+
+
+def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schemas.ComponentBody:
+    segment = vocabulary.segment_for(component.component_type)
+    return {**component.to_wire(), "component_type": segment}
+
+
+# -- runs --------------------------------------------------------------------
 
 
 @router.post(
     "/projects/{project}/networks/{name}/runs",
+    operation_id="create_run",
     status_code=status.HTTP_202_ACCEPTED,
-    response_model=Run,
+    response_model=schemas.Run,
+    responses=schemas.problem_responses(404, 409, 422),
+    tags=["runs"],
     description="Submit a run for the stored network's latest version.",
 )
 def create_run(
@@ -42,39 +237,57 @@ def create_run(
     runner: RunnerDep,
     warehouse: WarehouseDep,
     idempotency_key: IdempotencyKey = None,
-) -> Run:
-    network = Project.using(warehouse).get(project).load_network(name)
+) -> schemas.Run:
+    network = _network_in(project, name, warehouse)
     job = network.solve(runner=runner, idempotency_key=idempotency_key)
-    response.headers["Location"] = f"/runs/{job.job_id}"
+    response.headers["Location"] = _path_of("runs", job.job_id)
 
     return _to_run(runner.get_job(job.job_id))
 
 
-@router.get("/runs", response_model=list[Run])
-def list_runs(runner: RunnerDep) -> list[Run]:
+@router.get("/runs", operation_id="list_runs", response_model=list[schemas.Run], tags=["runs"])
+def list_runs(runner: RunnerDep) -> list[schemas.Run]:
     return [_to_run(job) for job in runner.list_jobs()]
 
 
-@router.get("/runs/{run_id}", response_model=Run)
-def get_run(run_id: str, runner: RunnerDep) -> Run:
+@router.get(
+    "/runs/{id}",
+    operation_id="get_run",
+    response_model=schemas.Run,
+    responses=schemas.problem_responses(404),
+    tags=["runs"],
+)
+def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     return _to_run(runner.get_job(JobId(run_id)))
 
 
-@router.get("/runs/{run_id}/results", response_model=RunResults)
-def get_run_results(run_id: str, runner: RunnerDep) -> RunResults:
-    return RunResults(run_id=run_id, objective=runner.result(JobId(run_id)).objective)
+@router.get(
+    "/runs/{id}/results",
+    operation_id="get_run_results",
+    response_model=schemas.RunResults,
+    responses=schemas.problem_responses(404, 409),
+    tags=["runs"],
+)
+def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResults:
+    result = runner.result(JobId(run_id))
+    return schemas.RunResults(
+        run_id=run_id,
+        objective=result.objective,
+        snapshots=list(result.network.timesteps),
+        outputs=outputs_of(result.network),
+    )
 
 
 _RUN_STATUS_BY_JOB_STATUS = {
-    JobStatus.SUBMITTED: RunStatus.QUEUED,
-    JobStatus.RUNNING: RunStatus.RUNNING,
-    JobStatus.SUCCEEDED: RunStatus.SUCCEEDED,
-    JobStatus.FAILED: RunStatus.FAILED,
+    JobStatus.SUBMITTED: schemas.RunStatus.QUEUED,
+    JobStatus.RUNNING: schemas.RunStatus.RUNNING,
+    JobStatus.SUCCEEDED: schemas.RunStatus.SUCCEEDED,
+    JobStatus.FAILED: schemas.RunStatus.FAILED,
 }
 
 
-def _to_run(job: Job) -> Run:
-    return Run(
+def _to_run(job: Job) -> schemas.Run:
+    return schemas.Run(
         id=job.job_id,
         status=_RUN_STATUS_BY_JOB_STATUS[job.status],
         error=_error_of(job),
@@ -93,3 +306,21 @@ def _reason_of(outcome: Outcome) -> str:
     # A solver is allowed to fail without saying why in words, so fall back to the name
     # of the failure category. Without this a failed run would report no error at all.
     return "unknown error" if outcome.failure_reason is None else outcome.failure_reason.value
+
+
+# -- shared ------------------------------------------------------------------
+
+
+def _network_in(project: str, name: str, warehouse: ComposerWarehouse) -> Network:
+    return Project.using(warehouse).get(project).load_network(name)
+
+
+def _note_of(request: Request) -> str:
+    """Ties a saved version back to the log line for the request that wrote it."""
+    return f"request urn:uuid:{correlation_id_of(request)}"
+
+
+def _path_of(*segments: str) -> str:
+    """A URL path built from names, each percent-encoded. A name still admits a space
+    and a percent sign, which an f-string would put on the wire raw."""
+    return "/" + "/".join(quote(segment, safe="") for segment in segments)

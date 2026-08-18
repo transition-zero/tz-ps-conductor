@@ -1602,6 +1602,7 @@ component_types = (
         framework_name=FRAMEWORK_NAME,
         list_name="links",
         description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
+        expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
         parameter_types=(
             ParameterType(
                 name="bus0",
@@ -2309,6 +2310,7 @@ component_types = (
         framework_name=FRAMEWORK_NAME,
         list_name="processes",
         description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
+        expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
         parameter_types=(
             ParameterType(
                 name="bus0",

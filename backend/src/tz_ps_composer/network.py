@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, overload
 
+from pydantic import ValidationError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -25,6 +26,7 @@ from tz_ps_runner import Runner, SolveJob
 
 from tz_ps_composer.dependencies import ComposerWarehouse, get_runner, get_warehouse
 from tz_ps_composer.errors import (
+    AttributeFailure,
     DuplicateComponentError,
     InvalidComponentAttributesError,
     UnknownComponentError,
@@ -32,6 +34,15 @@ from tz_ps_composer.errors import (
 
 if TYPE_CHECKING:
     from tz_ps_composer.project import Project
+
+
+def _attribute_in(location: tuple[int | str, ...], component_type: str) -> str:
+    """The attribute pydantic reports, less the union tag it routed through: a
+    discriminated union puts the concrete class name in front of the field."""
+    parts = [str(part) for part in location if not isinstance(part, int)]
+    if parts[:1] == [component_type]:
+        parts = parts[1:]
+    return ".".join(parts)
 
 
 class Network:
@@ -165,10 +176,11 @@ class Network:
     def _create_component(
         self, component_type: str, name: str, attributes: dict[str, object]
     ) -> ComponentModel:
+        # Before the build, not after it: a type the framework does not declare is its
+        # own error, and left to the build it arrives as a union-tag failure instead.
+        self._verify_component_type(component_type)
         if self.framework_is_registered():
-            component = self.framework.make_component(
-                {"component_type": component_type, "name": name, **attributes}
-            )
+            component = self._validated_component(component_type, name, attributes)
         else:
             non_none_attributes = {k: v for k, v in attributes.items() if v is not None}
             meta = {k: v for k, v in attributes.items() if ComponentModel.is_metadata_value(v)}
@@ -179,6 +191,26 @@ class Network:
 
             component = ComponentModel(component_type=component_type, name=name, **meta)
         return component
+
+    def _validated_component(
+        self, component_type: str, name: str, attributes: dict[str, object]
+    ) -> ComponentModel:
+        """A framework validates with pydantic, whose ValidationError says nothing a
+        transport can map, so it is translated here rather than left to escape."""
+        try:
+            return self.framework.make_component(
+                {"component_type": component_type, "name": name, **attributes}
+            )
+        except ValidationError as exc:
+            failures = tuple(
+                AttributeFailure(_attribute_in(error["loc"], component_type), error["msg"])
+                for error in exc.errors()
+            )
+            raise InvalidComponentAttributesError(
+                f"invalid attributes for {component_type} {name!r}: "
+                + ", ".join(f"{each.attribute} - {each.message}" for each in failures),
+                failures,
+            ) from exc
 
     def _verify_component_type(self, component_type: str) -> None:
         self._model.verify_component_type(component_type)

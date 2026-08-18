@@ -77,7 +77,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   duplicate step *function* name is harmless, since binding never uses it.
 
   Keep unit tests, including member-library tests under `libs/*/tests/`, as normal
-  pytest tests. BDD is for app-level acceptance behaviour, not every code path.
+  pytest tests. BDD is for app-level acceptance behaviour, not every code path — except
+  the HTTP surface, which is covered by scenarios only.
+
+  HTTP and library scenarios are separate suites and may exercise the same path. There
+  is no driver shared between them: an HTTP scenario names the status code, media type
+  and problem slug it expects, which a driver written to serve both would have to hide.
+  Helpers both HTTP steps modules use live in `tests/steps/api_client.py`, which defines
+  no steps — that is what keeps a wording defined once.
 - **Dependencies:** add runtime deps to `[project.dependencies]` and dev-only tools
   to the `dev` dependency-group in `pyproject.toml`, then `uv sync`. `uv.lock` is
   committed — keep it in sync. A workspace member declares a dependency only its own
@@ -146,6 +153,50 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   report what happened. pysqlite emits BEGIN before DML only, so a SELECT inside
   `engine.begin()` runs outside the transaction and a read-then-write is last-write-wins
   across processes however it is locked in Python.
+
+  The warehouse adapters hold the same rule with the tools they have, and
+  `NetworkWarehouse.update` documents it: a write carries what the record held when the
+  call read it, and `VersionConflictError` (409 `version-conflict`) says another writer
+  got there first. The git adapter passes the expected old value to
+  `git update-ref --stdin`, then re-reads the ref to tell a lost update from git failing
+  for its own reasons — it does not parse git's message. The JSON adapters hold
+  `_paths.record_lock` across the read and the write: a `threading.RLock` (re-entrant,
+  because `atomic_write` takes it again) outside a `filelock.FileLock`, in that order,
+  because filelock is thread-local by default and an OS file lock is held per process,
+  so two threads of one process would each take it and neither would exclude the other.
+  The lock file is `<record>.lock`, which is why `_paths._LONGEST_SUFFIX` is
+  `.json.lock` rather than `.json.tmp`.
+
+  The two adapters differ on a stale `parent_version_id`, and correctly. Git keeps every
+  version, so a parent that is no longer the tip is a branch it supports; only the
+  current ref moving is a conflict. The JSON adapter keeps one version, so a parent that
+  is not the stored one can only be a read that has been superseded — it reports
+  `VersionConflictError`, not `UnknownVersionError`, which would tell a client the
+  version it just read does not exist.
+
+  **A guard that fails says which failure it was, and the answer is the caller's, not
+  the mechanism's.** A create guards on `_git.UNBORN`, so a ref that was absent and is
+  now present means another writer created the record: that is
+  `NetworkAlreadyExistsError` / `ProjectAlreadyExistsError`, the same answer the JSON
+  adapter gives and the same `network-exists` / `project-exists` the contract publishes.
+  Only a ref that moved from a real sha is `VersionConflictError`. Read the ref back to
+  tell the two apart, and rethrow when it did not move at all — that is git failing for
+  its own reasons, and reporting it as a duplicate would hide it. A duplicate must not
+  depend on which backend a deployment configured, so
+  `api_problem_documents.feature` runs the duplicate slugs against a git-backed
+  warehouse as well as the default one.
+
+  `ProjectWarehouse.update` is deliberately unguarded on both adapters. It documents an
+  in-place write and carries no version for a caller to hold, so the last writer wins;
+  guarding it in git alone would fail a write the JSON adapter accepts.
+- **A record the models cannot read costs its own row, not the query.** The stored
+  models forbid unknown fields and unknown enum members, so a row written by a newer
+  vocabulary fails to validate; `_load` in `sqlite_job_store.py` logs it with the stored
+  value and reports it as absent, rather than letting one row fail a listing of every
+  job. The status column is authoritative for what replaces an unreadable outcome: a
+  FAILED row still reports a failure, with `UNKNOWN` and fixed wording, and a SUCCEEDED
+  row reports no outcome, since the reference to its results is what was lost. The stored
+  value stays in the log, as it does for an unmapped error.
 - **Config:** one JSON document, one top-level key per package. A package owns the config
   it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
   from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole
@@ -156,7 +207,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   deployment ships its own file. `storage` replaced the old `warehouse` key when the
   job store merged into `tz_ps_datawarehouse`; because an unclaimed key is otherwise
   silently ignored, the composer rejects `warehouse` by name rather than let a stale
-  config file go quiet.
+  config file go quiet. `scripts/serve.sh` sets the variable to a workspace-local
+  `root_path` when it is unset, so parallel checkouts do not write one warehouse and one
+  jobs database; setting it yourself turns that off. Only that script does this — the
+  default in `StorageConfig` is what a deployment gets.
 - **A closed set of values is a `StrEnum`, not a `Literal`:** a field whose value comes
   from a fixed vocabulary — `WarehouseKind`, `RunStatus`, `ValueType` — declares that
   vocabulary as a `StrEnum`, and callers compare with `is` against a member rather than
@@ -172,6 +226,111 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   library that raises it. `tz_ps_models` errors live in
   `libs/tz_ps_models/src/tz_ps_models/errors.py` and subclass `ValueError` via
   `ModelsError`.
+- **Error responses are RFC 9457 problem documents**, served as
+  `application/problem+json`. `Problem` in `tz_ps_http/app.py` is the one place that
+  builds one, and `_PROBLEM_BY_ERROR` is where an exception type earns a status code.
+  Four rules hold:
+  - `type` is the relative reference `/problems/<slug>`, and `slug` is a field on
+    `Problem`, never derived from `title`. `type` is the identifier a client matches on;
+    `title` is prose that may be reworded, and rewording it must not move the identifier.
+  - `instance` is `urn:uuid:<uuid>`, the correlation id `CorrelationIdMiddleware` stamps
+    on the request. Absolute and opaque, so it implies no `/requests/{id}` resource. The
+    same id is logged with the failure and recorded in the description of any warehouse
+    version the request wrote, so a client quoting it reaches both. `correlation_id_of`
+    raises rather than minting one when the middleware did not run: a fresh id would put
+    a different value on the wire from the one in the log, which is what the id exists to
+    prevent. Each handler reads it once and passes it to both.
+  - The body's `status` is the same integer as the HTTP status. A scenario asserts it
+    rather than the code assuming it.
+  - An error the app did not map returns a fixed detail and logs the real one.
+    `str(exc)` never reaches the wire (RFC 9457's security considerations).
+
+  FastAPI's own failures — a body that fails validation, an unrouted path, a method the
+  path does not serve, anything unmapped — do not pass through `_PROBLEM_BY_ERROR`, so
+  `create_app` registers a handler for each. Per-field validation failures go in an
+  `errors` extension member, one `FieldError` each; the `Error` schema stays open to
+  extension members because RFC 9457 requires a client to ignore what it does not
+  recognise. A `Problem` adds extension members with its `members` callable, which is
+  how a component attribute the framework refuses reaches that same `errors` shape:
+  one client-side shape whether the schema or the framework refused the field.
+
+  **A library error a transport cannot map is a 500.** Two boundaries hold the line.
+  `Network._create_component` turns the framework's `pydantic.ValidationError` into
+  `InvalidComponentAttributesError`, carrying an `AttributeFailure` per field with the
+  attribute path and no transport prefix — the composer does not know the attributes
+  arrived in a request body. `Framework.get` and `is_registered` treat a name that is
+  blank once tidied as unregistered, rather than raising the bare `ValueError` that
+  `normalise_name` raises. Register specific types in `_PROBLEM_BY_ERROR`, never
+  `ValueError` itself: `ComposerError`, `ModelsError` and pydantic's `ValidationError`
+  all descend from it.
+
+  A route documents its error responses with `problem_responses(...)`, which emits a
+  `$ref` into `components/schemas`. FastAPI only files a schema there when a route names
+  it as `model`, and that would file it under the route's own media type rather than
+  problem+json — so `create_app` wraps `app.openapi()` to add `problem_schemas()` itself.
+  Do not inline `Error.model_json_schema()` instead: it emits `#/$defs/...` references
+  for anything `Error` names, and nothing resolves those in an OpenAPI document.
+
+  The same wrapper drops the 422 FastAPI describes on every operation that takes a
+  parameter at all: an operation whose only parameters are path strings can never serve
+  one, and publishing it would advertise an error that cannot arrive. What a route
+  declares in `problem_responses(...)` is therefore what the document says, and
+  `contracts/openapi/core-api.yaml` must agree with it **both ways** — a status the app
+  serves and the contract omits is drift as much as the reverse, and only the reverse was
+  checked until a 422 reached `list_components` and not the contract.
+- **A network's `created_at` belongs to the record, not to a version.** `NetworkRecord`
+  (tz_ps_models) carries the key, framework name, creation time and current version, and
+  is what `NetworkWarehouse.get_record` / `list_records` answer with. The JSON adapter
+  stores the creation time in the record document and carries it forward on update
+  rather than restamping it; the git adapter reads it off the first commit reachable from
+  the current one. Reading it back off version history instead would report the last save
+  on the default (`NON_VERSIONED`) backend, which keeps one version and overwrites it, and
+  the network listing's documented newest-first order would follow whatever was edited
+  last. A record written before creation time was stored falls back to its version's
+  timestamp, which is the right answer for one never updated.
+
+  In `NetworkWarehouse` and every implementer, a method annotated `list[...]` must sit
+  above `def list`: after it, `list` in an annotation resolves to the method.
+- **A read answers in one call what the caller needs from it, and there is one read per
+  shape.** `NetworkWarehouse` reads a network three ways and no more: `get_version` for
+  the model with the `VersionInfo` it was read at (`NetworkVersion` in tz_ps_models),
+  `get_record` for the record-level facts without the model, and `list_records` for those
+  across a project. There is no plain `get`: it returned a strict subset of `get_version`,
+  so every implementer carried a method the port did not need. An adapter wanting the
+  model alone internally — the git adapter's `diff`, which would otherwise pay a
+  `cat-file` for metadata it drops — uses a private helper, not a public method. The
+  mirror of the rule holds too: `list` walks keys only, because a `NetworkRecord` costs
+  three more git calls per network and none of them survive into a key.
+- **A network is addressed by project and name over HTTP**, matching the key the
+  warehouse enforces uniqueness on: `/projects/{project}/networks/{name}`. There is no
+  uuid. A project is created explicitly by `POST /projects` before a network can go in
+  it. A version written by a request is titled with fixed wording (`create network`,
+  `add generators gas`) and describes itself with that request's correlation id.
+- **The public component-type vocabulary is the registry's plural `list_name`**
+  (`buses`), while the data model uses the singular class name (`Bus`). `tz_ps_http`
+  owns the translation, in `vocabulary.py`, because a framework package is the one thing
+  it may not import. A `Vocabulary` is built at call time from one framework's
+  `component_types`, so no type name is written down here and adding one to the registry
+  changes what the API accepts with no change to this package. A route that holds a
+  network uses that network's framework, never a dictionary flattened across all of them:
+  flattened, a second framework declaring the same `list_name` would silently win.
+  `/component-types` reports the union across registered frameworks and digests exactly
+  what it reports for `registry_revision`. Do not memoise a `Vocabulary` on a framework
+  name: tests register stub frameworks against the same registry.
+- **Every output series is aligned to `snapshots`.** `results.py` projects a solved
+  network into `SolvedSeries` values — component type, field, component, one number per
+  snapshot — and nests them into the wire mapping once, at the boundary. A solver
+  reporting a per-timestep series has it read from `component.parameters`; one reporting a
+  scalar has it repeated to the snapshot count. Every `is_output_field` is reported,
+  whether or not it `supports_series`: a capacity-expansion solve chooses `p_nom_opt`, a
+  scalar, and filtering on `supports_series` dropped it. The PyPSA solver therefore reads
+  the solved static frame as well as the per-snapshot ones, filtered to the attributes
+  pypsa marks `Output` so the inputs are not overwritten. A non-finite value is left out
+  rather than widening the contract's numeric series, and is checked here with
+  `math.isfinite` as well as by its sentinel string, because that sentinel is another
+  package's guarantee.
+  A component's `series_fields` covers inputs only, so a solver attaches an output series
+  with `set_parameter(..., check_capability=False)`.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start
@@ -234,6 +393,25 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `ComponentModel.accepts_series`, the hook a multi-port model overrides. It is
   checked *alongside* any resolved `capable` set rather than instead of it: such a
   set is incomplete for an expandable type, never a denial.
+
+  **A port's solved flow is an output no parameter type can name.** The write models
+  carry the *input* families; `ComponentType.expanded_output_pattern` is the other half
+  of the same declaration, generated from the families marked `input: false`, and
+  `expanded_output_fields` reads the matching names off a component. `results.py` adds
+  those to the outputs it takes from `parameter_types`, so a three-port link reports
+  `p2` and a four-port one `p3`. Without it the solver computes the flow and the API
+  drops it. The set is per instance, so it is read off the component, not the type; and
+  it is asked of the `ComponentType` rather than of the component class, because a
+  solved network's components are plain `ComponentModel`s that `extract_solution` built,
+  not the generated multi-port class.
+
+  **A refused port attribute reports under its own name.** A model validator's own
+  raise reports the model rather than the field, so the generated `_refuse` helper
+  raises through `ValidationError.from_exception_data` with one `InitErrorDetails` per
+  attribute, each carrying `loc`. That is what lets `invalid-component-attributes` name
+  `body.bus02`, and what lets two stray attributes be fixed in one round trip rather
+  than one each. Keep the refused value out of the model before raising, as the
+  `extra_forbidden` branch already did.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **Warehouse names:** an adapter stores every name a `NamedModel` can serialize,
@@ -244,6 +422,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   rather than paths. `_paths.project_segment` maps `""` to the reserved
   `_unassigned`; every other name goes through the digest, so a project actually
   named `_unassigned` cannot collide with it. Ports stay fixed, adapters conform.
+- **A project or network name must fit in a URL path segment.**
+  `require_addressable_name` (tz_ps_models `types.py`) refuses `/`, `?`, `#`, a control
+  character, and the names `.` and `..`; `ProjectModel` and `NetworkModel` apply it, and
+  `NamedModel` itself does not. The ASGI path is decoded before routing, so no encoding
+  reaches a name holding one of these: the resource is created, stays in the listing,
+  and can never be read, run or deleted. It binds on those two models only because a
+  component name never reaches a path — refusing one there would refuse an imported
+  PyPSA network whose bus is named `north/south`. `tz_ps_http.schemas.AddressableName`
+  restates the rule so the failure arrives as a 422 with a field entry rather than as an
+  exception from inside a model the route has already called, and `routes._path_of`
+  percent-encodes every `Location` header, because the rule still admits a space.
 - **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to
   `NON_VERSIONED` and is never inferred from the machine. Selecting `GIT` imports the
   directory into git, which is one-way, so it is opted into in config or not at all.

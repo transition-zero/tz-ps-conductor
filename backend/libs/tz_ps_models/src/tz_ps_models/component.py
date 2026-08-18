@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeAlias, TypeGuard, TypeVar, cast
@@ -664,6 +665,27 @@ class ComponentType(NamedModel):
     @field_serializer("parameter_types")
     def _serialize_parameter_types(self, data: tuple[ParameterType, ...]) -> list[dict[str, Any]]:
         return [pt.model_dump() for pt in data]
+
+    expanded_output_pattern: str | None = Field(
+        default=None,
+        description="Regex matching solved outputs beyond those parameter_types names",
+    )
+    """None where every output this type reports is a declared ParameterType.
+
+    A framework that grows attributes per component instance sets it instead: PyPSA
+    expands a multi-port flow, so a three-port link reports ``p2`` and a four-port one
+    ``p3``, and no fixed list of parameter types reaches either.
+    """
+
+    def expanded_output_fields(self, component: ComponentModel) -> list[str]:
+        """The solved outputs ``component`` holds that ``parameter_types`` cannot name.
+
+        Read off the component because the set is per instance, not per type.
+        """
+        if self.expanded_output_pattern is None:
+            return []
+        matches = re.compile(self.expanded_output_pattern).match
+        return [name for name in component.to_wire() if matches(name)]
 
     @property
     def series_fields(self) -> frozenset[str]:

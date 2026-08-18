@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Set
+from datetime import datetime
 from typing import Any, NamedTuple, overload
 
 from pydantic import (
@@ -30,7 +31,8 @@ from tz_ps_models.component import (
 from tz_ps_models.errors import NoSingleValueError, ValueCountError, ValueKindError
 from tz_ps_models.framework import Framework, resolve_declared_kind, resolve_default
 from tz_ps_models.parameter import Parameter, ValueKind
-from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.types import ExtendedFloat, NamedModel, require_addressable_name
+from tz_ps_models.version import VersionInfo
 
 
 class NetworkKey(NamedTuple):
@@ -57,6 +59,11 @@ class NetworkModel(NamedModel):
     called explicitly and by save and solve - rather than on assignment.
     """
 
+    @field_validator("name")
+    @classmethod
+    def _validate_addressable_name(cls, name: str) -> str:
+        return require_addressable_name(name)
+
     framework_name: str = Field(description="Name of the framework the network is built upon.")
 
     @field_validator("framework_name")
@@ -73,7 +80,9 @@ class NetworkModel(NamedModel):
     def _validate_project(cls, project: str) -> str:
         if project.strip() != project:
             raise ValueError(f"project {project!r} has leading/trailing whitespace")
-        return project
+        if project == "":
+            return project
+        return require_addressable_name(project)
 
     @property
     def network_key(self) -> NetworkKey:
@@ -561,6 +570,32 @@ class NetworkModel(NamedModel):
             for c in self._components.values()
             if NamedModel.normalise_name(c.component_type, type_label) == normalised_type
         ]
+
+
+class NetworkRecord(BaseModel):
+    """A stored network's record-level facts, independent of its version history.
+
+    ``created_at`` belongs to the record, not to a version: an adapter that keeps no
+    history still has to report when the network was first written, and must not
+    restamp it on every save.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    key: NetworkKey
+    framework_name: str
+    created_at: datetime
+    current_version: VersionInfo
+
+
+class NetworkVersion(BaseModel):
+    """One stored version of a network, with the version it was read at, so a caller
+    needing both does not follow the read with a history lookup."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    network: NetworkModel
+    version: VersionInfo
 
 
 class NetworkDiff(BaseModel):

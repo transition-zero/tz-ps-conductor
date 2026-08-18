@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel
 
+from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
 
 _SPEC = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "components.gen.yaml"
@@ -147,15 +148,16 @@ def _(multi_port_context: MultiPortContext) -> None:
     # Asserting the reason, not merely that something raised: a refusal for any
     # other reason would let the port rule rot without a scenario noticing.
     refusal = multi_port_context.refusal
-    assert refusal is not None
-    assert {error["type"] for error in refusal.errors()} == {"extra_forbidden"}  # type: ignore[attr-defined]
+    assert isinstance(refusal, InvalidComponentAttributesError), refusal
+    assert refusal.failures
+    assert all("Extra inputs are not permitted" in each.message for each in refusal.failures)
 
 
 @then(parsers.parse('the refusal names "{attribute}"'))
 def _(multi_port_context: MultiPortContext, attribute: str) -> None:
     refusal = multi_port_context.refusal
-    assert refusal is not None
-    assert attribute in " ".join(e["msg"] for e in refusal.errors())  # type: ignore[attr-defined]
+    assert isinstance(refusal, InvalidComponentAttributesError), refusal
+    assert [failure.attribute for failure in refusal.failures] == [attribute]
 
 
 @then("the attach is accepted")

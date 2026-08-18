@@ -259,7 +259,7 @@ def test_results_before_a_terminal_state_is_409(
     assert response.headers["content-type"].startswith("application/problem+json")
     body = response.json()
     assert body["detail"] == f"run '{run_id}' has no results"
-    assert "type" not in body
+    assert body["type"] == "/problems/run-unfinished"
 
 
 def test_results_of_a_failed_run_is_409(
@@ -285,7 +285,7 @@ def test_an_unknown_run_is_404(make_client: MakeClient, noop_runner: Runner) -> 
     assert response.headers["content-type"].startswith("application/problem+json")
     body = response.json()
     assert body["detail"] == "no run with id 'does-not-exist'"
-    assert "type" not in body
+    assert body["type"] == "/problems/run-not-found"
 
 
 def test_unknown_run_results_is_404(make_client: MakeClient, noop_runner: Runner) -> None:

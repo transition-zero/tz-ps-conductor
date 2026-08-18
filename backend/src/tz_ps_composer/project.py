@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_models import NetworkKey, ProjectModel, VersionId, VersionInfo
+from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel, VersionId, VersionInfo
 
 from tz_ps_composer.dependencies import ComposerWarehouse, get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
@@ -44,16 +44,19 @@ class Project:
     def list_networks(self) -> list[NetworkKey]:
         return self._warehouse.projects.list_networks(self.name)
 
+    def network_record(self, name: str) -> NetworkRecord:
+        """One of this project's networks as stored, without loading its components."""
+        return self._warehouse.networks.get_record(NetworkKey(project=self.name, name=name))
+
+    def network_records(self) -> list[NetworkRecord]:
+        return self._warehouse.projects.list_network_records(self.name)
+
     def load_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
-        networks = self._warehouse.networks
-        model = networks.get(key, version_id=version_id)
-        resolved_id = (
-            version_id if version_id is not None else networks.get_history(key)[-1].version_id
-        )
-        network = Network.load_model(model)
+        stored = self._warehouse.networks.get_version(key, version_id=version_id)
+        network = Network.load_model(stored.network)
         network.project_name = self.name
-        network._record_saved_version(resolved_id)
+        network._record_saved_version(stored.version.version_id)
         # So network.save() writes back through the warehouse it was loaded from.
         network._bind_warehouse(self._warehouse)
         return network

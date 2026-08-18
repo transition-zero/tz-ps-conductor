@@ -13,13 +13,14 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionInfo
+from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, VersionInfo
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     project_name,
     project_segment,
+    record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.errors import (
@@ -42,9 +43,11 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def create(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
-        if path.exists():
-            log_and_raise(logger, ProjectAlreadyExistsError(project.name))
-        atomic_write(path, project.model_dump_json(indent=2) + "\n")
+        # Held across the check and the write, or two concurrent creates both pass it.
+        with record_lock(path):
+            if path.exists():
+                log_and_raise(logger, ProjectAlreadyExistsError(project.name))
+            atomic_write(path, project.model_dump_json(indent=2) + "\n")
         logger.info("created project %r", project.name)
 
     def update(self, project: ProjectModel) -> None:
@@ -95,10 +98,18 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return self._networks._insert(network, title=title, description=description)
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
+        name = self._require_existing(project)
+        return self._networks.list(name)
+
+    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
+        name = self._require_existing(project)
+        return self._networks.list_records(name)
+
+    def _require_existing(self, project: str | ProjectModel) -> str:
         name = project_name(project)
         if not self.exists(name):
             log_and_raise(logger, UnknownProjectError(name))
-        return self._networks.list(name)
+        return name
 
     def list(self) -> list[ProjectModel]:
         if not self._root.is_dir():

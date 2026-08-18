@@ -48,3 +48,20 @@ class TestProjectModel:
     def test_rejects_name_with_leading_or_trailing_whitespace(self) -> None:
         with pytest.raises(ValidationError, match="leading/trailing whitespace"):
             _project(name=" acme ")
+
+    @pytest.mark.parametrize("name", ["north/south", "why?", "hash#tag"])
+    def test_rejects_a_name_no_url_path_can_carry(self, name: str) -> None:
+        with pytest.raises(ValidationError, match="may not contain"):
+            _project(name=name)
+
+    def test_rejects_a_name_holding_a_control_character(self) -> None:
+        with pytest.raises(ValidationError, match="control character"):
+            _project(name="acme\r\nX-Injected: 1")
+
+    @pytest.mark.parametrize("name", [".", ".."])
+    def test_rejects_a_name_that_reads_as_a_relative_path(self, name: str) -> None:
+        with pytest.raises(ValidationError, match="relative path"):
+            _project(name=name)
+
+    def test_accepts_a_name_a_path_can_carry_once_encoded(self) -> None:
+        assert _project(name="north south%1").name == "north south%1"

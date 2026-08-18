@@ -26,10 +26,16 @@ info:
 
     ### Conventions
 
-      * JSON bodies use snake_case field names; resource identifiers
-        are UUID v7.
-      * All error responses follow RFC 7807 Problem Details
-        (`application/problem+json`).
+      * JSON bodies use snake_case field names. A network is identified
+        by the project it belongs to and its name within that project;
+        a run is identified by an opaque id.
+      * All error responses follow RFC 9457 Problem Details
+        (`application/problem+json`). `type` is the relative reference
+        `/problems/<slug>` and is the identifier to match on; `title`
+        is prose and may be reworded. `instance` carries a per-request
+        correlation id as `urn:uuid:<uuid>`, quotable when reporting a
+        failure. The `Error` schema is open to extension members, which
+        a client must ignore rather than reject.
       * Optimisation is asynchronous: submission returns 202 with a job
         reference. Poll the run resource until it reaches a terminal
         state, then retrieve its results.
@@ -48,6 +54,7 @@ servers:
     description: Local dev
 
 tags:
+  - name: projects
   - name: networks
   - name: components
   - name: registry
@@ -56,12 +63,6 @@ tags:
 components:
 
   parameters:
-    NetworkId:
-      name: id
-      in: path
-      required: true
-      schema: {type: string, format: uuid}
-      description: UUID v7 of a network.
     ProjectName:
       name: project
       in: path
@@ -105,27 +106,75 @@ components:
 
     Error:
       type: object
-      description: RFC 7807 Problem Details, served as application/problem+json.
+      description: |
+        RFC 9457 Problem Details, served as application/problem+json.
+        Extension members beyond those listed here are permitted and must
+        be ignored rather than rejected.
       required: [type, title, status, detail]
       properties:
-        type: {type: string}
+        type:
+          type: string
+          description: Relative reference `/problems/<slug>` naming the problem type.
         title: {type: string}
-        status: {type: integer}
+        status:
+          type: integer
+          description: The same integer as the HTTP response status code.
         detail: {type: string}
+        instance:
+          type: string
+          description: Per-request correlation id, as `urn:uuid:<uuid>`.
+        errors:
+          type: array
+          description: |
+            Per-field validation failures, present on
+            `/problems/validation-failed`.
+          items:
+            type: object
+            required: [location, message]
+            properties:
+              location: {type: string}
+              message: {type: string}
 
-    Network:
-      type: object
-      required: [id, name, created_at]
-      properties:
-        id: {type: string, format: uuid}
-        name: {type: string}
-        created_at: {type: string, format: date-time}
-
-    NetworkCreate:
+    Project:
       type: object
       required: [name]
       properties:
         name: {type: string, minLength: 1}
+        description: {type: string}
+
+    ProjectCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1}
+        description: {type: string}
+
+    Network:
+      type: object
+      required: [project, name, framework, created_at]
+      properties:
+        project: {type: string}
+        name: {type: string}
+        framework: {type: string}
+        created_at:
+          type: string
+          format: date-time
+          description: When the network's first version was recorded.
+        version_id:
+          type: [string, 'null']
+          description: The network's current version.
+
+    NetworkCreate:
+      type: object
+      required: [name, framework]
+      properties:
+        name: {type: string, minLength: 1}
+        framework:
+          type: string
+          minLength: 1
+          description: |
+            The modelling framework the network is built on. A framework
+            this deployment has not registered is rejected with 422.
 
     NetworkPage:
       type: object
@@ -220,17 +269,54 @@ components:
 
 paths:
 
-  /networks:
+  /projects:
+    post:
+      tags: [projects]
+      operationId: create_project
+      summary: Create a project.
+      description: |
+        A network belongs to a project, and the project must exist before
+        one can be created in it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProjectCreate'}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Project'}
+        '409':
+          description: A project of that name already exists.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: Validation error.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
     get:
       tags: [networks]
       operationId: list_networks
-      summary: List networks.
+      summary: List the project's networks.
       responses:
         '200':
           description: The networks, newest first.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkPage'}
+        '404':
+          description: Project not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
     post:
       tags: [networks]
       operationId: create_network
@@ -249,15 +335,26 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Network'}
+        '404':
+          description: Project not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: A network of that name already exists in the project.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: Validation error.
+          description: Validation error, or the framework is not registered here.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
-  /networks/{id}:
+  /projects/{project}/networks/{name}:
     parameters:
-      - $ref: '#/components/parameters/NetworkId'
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
     get:
       tags: [networks]
       operationId: get_network
@@ -269,14 +366,15 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Network'}
         '404':
-          description: Network not found.
+          description: Project or network not found.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
-  /networks/{id}/components/{type}:
+  /projects/{project}/networks/{name}/components/{type}:
     parameters:
-      - $ref: '#/components/parameters/NetworkId'
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
       - $ref: '#/components/parameters/ComponentType'
     get:
       tags: [components]
@@ -289,7 +387,15 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ComponentPage'}
         '404':
-          description: Network not found.
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The `{type}` segment is not a component type of the network's
+            framework, or that framework is not registered in this
+            deployment.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -310,7 +416,9 @@ paths:
               $ref: './components.gen.yaml#/ComponentInput'
       responses:
         '201':
-          description: Created.
+          description: |
+            Created. Location header points at the collection the component
+            was added to; there is no single-component resource.
           headers:
             Location:
               schema: {type: string}
@@ -319,12 +427,15 @@ paths:
               schema:
                 $ref: './components.gen.yaml#/ComponentInput'
         '404':
-          description: Network not found.
+          description: Project or network not found.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: Name conflict, or a referenced component does not exist.
+          description: |
+            Name conflict, a referenced component does not exist, or another
+            request changed the network while this one was being written
+            (`/problems/version-conflict`). Read the network again and retry.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -354,9 +465,6 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ComponentTypesResponse'}
 
-  # Project-qualified: the warehouse keys a network on (project, name). The
-  # /networks/{id} paths above are not implemented yet and still carry the skeleton's
-  # uuid id; whoever builds them settles the public network identity then.
   /projects/{project}/networks/{name}/runs:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -455,7 +563,11 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: The run is not in a terminal state yet — retry after polling.
+          description: |
+            Either the run is not in a terminal state yet — retry after polling
+            (`/problems/run-unfinished`) — or it succeeded and its results did not
+            survive a server restart (`/problems/results-expired`), which no retry
+            recovers. Results are held in memory; only the run record is durable.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

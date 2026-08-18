@@ -8,10 +8,10 @@
 
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, NoReturn
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
-from pydantic_core import PydanticCustomError
+from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import ComponentModel, ExtendedFloat
 
 
@@ -366,6 +366,14 @@ class Link(ComponentModel):
         match = cls._PORT_ATTRIBUTE.match(name)
         return match is not None and super().accepts_series(cls._PORT_BASE[match.group("family")])
 
+    def _refuse(self, errors: list[InitErrorDetails]) -> NoReturn:
+        """Raise with one error per attribute, each carrying its own location.
+
+        A model validator's own raise reports the model, not the field, so a caller
+        would be told the body is wrong and left to read the name out of the prose.
+        """
+        raise ValidationError.from_exception_data(type(self).__name__, errors)
+
     def _check_port_attributes(self) -> None:
         extras = self.__pydantic_extra__
         if not extras:
@@ -382,12 +390,20 @@ class Link(ComponentModel):
             # validate_assignment re-runs this after the write, so a refused
             # value is already on the model. Left there it reaches the wire, and
             # every later assignment fails again on the same stale name.
+            refused = {name: extras[name] for name in sorted(stray)}
             for name in stray:
                 del extras[name]
-            raise PydanticCustomError(
-                "extra_forbidden",
-                "Extra inputs are not permitted: {fields}",
-                {"fields": ", ".join(sorted(stray))},
+            self._refuse(
+                [
+                    InitErrorDetails(
+                        type=PydanticCustomError(
+                            "extra_forbidden", "Extra inputs are not permitted"
+                        ),
+                        loc=(name,),
+                        input=value,
+                    )
+                    for name, value in refused.items()
+                ]
             )
         for name, family in admitted.items():
             try:
@@ -395,16 +411,24 @@ class Link(ComponentModel):
             except ValidationError as invalid:
                 # A standalone adapter reports its own location, so without this
                 # the caller is told the value is wrong and never which field.
+                refused_value = extras[name]
                 del extras[name]
-                raise PydanticCustomError(
-                    "port_attribute_type",
-                    "{field} expands {base} and must match it: {reason}",
-                    {
-                        "field": name,
-                        "base": self._PORT_BASE[family],
-                        "reason": invalid.errors()[0]["msg"],
-                    },
-                ) from None
+                self._refuse(
+                    [
+                        InitErrorDetails(
+                            type=PydanticCustomError(
+                                "port_attribute_type",
+                                "expands {base} and must match it: {reason}",
+                                {
+                                    "base": self._PORT_BASE[family],
+                                    "reason": invalid.errors()[0]["msg"],
+                                },
+                            ),
+                            loc=(name,),
+                            input=refused_value,
+                        )
+                    ]
+                )
 
     @model_validator(mode="after")
     def _only_declared_port_attributes(self) -> "Link":

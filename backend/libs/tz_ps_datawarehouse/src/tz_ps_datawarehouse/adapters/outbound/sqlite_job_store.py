@@ -10,10 +10,11 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
+    FailureReason,
     Job,
     JobCreateResult,
     JobId,
@@ -36,6 +37,10 @@ from tz_ps_datawarehouse.job_store import DurableJobStore, PendingDispatch
 logger = logging.getLogger(__name__)
 
 _LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
+
+# The stored value stays in the log, not on the wire, matching how an unmapped error is
+# reported.
+_UNREADABLE_DETAIL = "the stored outcome could not be read"
 
 ModelType = TypeVar("ModelType", bound=BaseModel)
 
@@ -183,10 +188,33 @@ def _to_job(row: Row[Any]) -> Job:
     return Job(
         job_id=JobId(row.job_id),
         status=JobStatus(row.status),
-        outcome=_load(Outcome, row.outcome_json),
-        network=_load(NetworkRef, row.network_json),
+        outcome=_outcome_of(row),
+        network=_load(NetworkRef, row.network_json, row.job_id),
     )
 
 
-def _load(model_type: type[ModelType], raw: str | None) -> ModelType | None:
-    return None if raw is None else model_type.model_validate_json(raw)
+def _outcome_of(row: Row[Any]) -> Outcome | None:
+    if row.outcome_json is None:
+        return None
+    outcome = _load(Outcome, row.outcome_json, row.job_id)
+    return outcome if outcome is not None else _stand_in_for(JobStatus(row.status))
+
+
+def _stand_in_for(status: JobStatus) -> Outcome | None:
+    """The status column is authoritative: a failed job still reports a failure, while a
+    succeeded one has lost the reference to its results and can report none."""
+    if status is not JobStatus.FAILED:
+        return None
+    return Outcome.failure(FailureReason.UNKNOWN, detail=_UNREADABLE_DETAIL)
+
+
+def _load(model_type: type[ModelType], raw: str | None, job_id: str) -> ModelType | None:
+    """A record written by a newer vocabulary must not fail every other row in a listing,
+    so an unreadable one is logged and reported as absent."""
+    if raw is None:
+        return None
+    try:
+        return model_type.model_validate_json(raw)
+    except ValidationError:
+        logger.error("job %r has an unreadable %s: %s", job_id, model_type.__name__, raw)
+        return None

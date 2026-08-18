@@ -13,6 +13,7 @@ from tz_ps_models.component import (
     MetadataValue,
     component_type_name,
 )
+from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import ParameterType, ValueType
@@ -337,7 +338,7 @@ def test_component_type_framework_returns_registered_framework() -> None:
 
 def test_component_type_framework_raises_for_unregistered_framework() -> None:
     component_type = ComponentType(name="Bus", framework_name="unknown", list_name="Buses")
-    with pytest.raises(KeyError, match="not registered"):
+    with pytest.raises(UnknownFrameworkError, match="not registered"):
         _ = component_type.framework
 
 

@@ -6,6 +6,7 @@ The portable behaviour lives in test_job_store_contract.py.
 
 from __future__ import annotations
 
+import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -79,6 +80,89 @@ def test_a_result_ref_survives_reopening(database_url: str) -> None:
     assert job is not None
     assert job.outcome is not None
     assert job.outcome.result_ref == ResultRef(key="results-42")
+
+
+# A failure reason a later version added: valid JSON this version's Outcome cannot validate.
+_NEWER_REASON = "preempted"
+_NEWER_OUTCOME = f'{{"is_success":false,"failure_reason":"{_NEWER_REASON}","detail":"gave up"}}'
+
+
+def _overwrite_outcome(database_url: str, job_id: JobId, outcome_json: str) -> None:
+    with create_engine(database_url).begin() as connection:
+        connection.execute(
+            JOBS.update().where(JOBS.c.job_id == job_id).values(outcome_json=outcome_json)
+        )
+
+
+def test_a_job_whose_outcome_is_unreadable_does_not_fail_the_listing(database_url: str) -> None:
+    store = SqliteJobStore(database_url)
+    readable, unreadable = store.create().job_id, store.create().job_id
+    store.record_outcome(readable, Outcome.failure(FailureReason.INFEASIBLE))
+    store.record_outcome(unreadable, Outcome.failure(FailureReason.TIMED_OUT))
+    _overwrite_outcome(database_url, unreadable, _NEWER_OUTCOME)
+
+    jobs = SqliteJobStore(database_url).list_jobs()
+
+    assert [job.job_id for job in jobs] == [readable, unreadable]
+
+
+def test_an_unreadable_outcome_leaves_a_failed_job_reporting_a_failure(database_url: str) -> None:
+    store = SqliteJobStore(database_url)
+    job_id = store.create().job_id
+    store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
+    _overwrite_outcome(database_url, job_id, _NEWER_OUTCOME)
+
+    job = SqliteJobStore(database_url).get(job_id)
+
+    assert job is not None
+    assert job.status is JobStatus.FAILED
+    assert job.outcome is not None
+    assert job.outcome.failure_reason is FailureReason.UNKNOWN
+
+
+def test_an_unreadable_outcome_leaves_a_succeeded_job_without_one(database_url: str) -> None:
+    """There is no honest stand-in: the reference to the results is what was lost."""
+    store = SqliteJobStore(database_url)
+    job_id = store.create().job_id
+    store.record_outcome(job_id, Outcome.success(ResultRef(key="results-42")))
+    _overwrite_outcome(database_url, job_id, '{"is_success":true,"medium":"parquet"}')
+
+    job = SqliteJobStore(database_url).get(job_id)
+
+    assert job is not None
+    assert job.status is JobStatus.SUCCEEDED
+    assert job.outcome is None
+
+
+def test_an_unreadable_outcome_is_logged_with_the_value_that_was_stored(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The log is the only place the stored value survives; the wire gets fixed wording."""
+    store = SqliteJobStore(database_url)
+    job_id = store.create().job_id
+    store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
+    _overwrite_outcome(database_url, job_id, _NEWER_OUTCOME)
+
+    with caplog.at_level(logging.ERROR):
+        SqliteJobStore(database_url).get(job_id)
+
+    assert any(_NEWER_REASON in record.getMessage() for record in caplog.records)
+
+
+def test_an_unreadable_network_ref_is_reported_as_absent(database_url: str) -> None:
+    store = SqliteJobStore(database_url)
+    job_id = store.create(NetworkRef(project="demo", name="grid")).job_id
+    with create_engine(database_url).begin() as connection:
+        connection.execute(
+            JOBS.update()
+            .where(JOBS.c.job_id == job_id)
+            .values(network_json='{"project":"demo","name":"grid","tier":"gold"}')
+        )
+
+    job = SqliteJobStore(database_url).get(job_id)
+
+    assert job is not None
+    assert job.network is None
 
 
 def test_the_database_file_is_created_under_a_missing_directory(tmp_path: Path) -> None:
