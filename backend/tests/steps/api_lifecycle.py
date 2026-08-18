@@ -25,10 +25,12 @@ from tz_ps_runner import LocalSolveWorker, Runner, SolverRegistry
 
 from tests.steps.api_client import (
     DISPATCH_PER_SNAPSHOT,
+    EXPANSION_COMPONENTS,
     FRAMEWORK,
     OBJECTIVE,
     SNAPSHOT,
     SNAPSHOTS,
+    add_components,
     add_dispatch_components,
     build_client,
     components_url,
@@ -230,11 +232,25 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     )
 
 
+@when(parsers.parse('the expansion components are added to "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    lifecycle_context.component_responses = add_components(
+        _client(lifecycle_context), EXPANSION_COMPONENTS, project, network
+    )
+
+
 @when(parsers.parse('a run is submitted for "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     response = post(_client(lifecycle_context), f"{network_url(project, network)}/runs")
     lifecycle_context.response = response
     lifecycle_context.run_id = response.json()["id"]
+
+
+@when("the Location header is followed")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None
+    location = lifecycle_context.response.headers["Location"]
+    lifecycle_context.response = get(_client(lifecycle_context), location)
 
 
 @when("the run is polled until it reaches a terminal state")
@@ -328,6 +344,11 @@ def _(lifecycle_context: LifecycleContext, labels: str) -> None:
 @then(parsers.parse('generator "{name}" reports a p of {value:f}'))
 def _(lifecycle_context: LifecycleContext, name: str, value: float) -> None:
     assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [value]
+
+
+@then(parsers.parse('generator "{name}" reports a p_nom_opt of {value:f}'))
+def _(lifecycle_context: LifecycleContext, name: str, value: float) -> None:
+    assert _body(lifecycle_context)["outputs"]["generators"]["p_nom_opt"][name] == [value]
 
 
 @then(parsers.parse('the listing names "{name}" with component_type "{segment}"'))

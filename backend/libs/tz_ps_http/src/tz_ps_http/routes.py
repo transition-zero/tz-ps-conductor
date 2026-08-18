@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
 from tz_ps_models import (
@@ -88,7 +89,7 @@ def create_network(
     owner = Project.using(warehouse).get(project)
     network = Network(name=body.name, framework=body.framework)
     info = owner.save_network(network, title="create network", description=_note_of(request))
-    response.headers["Location"] = f"/projects/{project}/networks/{body.name}"
+    response.headers["Location"] = _path_of("projects", project, "networks", body.name)
     return _network_resource(_created_record(network, info))
 
 
@@ -164,8 +165,9 @@ def create_component(
     declared = vocabulary.component_type_for(component_type)
     component = network.add(declared.name, body.name, **body.attributes())
     network.save(title=f"add {component_type} {body.name}", description=_note_of(request))
-    collection = f"/projects/{project}/networks/{name}/components/{component_type}"
-    response.headers["Location"] = collection
+    response.headers["Location"] = _path_of(
+        "projects", project, "networks", name, "components", component_type
+    )
     return _component_body(component, vocabulary)
 
 
@@ -238,7 +240,7 @@ def create_run(
 ) -> schemas.Run:
     network = _network_in(project, name, warehouse)
     job = network.solve(runner=runner, idempotency_key=idempotency_key)
-    response.headers["Location"] = f"/runs/{job.job_id}"
+    response.headers["Location"] = _path_of("runs", job.job_id)
 
     return _to_run(runner.get_job(job.job_id))
 
@@ -316,3 +318,9 @@ def _network_in(project: str, name: str, warehouse: ComposerWarehouse) -> Networ
 def _note_of(request: Request) -> str:
     """Ties a saved version back to the log line for the request that wrote it."""
     return f"request urn:uuid:{correlation_id_of(request)}"
+
+
+def _path_of(*segments: str) -> str:
+    """A URL path built from names, each percent-encoded. A name still admits a space
+    and a percent sign, which an f-string would put on the wire raw."""
+    return "/" + "/".join(quote(segment, safe="") for segment in segments)

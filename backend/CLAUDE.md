@@ -153,6 +153,26 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   report what happened. pysqlite emits BEGIN before DML only, so a SELECT inside
   `engine.begin()` runs outside the transaction and a read-then-write is last-write-wins
   across processes however it is locked in Python.
+
+  The warehouse adapters hold the same rule with the tools they have, and
+  `NetworkWarehouse.update` documents it: a write carries what the record held when the
+  call read it, and `VersionConflictError` (409 `version-conflict`) says another writer
+  got there first. The git adapter passes the expected old value to
+  `git update-ref --stdin`, then re-reads the ref to tell a lost update from git failing
+  for its own reasons — it does not parse git's message. The JSON adapters hold
+  `_paths.record_lock` across the read and the write: a `threading.RLock` (re-entrant,
+  because `atomic_write` takes it again) outside a `filelock.FileLock`, in that order,
+  because filelock is thread-local by default and an OS file lock is held per process,
+  so two threads of one process would each take it and neither would exclude the other.
+  The lock file is `<record>.lock`, which is why `_paths._LONGEST_SUFFIX` is
+  `.json.lock` rather than `.json.tmp`.
+
+  The two adapters differ on a stale `parent_version_id`, and correctly. Git keeps every
+  version, so a parent that is no longer the tip is a branch it supports; only the
+  current ref moving is a conflict. The JSON adapter keeps one version, so a parent that
+  is not the stored one can only be a read that has been superseded — it reports
+  `VersionConflictError`, not `UnknownVersionError`, which would tell a client the
+  version it just read does not exist.
 - **A record the models cannot read costs its own row, not the query.** The stored
   models forbid unknown fields and unknown enum members, so a row written by a newer
   vocabulary fails to validate; `_load` in `sqlite_job_store.py` logs it with the stored
@@ -214,7 +234,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `create_app` registers a handler for each. Per-field validation failures go in an
   `errors` extension member, one `FieldError` each; the `Error` schema stays open to
   extension members because RFC 9457 requires a client to ignore what it does not
-  recognise.
+  recognise. A `Problem` adds extension members with its `members` callable, which is
+  how a component attribute the framework refuses reaches that same `errors` shape:
+  one client-side shape whether the schema or the framework refused the field.
+
+  **A library error a transport cannot map is a 500.** Two boundaries hold the line.
+  `Network._create_component` turns the framework's `pydantic.ValidationError` into
+  `InvalidComponentAttributesError`, carrying an `AttributeFailure` per field with the
+  attribute path and no transport prefix — the composer does not know the attributes
+  arrived in a request body. `Framework.get` and `is_registered` treat a name that is
+  blank once tidied as unregistered, rather than raising the bare `ValueError` that
+  `normalise_name` raises. Register specific types in `_PROBLEM_BY_ERROR`, never
+  `ValueError` itself: `ComposerError`, `ModelsError` and pydantic's `ValidationError`
+  all descend from it.
 
   A route documents its error responses with `problem_responses(...)`, which emits a
   `$ref` into `components/schemas`. FastAPI only files a schema there when a route names
@@ -273,10 +305,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   network into `SolvedSeries` values — component type, field, component, one number per
   snapshot — and nests them into the wire mapping once, at the boundary. A solver
   reporting a per-timestep series has it read from `component.parameters`; one reporting a
-  scalar has it repeated to the snapshot count. Only fields that are both `is_output_field`
-  and `supports_series` are reported, because the contract shapes outputs as series and a
-  scalar-only result has no snapshot axis. A non-finite value arrives as its sentinel
-  string and its field is left out rather than widening the contract's numeric series.
+  scalar has it repeated to the snapshot count. Every `is_output_field` is reported,
+  whether or not it `supports_series`: a capacity-expansion solve chooses `p_nom_opt`, a
+  scalar, and filtering on `supports_series` dropped it. The PyPSA solver therefore reads
+  the solved static frame as well as the per-snapshot ones, filtered to the attributes
+  pypsa marks `Output` so the inputs are not overwritten. A non-finite value is left out
+  rather than widening the contract's numeric series, and is checked here with
+  `math.isfinite` as well as by its sentinel string, because that sentinel is another
+  package's guarantee.
   A component's `series_fields` covers inputs only, so a solver attaches an output series
   with `set_parameter(..., check_capability=False)`.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
@@ -330,6 +366,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   rather than paths. `_paths.project_segment` maps `""` to the reserved
   `_unassigned`; every other name goes through the digest, so a project actually
   named `_unassigned` cannot collide with it. Ports stay fixed, adapters conform.
+- **A project or network name must fit in a URL path segment.**
+  `require_addressable_name` (tz_ps_models `types.py`) refuses `/`, `?`, `#`, a control
+  character, and the names `.` and `..`; `ProjectModel` and `NetworkModel` apply it, and
+  `NamedModel` itself does not. The ASGI path is decoded before routing, so no encoding
+  reaches a name holding one of these: the resource is created, stays in the listing,
+  and can never be read, run or deleted. It binds on those two models only because a
+  component name never reaches a path — refusing one there would refuse an imported
+  PyPSA network whose bus is named `north/south`. `tz_ps_http.schemas.AddressableName`
+  restates the rule so the failure arrives as a 422 with a field entry rather than as an
+  exception from inside a model the route has already called, and `routes._path_of`
+  percent-encodes every `Location` header, because the rule still admits a space.
 - **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to
   `NON_VERSIONED` and is never inferred from the machine. Selecting `GIT` imports the
   directory into git, which is one-way, so it is opted into in config or not at all.

@@ -7,6 +7,8 @@ the contract requires.
 
 from __future__ import annotations
 
+import logging
+import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
@@ -14,6 +16,11 @@ from tz_ps_models import ComponentModel, ComponentType, NetworkModel
 
 from tz_ps_http.schemas import OutputsByType
 from tz_ps_http.vocabulary import Vocabulary
+
+logger = logging.getLogger(__name__)
+
+_NON_FINITE_SENTINELS = frozenset(("Infinity", "-Infinity", "NaN"))
+"""The spellings ``ExtendedFloat`` (tz_ps_models) gives a value no float can hold."""
 
 
 @dataclass(frozen=True)
@@ -52,24 +59,34 @@ def _series_of(
     component: ComponentModel, component_type: ComponentType, snapshot_count: int
 ) -> Iterator[SolvedSeries]:
     for field_name in _output_fields_of(component_type):
-        values = _aligned(component.effective_value(field_name), snapshot_count)
-        if values is not None:
-            yield SolvedSeries(
-                component_type=component_type.list_name,
-                field_name=field_name,
-                component_name=component.name,
-                values=values,
-            )
+        value = component.effective_value(field_name)
+        values = _aligned(value, snapshot_count)
+        if values is None:
+            _log_non_finite(value, f"{component_type.list_name}.{field_name}", component.name)
+            continue
+        yield SolvedSeries(component_type.list_name, field_name, component.name, values)
+
+
+def _log_non_finite(value: object, field: str, component_name: str) -> None:
+    """An unset field and a string-valued output are both absent by design; only a number
+    that is not finite is a solved result the body cannot carry."""
+    if _is_non_finite(value):
+        logger.info("dropped non-finite output %s of component %r", field, component_name)
+
+
+def _is_non_finite(value: object) -> bool:
+    values = value if isinstance(value, tuple) else (value,)
+    return any(_is_non_finite_scalar(each) for each in values)
+
+
+def _is_non_finite_scalar(value: object) -> bool:
+    if isinstance(value, str):
+        return value in _NON_FINITE_SENTINELS
+    return isinstance(value, float) and not math.isfinite(value)
 
 
 def _output_fields_of(component_type: ComponentType) -> list[str]:
-    """Only the fields that can carry a time series: the contract shapes outputs as
-    series, and a scalar-only result has no snapshot axis to repeat along."""
-    return [
-        each.name
-        for each in component_type.parameter_types
-        if each.is_output_field and each.supports_series
-    ]
+    return [each.name for each in component_type.parameter_types if each.is_output_field]
 
 
 def _aligned(value: object, snapshot_count: int) -> list[float] | None:
@@ -86,10 +103,12 @@ def _aligned(value: object, snapshot_count: int) -> list[float] | None:
 
 
 def _number_of(value: object) -> float | None:
-    """None for a non-finite value, which arrives as its sentinel string."""
+    """A non-finite value reaches here as a float or as its sentinel string, and both
+    read as None: JSONResponse refuses inf and nan."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    number = float(value)
+    return number if math.isfinite(number) else None
 
 
 def _nested(series: Sequence[SolvedSeries]) -> OutputsByType:

@@ -33,12 +33,13 @@ from tz_ps_models.network import (
 from tz_ps_models.parameter import Parameter, ParameterType, ValueType
 from tz_ps_models.project import ProjectModel
 from tz_ps_models.solve_result import SolveResult
-from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.types import ExtendedFloat, NamedModel, require_addressable_name
 from tz_ps_models.version import VersionId, VersionInfo
 
 __all__ = [
     "ExtendedFloat",
     "NamedModel",
+    "require_addressable_name",
     "Framework",
     "NetworkModel",
     "NetworkKey",

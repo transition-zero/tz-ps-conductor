@@ -111,9 +111,12 @@ def test_get_unregistered_raises() -> None:
         Framework.get("missing")
 
 
-def test_get_empty_name_raises() -> None:
-    with pytest.raises(ValueError, match="must not be empty"):
-        Framework.get("")
+@pytest.mark.parametrize("name", ["", "   "])
+def test_get_a_blank_name_reads_as_unregistered(name: str) -> None:
+    # Not a bare ValueError: a transport can map UnknownFrameworkError to a status, and
+    # a blank name genuinely names no registered framework.
+    with pytest.raises(UnknownFrameworkError):
+        Framework.get(name)
 
 
 # ---------------------------------------------------------------------------
@@ -130,9 +133,9 @@ def test_is_registered_false_for_unregistered_framework() -> None:
     assert Framework.is_registered("missing") is False
 
 
-def test_is_registered_empty_name_raises() -> None:
-    with pytest.raises(ValueError, match="must not be empty"):
-        Framework.is_registered("")
+@pytest.mark.parametrize("name", ["", "   "])
+def test_is_registered_is_false_for_a_blank_name(name: str) -> None:
+    assert Framework.is_registered(name) is False
 
 
 # ---------------------------------------------------------------------------

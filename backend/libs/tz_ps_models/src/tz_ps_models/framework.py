@@ -55,11 +55,19 @@ class Framework(Protocol):
         :param framework_name:
         :return:
         """
-        tidied_name = cls._normalise_name(framework_name)
+        tidied_name = cls._tidied_or_none(framework_name)
+        if tidied_name is None or tidied_name not in _frameworks:
+            raise UnknownFrameworkError(f"framework {framework_name!r} not registered")
+        return _frameworks[tidied_name]
+
+    @classmethod
+    def _tidied_or_none(cls, framework_name: str) -> str | None:
+        """None for a name that is empty once tidied. A lookup answers "not registered"
+        for one rather than raising a bare ValueError a transport cannot map."""
         try:
-            return _frameworks[tidied_name]
-        except KeyError:
-            raise UnknownFrameworkError(f"framework {tidied_name!r} not registered") from None
+            return cls._normalise_name(framework_name)
+        except ValueError:
+            return None
 
     @classmethod
     def get_all(cls) -> list[Framework]:
@@ -69,8 +77,7 @@ class Framework(Protocol):
     @classmethod
     def is_registered(cls, framework_name: str) -> bool:
         """Check if a framework is registered."""
-        tidied_name = cls._normalise_name(framework_name)
-        return tidied_name in _frameworks
+        return cls._tidied_or_none(framework_name) in _frameworks
 
     @classmethod
     def require_registered(cls, framework_name: str) -> None:

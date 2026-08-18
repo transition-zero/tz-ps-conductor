@@ -71,7 +71,7 @@ class TestMigratesUnderTheOriginalNames:
         assert projects.list_networks(PROJECT) == [KEY]
 
     def test_a_name_that_needs_encoding_survives(self, tmp_path: Path) -> None:
-        awkward = "a name/with:everything*"
+        awkward = "a name\\with:everything*"
         _seed(tmp_path, project=awkward, names=(awkward,))
 
         warehouse = GitJSONNetworkWarehouse(tmp_path)

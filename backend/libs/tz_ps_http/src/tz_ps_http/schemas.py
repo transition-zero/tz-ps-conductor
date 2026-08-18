@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
-from tz_ps_models import NetworkRef
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from tz_ps_models import NetworkRef, require_addressable_name
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -60,8 +60,23 @@ class RunStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+def _require_a_trimmed_name(name: str) -> str:
+    if name.strip() != name:
+        raise ValueError(f"name {name!r} has leading/trailing whitespace")
+    return name
+
+
+TrimmedName = Annotated[str, Field(min_length=1), AfterValidator(_require_a_trimmed_name)]
+"""What NamedModel accepts, restated so the failure arrives as a 422 with a field entry
+rather than as an exception raised inside a model the route has already called."""
+
+AddressableName = Annotated[TrimmedName, AfterValidator(require_addressable_name)]
+"""A TrimmedName that a URL path segment can also carry, for the two names a path
+names: a project and a network."""
+
+
 class ProjectCreate(BaseModel):
-    name: str = Field(min_length=1)
+    name: AddressableName
     description: str = ""
 
 
@@ -71,8 +86,10 @@ class Project(BaseModel):
 
 
 class NetworkCreate(BaseModel):
-    name: str = Field(min_length=1)
-    framework: str = Field(min_length=1)
+    name: AddressableName
+    # Trimmed for the same reason a name is: Framework.get strips before it looks the
+    # name up, so " " would reach it as "" and raise from below the route.
+    framework: TrimmedName
 
 
 class Network(BaseModel):
@@ -95,7 +112,9 @@ class ComponentCreate(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     component_type: str = Field(min_length=1)
-    name: str = Field(min_length=1)
+    # Not an AddressableName: a component is addressed by its collection, never by a
+    # path segment of its own, so a "/" in one costs nothing.
+    name: TrimmedName
 
     def attributes(self) -> dict[str, Any]:
         return dict(self.model_extra or {})

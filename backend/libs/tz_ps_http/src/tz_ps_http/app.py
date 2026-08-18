@@ -18,6 +18,8 @@ from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     UnknownJobError,
+    UnknownResultError,
+    VersionConflictError,
 )
 from tz_ps_models import UnknownComponentTypeError, UnknownFrameworkError
 from tz_ps_runner import JobNotFinishedError
@@ -74,22 +76,45 @@ def _run_has_no_results(exc: Exception) -> str:
     return f"run {cast(_CarriesJobId, exc).job_id!r} has no results"
 
 
+def _results_did_not_survive(_exc: Exception) -> str:
+    # The ref names the emptied result store, not the run, so it would tell a client
+    # nothing it could act on.
+    return "the run succeeded, but its results were lost when the server restarted"
+
+
+def _no_members(_exc: Exception) -> dict[str, Any]:
+    return {}
+
+
+def _failing_attributes(exc: Exception) -> dict[str, Any]:
+    """The same `errors` member FastAPI's own validation handler writes."""
+    failures = cast(InvalidComponentAttributesError, exc).failures
+    errors = [
+        FieldError(location=_location_of(("body", each.attribute)), message=each.message)
+        for each in failures
+    ]
+    return {"errors": [each.model_dump() for each in errors]} if errors else {}
+
+
 @dataclass(frozen=True)
 class Problem:
     """How one kind of error is reported to the client, as an RFC 9457 problem document.
 
     ``slug`` is the problem type's identifier and is what clients match on; ``title`` is
     prose and may be reworded, so it must not be what ``type`` is derived from.
+    ``members`` adds RFC 9457 extension members, which a client must ignore rather than
+    reject when it does not recognise them.
     """
 
     status: int
     slug: str
     title: str
     detail: Callable[[Exception], str] = field(default=_detail_of)
+    members: Callable[[Exception], dict[str, Any]] = field(default=_no_members)
 
     def handler(self) -> ExceptionHandler:
         async def handle(request: Request, exc: Exception) -> JSONResponse:
-            return self.respond(request, self.detail(exc))
+            return self.respond(request, self.detail(exc), **self.members(exc))
 
         return handle
 
@@ -125,10 +150,19 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
     ProjectMismatchError: Problem(409, "project-mismatch", "Network belongs to another project"),
+    VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     JobNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
+    # Jobs are durable and results are not, so a restart leaves a job reading SUCCEEDED
+    # with nothing to serve. That is the normal restart path, not corruption.
+    UnknownResultError: Problem(
+        409, "results-expired", "Run results are no longer available", _results_did_not_survive
+    ),
     InvalidComponentAttributesError: Problem(
-        422, "invalid-component-attributes", "Invalid component attributes"
+        422,
+        "invalid-component-attributes",
+        "Invalid component attributes",
+        members=_failing_attributes,
     ),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),

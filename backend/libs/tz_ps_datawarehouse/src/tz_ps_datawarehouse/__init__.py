@@ -34,6 +34,7 @@ from tz_ps_datawarehouse.errors import (
     UnknownProjectError,
     UnknownResultError,
     UnknownVersionError,
+    VersionConflictError,
     VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.job_store import DurableJobStore, JobStore, PendingDispatch
@@ -79,5 +80,6 @@ __all__ = [
     "UnknownProjectError",
     "UnknownResultError",
     "UnknownVersionError",
+    "VersionConflictError",
     "VersionHasDerivedVersionsError",
 ]

@@ -119,6 +119,26 @@ class TestConstruction:
         with pytest.raises(ValidationError, match="leading/trailing whitespace"):
             _network(project_name=" acme ")
 
+    @pytest.mark.parametrize("name", ["north/south", "why?", "hash#tag", ".", ".."])
+    def test_a_name_no_url_path_can_carry_is_rejected(
+        self, framework: Framework, name: str
+    ) -> None:
+        with pytest.raises(ValidationError):
+            NetworkModel(name=name, framework_name="test_fw")
+
+    def test_a_project_no_url_path_can_carry_is_rejected(self, framework: Framework) -> None:
+        with pytest.raises(ValidationError, match="may not contain"):
+            _network(project_name="north/south")
+
+    def test_a_component_name_a_url_path_cannot_carry_is_still_allowed(
+        self, framework: Framework
+    ) -> None:
+        # A component is addressed by its collection, so refusing this would refuse an
+        # imported network for a name the API never has to route to.
+        n = _network()
+        n.add_or_replace(ComponentModel(component_type="Widget", name="north/south"))
+        assert [c.name for c in n.components] == ["north/south"]
+
 
 # ---------------------------------------------------------------------------
 # network_key property

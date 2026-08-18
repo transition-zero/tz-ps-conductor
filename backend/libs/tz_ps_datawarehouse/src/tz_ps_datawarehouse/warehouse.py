@@ -128,9 +128,17 @@ class NetworkWarehouse(Protocol):
         "append to the tip" behaviour is unchanged unless a caller opts into
         branching by passing an explicit parent.
 
+        The write is guarded on what the record held when this call read it, so
+        a caller never overwrites a version another writer committed in between.
+        An implementer must make the guard and the write one step: checking the
+        version and then writing it is last-write-wins however each half is locked.
+
         Raises UnknownNetworkError if ``network.network_key`` does not exist.
         Raises UnknownVersionError if ``parent_version_id`` is given but does
-        not exist for this network.
+        not exist for this network. Raises VersionConflictError if the record
+        moved on while the write was being prepared — an adapter keeping one
+        version reports a stale ``parent_version_id`` this way too, since for it
+        the two are the same fact.
         """
         ...
 

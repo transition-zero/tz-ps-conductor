@@ -32,6 +32,24 @@ class UnknownVersionError(KeyError):
         self.version_id = version_id
 
 
+class VersionConflictError(RuntimeError):
+    """Raised when a network moved on between the read a write derived from and the
+    write itself, so committing it would discard the version in between.
+
+    Deliberately not a KeyError, unlike UnknownVersionError: both versions exist and
+    are known - the write is refused by a state precondition, not by a missing key.
+    """
+
+    def __init__(self, key: NetworkKey, expected: VersionId, found: VersionId) -> None:
+        super().__init__(
+            f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
+            f"to {found!r} while the write was being prepared"
+        )
+        self.key = key
+        self.expected = expected
+        self.found = found
+
+
 class UnknownProjectError(KeyError):
     """Raised when a project name is not present in the warehouse."""
 

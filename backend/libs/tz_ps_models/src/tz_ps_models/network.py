@@ -31,7 +31,7 @@ from tz_ps_models.component import (
 from tz_ps_models.errors import NoSingleValueError, ValueCountError, ValueKindError
 from tz_ps_models.framework import Framework, resolve_declared_kind, resolve_default
 from tz_ps_models.parameter import Parameter, ValueKind
-from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.types import ExtendedFloat, NamedModel, require_addressable_name
 from tz_ps_models.version import VersionInfo
 
 
@@ -59,6 +59,11 @@ class NetworkModel(NamedModel):
     called explicitly and by save and solve - rather than on assignment.
     """
 
+    @field_validator("name")
+    @classmethod
+    def _validate_addressable_name(cls, name: str) -> str:
+        return require_addressable_name(name)
+
     framework_name: str = Field(description="Name of the framework the network is built upon.")
 
     @field_validator("framework_name")
@@ -75,7 +80,9 @@ class NetworkModel(NamedModel):
     def _validate_project(cls, project: str) -> str:
         if project.strip() != project:
             raise ValueError(f"project {project!r} has leading/trailing whitespace")
-        return project
+        if project == "":
+            return project
+        return require_addressable_name(project)
 
     @property
     def network_key(self) -> NetworkKey:

@@ -432,7 +432,10 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: Name conflict, or a referenced component does not exist.
+          description: |
+            Name conflict, a referenced component does not exist, or another
+            request changed the network while this one was being written
+            (`/problems/version-conflict`). Read the network again and retry.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -560,7 +563,11 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: The run is not in a terminal state yet — retry after polling.
+          description: |
+            Either the run is not in a terminal state yet — retry after polling
+            (`/problems/run-unfinished`) — or it succeeded and its results did not
+            survive a server restart (`/problems/results-expired`), which no retry
+            recovers. Results are held in memory; only the run record is durable.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

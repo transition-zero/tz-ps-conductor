@@ -28,6 +28,23 @@ Feature: Driving a solve over the HTTP API
     And generator "gas" reports a p of 30.0
     And every output series has one value per snapshot
 
+  # p_nom_opt is one number for the whole horizon, not a value per snapshot. It reaches
+  # the body only if the solver reads the solved static frame and the projection keeps a
+  # field that carries no series; either half alone leaves it absent.
+  Scenario: A capacity expansion run reports the capacity the solver chose
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    Then every component was created
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the objective is 1800.0
+    And generator "gas" reports a p_nom_opt of 30.0
+
   Scenario: A solved series reports one value per snapshot
     Given a running API whose solver reports a p per snapshot for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components
@@ -38,6 +55,19 @@ Feature: Driving a solve over the HTTP API
     And the snapshots are "now", "later"
     And generator "gas" reports a p of 30.0 then 20.0
     And every output series has one value per snapshot
+
+  # A Location header is a URL, so a name holding a space must arrive encoded. Built by
+  # f-string it arrives raw, and a client following it reads a 404 for a network that
+  # was created.
+  Scenario: A network whose name needs encoding is reachable at its Location
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "north south" is created in "acme" on the "pypsa" framework
+    Then the API answers 201
+    And the Location header reads "/projects/acme/networks/north%20south"
+    When the Location header is followed
+    Then the API answers 200
+    And the network body names project "acme" and framework "pypsa"
 
   Scenario: A component is listed under the plural type it was created with
     Given a running API against an empty warehouse

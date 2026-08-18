@@ -20,6 +20,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     project_name,
     project_segment,
+    record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.errors import (
@@ -42,9 +43,11 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def create(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
-        if path.exists():
-            log_and_raise(logger, ProjectAlreadyExistsError(project.name))
-        atomic_write(path, project.model_dump_json(indent=2) + "\n")
+        # Held across the check and the write, or two concurrent creates both pass it.
+        with record_lock(path):
+            if path.exists():
+                log_and_raise(logger, ProjectAlreadyExistsError(project.name))
+            atomic_write(path, project.model_dump_json(indent=2) + "\n")
         logger.info("created project %r", project.name)
 
     def update(self, project: ProjectModel) -> None:

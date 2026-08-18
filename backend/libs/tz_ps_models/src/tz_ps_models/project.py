@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import ConfigDict, field_validator
 
-from tz_ps_models.types import NamedModel
+from tz_ps_models.types import NamedModel, require_addressable_name
 
 
 class ProjectModel(NamedModel):
@@ -13,7 +13,8 @@ class ProjectModel(NamedModel):
     Unlike NamedModel's other subclasses, ``name`` may be the empty string:
     the reserved "unassigned" project that a warehouse adapter can treat as
     always existing (see tz_ps_datawarehouse's JSON adapter). Every other
-    name still follows NamedModel's non-empty, non-whitespace-padded rule.
+    name still follows NamedModel's non-empty, non-whitespace-padded rule,
+    and must also fit in a URL path segment: a project is addressed by name.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -29,4 +30,4 @@ class ProjectModel(NamedModel):
             if name.strip() == "":
                 raise ValueError("name must be non-empty")
             raise ValueError(f"name {name!r} has leading/trailing whitespace")
-        return name
+        return require_addressable_name(name)

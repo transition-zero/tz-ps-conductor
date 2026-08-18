@@ -23,6 +23,7 @@ from tz_ps_datawarehouse import (
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
+    VersionConflictError,
 )
 from tz_ps_datawarehouse.adapters.outbound._paths import encode_segment
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, VersionId
@@ -85,10 +86,14 @@ class TestProjectCreate:
     def test_a_path_traversal_name_is_stored_inside_the_root(
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        project_warehouse.create(ProjectModel(name="../escape"))
+        # A backslash, not a slash: the models refuse a "/" in a project name, and a
+        # backslash traverses on Windows, so this is the traversal shape that survives.
+        traversal = "..\\escape"
+        project_warehouse.create(ProjectModel(name=traversal))
+        # The record and its lock sidecar, both flat in the projects directory.
         written = list((tmp_path / "projects").iterdir())
-        assert [file.parent for file in written] == [tmp_path / "projects"]
-        assert project_warehouse.get("../escape").name == "../escape"
+        assert {file.parent for file in written} == {tmp_path / "projects"}
+        assert project_warehouse.get(traversal).name == traversal
 
     def test_allows_creating_the_unassigned_project_explicitly(
         self, project_warehouse: JsonProjectWarehouse
@@ -372,21 +377,21 @@ class TestUpdate:
     def test_update_rejects_a_stale_non_current_parent(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        # No history is kept, so once v2 is current, v1's id no longer names a
-        # version this adapter can attach to - unlike a history-keeping
-        # warehouse, there is no branch to create from it.
+        # No history is kept, so once v2 is current, v1's id names a version this
+        # adapter no longer holds - a caller offering it read the network before it
+        # moved, which is a conflict, not a version that never existed.
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
         network_warehouse.update(_network(), title="v2")
-        with pytest.raises(UnknownVersionError):
+        with pytest.raises(VersionConflictError):
             network_warehouse.update(_network(), title="v3", parent_version_id=first.version_id)
 
-    def test_update_unknown_parent_version_id_raises(
+    def test_update_an_unknown_parent_version_id_is_a_conflict(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
+        with pytest.raises(VersionConflictError):
             network_warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
 
 

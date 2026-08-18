@@ -4,6 +4,10 @@ adapter, so this suite runs one name set against all of them.
 The names here are the ones a storage layer is tempted to reject or
 collapse: git-special characters, filesystem-special characters, case-only
 variants, and the reserved unassigned project's own segment.
+
+A project or network name must also fit in a URL path segment (see
+``require_addressable_name``), so "/", "?", "#", "." and ".." are absent
+here: the models refuse them before an adapter ever sees one.
 """
 
 from __future__ import annotations
@@ -25,17 +29,15 @@ from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
 AWKWARD_NAMES = [
     "with space",
-    "a/b",
     "colon:name",
-    "question?name",
+    "percent%name",
     "star*name",
     "tilde~name",
     "caret^name",
     "bracket[name",
     "back\\slash",
     "dot.name",
-    ".",
-    "..",
+    "..leading.dots",
     "@{braces}",
     "trailing.lock",
     "café",

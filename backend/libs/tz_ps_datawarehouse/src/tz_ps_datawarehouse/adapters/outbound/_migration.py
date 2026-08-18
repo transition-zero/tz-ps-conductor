@@ -83,8 +83,10 @@ def _migrate_network_file(root: Path, path: Path) -> None:
     _git.update_refs(
         root,
         [
-            (_git.network_version_ref(project, name, commit_sha), commit_sha),
-            (_git.network_current_ref(project, name), commit_sha),
+            _git.RefUpdate(
+                _git.network_version_ref(project, name, commit_sha), commit_sha, _git.UNBORN
+            ),
+            _git.RefUpdate(_git.network_current_ref(project, name), commit_sha, _git.UNBORN),
         ],
     )
     _rewrite_mirror(path, info, commit_sha, network, stored.created_at)

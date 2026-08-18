@@ -37,6 +37,24 @@ DISPATCH_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "loads", "name": "demand", "bus": "zone_1", "p_set": 30.0},
 )
 
+EXPANSION_OBJECTIVE = 1800.0
+EXPANSION_CAPACITY = 30.0
+
+# The same bus and 30 MW load, with the generator's capacity left to the solver at 10 per
+# MW, so it builds 30 MW and the objective is 30 * 50 + 30 * 10.
+EXPANSION_COMPONENTS: tuple[dict[str, Any], ...] = (
+    {"component_type": "buses", "name": "zone_1"},
+    {
+        "component_type": "generators",
+        "name": "gas",
+        "bus": "zone_1",
+        "p_nom_extendable": True,
+        "capital_cost": 10.0,
+        "marginal_cost": 50.0,
+    },
+    {"component_type": "loads", "name": "demand", "bus": "zone_1", "p_set": 30.0},
+)
+
 _TERMINAL = ("succeeded", "failed", "cancelled")
 _POLL_TIMEOUT_SECONDS = 120.0
 
@@ -90,13 +108,22 @@ def create_network(
     return post(client, networks_url(project), {"name": network, "framework": framework})
 
 
-def add_dispatch_components(
-    client: TestClient, project: str = PROJECT, network: str = NETWORK
+def add_components(
+    client: TestClient,
+    bodies: tuple[dict[str, Any], ...],
+    project: str = PROJECT,
+    network: str = NETWORK,
 ) -> list[Response]:
     return [
         post(client, components_url(body["component_type"], project, network), body)
-        for body in DISPATCH_COMPONENTS
+        for body in bodies
     ]
+
+
+def add_dispatch_components(
+    client: TestClient, project: str = PROJECT, network: str = NETWORK
+) -> list[Response]:
+    return add_components(client, DISPATCH_COMPONENTS, project, network)
 
 
 def store_dispatch_network(client: TestClient) -> None:

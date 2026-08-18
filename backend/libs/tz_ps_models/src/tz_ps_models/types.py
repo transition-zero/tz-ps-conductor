@@ -12,6 +12,35 @@ express an unbounded upper/lower limit, and "NaN" expresses "unset".
 Mirrors the ``ExtendedFloat`` schema in ``contracts/openapi/components.gen.yaml``.
 """
 
+_CHARACTERS_A_PATH_SEGMENT_CANNOT_CARRY = frozenset("/?#")
+
+_RELATIVE_PATH_NAMES = frozenset((".", ".."))
+
+_DELETE_CHARACTER = "\x7f"
+
+
+def require_addressable_name(name: str) -> str:
+    """Return ``name`` if a URL path segment can carry it, else raise ValueError.
+
+    Applied by the two models a path names, ProjectModel and NetworkModel, and by
+    nothing else: a component name never reaches a path, and refusing one would refuse
+    an imported network that holds it.
+    """
+    _reject_a_character_no_path_carries(name)
+    if name in _RELATIVE_PATH_NAMES:
+        raise ValueError(f"name {name!r} reads as a relative path rather than as a name")
+    return name
+
+
+def _reject_a_character_no_path_carries(name: str) -> None:
+    found = _CHARACTERS_A_PATH_SEGMENT_CANNOT_CARRY.intersection(name)
+    if found:
+        raise ValueError(f"name {name!r} may not contain {' '.join(sorted(found))}")
+    # A carriage return or newline in a name reaches the Location header verbatim, and
+    # h11 refuses to write it - so the write commits and the response still fails.
+    if any(character < " " or character == _DELETE_CHARACTER for character in name):
+        raise ValueError(f"name {name!r} may not contain a control character")
+
 
 class NamedModel(BaseModel):
     """Base class for all models which have a name.

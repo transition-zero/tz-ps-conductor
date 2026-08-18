@@ -2,7 +2,9 @@
 name = "tz-ps-datawarehouse"
 version = "0.1.0"
 requires-python = ">=3.11,<3.14"
-dependencies = ["pydantic>=2.7", "tz-ps-models"]
+# filelock: the JSON adapters guard a read-modify-write with a cross-process lock, and
+# a correct one needs both a POSIX and a Windows code path.
+dependencies = ["filelock>=3.13", "pydantic>=2.7", "tz-ps-models"]
 
 [project.optional-dependencies]
 # The SQLite job-store adapter. Contracts import nothing from here, so a consumer

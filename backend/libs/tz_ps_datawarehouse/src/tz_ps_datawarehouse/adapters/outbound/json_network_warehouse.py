@@ -39,6 +39,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     encode_segment,
     project_name,
     project_segment,
+    record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound._records import (
     MalformedTimestampError,
@@ -53,6 +54,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
     UnknownNetworkError,
     UnknownVersionError,
+    VersionConflictError,
 )
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse
 
@@ -125,10 +127,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         which validates the project exists before delegating here.
         """
         path = self._path_for(network.network_key)
-        if path.exists():
-            log_and_raise(logger, NetworkAlreadyExistsError(network.network_key))
-        info = self._new_version(1, title, description, parent_version_id=None)
-        self._write(path, info, network, info.created_at)
+        with record_lock(path):
+            if path.exists():
+                log_and_raise(logger, NetworkAlreadyExistsError(network.network_key))
+            info = self._new_version(1, title, description, parent_version_id=None)
+            self._write(path, info, network, info.created_at)
         logger.info(
             "created network %r (project %r) version %d",
             network.network_key.name,
@@ -147,19 +150,15 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> VersionInfo:
         key = network.network_key
         path = self._path_for(key)
-        if not path.exists():
-            log_and_raise(logger, UnknownNetworkError(key))
-        stored = self._read(path)
-        current = stored.version
-        if parent_version_id is None:
-            parent_version_id = current.version_id
-        elif parent_version_id != current.version_id:
-            log_and_raise(logger, UnknownVersionError(key, parent_version_id))
-        info = self._new_version(
-            current.version_number + 1, title, description, parent_version_id=parent_version_id
-        )
-        # The record's creation time is carried forward, not restamped.
-        self._write(path, info, network, stored.created_at)
+        # Held across the read and the write: without it two writers read one version,
+        # both pass the check below, and the second rename discards the first's write.
+        with record_lock(path):
+            if not path.exists():
+                log_and_raise(logger, UnknownNetworkError(key))
+            stored = self._read(path)
+            info = self._next_version_of(key, stored, title, description, parent_version_id)
+            # The record's creation time is carried forward, not restamped.
+            self._write(path, info, network, stored.created_at)
         logger.info(
             "updated network %r (project %r) to version %d",
             key.name,
@@ -167,6 +166,26 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             info.version_number,
         )
         return info
+
+    def _next_version_of(
+        self,
+        key: NetworkKey,
+        stored: StoredNetwork,
+        title: str,
+        description: str,
+        parent_version_id: VersionId | None,
+    ) -> VersionInfo:
+        """A parent that is not the stored one is a conflict, not a missing version: this
+        adapter keeps one version, so a caller naming another read it before it moved."""
+        current = stored.version
+        if parent_version_id is not None and parent_version_id != current.version_id:
+            log_and_raise(logger, VersionConflictError(key, parent_version_id, current.version_id))
+        return self._new_version(
+            current.version_number + 1,
+            title,
+            description,
+            parent_version_id=current.version_id,
+        )
 
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None

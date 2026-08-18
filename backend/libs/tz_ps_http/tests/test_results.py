@@ -1,8 +1,61 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
-from tz_ps_http.results import outputs_of
-from tz_ps_models import NetworkModel
+from tz_ps_http.results import _number_of, outputs_of
+from tz_ps_models import (
+    ComponentModel,
+    ComponentType,
+    Framework,
+    NetworkModel,
+    ParameterType,
+    ValueType,
+)
+
+FRAMEWORK_NAME = "stub-fw"
+
+
+class _StubFramework(Framework):
+    """Declares one component type whose only output is a whole-horizon scalar."""
+
+    @property
+    def name(self) -> str:
+        return FRAMEWORK_NAME
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return (
+            ComponentType(
+                name="Widget",
+                list_name="widgets",
+                framework_name=FRAMEWORK_NAME,
+                parameter_types=(
+                    ParameterType(
+                        name="capacity_opt",
+                        framework_name=FRAMEWORK_NAME,
+                        value_type=ValueType.FLOAT,
+                        display_name="Capacity Opt",
+                        supports_series=False,
+                        is_output_field=True,
+                    ),
+                ),
+            ),
+        )
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        raise NotImplementedError("`make_component` not implemented")
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented")
+
+
+@pytest.fixture
+def solved_widget(monkeypatch: pytest.MonkeyPatch) -> NetworkModel:
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {FRAMEWORK_NAME: _StubFramework()})
+    network = NetworkModel(name="baseline", framework_name=FRAMEWORK_NAME)
+    network.timesteps = ("now", "later")
+    return network
 
 
 def test_a_network_on_an_unregistered_framework_reports_no_outputs(
@@ -11,3 +64,34 @@ def test_a_network_on_an_unregistered_framework_reports_no_outputs(
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
     network = NetworkModel(name="baseline", framework_name="nobody-registered")
     assert outputs_of(network) == {}
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_a_non_finite_float_is_not_a_number(value: float) -> None:
+    # JSONResponse raises on each of these, so checking the sentinel string alone is not
+    # enough - that guard belongs to the solver's package, not to this one.
+    assert _number_of(value) is None
+
+
+def test_a_whole_horizon_output_is_repeated_across_the_snapshots(
+    solved_widget: NetworkModel,
+) -> None:
+    solved_widget.add_or_replace(
+        ComponentModel(component_type="Widget", name="w1", **{"capacity_opt": 7.0})
+    )
+
+    assert outputs_of(solved_widget) == {"widgets": {"capacity_opt": {"w1": [7.0, 7.0]}}}
+
+
+def test_a_non_finite_output_is_left_out(solved_widget: NetworkModel) -> None:
+    solved_widget.add_or_replace(
+        ComponentModel(component_type="Widget", name="w1", **{"capacity_opt": "NaN"})
+    )
+
+    assert outputs_of(solved_widget) == {}
+
+
+def test_an_unset_output_is_left_out(solved_widget: NetworkModel) -> None:
+    solved_widget.add_or_replace(ComponentModel(component_type="Widget", name="w1"))
+
+    assert outputs_of(solved_widget) == {}

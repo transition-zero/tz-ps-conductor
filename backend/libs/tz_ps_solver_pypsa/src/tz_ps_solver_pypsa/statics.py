@@ -10,6 +10,7 @@ import math
 from typing import Any
 
 import pypsa
+from pypsa.components import Components
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import MetadataValue
 
@@ -74,13 +75,37 @@ def _single_snapshot(solved: pypsa.Network) -> Any:
 def _solved_outputs(
     solved: pypsa.Network, component_type: str, name: str, snapshot: Any
 ) -> dict[str, MetadataValue]:
-    """One component's solved per-snapshot series values (its dispatch, prices, flows)."""
-    dynamic = solved.components[component_type].dynamic
+    components = solved.components[component_type]
+    return {
+        **_static_outputs(components, name),
+        **_dynamic_outputs(components, name, snapshot),
+    }
+
+
+def _dynamic_outputs(components: Components, name: str, snapshot: Any) -> dict[str, MetadataValue]:
+    """One component's solved per-snapshot values (its dispatch, prices, flows)."""
     return {
         attribute: _to_scalar(frame.at[snapshot, name])
-        for attribute, frame in dynamic.items()
+        for attribute, frame in components.dynamic.items()
         if name in frame.columns
     }
+
+
+def _static_outputs(components: Components, name: str) -> dict[str, MetadataValue]:
+    """One component's solved whole-horizon values, such as p_nom_opt."""
+    static = components.static
+    return {
+        attribute: _to_scalar(static.at[name, attribute])
+        for attribute in _output_attributes(components)
+        if attribute in static.columns and name in static.index
+    }
+
+
+def _output_attributes(components: Components) -> list[str]:
+    """Only what pypsa marks Output, or the static frame's inputs would overwrite the
+    metadata the caller supplied with pypsa's normalised spelling of it."""
+    defaults = components.defaults
+    return [str(attribute) for attribute in defaults.index[defaults["status"] == "Output"]]
 
 
 def _to_scalar(value: Any) -> MetadataValue:

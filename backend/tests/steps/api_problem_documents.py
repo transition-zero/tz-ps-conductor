@@ -3,13 +3,19 @@ from __future__ import annotations
 from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse import (
+    InMemoryResultStore,
+    NetworkWarehouse,
+    VersionConflictError,
+)
 from tz_ps_http.routes import warehouse_dependency
+from tz_ps_models import NetworkModel, VersionId, VersionInfo
 
 from tests.steps.api_client import (
     NETWORK,
@@ -22,9 +28,11 @@ from tests.steps.api_client import (
     get,
     network_url,
     networks_url,
+    poll_until_terminal,
     post,
     store_dispatch_network,
 )
+from tz_ps_composer import ComposerWarehouse, get_runner, get_warehouse
 
 _UNMAPPED = "an unmapped failure"
 
@@ -59,6 +67,35 @@ class _BrokenWarehouse:
         raise RuntimeError("the connection string names a host that does not exist")
 
 
+class _SupersededNetworks:
+    """A network warehouse that answers every write the way a real one does when
+    another request moved the network on first.
+
+    Two concurrent writes cannot be staged over HTTP - the route reads and writes in
+    one request - so the refusal is produced here and the adapters' own suites are
+    what prove they detect it.
+    """
+
+    def __init__(self, networks: NetworkWarehouse) -> None:
+        self._networks = networks
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._networks, name)
+
+    def update(self, network: NetworkModel, **_options: Any) -> VersionInfo:
+        raise VersionConflictError(
+            network.network_key, VersionId("the-version-read"), VersionId("the-version-now")
+        )
+
+
+def _superseding_warehouse() -> ComposerWarehouse:
+    real = get_warehouse()
+    return ComposerWarehouse(
+        networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)),
+        projects=real.projects,
+    )
+
+
 def _unknown_project(client: TestClient) -> Response:
     return get(client, networks_url("ghost"))
 
@@ -87,6 +124,32 @@ def _mismatched_discriminator(client: TestClient) -> Response:
     return post(client, components_url("buses"), {"component_type": "generators", "name": "zone_2"})
 
 
+def _add_generator(client: TestClient, **attributes: Any) -> Response:
+    store_dispatch_network(client)
+    body = {"component_type": "generators", "name": "coal", **attributes}
+    return post(client, components_url("generators"), body)
+
+
+def _an_attribute_nothing_declares(client: TestClient) -> Response:
+    return _add_generator(client, bus="zone_1", nonsense=1)
+
+
+def _an_attribute_of_the_wrong_type(client: TestClient) -> Response:
+    return _add_generator(client, bus="zone_1", p_nom="abc")
+
+
+def _a_missing_required_attribute(client: TestClient) -> Response:
+    return _add_generator(client)
+
+
+def _a_component_write(client: TestClient) -> Response:
+    # The project and the network are created, not updated, so only the component
+    # write reaches the warehouse method the superseding scenario refuses.
+    create_project(client)
+    create_network(client)
+    return post(client, components_url("buses"), {"component_type": "buses", "name": "zone_1"})
+
+
 def _duplicate_component(client: TestClient) -> Response:
     store_dispatch_network(client)
     return post(client, components_url("buses"), {"component_type": "buses", "name": "zone_1"})
@@ -109,8 +172,36 @@ def _results_before_the_end(client: TestClient) -> Response:
     return get(client, f"/runs/{run_id}/results")
 
 
+def _results_lost_to_a_restart(client: TestClient) -> Response:
+    """Emptying the result store is what a restart does to it: the job record is durable
+    and the results are not, so the job still reads SUCCEEDED."""
+    store_dispatch_network(client)
+    run_id = post(client, f"{network_url()}/runs").json()["id"]
+    poll_until_terminal(client, run_id)
+    get_runner().results = InMemoryResultStore()
+    return get(client, f"/runs/{run_id}/results")
+
+
 def _unparseable_body(client: TestClient) -> Response:
     return post(client, "/projects", {"description": "no name here"})
+
+
+def _blank_project_name(client: TestClient) -> Response:
+    return post(client, "/projects", {"name": " "})
+
+
+def _padded_project_name(client: TestClient) -> Response:
+    return post(client, "/projects", {"name": "acme "})
+
+
+def _network_name_holding_a_slash(client: TestClient) -> Response:
+    create_project(client)
+    return create_network(client, network="north/south")
+
+
+def _blank_framework(client: TestClient) -> Response:
+    create_project(client)
+    return create_network(client, framework=" ")
 
 
 def _no_such_route(client: TestClient) -> Response:
@@ -132,11 +223,20 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a framework this deployment lacks": _unregistered_framework,
     "a component type nothing declares": _undeclared_component_type,
     "a body naming a different type": _mismatched_discriminator,
+    "an attribute nothing declares": _an_attribute_nothing_declares,
+    "an attribute of the wrong type": _an_attribute_of_the_wrong_type,
+    "a component missing a required attribute": _a_missing_required_attribute,
     "a component already in the network": _duplicate_component,
+    "a component write": _a_component_write,
     "a network name already in the project": _duplicate_network,
     "a project name already in the warehouse": _duplicate_project,
     "results asked for before the run ends": _results_before_the_end,
+    "results a restart lost": _results_lost_to_a_restart,
     "a body that does not parse": _unparseable_body,
+    "a project name of only spaces": _blank_project_name,
+    "a project name padded with a space": _padded_project_name,
+    "a network name holding a slash": _network_name_holding_a_slash,
+    "a framework name of only spaces": _blank_framework,
     "a path with no route": _no_such_route,
     "a method the path does not serve": _wrong_method,
     _UNMAPPED: _unmapped,
@@ -146,6 +246,13 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
 @given("an API to send failing requests to")
 def _(problem_context: ProblemContext) -> None:
     problem_context.client = build_client(problem_context.stack)
+
+
+@given("an API whose warehouse reports every write as superseded")
+def _(problem_context: ProblemContext) -> None:
+    problem_context.client = build_client(
+        problem_context.stack, {warehouse_dependency: _superseding_warehouse}
+    )
 
 
 @given("an API whose warehouse raises an error nobody mapped")
@@ -197,6 +304,13 @@ def _(problem_context: ProblemContext) -> None:
 def _(problem_context: ProblemContext) -> None:
     errors = _body(problem_context)["errors"]
     assert [error["location"] for error in errors] == ["body.name"]
+    assert errors[0]["message"]
+
+
+@then(parsers.parse('the failure lists "{location}" as the field that failed'))
+def _(problem_context: ProblemContext, location: str) -> None:
+    errors = _body(problem_context)["errors"]
+    assert [error["location"] for error in errors] == [location]
     assert errors[0]["message"]
 
 

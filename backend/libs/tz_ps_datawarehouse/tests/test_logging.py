@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
+    VersionConflictError,
 )
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import UnusableSqliteUrlError
@@ -184,7 +185,7 @@ class TestNetworkErrorLogging:
         network_warehouse._insert(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownVersionError),
+            pytest.raises(VersionConflictError),
         ):
             network_warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
         _assert_warning_logged(caplog)

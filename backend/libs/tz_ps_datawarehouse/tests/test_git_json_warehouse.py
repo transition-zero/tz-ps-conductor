@@ -129,7 +129,7 @@ class TestRefWritesAreAtomic:
     ) -> None:
         # A version ref without its current ref would read as an absent
         # network whose data is still on disk, so the pair goes in together.
-        def rejected(root: Path, updates: list[tuple[str, str]]) -> None:
+        def rejected(root: Path, updates: list[_git.RefUpdate]) -> None:
             raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
 
         monkeypatch.setattr(_git, "update_refs", rejected)

@@ -46,10 +46,12 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
 from tz_ps_datawarehouse.adapters.outbound._records import dump_network_record
 from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
+    GitCommandError,
     LastVersionError,
     NetworkAlreadyExistsError,
     UnknownNetworkError,
     UnknownVersionError,
+    VersionConflictError,
     VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse
@@ -63,6 +65,10 @@ class _Save:
     title: str
     description: str
     parent_sha: str | None
+
+    expected_current_sha: str
+    """What the network's current ref held when this save was prepared, or
+    ``_git.UNBORN`` for a first version. The write is refused if it has moved."""
 
 
 def _segments_for(key: NetworkKey) -> tuple[str, str]:
@@ -94,17 +100,37 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
         project, name = _segments_for(key)
         commit_sha = self._commit_network(name, save)
-        _git.update_refs(
-            self._root,
-            [
-                (_git.network_version_ref(project, name, commit_sha), commit_sha),
-                (_git.network_current_ref(project, name), commit_sha),
-            ],
-        )
+        self._point_refs_at(key, commit_sha, save.expected_current_sha)
         info = _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
         created_at = _git.root_commit_date(self._root, commit_sha)
         self._write_mirror(project, name, info, save.network, created_at)
         return info
+
+    def _point_refs_at(self, key: NetworkKey, commit_sha: str, expected_current: str) -> None:
+        project, name = _segments_for(key)
+        current_ref = _git.network_current_ref(project, name)
+        try:
+            _git.update_refs(
+                self._root,
+                [
+                    _git.RefUpdate(
+                        _git.network_version_ref(project, name, commit_sha),
+                        commit_sha,
+                        _git.UNBORN,
+                    ),
+                    _git.RefUpdate(current_ref, commit_sha, expected_current),
+                ],
+            )
+        except GitCommandError:
+            self._reject_a_moved_tip(key, current_ref, expected_current)
+            raise
+
+    def _reject_a_moved_tip(self, key: NetworkKey, current_ref: str, expected: str) -> None:
+        """Read the ref back rather than parse git's message: a moved tip is a lost
+        update, and anything else is git failing for its own reasons."""
+        found = _git.resolve_ref(self._root, current_ref) or _git.UNBORN
+        if found != expected:
+            log_and_raise(logger, VersionConflictError(key, VersionId(expected), VersionId(found)))
 
     def _commit_network(self, name_segment: str, save: _Save) -> str:
         content = save.network.model_dump_json(indent=2) + "\n"
@@ -149,7 +175,10 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         project, name = _segments_for(key)
         if _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is not None:
             log_and_raise(logger, NetworkAlreadyExistsError(key))
-        info = self._write_version(key, _Save(network, title, description, parent_sha=None))
+        info = self._write_version(
+            key,
+            _Save(network, title, description, parent_sha=None, expected_current_sha=_git.UNBORN),
+        )
         logger.info(
             "created network %r (project %r) version %d", key.name, key.project, info.version_number
         )
@@ -175,7 +204,9 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             version_ref = _git.network_version_ref(project, name, parent_sha)
             if _git.resolve_ref(self._root, version_ref) is None:
                 log_and_raise(logger, UnknownVersionError(key, parent_version_id))
-        info = self._write_version(key, _Save(network, title, description, parent_sha))
+        info = self._write_version(
+            key, _Save(network, title, description, parent_sha, expected_current_sha=current_sha)
+        )
         logger.info(
             "updated network %r (project %r) to version %d",
             key.name,

@@ -24,11 +24,19 @@ Feature: Every API error is an RFC 9457 problem document
       | a framework this deployment lacks       | 422    | unknown-framework      |
       | a component type nothing declares       | 422    | unknown-component-type |
       | a body naming a different type          | 422    | component-type-mismatch |
+      | an attribute nothing declares           | 422    | invalid-component-attributes |
+      | an attribute of the wrong type          | 422    | invalid-component-attributes |
+      | a component missing a required attribute | 422   | invalid-component-attributes |
       | a component already in the network      | 409    | component-exists       |
       | a network name already in the project   | 409    | network-exists         |
       | a project name already in the warehouse | 409    | project-exists         |
       | results asked for before the run ends   | 409    | run-unfinished         |
+      | results a restart lost                  | 409    | results-expired        |
       | a body that does not parse              | 422    | validation-failed      |
+      | a project name of only spaces           | 422    | validation-failed      |
+      | a project name padded with a space      | 422    | validation-failed      |
+      | a network name holding a slash          | 422    | validation-failed      |
+      | a framework name of only spaces         | 422    | validation-failed      |
       | a path with no route                    | 404    | not-found              |
       | a method the path does not serve        | 405    | method-not-allowed     |
 
@@ -38,6 +46,26 @@ Feature: Every API error is an RFC 9457 problem document
     Given an API to send failing requests to
     When the request that provokes a body that does not parse is sent
     Then the failure lists the field that failed
+
+  # A component attribute is validated by the framework at runtime, not by the request
+  # schema, so it reports through a different path. One shape reaches the client either
+  # way.
+  Scenario: A component attribute the framework refuses is reported field by field
+    Given an API to send failing requests to
+    When the request that provokes an attribute of the wrong type is sent
+    Then the failure lists "body.p_nom" as the field that failed
+
+  # Two requests read one network and both write it. The second must be refused rather
+  # than overwrite the first, and told so - not told the version it read is missing.
+  Scenario: A write against a superseded version is 409 version-conflict
+    Given an API whose warehouse reports every write as superseded
+    When the request that provokes a component write is sent
+    Then the failure is 409
+    And the failure is served as application/problem+json
+    And the failure carries a type, title, status and detail
+    And the failure type reads "/problems/version-conflict"
+    And the failure status in the body is 409
+    And the failure instance is a urn:uuid
 
   Scenario: An error the app does not map says nothing about itself
     Given an API whose warehouse raises an error nobody mapped

@@ -63,7 +63,9 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         commit_sha = _git.commit_tree(
             self._root, tree_sha, parent_sha, title, "", version_number, identity
         )
-        _git.update_ref(self._root, ref, commit_sha)
+        # Guarded on what the ref held when parent_sha was read, so a project another
+        # writer changed in between fails rather than losing that writer's commit.
+        _git.update_refs(self._root, [_git.RefUpdate(ref, commit_sha, parent_sha or _git.UNBORN)])
         atomic_write(self._mirror_path_for(project.name), content)
 
     def create(self, project: ProjectModel) -> None:
