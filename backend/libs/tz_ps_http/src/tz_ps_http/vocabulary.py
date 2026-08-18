@@ -53,3 +53,18 @@ def every_segment() -> list[str]:
     """The public names across every registered framework, deduplicated."""
     vocabularies = (Vocabulary(each.component_types) for each in Framework.get_all())
     return sorted({segment for each in vocabularies for segment in each.segments})
+
+
+def every_spelling() -> list[tuple[str, str]]:
+    """Both spellings of every registered component type, as (url token, type name).
+
+    Neither can be derived from the other by any rule - `buses`/`Bus` and
+    `storage_units`/`StorageUnit` do not share one transformation - so a client is given
+    both rather than left to guess which belongs in a URL and which in a body.
+    """
+    declared = {
+        each.list_name: each.name
+        for framework in Framework.get_all()
+        for each in framework.component_types
+    }
+    return sorted(declared.items())

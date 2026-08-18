@@ -409,8 +409,8 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 @then('the vocabulary holds "buses", "generators" and "loads"')
 def _(lifecycle_context: LifecycleContext) -> None:
-    vocabulary = _body(lifecycle_context)["component_types"]
-    assert {"buses", "generators", "loads"} <= set(vocabulary)
+    vocabulary = {each["url_token"] for each in _body(lifecycle_context)["component_types"]}
+    assert {"buses", "generators", "loads"} <= vocabulary
 
 
 @then("the registry revision is a sha256 digest")
@@ -433,6 +433,52 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then("the outputs name only types the framework declares")
 def _(lifecycle_context: LifecycleContext) -> None:
     outputs = _body(lifecycle_context)["outputs"]
-    vocabulary = get(_client(lifecycle_context), "/component-types").json()["component_types"]
+    catalogue = get(_client(lifecycle_context), "/component-types").json()["component_types"]
+    # outputs are keyed by the plural, the spelling that addresses the collection.
     assert outputs, "nothing was reported, so naming only declared types proves nothing"
-    assert set(outputs) <= set(vocabulary)
+    assert set(outputs) <= {each["url_token"] for each in catalogue}
+
+
+@given(parsers.parse('project "{project}" holds network "{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    client = _client(lifecycle_context)
+    create_project(client, project)
+    create_network(client, project, network)
+
+
+@then("every entry carries a url_token and a component_type")
+def _(lifecycle_context: LifecycleContext) -> None:
+    entries = _body(lifecycle_context)["component_types"]
+    assert entries, "an empty catalogue would make the check below prove nothing"
+    assert all(set(each) == {"url_token", "component_type"} for each in entries), entries
+
+
+@then(parsers.parse('the entry for "{token}" names its component type "{name}"'))
+def _(lifecycle_context: LifecycleContext, token: str, name: str) -> None:
+    entries = _body(lifecycle_context)["component_types"]
+    matching = [each for each in entries if each["url_token"] == token]
+    assert matching == [{"url_token": token, "component_type": name}], entries
+
+
+@when(parsers.parse('a bus named "{name}" is posted naming component_type "{declared}"'))
+def _(lifecycle_context: LifecycleContext, name: str, declared: str) -> None:
+    lifecycle_context.response = post(
+        _client(lifecycle_context),
+        "/projects/acme/networks/baseline/components/buses",
+        {"component_type": declared, "name": name},
+    )
+
+
+@then(parsers.parse('the created body names its type "{name}"'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    assert _body(lifecycle_context)["component_type"] == name
+
+
+@then("the refusal is a component type mismatch")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["type"] == "/problems/component-type-mismatch"
+
+
+@then(parsers.parse('the refusal names "{name}" as the type the path addresses'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    assert f"{name!r}" in _body(lifecycle_context)["detail"], _body(lifecycle_context)
