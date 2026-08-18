@@ -76,10 +76,10 @@ class Runner:
         solving again; it raises IdempotencyConflictError if the key was used for
         another request."""
         request = RunRequest(network=network, solve_params=dict(params))
-        claim = self.runs.create(request, idempotency_key=idempotency_key)
-        if claim.is_new:
-            self._dispatch(self.jobs.create(claim.run_id), model, params)
-        return claim.run_id
+        submission = self.runs.submit(request, idempotency_key=idempotency_key)
+        if submission.is_new:
+            self._dispatch(submission.job_id, model, params)
+        return submission.run_id
 
     def _dispatch(
         self, job_id: JobId, model: NetworkModel, params: Mapping[str, JsonValue]
@@ -173,10 +173,7 @@ class Runner:
         """The inbound seam's completion entry point; reports the disposition
         (see JobStore.record_outcome). Idempotent on redelivery."""
         record_result = self.jobs.record_outcome(job_id, outcome)
-        if record_result is RecordResult.APPLIED and outcome.is_success:
-            # Every completion path converges here, and the results are already stored
-            # by the time it does, so this is where a run can honestly be called
-            # finished.
+        if outcome.is_success:
             self.runs.finish(self.run_of(job_id))
         self._notify_waiter(job_id)
         return record_result

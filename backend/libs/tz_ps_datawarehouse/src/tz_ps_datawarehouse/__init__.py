@@ -41,7 +41,7 @@ from tz_ps_datawarehouse.errors import (
 )
 from tz_ps_datawarehouse.job_store import DurableJobStore, JobStore, PendingDispatch
 from tz_ps_datawarehouse.result_warehouse import ResultParameterQuery, ResultWarehouse
-from tz_ps_datawarehouse.run_store import RunRequest, RunStore
+from tz_ps_datawarehouse.run_store import RunRequest, RunStore, RunSubmission
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
 
 # The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
@@ -64,6 +64,7 @@ __all__ = [
     "ResultWarehouse",
     "RunRequest",
     "RunStore",
+    "RunSubmission",
     # adapters
     "GitJSONNetworkWarehouse",
     "GitJSONProjectWarehouse",

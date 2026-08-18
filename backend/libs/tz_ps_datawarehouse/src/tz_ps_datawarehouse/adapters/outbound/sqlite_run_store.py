@@ -13,18 +13,18 @@ from typing import Any
 
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.exc import IntegrityError
-from tz_ps_models import NetworkRef, Run, RunCreateResult, RunId, VersionId
+from tz_ps_models import JobId, JobStatus, NetworkRef, Run, RunCreateResult, RunId, VersionId
 from tz_ps_models.run import require_a_pinned_version
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_engine, migrate
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import RUNS
+from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, RUNS
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
     UnknownRunError,
 )
-from tz_ps_datawarehouse.run_store import RunRequest, RunStore
+from tz_ps_datawarehouse.run_store import RunRequest, RunStore, RunSubmission
 
 logger = logging.getLogger(__name__)
 
@@ -43,12 +43,32 @@ class SqliteRunStore(RunStore):
         replayed = self._replay(idempotency_key, request)
         return replayed if replayed is not None else self._claim(idempotency_key, request)
 
+    def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
+        require_a_pinned_version(request.network)
+        if idempotency_key == "":
+            log_and_raise(logger, EmptyIdempotencyKeyError())
+        if idempotency_key is None:
+            return self._insert_submission(request, None)
+        replayed = self._replayed_submission(idempotency_key, request)
+        return (
+            replayed if replayed is not None else self._claim_submission(idempotency_key, request)
+        )
+
     def _claim(self, idempotency_key: str, request: RunRequest) -> RunCreateResult:
         """Take the key, or yield to whoever took it between our read and our insert."""
         try:
             return RunCreateResult(run_id=self._insert(request, idempotency_key), is_new=True)
         except IntegrityError:
             replayed = self._replay(idempotency_key, request)
+            if replayed is None:
+                raise
+            return replayed
+
+    def _claim_submission(self, idempotency_key: str, request: RunRequest) -> RunSubmission:
+        try:
+            return self._insert_submission(request, idempotency_key)
+        except IntegrityError:
+            replayed = self._replayed_submission(idempotency_key, request)
             if replayed is None:
                 raise
             return replayed
@@ -64,21 +84,67 @@ class SqliteRunStore(RunStore):
             log_and_raise(logger, IdempotencyConflictError(idempotency_key))
         return RunCreateResult(run_id=RunId(row.run_id), is_new=False)
 
+    def _replayed_submission(
+        self, idempotency_key: str, request: RunRequest
+    ) -> RunSubmission | None:
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                select(RUNS).where(RUNS.c.idempotency_key == idempotency_key)
+            ).one_or_none()
+            if row is None:
+                return None
+            if _request_of(row) != request:
+                log_and_raise(logger, IdempotencyConflictError(idempotency_key))
+            job_id = connection.execute(
+                select(JOBS.c.job_id)
+                .where(JOBS.c.run_id == row.run_id)
+                .order_by(JOBS.c.sequence)
+                .limit(1)
+            ).scalar_one()
+        return RunSubmission(run_id=RunId(row.run_id), job_id=JobId(job_id), is_new=False)
+
     def _insert(self, request: RunRequest, idempotency_key: str | None) -> RunId:
         run_id = RunId(uuid.uuid4().hex)
         with self._engine.begin() as connection:
-            connection.execute(
-                RUNS.insert().values(
-                    run_id=run_id,
-                    **_network_columns(request.network),
-                    solve_params_json=json.dumps(dict(request.solve_params)),
-                    created_at=datetime.now(UTC).isoformat(),
-                    finished_at=None,
-                    idempotency_key=idempotency_key,
-                )
-            )
+            self._insert_run(connection, run_id, request, idempotency_key)
         logger.info("created run %r", run_id)
         return run_id
+
+    def _insert_submission(self, request: RunRequest, idempotency_key: str | None) -> RunSubmission:
+        run_id = RunId(uuid.uuid4().hex)
+        job_id = JobId(uuid.uuid4().hex)
+        with self._engine.begin() as connection:
+            self._insert_run(connection, run_id, request, idempotency_key)
+            connection.execute(
+                JOBS.insert().values(
+                    job_id=job_id,
+                    run_id=run_id,
+                    status=JobStatus.SUBMITTED.value,
+                    outcome_json=None,
+                    created_at=datetime.now(UTC).isoformat(),
+                    workflow_id=None,
+                )
+            )
+        logger.info("submitted run %r as job %r", run_id, job_id)
+        return RunSubmission(run_id=run_id, job_id=job_id, is_new=True)
+
+    def _insert_run(
+        self,
+        connection: Connection,
+        run_id: RunId,
+        request: RunRequest,
+        idempotency_key: str | None,
+    ) -> None:
+        connection.execute(
+            RUNS.insert().values(
+                run_id=run_id,
+                **_network_columns(request.network),
+                solve_params_json=json.dumps(dict(request.solve_params)),
+                created_at=datetime.now(UTC).isoformat(),
+                finished_at=None,
+                idempotency_key=idempotency_key,
+            )
+        )
 
     def get(self, run_id: RunId) -> Run:
         with self._engine.connect() as connection:
@@ -95,14 +161,18 @@ class SqliteRunStore(RunStore):
 
     def finish(self, run_id: RunId) -> None:
         with self._engine.begin() as connection:
+            exists = connection.execute(
+                select(RUNS.c.run_id).where(RUNS.c.run_id == run_id)
+            ).one_or_none()
+            if exists is None:
+                log_and_raise(logger, UnknownRunError(run_id))
             written = connection.execute(
                 RUNS.update()
-                .where(RUNS.c.run_id == run_id)
+                .where(RUNS.c.run_id == run_id, RUNS.c.finished_at.is_(None))
                 .values(finished_at=datetime.now(UTC).isoformat())
             ).rowcount
-        if not written:
-            log_and_raise(logger, UnknownRunError(run_id))
-        logger.info("run %r finished", run_id)
+        if written:
+            logger.info("run %r finished", run_id)
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.

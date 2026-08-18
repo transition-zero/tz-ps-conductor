@@ -5,10 +5,10 @@ attempts to execute.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue
-from tz_ps_models import NetworkRef, Run, RunCreateResult, RunId
+from tz_ps_models import JobId, NetworkRef, Run, RunCreateResult, RunId
 
 
 class RunRequest(BaseModel):
@@ -21,7 +21,24 @@ class RunRequest(BaseModel):
     solve_params: Mapping[str, JsonValue] = {}
 
 
+class RunSubmission(NamedTuple):
+    """A claimed run and the initial job created in the same durable operation."""
+
+    run_id: RunId
+    job_id: JobId
+    is_new: bool
+
+
 class RunStore(Protocol):
+    def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
+        """Claim a run and create its initial job atomically.
+
+        A replay returns the original run and job with ``is_new`` false.  The caller may
+        dispatch only a new submission, so a crashed submission is never left as a run
+        that no executor can discover.
+        """
+        ...
+
     def create(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunCreateResult:
         """Record a solve and report the disposition.
 
