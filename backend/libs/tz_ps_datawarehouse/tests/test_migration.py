@@ -59,7 +59,7 @@ class TestMigratesUnderTheOriginalNames:
     def test_the_network_is_read_back_under_its_original_key(self, tmp_path: Path) -> None:
         _seed(tmp_path)
 
-        assert GitJSONNetworkWarehouse(tmp_path).get(KEY).network_key == KEY
+        assert GitJSONNetworkWarehouse(tmp_path).get_version(KEY).network.network_key == KEY
 
     def test_the_project_is_found_by_its_original_name(self, tmp_path: Path) -> None:
         _seed(tmp_path)
@@ -71,7 +71,7 @@ class TestMigratesUnderTheOriginalNames:
         assert projects.list_networks(PROJECT) == [KEY]
 
     def test_a_name_that_needs_encoding_survives(self, tmp_path: Path) -> None:
-        awkward = "a name/with:everything*"
+        awkward = "a name\\with:everything*"
         _seed(tmp_path, project=awkward, names=(awkward,))
 
         warehouse = GitJSONNetworkWarehouse(tmp_path)
@@ -91,7 +91,7 @@ class TestMigratesUnderTheOriginalNames:
         _seed(tmp_path)
         GitJSONNetworkWarehouse(tmp_path)
 
-        assert JsonNetworkWarehouse(tmp_path).get(KEY).network_key == KEY
+        assert JsonNetworkWarehouse(tmp_path).get_version(KEY).network.network_key == KEY
 
     def test_the_migrated_file_names_the_version_git_now_holds(self, tmp_path: Path) -> None:
         _seed(tmp_path)

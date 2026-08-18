@@ -27,6 +27,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
@@ -236,6 +237,16 @@ def _parse_message(message: str) -> tuple[str, str, int]:
     return title, "\n".join(description_lines), version_number
 
 
+def root_commit_date(root: Path, commit_sha: str) -> datetime:
+    """When the first commit reachable from ``commit_sha`` was authored.
+
+    Every version of a network descends from the same first commit, whichever tip is
+    current, so this is when the record was created.
+    """
+    output = run_git(["rev-list", "--max-parents=0", commit_sha], cwd=root).decode("utf-8")
+    return read_commit_metadata(root, output.split()[0]).created_at
+
+
 def _parse_author_timestamp(author_line: str) -> datetime:
     """`author_line` is `<name> <email> <unix-seconds> <tz-offset>`."""
     parts = author_line.rsplit(" ", 2)
@@ -246,6 +257,17 @@ def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
     return run_git(["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root)
 
 
+UNBORN = "0" * 40
+"""The object id `update-ref` reads as "this ref must not exist yet"."""
+
+
+class RefUpdate(NamedTuple):
+    ref: str
+    sha: str
+    expected: str
+    """The sha the ref must already hold, or UNBORN for one that must not exist."""
+
+
 def update_ref(root: Path, ref: str, sha: str) -> None:
     run_git(["update-ref", ref, sha], cwd=root)
 
@@ -254,14 +276,19 @@ def delete_ref(root: Path, ref: str) -> None:
     run_git(["update-ref", "-d", ref], cwd=root)
 
 
-def update_refs(root: Path, updates: list[tuple[str, str]]) -> None:
+def update_refs(root: Path, updates: list[RefUpdate]) -> None:
     """Point every ref at its sha, or none of them.
 
     Refs that only mean something together - a version and the current
     pointer naming it - must not be observable apart, so they go through
     one `update-ref --stdin` transaction rather than a call each.
+
+    Every update carries the value the ref must already hold, so a ref another
+    writer moved in between fails the transaction instead of overwriting it.
     """
-    _run_ref_transaction(root, [f"update {ref} {sha}" for ref, sha in updates])
+    _run_ref_transaction(
+        root, [f"update {each.ref} {each.sha} {each.expected}" for each in updates]
+    )
 
 
 def delete_refs(root: Path, refs: list[str]) -> None:

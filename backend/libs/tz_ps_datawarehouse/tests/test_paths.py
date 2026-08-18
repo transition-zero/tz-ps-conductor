@@ -23,6 +23,15 @@ _HELD_WRITE_SECONDS is what makes "did not block" a real assertion, so keep the
 two far apart rather than raising this to survive a slow runner.
 """
 
+_BLOCKED_SECONDS = 0.2
+"""How long a blocked writer is given to prove it is blocked. Short on purpose: this
+one has to expire on every run, so a generous value would only slow the suite."""
+
+
+def _take_the_lock(path: Path, got_in: threading.Event) -> None:
+    with _paths.record_lock(path):
+        got_in.set()
+
 
 class TestProjectSegment:
     def test_empty_string_maps_to_the_reserved_segment(self) -> None:
@@ -118,12 +127,12 @@ class TestEncodeSegment:
             assert encode_segment(name)
 
     def test_a_long_name_stays_within_the_component_limit(self) -> None:
-        # ".json.tmp" is the longest suffix any caller adds; 255 is NAME_MAX.
-        assert len(encode_segment("a" * 1000)) + len(".json.tmp") <= 255
+        # ".json.lock" is the longest suffix any caller adds; 255 is NAME_MAX.
+        assert len(encode_segment("a" * 1000)) + len(".json.lock") <= 255
 
     def test_the_longest_accepted_name_survives_a_real_write(self, tmp_path: Path) -> None:
-        # atomic_write goes through "<segment>.json.tmp", which is longer than
-        # the final name \u2014 the limit has to leave room for the temp suffix.
+        # A write goes through "<segment>.json.tmp" and "<segment>.json.lock", both
+        # longer than the record file \u2014 the limit has to leave room for the longer.
         longest = encode_segment("a" * 1000)
         atomic_write(tmp_path / f"{longest}.json", "{}")
         assert (tmp_path / f"{longest}.json").read_text() == "{}"
@@ -154,11 +163,18 @@ class TestAtomicWrite:
         writer.start()
         assert entered_write.wait(timeout=_HELD_WRITE_SECONDS), "writer never reached the write"
 
-        assert _paths._lock_for(path).locked()
+        # An RLock has no locked(), so a second thread trying to take it is the test:
+        # it must not get in while the first writer holds it.
+        second_writer_got_in = threading.Event()
+        second = threading.Thread(target=_take_the_lock, args=(path, second_writer_got_in))
+        second.start()
+        assert not second_writer_got_in.wait(timeout=_BLOCKED_SECONDS)
 
         release_write.set()
         writer.join(timeout=_HELD_WRITE_SECONDS)
         assert not writer.is_alive()
+        assert second_writer_got_in.wait(timeout=_HELD_WRITE_SECONDS)
+        second.join(timeout=_HELD_WRITE_SECONDS)
         assert path.read_text() == "first"
 
     def test_writers_to_different_paths_do_not_block_each_other(

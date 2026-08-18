@@ -30,6 +30,8 @@ from tz_ps_models import (
     NetworkDiff,
     NetworkKey,
     NetworkModel,
+    NetworkRecord,
+    NetworkVersion,
     ProjectModel,
     VersionId,
     VersionInfo,
@@ -98,6 +100,13 @@ class FakeProjectWarehouse(ProjectWarehouse):
         assert self.networks is not None
         return self.networks.list(name)
 
+    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
+        name = _project_name(project)
+        if name not in self._records:
+            raise UnknownProjectError(name)
+        assert self.networks is not None
+        return self.networks.list_records(name)
+
     def list(self) -> list[ProjectModel]:
         return sorted(self._records.values(), key=lambda project: project.name)
 
@@ -143,19 +152,21 @@ class FakeNetworkWarehouse(NetworkWarehouse):
         versions.append((info, network))
         return info
 
-    def get(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkModel:
+    def get_version(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkVersion:
         versions = self._records.get(key)
         if versions is None:
             raise UnknownNetworkError(key)
         if version_id is None:
-            return versions[-1][1]
+            return NetworkVersion(network=versions[-1][1], version=versions[-1][0])
         for info, network in versions:
             if info.version_id == version_id:
-                return network
+                return NetworkVersion(network=network, version=info)
         raise UnknownVersionError(key, version_id)
 
     def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
-        stored = self.get(network.network_key, version_id=version_id)
+        stored = self.get_version(network.network_key, version_id=version_id).network
         old_components = {c.component_key: c for c in stored.components}
         new_components = {c.component_key: c for c in network.components}
         added = tuple(c for key, c in new_components.items() if key not in old_components)
@@ -196,11 +207,30 @@ class FakeNetworkWarehouse(NetworkWarehouse):
     def exists(self, key: NetworkKey) -> bool:
         return key in self._records
 
+    def get_record(self, key: NetworkKey) -> NetworkRecord:
+        versions = self._records.get(key)
+        if versions is None:
+            raise UnknownNetworkError(key)
+        return self._record_of(key, versions)
+
+    def _record_of(
+        self, key: NetworkKey, versions: list[tuple[VersionInfo, NetworkModel]]
+    ) -> NetworkRecord:
+        return NetworkRecord(
+            key=key,
+            framework_name=versions[-1][1].framework_name,
+            created_at=versions[0][0].created_at,
+            current_version=versions[-1][0],
+        )
+
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         versions = self._records.get(key)
         if versions is None:
             raise UnknownNetworkError(key)
         return [info for info, _ in versions]
+
+    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
+        return [self._record_of(key, self._records[key]) for key in self.list(project)]
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         if project is None:
@@ -289,38 +319,36 @@ class TestUpdate:
             warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
 
 
-class TestGet:
-    def test_get_returns_latest_by_default(
+class TestGetVersion:
+    def test_reports_the_latest_version_alongside_the_network(
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        updated = _network()
-        updated.set_components([])
-        warehouse.update(updated, title="v2")
-        result = warehouse.get(_network().network_key)
-        assert result == updated
+        second = warehouse.update(_network(), title="v2")
+        stored = warehouse.get_version(_network().network_key)
+        assert (stored.network, stored.version) == (_network(), second)
 
-    def test_get_specific_version(
+    def test_reports_the_version_a_named_id_names(
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
         warehouse.update(_network(), title="v2")
-        result = warehouse.get(_network().network_key, version_id=first.version_id)
-        assert result == _network()
+        stored = warehouse.get_version(_network().network_key, version_id=first.version_id)
+        assert stored.version == first
 
-    def test_get_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
+    def test_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
         with pytest.raises(UnknownNetworkError):
-            warehouse.get(NetworkKey(project="acme", name="missing"))
+            warehouse.get_version(NetworkKey(project="acme", name="missing"))
 
-    def test_get_unknown_version_raises(
+    def test_unknown_version_raises(
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
         with pytest.raises(UnknownVersionError):
-            warehouse.get(_network().network_key, version_id=VersionId("nope"))
+            warehouse.get_version(_network().network_key, version_id=VersionId("nope"))
 
 
 class TestDiff:

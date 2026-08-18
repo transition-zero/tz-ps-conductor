@@ -4,6 +4,12 @@ from __future__ import annotations
 class ModelsError(ValueError): ...
 
 
+class UnknownComponentTypeError(ModelsError): ...
+
+
+class UnknownFrameworkError(ModelsError): ...
+
+
 class ValueCountError(ModelsError):
     """A series length is checked by ``NetworkModel.validate_values``, not when the
     parameter is attached, because only the network knows the timestep count. A

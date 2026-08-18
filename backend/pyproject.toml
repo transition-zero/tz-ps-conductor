@@ -47,12 +47,16 @@ dev = [
     "nbstripout>=0.8",
     "pre-commit>=4.6.2",
     "radon>=6",
+    "pyyaml>=6",
     "types-pyyaml>=6.0.12.20260724",
     "pandas-stubs~=3.0.5",
     "import-linter>=2",
     "httpx>=0.27",
     "pytest-bdd>=8",
     "tz-ps-testing",
+    # The acceptance scenarios drive the HTTP app, so the suite needs it. Dev-only: a
+    # runtime dependency here would be a cycle, since tz-ps-http depends on this package.
+    "tz-ps-http",
 ]
 
 [build-system]

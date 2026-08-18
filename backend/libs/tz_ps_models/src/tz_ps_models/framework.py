@@ -4,6 +4,7 @@ from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import ComponentModel, ComponentType
+from tz_ps_models.errors import UnknownComponentTypeError, UnknownFrameworkError
 from tz_ps_models.parameter import ParameterType, ValueKind
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
@@ -54,11 +55,19 @@ class Framework(Protocol):
         :param framework_name:
         :return:
         """
-        tidied_name = cls._normalise_name(framework_name)
+        tidied_name = cls._tidied_or_none(framework_name)
+        if tidied_name is None or tidied_name not in _frameworks:
+            raise UnknownFrameworkError(f"framework {framework_name!r} not registered")
+        return _frameworks[tidied_name]
+
+    @classmethod
+    def _tidied_or_none(cls, framework_name: str) -> str | None:
+        """None for a name that is empty once tidied. A lookup answers "not registered"
+        for one rather than raising a bare ValueError a transport cannot map."""
         try:
-            return _frameworks[tidied_name]
-        except KeyError:
-            raise KeyError(f"framework {tidied_name!r} not registered") from None
+            return cls._normalise_name(framework_name)
+        except ValueError:
+            return None
 
     @classmethod
     def get_all(cls) -> list[Framework]:
@@ -68,8 +77,12 @@ class Framework(Protocol):
     @classmethod
     def is_registered(cls, framework_name: str) -> bool:
         """Check if a framework is registered."""
-        tidied_name = cls._normalise_name(framework_name)
-        return tidied_name in _frameworks
+        return cls._tidied_or_none(framework_name) in _frameworks
+
+    @classmethod
+    def require_registered(cls, framework_name: str) -> None:
+        """Raise UnknownFrameworkError unless this deployment registers the framework."""
+        cls.get(framework_name)
 
     @property
     @abstractmethod
@@ -106,15 +119,17 @@ class Framework(Protocol):
     def require_component_type(self, type_name: str) -> ComponentType:
         """The ComponentType this framework declares for ``type_name``.
 
-        Raises ValueError if no declared component type matches (tidied-name
-        comparison).
+        Raises UnknownComponentTypeError if no declared component type matches
+        (tidied-name comparison).
         """
         normalised_name = NamedModel.normalise_name(type_name, "component type")
         matching = next(
             (ct for ct in self.component_types if ct.normalised_name == normalised_name), None
         )
         if matching is None:
-            raise ValueError(f"Invalid component type {type_name} for {self.name} framework")
+            raise UnknownComponentTypeError(
+                f"Invalid component type {type_name} for {self.name} framework"
+            )
         return matching
 
     @classmethod

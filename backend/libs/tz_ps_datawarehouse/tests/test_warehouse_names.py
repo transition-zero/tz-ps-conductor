@@ -4,6 +4,10 @@ adapter, so this suite runs one name set against all of them.
 The names here are the ones a storage layer is tempted to reject or
 collapse: git-special characters, filesystem-special characters, case-only
 variants, and the reserved unassigned project's own segment.
+
+A project or network name must also fit in a URL path segment (see
+``require_addressable_name``), so "/", "?", "#", "." and ".." are absent
+here: the models refuse them before an adapter ever sees one.
 """
 
 from __future__ import annotations
@@ -25,17 +29,15 @@ from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
 AWKWARD_NAMES = [
     "with space",
-    "a/b",
     "colon:name",
-    "question?name",
+    "percent%name",
     "star*name",
     "tilde~name",
     "caret^name",
     "bracket[name",
     "back\\slash",
     "dot.name",
-    ".",
-    "..",
+    "..leading.dots",
     "@{braces}",
     "trailing.lock",
     "café",
@@ -92,7 +94,7 @@ class TestAwkwardNames:
         warehouses.projects.add_network(_network(HOLDER, name), title="v1")
 
         assert warehouses.networks.exists(key)
-        assert warehouses.networks.get(key).name == name
+        assert warehouses.networks.get_version(key).network.name == name
         assert warehouses.networks.list() == [key]
 
     def test_a_network_round_trips_inside_an_awkwardly_named_project(
@@ -104,7 +106,7 @@ class TestAwkwardNames:
         warehouses.projects.add_network(_network(name, "baseline"), title="v1")
 
         assert warehouses.projects.list_networks(name) == [key]
-        assert warehouses.networks.get(key).project_name == name
+        assert warehouses.networks.get_version(key).network.project_name == name
 
 
 class TestReservedAndColliding:

@@ -6,9 +6,17 @@ import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import UnknownProjectError
-from tz_ps_models import ComponentModel, Framework, NamedModel, SeriesRemoval
+from tz_ps_models import (
+    ComponentModel,
+    Framework,
+    NamedModel,
+    SeriesRemoval,
+    UnknownComponentTypeError,
+    UnknownFrameworkError,
+)
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
+from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -42,14 +50,21 @@ class TestAdd:
             Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME).add("Bus", " zone_1 ")
 
     def test_unknown_type_rejected(self) -> None:
-        with pytest.raises(ValidationError, match="component_type"):
+        with pytest.raises(UnknownComponentTypeError, match="Widget"):
             Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME).add("Widget", "w1")
 
     def test_typo_attribute_rejected_before_attaching(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        with pytest.raises(ValidationError):
+        with pytest.raises(InvalidComponentAttributesError):
             n.add("Generator", "gen_1", bus="zone_1", p_nomm=2000)
         assert n.components == ()
+
+    def test_a_refused_attribute_is_named_with_its_reason(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(InvalidComponentAttributesError) as raised:
+            n.add("Generator", "gen_1", bus="zone_1", p_nomm=2000)
+        assert [failure.attribute for failure in raised.value.failures] == ["p_nomm"]
+        assert raised.value.failures[0].message
 
     def test_duplicate_type_and_name_rejected(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
@@ -238,7 +253,7 @@ class TestFramework:
 
     def test_get_framework_raises_for_unregistered(self) -> None:
         n = Network(name="n", framework="unknown")
-        with pytest.raises(KeyError, match="not registered"):
+        with pytest.raises(UnknownFrameworkError, match="not registered"):
             _ = n.framework
 
     def test_framework_name_getter(self) -> None:

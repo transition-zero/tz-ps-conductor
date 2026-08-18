@@ -39,6 +39,16 @@ def _single_bus_network(generator_capacity: float) -> NetworkModel:
     )
 
 
+def _expandable_network() -> NetworkModel:
+    """The same one bus and 500 MW load, with the generator's capacity to be chosen."""
+    model = _single_bus_network(generator_capacity=0)
+    generator = model.get(ComponentKey(name="gen_1", component_type="Generator"))
+    assert generator is not None
+    generator.p_nom_extendable = True
+    generator.capital_cost = 1
+    return model
+
+
 def test_is_provisioned_reflects_pypsa_availability() -> None:
     assert PyPSASolver().is_provisioned() == _pypsa_installed()
 
@@ -86,6 +96,35 @@ def test_extract_solution_folds_outputs_onto_inputs() -> None:
     assert generator is not None
     assert generator.metadata["bus"] == "zone_1"  # input preserved
     assert generator.metadata["p"] == pytest.approx(500.0)  # solved output folded in
+
+
+@requires_pypsa
+def test_extract_solution_folds_a_whole_horizon_output_onto_inputs() -> None:
+    model = _expandable_network()
+    solved = export_pypsa_network(model)
+    solved.optimize(include_objective_constant=False)
+
+    result = extract_solution(model, solved)
+
+    generator = result.get(ComponentKey(name="gen_1", component_type="Generator"))
+    assert generator is not None
+    assert generator.metadata["p_nom_opt"] == pytest.approx(500.0)
+
+
+@requires_pypsa
+def test_extract_solution_leaves_an_input_as_the_caller_spelled_it() -> None:
+    """pypsa's static frame carries the inputs too, so an unfiltered read would
+    overwrite them with whatever pypsa normalised them to."""
+    model = _expandable_network()
+    solved = export_pypsa_network(model)
+    solved.optimize(include_objective_constant=False)
+
+    result = extract_solution(model, solved)
+
+    generator = result.get(ComponentKey(name="gen_1", component_type="Generator"))
+    assert generator is not None
+    assert generator.metadata["p_nom"] == pytest.approx(0.0)
+    assert generator.metadata["marginal_cost"] == pytest.approx(10.0)
 
 
 @requires_pypsa

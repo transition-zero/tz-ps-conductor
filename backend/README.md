@@ -89,10 +89,18 @@ solved for real. Change the address under `http_server` in the config file (see
 TZ_PS_COMPOSER_CONFIG=/path/to/config.json make serve
 ```
 
+With no `TZ_PS_COMPOSER_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
+in this checkout instead of the shared `~/tz_ps_composer`. Two checkouts either side of a
+change to a stored vocabulary cannot read each other's records, so sharing one folder
+across worktrees breaks whichever one is behind. Setting the variable turns this off, and
+the data of a checkout goes when the checkout does.
+
 If the workspace is already synced you can start the server directly — all three
-are equivalent:
+are equivalent, and each reads `TZ_PS_COMPOSER_CONFIG` as it stands, so export it first
+to get the same storage root `make serve` would pick:
 
 ```bash
+export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
 uv run tz-ps-http
 uv run python -m tz_ps_http
 uv run uvicorn tz_ps_http.app:app --host 0.0.0.0 --port 8080

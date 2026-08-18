@@ -20,10 +20,10 @@ Rules applied mechanically (see issue #25):
     required-with-default fields (Line.r, Transformer.model) are filled by
     the framework and must stay omittable
 
-Emitted modules are piped through ``ruff format`` so the committed output
-is format-stable by construction; ``--check`` formats a scratch copy before
-comparing. The output is committed and never hand-edited. CI runs with
-``--check`` and fails on drift.
+Emitted modules are piped through ``ruff format`` so the committed output is
+format-stable by construction, and must satisfy ``ruff check`` as written;
+``--check`` formats a scratch copy before comparing. The output is committed
+and never hand-edited. CI runs with ``--check`` and fails on drift.
 
 Usage:
     uv run python ci_scripts/generate_pydantic_models.py
@@ -286,6 +286,14 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         match = cls._PORT_ATTRIBUTE.match(name)
         return match is not None and super().accepts_series(cls._PORT_BASE[match.group("family")])
 
+    def _refuse(self, errors: list[InitErrorDetails]) -> NoReturn:
+        """Raise with one error per attribute, each carrying its own location.
+
+        A model validator's own raise reports the model, not the field, so a caller
+        would be told the body is wrong and left to read the name out of the prose.
+        """
+        raise ValidationError.from_exception_data(type(self).__name__, errors)
+
     def _check_port_attributes(self) -> None:
         extras = self.__pydantic_extra__
         if not extras:
@@ -302,12 +310,20 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
             # validate_assignment re-runs this after the write, so a refused
             # value is already on the model. Left there it reaches the wire, and
             # every later assignment fails again on the same stale name.
+            refused = {{name: extras[name] for name in sorted(stray)}}
             for name in stray:
                 del extras[name]
-            raise PydanticCustomError(
-                "extra_forbidden",
-                "Extra inputs are not permitted: {{fields}}",
-                {{"fields": ", ".join(sorted(stray))}},
+            self._refuse(
+                [
+                    InitErrorDetails(
+                        type=PydanticCustomError(
+                            "extra_forbidden", "Extra inputs are not permitted"
+                        ),
+                        loc=(name,),
+                        input=value,
+                    )
+                    for name, value in refused.items()
+                ]
             )
         for name, family in admitted.items():
             try:
@@ -315,16 +331,24 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
             except ValidationError as invalid:
                 # A standalone adapter reports its own location, so without this
                 # the caller is told the value is wrong and never which field.
+                refused_value = extras[name]
                 del extras[name]
-                raise PydanticCustomError(
-                    "port_attribute_type",
-                    "{{field}} expands {{base}} and must match it: {{reason}}",
-                    {{
-                        "field": name,
-                        "base": self._PORT_BASE[family],
-                        "reason": invalid.errors()[0]["msg"],
-                    }},
-                ) from None
+                self._refuse(
+                    [
+                        InitErrorDetails(
+                            type=PydanticCustomError(
+                                "port_attribute_type",
+                                "expands {{base}} and must match it: {{reason}}",
+                                {{
+                                    "base": self._PORT_BASE[family],
+                                    "reason": invalid.errors()[0]["msg"],
+                                }},
+                            ),
+                            loc=(name,),
+                            input=refused_value,
+                        )
+                    ]
+                )
 
     @model_validator(mode="after")
     def _only_declared_port_attributes(self) -> "{stem}":
@@ -345,7 +369,7 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         """
         # Annotated because the base returns Any: it cannot name the subclass it
         # is copying, and mypy refuses to return an Any from a concrete type.
-        copied: "{stem}" = super().model_copy(update=update, deep=deep)
+        copied: {stem} = super().model_copy(update=update, deep=deep)
         copied._check_port_attributes()
         return copied
 '''
@@ -408,7 +432,7 @@ def _model_module(
     ]
     if expansion is not None:
         lines.append("import re")
-        typing_import = "from typing import Any, ClassVar, Literal"
+        typing_import = "from typing import Any, ClassVar, Literal, NoReturn"
     # One import line: emitting two makes ruff's isort merge them, and the file
     # then no longer matches what the generator produces.
     abstract = [
@@ -425,7 +449,7 @@ def _model_module(
         + (", TypeAdapter, ValidationError, model_validator" if expansion is not None else ""),
     ]
     if expansion is not None:
-        lines.append("from pydantic_core import PydanticCustomError")
+        lines.append("from pydantic_core import InitErrorDetails, PydanticCustomError")
     lines += [
         types_import,
         "",
@@ -462,8 +486,31 @@ def _model_module(
     return "\n".join(lines)
 
 
+def _expanded_output_pattern(expansion: dict[str, Any] | None) -> str | None:
+    """The regex for a type's per-instance solved outputs, or None where it has none.
+
+    The write models carry the *input* families; this is the other half of the same
+    declaration, and it is what lets a results projection name `p2` without a fixed
+    list to read it from.
+    """
+    if expansion is None:
+        return None
+    families = sorted(
+        (family["name"] for family in expansion["families"] if not family["input"]),
+        key=len,
+        reverse=True,
+    )
+    if not families:
+        return None
+    return f"^(?:{'|'.join(families)}){expansion['port_pattern']}$"
+
+
 def _component_type_literal(
-    stem: str, list_name: str, description: str, parameter_types: list[str]
+    stem: str,
+    list_name: str,
+    description: str,
+    parameter_types: list[str],
+    expansion: dict[str, Any] | None,
 ) -> str:
     """Emit one ComponentType(...) entry for the component_types tuple."""
     lines = [
@@ -473,6 +520,9 @@ def _component_type_literal(
         f"    list_name={list_name!r},",
         f"    description={description!r},  # noqa: E501",
     ]
+    pattern = _expanded_output_pattern(expansion)
+    if pattern is not None:
+        lines.append(f"    expanded_output_pattern={pattern!r},")
     if parameter_types:
         lines.append("    parameter_types=(")
         for literal in parameter_types:
@@ -487,6 +537,7 @@ def _init_module(
     header: str,
     descriptions: dict[str, str],
     parameter_types_by_stem: dict[str, list[str]],
+    expansions: dict[str, dict[str, Any] | None],
 ) -> str:
     """Emit the models package __init__ with the discriminated union."""
     lines = [
@@ -525,7 +576,11 @@ def _init_module(
 
     lines += [
         _component_type_literal(
-            stem, stems[stem], descriptions[stem], parameter_types_by_stem[stem]
+            stem,
+            stems[stem],
+            descriptions[stem],
+            parameter_types_by_stem[stem],
+            expansions[stem],
         )
         for stem in stems
     ]
@@ -548,6 +603,7 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
     stems: dict[str, str] = {}
     descriptions: dict[str, str] = {}
     parameter_types_by_stem: dict[str, list[str]] = {}
+    expansions: dict[str, dict[str, Any] | None] = {}
     parameter_specs: dict[str, tuple[str, bool]] = {}
     for stem, component in registry["components"].items():
         if stem in stems:
@@ -568,8 +624,9 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
             )
 
         stems[stem] = list_name
+        expansions[stem] = component.get("port_expansion")
         files[f"{_snake(stem)}.py"] = _model_module(
-            stem, list_name, attributes, header, component.get("port_expansion")
+            stem, list_name, attributes, header, expansions[stem]
         )
         descriptions[stem] = component["description"]
         parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]
@@ -582,12 +639,20 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                     f"types: {existing} != {spec}"
                 )
         parameter_types_by_stem[stem] = [_parameter_type_literal(a) for a in parameter_attributes]
-    files["__init__.py"] = _init_module(stems, header, descriptions, parameter_types_by_stem)
+    files["__init__.py"] = _init_module(
+        stems, header, descriptions, parameter_types_by_stem, expansions
+    )
     return files
 
 
 def _write_formatted(files: dict[str, str], out: Path) -> None:
-    """Write the generated modules and normalise them with ruff format."""
+    """Write the generated modules and normalise them with ruff format.
+
+    Format only. `ruff check --fix` would have to run in the scratch directory the
+    drift check builds, where `tz_ps_pypsa` is not first-party and isort regroups
+    the imports, so every comparison would fail. The emitted source has to satisfy
+    `ruff check` as written instead.
+    """
     ruff = shutil.which("ruff")
     if ruff is None:
         raise RuntimeError("ruff is required to generate models; install the dev group.")

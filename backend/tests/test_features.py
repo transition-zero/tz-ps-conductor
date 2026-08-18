@@ -4,6 +4,10 @@ from pytest_bdd import scenarios
 # module. A plain `import` runs the steps module but binds nothing, and every scenario
 # then fails with StepDefinitionNotFoundError. See the BDD acceptance tests section of
 # backend/CLAUDE.md for the full convention.
+from tests.steps.api_contract_conformance import *  # noqa: F401, F403
+from tests.steps.api_lifecycle import *  # noqa: F401, F403
+from tests.steps.api_problem_documents import *  # noqa: F401, F403
+from tests.steps.framework_vocabulary import *  # noqa: F401, F403
 from tests.steps.multi_port_components import *  # noqa: F401, F403
 from tests.steps.pypsa_time_series import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403

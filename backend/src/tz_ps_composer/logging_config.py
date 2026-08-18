@@ -23,6 +23,7 @@ _OWN_LOGGER_NAMES = (
     "tz_ps_composer",
     "tz_ps_runner",
     "tz_ps_durable_runner",
+    "tz_ps_http",
 )
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
 

@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     UnknownNetworkError,
     UnknownProjectError,
     UnknownVersionError,
+    VersionConflictError,
 )
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import UnusableSqliteUrlError
@@ -107,7 +108,7 @@ class TestNetworkActivityLogging:
     ) -> None:
         network_warehouse._insert(_network(), title="v1")
         with caplog.at_level(logging.DEBUG, logger=_NETWORK_LOGGER):
-            network_warehouse.get(_network().network_key)
+            network_warehouse.get_version(_network().network_key)
         assert any(
             record.levelno == logging.DEBUG and "read network" in record.message
             for record in caplog.records
@@ -184,7 +185,7 @@ class TestNetworkErrorLogging:
         network_warehouse._insert(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownVersionError),
+            pytest.raises(VersionConflictError),
         ):
             network_warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
         _assert_warning_logged(caplog)
@@ -196,7 +197,7 @@ class TestNetworkErrorLogging:
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(UnknownNetworkError),
         ):
-            network_warehouse.get(_network().network_key)
+            network_warehouse.get_version(_network().network_key)
         _assert_warning_logged(caplog)
 
     def test_get_unknown_version_logs_warning(
@@ -207,7 +208,7 @@ class TestNetworkErrorLogging:
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(UnknownVersionError),
         ):
-            network_warehouse.get(_network().network_key, version_id=VersionId("nope"))
+            network_warehouse.get_version(_network().network_key, version_id=VersionId("nope"))
         _assert_warning_logged(caplog)
 
     def test_delete_unknown_network_logs_warning(

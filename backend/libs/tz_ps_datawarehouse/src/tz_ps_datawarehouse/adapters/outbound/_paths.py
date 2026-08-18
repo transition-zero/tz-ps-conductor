@@ -13,8 +13,11 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
+from filelock import FileLock
 from tz_ps_models import ProjectModel
 
 logger = logging.getLogger(__name__)
@@ -36,15 +39,21 @@ act on the other colliding name.
 _NAME_MAX = 255
 """ext4, APFS and NTFS alike cap a single path component here."""
 
-_LONGEST_SUFFIX = ".json.tmp"
-"""The adapters append ".json"; atomic_write appends ".tmp" on top of that, so
-the temp file — not the final one — is what has to fit.
+_LONGEST_SUFFIX = ".json.lock"
+"""The adapters append ".json"; atomic_write appends ".tmp" on top of that and the
+record lock appends ".lock", so the longest of those sidecars — not the record file —
+is what has to fit.
 """
 
 _MAX_SLUG_LENGTH = _NAME_MAX - len(_LONGEST_SUFFIX) - _HASH_LENGTH - 1
 
 _locks_guard = threading.Lock()
-_write_locks: dict[Path, threading.Lock] = {}
+_write_locks: dict[Path, threading.RLock] = {}
+_file_locks: dict[Path, FileLock] = {}
+
+_LOCK_SUFFIX = ".lock"
+"""Appended to a record's path for its lock file. Distinct from ".tmp", which
+atomic_write already claims for the same path."""
 
 _UNASSIGNED_PROJECT_SEGMENT = "_unassigned"
 """The on-disk segment for the "" (unassigned) project.
@@ -95,8 +104,11 @@ def project_segment(name: str) -> str:
     return encode_segment(name)
 
 
-def _lock_for(path: Path) -> threading.Lock:
-    """The lock guarding writes to ``path``, creating one on first use.
+def _lock_for(path: Path) -> threading.RLock:
+    """The in-process lock guarding ``path``, creating one on first use.
+
+    An RLock, not a Lock: ``record_lock`` holds it across a read and the
+    ``atomic_write`` that follows, and that write takes it again.
 
     Keyed by the resolved (absolute, symlink-free) path, so two different
     string/relative spellings of the same file share one lock.
@@ -105,9 +117,46 @@ def _lock_for(path: Path) -> threading.Lock:
     with _locks_guard:
         lock = _write_locks.get(resolved)
         if lock is None:
-            lock = threading.Lock()
+            lock = threading.RLock()
             _write_locks[resolved] = lock
         return lock
+
+
+def _file_lock_for(path: Path) -> FileLock:
+    """The cross-process lock guarding ``path``, creating one on first use.
+
+    Cached per resolved path because filelock counts nested acquisitions on the
+    instance: a fresh one inside ``record_lock`` would block on the outer hold.
+    """
+    resolved = path.resolve()
+    with _locks_guard:
+        lock = _file_locks.get(resolved)
+        if lock is None:
+            lock = FileLock(str(resolved) + _LOCK_SUFFIX)
+            _file_locks[resolved] = lock
+        return lock
+
+
+@contextmanager
+def _held(path: Path) -> Iterator[None]:
+    """Both locks, in this order. filelock is thread-local by default and an OS file
+    lock is held per process, so two threads of one process would each take it and
+    neither would exclude the other; the in-process lock outside is what settles them.
+    """
+    with _lock_for(path), _file_lock_for(path):
+        yield
+
+
+@contextmanager
+def record_lock(path: Path) -> Iterator[None]:
+    """Hold ``path`` across a read and the write derived from it.
+
+    A read-modify-write is last-write-wins without this, however each half is
+    guarded on its own: two writers read the same version and one write is lost.
+    """
+    with _held(path):
+        logger.debug("acquired record lock for %s", path)
+        yield
 
 
 def atomic_write(path: Path, text: str) -> None:
@@ -116,15 +165,12 @@ def atomic_write(path: Path, text: str) -> None:
     Guards against a crash mid-write leaving a truncated/corrupt JSON file
     behind - `Path.replace` is an atomic rename on POSIX and Windows.
 
-    Thread-safe within this process: a per-path lock serializes writes to
-    the same path (they share a fixed temp filename, so two threads writing
-    it concurrently could otherwise corrupt each other's temp file) while
-    writes to different paths proceed independently. Not safe across
-    separate OS processes - there's no cross-process file lock here, so two
-    processes writing the same path concurrently can still race (last
-    rename wins).
+    Serialized against every other writer of the same path, in this process and
+    in any other over the same root; writes to different paths proceed
+    independently. A caller deriving the text from a read holds ``record_lock``
+    over both instead, since the guard here starts too late for that.
     """
-    with _lock_for(path):
+    with _held(path):
         logger.debug("acquired write lock for %s", path)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = path.with_name(path.name + ".tmp")

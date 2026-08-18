@@ -19,7 +19,16 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from tz_ps_models import NetworkDiff, NetworkKey, NetworkModel, ProjectModel, VersionId, VersionInfo
+from tz_ps_models import (
+    NetworkDiff,
+    NetworkKey,
+    NetworkModel,
+    NetworkRecord,
+    NetworkVersion,
+    ProjectModel,
+    VersionId,
+    VersionInfo,
+)
 
 
 class ProjectWarehouse(Protocol):
@@ -83,6 +92,13 @@ class ProjectWarehouse(Protocol):
         """
         ...
 
+    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
+        """The same networks as ``list_networks``, with each one's record-level facts.
+
+        Raises the same errors as ``list_networks``.
+        """
+        ...
+
     def list(self) -> list[ProjectModel]:
         """All known project records: the authoritative registry of
         projects, independent of whether each currently has any networks.
@@ -112,14 +128,28 @@ class NetworkWarehouse(Protocol):
         "append to the tip" behaviour is unchanged unless a caller opts into
         branching by passing an explicit parent.
 
+        The write is guarded on what the record held when this call read it, so
+        a caller never overwrites a version another writer committed in between.
+        An implementer must make the guard and the write one step: checking the
+        version and then writing it is last-write-wins however each half is locked.
+
         Raises UnknownNetworkError if ``network.network_key`` does not exist.
         Raises UnknownVersionError if ``parent_version_id`` is given but does
-        not exist for this network.
+        not exist for this network. Raises VersionConflictError if the record
+        moved on while the write was being prepared — an adapter keeping one
+        version reports a stale ``parent_version_id`` this way too, since for it
+        the two are the same fact.
         """
         ...
 
-    def get(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkModel:
-        """Load a network: the latest version by default, or a specific version_id.
+    def get_version(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkVersion:
+        """Load a network with the VersionInfo it was read at: the latest version by
+        default, or a specific version_id.
+
+        One pass over the stored record: a caller that has to know which version it
+        loaded must not have to follow up with ``get_history``.
 
         Raises UnknownNetworkError if key is absent, or UnknownVersionError if
         version_id does not exist for a known key.
@@ -132,6 +162,16 @@ class NetworkWarehouse(Protocol):
 
         Raises UnknownNetworkError if ``network.network_key`` does not exist,
         or UnknownVersionError if version_id does not exist for a known key.
+        """
+        ...
+
+    def get_record(self, key: NetworkKey) -> NetworkRecord:
+        """A network's record-level facts: when it was created, and its current version.
+
+        ``created_at`` is when the record was first written and never moves, whether or
+        not the adapter keeps version history.
+
+        Raises UnknownNetworkError if absent.
         """
         ...
 
@@ -164,6 +204,16 @@ class NetworkWarehouse(Protocol):
 
     def exists(self, key: NetworkKey) -> bool:
         """Whether a network record currently exists for this key."""
+        ...
+
+    # Anything annotated `list[...]` must sit above `def list`, here and in every
+    # implementer: after it, `list` in an annotation resolves to the method.
+    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
+        """The same networks as ``list``, with each one's record-level facts.
+
+        One pass over the stored records: a caller must not have to follow up with
+        ``get_record`` or ``get_history`` per network.
+        """
         ...
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
