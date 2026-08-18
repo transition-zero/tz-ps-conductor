@@ -86,11 +86,18 @@ def _no_members(_exc: Exception) -> dict[str, Any]:
     return {}
 
 
+def _named(attribute: str) -> tuple[str, ...]:
+    """Empty where the framework refused the body rather than one field, which leaves
+    the location as plain "body" instead of the "body." an empty segment would make.
+    A multi-port model refuses this way: the attribute is named in the message."""
+    return (attribute,) if attribute else ()
+
+
 def _failing_attributes(exc: Exception) -> dict[str, Any]:
     """The same `errors` member FastAPI's own validation handler writes."""
     failures = cast(InvalidComponentAttributesError, exc).failures
     errors = [
-        FieldError(location=_location_of(("body", each.attribute)), message=each.message)
+        FieldError(location=_location_of(("body", *_named(each.attribute))), message=each.message)
         for each in failures
     ]
     return {"errors": [each.model_dump() for each in errors]} if errors else {}

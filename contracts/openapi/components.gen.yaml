@@ -4,7 +4,7 @@
 # Per-component-type OpenAPI schemas projected from the PyPSA component
 # registry (pypsa.gen.json) by ci_scripts/generate_openapi_components.py.
 #
-# Registry source: PyPSA/PyPSA v1.2.4 (sha256:7b6b06d8bc228ae61fae81b952f3446b63c1ce4ffe09defed9657e058f2befb5)
+# Registry source: PyPSA/PyPSA v1.2.4 (sha256:45e2a3805415d119ba55f36a86ac248c38a3c48d832cc7197eb6478602743823)
 #
 # Regenerate with `make openapi`; CI runs `make openapi-check` and fails
 # on drift. The x-content-hash key fingerprints the schema payload.
@@ -79,11 +79,13 @@ BusInput:
       default: Infinity
       description: Maximum desired voltage, per unit of `v_nom`.  Placeholder attribute not
         currently used by any functions. [per unit]
+  additionalProperties: false
 BusUpdate:
   type: object
   description: Bus partial-update schema -- BusInput without required-field constraints, for
     JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
   properties: *id001
+  additionalProperties: false
 CarrierInput:
   type: object
   description: Carrier write schema (input fields only). Exact validation is performed at
@@ -121,12 +123,14 @@ CarrierInput:
       default: 0
       description: Maximum capacity ratio for new installed capacity per investment period
         [nan]
+  additionalProperties: false
 CarrierUpdate:
   type: object
   description: Carrier partial-update schema -- CarrierInput without required-field constraints,
     for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
     it).
   properties: *id002
+  additionalProperties: false
 GeneratorInput:
   type: object
   description: Generator write schema (input fields only). Exact validation is performed at
@@ -341,12 +345,14 @@ GeneratorInput:
       type: number
       default: 1
       description: Weighting of a generator. Only used for network clustering.
+  additionalProperties: false
 GeneratorUpdate:
   type: object
   description: Generator partial-update schema -- GeneratorInput without required-field constraints,
     for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
     it).
   properties: *id003
+  additionalProperties: false
 GlobalConstraintInput:
   type: object
   description: GlobalConstraint write schema (input fields only). Exact validation is performed
@@ -390,12 +396,14 @@ GlobalConstraintInput:
       default: 0
       description: Constant for right-hand-side of constraint for optimisation period. For
         a CO~2~ constraint, this would be tonnes of CO~2~.
+  additionalProperties: false
 GlobalConstraintUpdate:
   type: object
   description: GlobalConstraint partial-update schema -- GlobalConstraintInput without required-field
     constraints, for JSON Merge Patch bodies (include `component_type` when discriminated
     codegen needs it).
   properties: *id004
+  additionalProperties: false
 LineInput:
   type: object
   description: Line write schema (input fields only). Exact validation is performed at runtime
@@ -545,12 +553,14 @@ LineInput:
       default: Infinity
       description: Maximum voltage angle difference across the line. Placeholder attribute
         not currently used. [degrees]
+  additionalProperties: false
 LineUpdate:
   type: object
   description: Line partial-update schema -- LineInput without required-field constraints,
     for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
     it).
   properties: *id005
+  additionalProperties: false
 LineTypeInput:
   type: object
   description: LineType write schema (input fields only). Exact validation is performed at
@@ -597,12 +607,14 @@ LineTypeInput:
     references:
       type: string
       description: References for electrical parameters
+  additionalProperties: false
 LineTypeUpdate:
   type: object
   description: LineType partial-update schema -- LineTypeInput without required-field constraints,
     for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
     it).
   properties: *id006
+  additionalProperties: false
 LinkInput:
   type: object
   description: Link write schema (input fields only). Exact validation is performed at runtime
@@ -818,12 +830,35 @@ LinkInput:
         period. If False, energy is lost at the tail and first snapshots receive nothing from
         delayed links. Auto-expanded as `cyclic_delay2`, `cyclic_delay3`, etc. for additional
         ports.
+  patternProperties: &id008
+    ^bus(?:[2-9]|[1-9]\d+)$:
+      type: string
+      description: An additional bus port attribute, expanded from bus1. PyPSA creates these
+        per network instance.
+    ^delay(?:[2-9]|[1-9]\d+)$:
+      type: integer
+      default: 0
+      description: An additional delay port attribute, expanded from delay. PyPSA creates
+        these per network instance.
+    ^cyclic_delay(?:[2-9]|[1-9]\d+)$:
+      type: boolean
+      default: true
+      description: An additional cyclic_delay port attribute, expanded from cyclic_delay.
+        PyPSA creates these per network instance.
+    ^efficiency(?:[2-9]|[1-9]\d+)$:
+      type: number
+      default: 1
+      description: An additional efficiency port attribute, expanded from efficiency. PyPSA
+        creates these per network instance.
+  additionalProperties: false
 LinkUpdate:
   type: object
   description: Link partial-update schema -- LinkInput without required-field constraints,
     for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
     it).
   properties: *id007
+  patternProperties: *id008
+  additionalProperties: false
 LoadInput:
   type: object
   description: Load write schema (input fields only). Exact validation is performed at runtime
@@ -832,7 +867,7 @@ LoadInput:
   - name
   - component_type
   - bus
-  properties: &id008
+  properties: &id009
     name:
       type: string
       description: Unique name
@@ -867,12 +902,14 @@ LoadInput:
       type: boolean
       default: true
       description: Whether to consider the component in optimisation or not.
+  additionalProperties: false
 LoadUpdate:
   type: object
   description: Load partial-update schema -- LoadInput without required-field constraints,
     for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
     it).
-  properties: *id008
+  properties: *id009
+  additionalProperties: false
 ProcessInput:
   type: object
   description: Process write schema (input fields only). Exact validation is performed at
@@ -882,7 +919,7 @@ ProcessInput:
   - component_type
   - bus0
   - bus1
-  properties: &id009
+  properties: &id010
     name:
       type: string
       description: Unique name
@@ -1111,12 +1148,35 @@ ProcessInput:
         period. If False, energy is lost at the tail and first snapshots receive nothing from
         delayed processes. Auto-expanded as `cyclic_delay2`, `cyclic_delay3`, etc. for additional
         ports.
+  patternProperties: &id011
+    ^bus(?:[2-9]|[1-9]\d+)$:
+      type: string
+      description: An additional bus port attribute, expanded from bus1. PyPSA creates these
+        per network instance.
+    ^delay(?:[2-9]|[1-9]\d+)$:
+      type: integer
+      default: 0
+      description: An additional delay port attribute, expanded from delay1. PyPSA creates
+        these per network instance.
+    ^cyclic_delay(?:[2-9]|[1-9]\d+)$:
+      type: boolean
+      default: true
+      description: An additional cyclic_delay port attribute, expanded from cyclic_delay1.
+        PyPSA creates these per network instance.
+    ^rate(?:[2-9]|[1-9]\d+)$:
+      type: number
+      default: 1
+      description: An additional rate port attribute, expanded from rate1. PyPSA creates these
+        per network instance.
+  additionalProperties: false
 ProcessUpdate:
   type: object
   description: Process partial-update schema -- ProcessInput without required-field constraints,
     for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
     it).
-  properties: *id009
+  properties: *id010
+  patternProperties: *id011
+  additionalProperties: false
 ShapeInput:
   type: object
   description: Shape write schema (input fields only). Exact validation is performed at runtime
@@ -1124,7 +1184,7 @@ ShapeInput:
   required:
   - name
   - component_type
-  properties: &id010
+  properties: &id012
     name:
       type: string
       description: Unique name
@@ -1144,12 +1204,14 @@ ShapeInput:
     type:
       type: string
       description: Type of geometry
+  additionalProperties: false
 ShapeUpdate:
   type: object
   description: Shape partial-update schema -- ShapeInput without required-field constraints,
     for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
     it).
-  properties: *id010
+  properties: *id012
+  additionalProperties: false
 ShuntImpedanceInput:
   type: object
   description: ShuntImpedance write schema (input fields only). Exact validation is performed
@@ -1158,7 +1220,7 @@ ShuntImpedanceInput:
   - name
   - component_type
   - bus
-  properties: &id011
+  properties: &id013
     name:
       type: string
       description: Unique name
@@ -1185,12 +1247,14 @@ ShuntImpedanceInput:
       type: boolean
       default: true
       description: Whether to consider the component as active component or not
+  additionalProperties: false
 ShuntImpedanceUpdate:
   type: object
   description: ShuntImpedance partial-update schema -- ShuntImpedanceInput without required-field
     constraints, for JSON Merge Patch bodies (include `component_type` when discriminated
     codegen needs it).
-  properties: *id011
+  properties: *id013
+  additionalProperties: false
 StorageUnitInput:
   type: object
   description: StorageUnit write schema (input fields only). Exact validation is performed
@@ -1199,7 +1263,7 @@ StorageUnitInput:
   - name
   - component_type
   - bus
-  properties: &id012
+  properties: &id014
     name:
       type: string
       description: Unique name
@@ -1385,12 +1449,14 @@ StorageUnitInput:
       default: 0
       description: Inflow to the state of charge (e.g. due to river inflow in hydro reservoir).
         [MW] A static scalar in the component body; a per-timestep series is set separately.
+  additionalProperties: false
 StorageUnitUpdate:
   type: object
   description: StorageUnit partial-update schema -- StorageUnitInput without required-field
     constraints, for JSON Merge Patch bodies (include `component_type` when discriminated
     codegen needs it).
-  properties: *id012
+  properties: *id014
+  additionalProperties: false
 StoreInput:
   type: object
   description: Store write schema (input fields only). Exact validation is performed at runtime
@@ -1399,7 +1465,7 @@ StoreInput:
   - name
   - component_type
   - bus
-  properties: &id013
+  properties: &id015
     name:
       type: string
       description: Unique name
@@ -1542,12 +1608,14 @@ StoreInput:
       $ref: '#/ExtendedFloat'
       default: Infinity
       description: Lifetime [years]
+  additionalProperties: false
 StoreUpdate:
   type: object
   description: Store partial-update schema -- StoreInput without required-field constraints,
     for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs
     it).
-  properties: *id013
+  properties: *id015
+  additionalProperties: false
 TransformerInput:
   type: object
   description: Transformer write schema (input fields only). Exact validation is performed
@@ -1557,7 +1625,7 @@ TransformerInput:
   - component_type
   - bus0
   - bus1
-  properties: &id014
+  properties: &id016
     name:
       type: string
       description: Unique name
@@ -1709,12 +1777,14 @@ TransformerInput:
       default: Infinity
       description: Maximum voltage angle difference across the transformer.Placeholder attribute
         not currently used. [Degrees]
+  additionalProperties: false
 TransformerUpdate:
   type: object
   description: Transformer partial-update schema -- TransformerInput without required-field
     constraints, for JSON Merge Patch bodies (include `component_type` when discriminated
     codegen needs it).
-  properties: *id014
+  properties: *id016
+  additionalProperties: false
 TransformerTypeInput:
   type: object
   description: TransformerType write schema (input fields only). Exact validation is performed
@@ -1722,7 +1792,7 @@ TransformerTypeInput:
   required:
   - name
   - component_type
-  properties: &id015
+  properties: &id017
     name:
       type: string
       description: Unique name
@@ -1791,12 +1861,14 @@ TransformerTypeInput:
     references:
       type: string
       description: References for electrical parameters
+  additionalProperties: false
 TransformerTypeUpdate:
   type: object
   description: TransformerType partial-update schema -- TransformerTypeInput without required-field
     constraints, for JSON Merge Patch bodies (include `component_type` when discriminated
     codegen needs it).
-  properties: *id015
+  properties: *id017
+  additionalProperties: false
 ComponentTypeName:
   type: string
   enum:
@@ -1890,4 +1962,4 @@ ComponentUpdate:
       stores: '#/StoreUpdate'
       transformers: '#/TransformerUpdate'
       transformer_types: '#/TransformerTypeUpdate'
-x-content-hash: sha256:3ec83ab46829af470e06a75ee67d93d354d443cbdf209591f7f58597dab9984b
+x-content-hash: sha256:36f7ea1b560c63ad57d940a1410e359f0f79b1b10108839c36d4c3e71945b889

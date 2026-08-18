@@ -260,7 +260,132 @@ def _parameter_type_literal(attr: Attribute) -> str:
     return "\n".join(lines)
 
 
-def _model_module(stem: str, list_name: str, attributes: list[Attribute], header: str) -> str:
+_PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile({pattern!r})
+    _PORT_BASE: ClassVar[dict[str, str]] = {bases!r}
+    _PORT_ADAPTER: ClassVar[dict[str, TypeAdapter[Any]]] = {{}}
+
+    @classmethod
+    def _port_adapter(cls, family: str) -> TypeAdapter[Any]:
+        # Built once per family: validate_assignment re-runs the check on every
+        # write, and building a TypeAdapter compiles a core schema each time.
+        if family not in cls._PORT_ADAPTER:
+            base = cls.model_fields[cls._PORT_BASE[family]]
+            cls._PORT_ADAPTER[family] = TypeAdapter(base.annotation)
+        return cls._PORT_ADAPTER[family]
+
+    @classmethod
+    def accepts_series(cls, name: str) -> bool:
+        """A port attribute is series-capable exactly when its base is.
+
+        PyPSA expands the coefficient into the dynamic attributes, so a
+        time-varying efficiency2 is as valid as a time-varying efficiency - and
+        no fixed set can name it, since the family is unbounded.
+        """
+        if super().accepts_series(name):
+            return True
+        match = cls._PORT_ATTRIBUTE.match(name)
+        return match is not None and super().accepts_series(cls._PORT_BASE[match.group("family")])
+
+    def _check_port_attributes(self) -> None:
+        extras = self.__pydantic_extra__
+        if not extras:
+            return
+        admitted: dict[str, str] = {{}}
+        stray: list[str] = []
+        for name in extras:
+            match = self._PORT_ATTRIBUTE.match(name)
+            if match is None:
+                stray.append(name)
+            else:
+                admitted[name] = match.group("family")
+        if stray:
+            # validate_assignment re-runs this after the write, so a refused
+            # value is already on the model. Left there it reaches the wire, and
+            # every later assignment fails again on the same stale name.
+            for name in stray:
+                del extras[name]
+            raise PydanticCustomError(
+                "extra_forbidden",
+                "Extra inputs are not permitted: {{fields}}",
+                {{"fields": ", ".join(sorted(stray))}},
+            )
+        for name, family in admitted.items():
+            try:
+                extras[name] = self._port_adapter(family).validate_python(extras[name])
+            except ValidationError as invalid:
+                # A standalone adapter reports its own location, so without this
+                # the caller is told the value is wrong and never which field.
+                del extras[name]
+                raise PydanticCustomError(
+                    "port_attribute_type",
+                    "{{field}} expands {{base}} and must match it: {{reason}}",
+                    {{
+                        "field": name,
+                        "base": self._PORT_BASE[family],
+                        "reason": invalid.errors()[0]["msg"],
+                    }},
+                ) from None
+
+    @model_validator(mode="after")
+    def _only_declared_port_attributes(self) -> "{stem}":
+        """PyPSA grows these per network instance, so they cannot be fields.
+
+        A matched attribute is coerced against the field it expands, so a port
+        bus is a name and a port coefficient a number, as their bases are.
+        """
+        self._check_port_attributes()
+        return self
+
+    def model_copy(
+        self, *, update: Mapping[str, Any] | None = None, deep: bool = False
+    ) -> "{stem}":
+        """Pydantic applies no validation to ``update``, and extras are allowed
+        here, so an undeclared name would otherwise reach the wire and fail only
+        when something later tried to load it back.
+        """
+        # Annotated because the base returns Any: it cannot name the subclass it
+        # is copying, and mypy refuses to return an Any from a concrete type.
+        copied: "{stem}" = super().model_copy(update=update, deep=deep)
+        copied._check_port_attributes()
+        return copied
+'''
+
+
+def _port_expansion_lines(
+    stem: str, expansion: dict[str, Any], inputs: list[Attribute]
+) -> list[str]:
+    """The validator that admits a declared port family and refuses the rest.
+
+    ``extra="forbid"`` rejects before any model validator runs, so a validator
+    cannot admit anything - the direction has to invert. Extras are allowed and
+    this refuses the ones the declaration does not cover, raising pydantic's own
+    ``extra_forbidden`` code so a genuine typo looks no different to a caller.
+    """
+    declared = {attr.name for attr in inputs}
+    admitted = [
+        family for family in expansion["families"] if family["input"] and family["base"] in declared
+    ]
+    if not admitted:
+        # An empty alternation matches the empty string, so "2" would be admitted
+        # as a port attribute and then fail looking up an empty family.
+        raise ValueError(f"{stem}: port_expansion declares no admissible family")
+    bases = {family["name"]: family["base"] for family in admitted}
+    # Longest first only matters if one family name is another plus digits -
+    # `bus` beside `bus1` would make `bus12` ambiguous. The pattern is anchored,
+    # so ordinary prefixes resolve by backtracking either way.
+    names = "|".join(sorted(bases, key=len, reverse=True))
+    pattern = f"^(?P<family>{names}){expansion['port_pattern']}$"
+    body = _PORT_VALIDATOR.format(pattern=pattern, bases=bases, stem=stem)
+    return body.split("\n")
+
+
+def _model_module(
+    stem: str,
+    list_name: str,
+    attributes: list[Attribute],
+    header: str,
+    expansion: dict[str, Any] | None = None,
+) -> str:
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
     uses_extended = any(
@@ -281,19 +406,38 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
         f'"""{stem} component model (input fields only)."""',
         "",
     ]
-    if series:
-        lines.append("from collections.abc import Sequence")
+    if expansion is not None:
+        lines.append("import re")
+        typing_import = "from typing import Any, ClassVar, Literal"
+    # One import line: emitting two makes ruff's isort merge them, and the file
+    # then no longer matches what the generator produces.
+    abstract = [
+        name
+        for name, needed in (("Mapping", expansion is not None), ("Sequence", bool(series)))
+        if needed
+    ]
+    if abstract:
+        lines.append(f"from collections.abc import {', '.join(abstract)}")
     lines += [
         typing_import,
         "",
-        "from pydantic import ConfigDict, Field",
+        "from pydantic import ConfigDict, Field"
+        + (", TypeAdapter, ValidationError, model_validator" if expansion is not None else ""),
+    ]
+    if expansion is not None:
+        lines.append("from pydantic_core import PydanticCustomError")
+    lines += [
         types_import,
         "",
         "",
         f"class {stem}(ComponentModel):",
         f'    """{stem} write model; exact validation happens server-side against the registry."""',
         "",
-        '    model_config = ConfigDict(extra="forbid", validate_assignment=True)',
+        # A multi-port type allows extras and then refuses the undeclared ones,
+        # because extra="forbid" rejects before any validator could admit them.
+        '    model_config = ConfigDict(extra="'
+        + ("allow" if expansion is not None else "forbid")
+        + '", validate_assignment=True)',
         "",
     ]
     if series:
@@ -309,6 +453,8 @@ def _model_module(stem: str, list_name: str, attributes: list[Attribute], header
     if not emitted_discriminator:  # a type without a name input still needs its Literal
         lines.append(discriminator)
     lines.append("")
+    if expansion is not None:
+        lines += _port_expansion_lines(stem, expansion, inputs)
     lines.append("    @classmethod")
     lines.append("    def list_name(cls) -> str:")
     lines.append(f"        return '{list_name}'")
@@ -422,7 +568,9 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
             )
 
         stems[stem] = list_name
-        files[f"{_snake(stem)}.py"] = _model_module(stem, list_name, attributes, header)
+        files[f"{_snake(stem)}.py"] = _model_module(
+            stem, list_name, attributes, header, component.get("port_expansion")
+        )
         descriptions[stem] = component["description"]
         parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]
         for attr in parameter_attributes:

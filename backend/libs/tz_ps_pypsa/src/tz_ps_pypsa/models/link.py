@@ -1,22 +1,24 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.2.4
-# Registry hash: sha256:7b6b06d8bc228ae61fae81b952f3446b63c1ce4ffe09defed9657e058f2befb5
+# Registry hash: sha256:45e2a3805415d119ba55f36a86ac248c38a3c48d832cc7197eb6478602743823
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Link component model (input fields only)."""
 
-from collections.abc import Sequence
-from typing import ClassVar, Literal
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic_core import PydanticCustomError
 from tz_ps_models import ComponentModel, ExtendedFloat
 
 
 class Link(ComponentModel):
     """Link write model; exact validation happens server-side against the registry."""
 
-    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+    model_config = ConfigDict(extra="allow", validate_assignment=True)
 
     series_fields: ClassVar[frozenset[str]] = frozenset(
         {
@@ -330,6 +332,100 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": True},
     )
+
+    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile(
+        "^(?P<family>cyclic_delay|efficiency|delay|bus)(?:[2-9]|[1-9]\\d+)$"
+    )
+    _PORT_BASE: ClassVar[dict[str, str]] = {
+        "bus": "bus1",
+        "delay": "delay",
+        "cyclic_delay": "cyclic_delay",
+        "efficiency": "efficiency",
+    }
+    _PORT_ADAPTER: ClassVar[dict[str, TypeAdapter[Any]]] = {}
+
+    @classmethod
+    def _port_adapter(cls, family: str) -> TypeAdapter[Any]:
+        # Built once per family: validate_assignment re-runs the check on every
+        # write, and building a TypeAdapter compiles a core schema each time.
+        if family not in cls._PORT_ADAPTER:
+            base = cls.model_fields[cls._PORT_BASE[family]]
+            cls._PORT_ADAPTER[family] = TypeAdapter(base.annotation)
+        return cls._PORT_ADAPTER[family]
+
+    @classmethod
+    def accepts_series(cls, name: str) -> bool:
+        """A port attribute is series-capable exactly when its base is.
+
+        PyPSA expands the coefficient into the dynamic attributes, so a
+        time-varying efficiency2 is as valid as a time-varying efficiency - and
+        no fixed set can name it, since the family is unbounded.
+        """
+        if super().accepts_series(name):
+            return True
+        match = cls._PORT_ATTRIBUTE.match(name)
+        return match is not None and super().accepts_series(cls._PORT_BASE[match.group("family")])
+
+    def _check_port_attributes(self) -> None:
+        extras = self.__pydantic_extra__
+        if not extras:
+            return
+        admitted: dict[str, str] = {}
+        stray: list[str] = []
+        for name in extras:
+            match = self._PORT_ATTRIBUTE.match(name)
+            if match is None:
+                stray.append(name)
+            else:
+                admitted[name] = match.group("family")
+        if stray:
+            # validate_assignment re-runs this after the write, so a refused
+            # value is already on the model. Left there it reaches the wire, and
+            # every later assignment fails again on the same stale name.
+            for name in stray:
+                del extras[name]
+            raise PydanticCustomError(
+                "extra_forbidden",
+                "Extra inputs are not permitted: {fields}",
+                {"fields": ", ".join(sorted(stray))},
+            )
+        for name, family in admitted.items():
+            try:
+                extras[name] = self._port_adapter(family).validate_python(extras[name])
+            except ValidationError as invalid:
+                # A standalone adapter reports its own location, so without this
+                # the caller is told the value is wrong and never which field.
+                del extras[name]
+                raise PydanticCustomError(
+                    "port_attribute_type",
+                    "{field} expands {base} and must match it: {reason}",
+                    {
+                        "field": name,
+                        "base": self._PORT_BASE[family],
+                        "reason": invalid.errors()[0]["msg"],
+                    },
+                ) from None
+
+    @model_validator(mode="after")
+    def _only_declared_port_attributes(self) -> "Link":
+        """PyPSA grows these per network instance, so they cannot be fields.
+
+        A matched attribute is coerced against the field it expands, so a port
+        bus is a name and a port coefficient a number, as their bases are.
+        """
+        self._check_port_attributes()
+        return self
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> "Link":
+        """Pydantic applies no validation to ``update``, and extras are allowed
+        here, so an undeclared name would otherwise reach the wire and fail only
+        when something later tried to load it back.
+        """
+        # Annotated because the base returns Any: it cannot name the subclass it
+        # is copying, and mypy refuses to return an Any from a concrete type.
+        copied: Link = super().model_copy(update=update, deep=deep)
+        copied._check_port_attributes()
+        return copied
 
     @classmethod
     def list_name(cls) -> str:

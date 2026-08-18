@@ -1,0 +1,227 @@
+"""A multi-port component admits the port family its registry declares, and nothing else.
+
+A port attribute is a runtime extra rather than a field, so it is invisible to the
+type checker - which is why the constructions below carry ignores.
+
+PyPSA grows `bus2`, `efficiency2` and so on per network instance. A multi-port
+model therefore allows extras and refuses the undeclared ones itself, so a
+mistyped `p_nomm` is caught by the validator rather than by pydantic.
+"""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+from tz_ps_pypsa.models import Link, Process
+
+
+def _error_types(excinfo: pytest.ExceptionInfo[ValidationError]) -> set[str]:
+    return {error["type"] for error in excinfo.value.errors()}
+
+
+def _message(excinfo: pytest.ExceptionInfo[ValidationError]) -> str:
+    # A model-level validator reports no `loc`, so the offending names live in
+    # the message.
+    return " ".join(error["msg"] for error in excinfo.value.errors())
+
+
+def test_the_electrolyser_is_accepted_and_survives_to_wire() -> None:
+    link = Link(  # type: ignore[call-arg]
+        name="electrolyser",
+        bus0="elec",
+        bus1="h2",
+        bus2="heat",
+        efficiency=0.7,
+        efficiency2=0.2,
+        p_nom=100,
+    )
+
+    wire = link.to_wire()
+    assert wire["bus2"] == "heat"
+    assert wire["efficiency2"] == 0.2
+
+
+def test_a_multi_port_process_is_accepted() -> None:
+    process = Process(  # type: ignore[call-arg]
+        name="chp", bus0="gas", bus1="elec", bus2="heat", rate1=0.4, rate2=0.45
+    )
+
+    wire = process.to_wire()
+    assert wire["bus2"] == "heat"
+    assert wire["rate2"] == 0.45
+
+
+def test_a_mistyped_attribute_is_still_refused() -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        Link(name="x", bus0="a", bus1="b", p_nomm=5)  # type: ignore[call-arg]
+
+    assert _error_types(excinfo) == {"extra_forbidden"}
+    assert "p_nomm" in _message(excinfo)
+
+
+@pytest.mark.parametrize("field", ["bus2", "bus9", "bus1000"])
+def test_a_declared_port_number_is_admitted(field: str) -> None:
+    link = Link(name="x", bus0="a", bus1="b", **{field: "c"})  # type: ignore[arg-type]
+    assert link.to_wire()[field] == "c"
+
+
+@pytest.mark.parametrize("field", ["bus1", "bus0", "bus02", "bus1x", "bus"])
+def test_anything_outside_the_declared_numbering_is_refused(field: str) -> None:
+    # bus0 and bus1 are real fields, so supplying them again is not an extra;
+    # they are here to pin that they are never treated as *additional* ports.
+    if field in Link.model_fields:
+        pytest.skip(f"{field} is a declared field, not a candidate extra")
+    with pytest.raises(ValidationError) as excinfo:
+        Link(name="x", bus0="a", bus1="b", **{field: "c"})  # type: ignore[arg-type]
+
+    assert _error_types(excinfo) == {"extra_forbidden"}
+    assert field in _message(excinfo)
+
+
+def test_additional_ports_need_not_be_contiguous() -> None:
+    link = Link(name="gap", bus0="a", bus1="b", bus5="c")  # type: ignore[call-arg]
+
+    assert link.to_wire()["bus5"] == "c"
+
+
+def test_an_additional_port_may_be_declared_but_unconnected() -> None:
+    # PyPSA's consistency check tolerates an empty bus2 - the port exists in the
+    # frame but is not connected, which is normal when one table covers several
+    # links.
+    link = Link(name="spare", bus0="a", bus1="b", bus2="")  # type: ignore[call-arg]
+
+    assert link.to_wire()["bus2"] == ""
+
+
+def test_an_admitted_attribute_is_typed_like_the_base_it_expands() -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        Link(name="x", bus0="a", bus1="b", efficiency2="not-a-number")  # type: ignore[call-arg]
+
+    assert _error_types(excinfo) == {"port_attribute_type"}
+    assert "efficiency" in _message(excinfo)
+
+
+def test_an_unset_port_attribute_is_absent_rather_than_defaulted() -> None:
+    # Registry defaults are documentation, never pydantic defaults, so an
+    # unstated efficiency2 does not exist - it is not silently 1.
+    link = Link(name="x", bus0="a", bus1="b", bus2="heat")  # type: ignore[call-arg]
+
+    assert "efficiency2" not in link.to_wire()
+    assert link.model_extra == {"bus2": "heat"}
+
+
+def test_a_family_name_without_a_port_number_is_not_admitted() -> None:
+    # A port attribute needs a number. A bare family name never matches the
+    # pattern, whatever base the registry resolves for it.
+    with pytest.raises(ValidationError) as excinfo:
+        Process(name="p", bus0="a", bus1="b", delay=3)  # type: ignore[call-arg]
+
+    assert _error_types(excinfo) == {"extra_forbidden"}
+
+
+def test_an_expanded_output_attribute_is_not_admitted_on_input() -> None:
+    # p0 and p1 are outputs and appear in neither projection; p2 expands the same
+    # family, so admitting it would make the expansion more permissive than the
+    # attribute it expands.
+    with pytest.raises(ValidationError) as excinfo:
+        Link(name="x", bus0="a", bus1="b", p2=1.0)  # type: ignore[call-arg]
+
+    assert _error_types(excinfo) == {"extra_forbidden"}
+
+
+def test_a_refused_assignment_leaves_the_component_untouched() -> None:
+    # extra="allow" writes the value before the validator runs, so a refusal that
+    # does not undo the write leaves the stray on the model: it reaches the wire,
+    # and every later assignment fails again on the same stale value.
+    link = Link(name="x", bus0="a", bus1="b")
+
+    with pytest.raises(ValidationError):
+        link.p_nomm = 5
+
+    assert link.model_extra == {}
+    assert "p_nomm" not in link.wire_body()
+    link.bus2 = "heat"
+    assert link.to_wire()["bus2"] == "heat"
+
+
+@pytest.mark.parametrize(
+    "field,value,expected",
+    [
+        ("delay2", 3, 3),
+        ("cyclic_delay2", False, False),
+        ("efficiency2", "0.25", 0.25),
+        ("delay2", "4", 4),
+    ],
+)
+def test_every_admitted_family_is_coerced_to_its_base_type(
+    field: str, value: object, expected: object
+) -> None:
+    # The declared families are bus, efficiency, delay and cyclic_delay; only the
+    # first two were exercised, and coercion was only ever observed failing.
+    link = Link(name="x", bus0="a", bus1="b", **{field: value})  # type: ignore[arg-type]
+
+    carried = link.to_wire()[field]
+    assert carried == expected
+    assert type(carried) is type(expected)
+
+
+def test_a_process_admits_its_own_delay_family() -> None:
+    # Process resolves delay2 from delay1, where Link resolves it from delay.
+    process = Process(name="p", bus0="a", bus1="b", delay2=5)  # type: ignore[call-arg]
+
+    assert process.to_wire()["delay2"] == 5
+
+
+def test_model_copy_does_not_smuggle_an_undeclared_attribute_onto_the_wire() -> None:
+    # model_copy is the documented way to update a frozen model, and pydantic
+    # applies no validation to `update`. With extras allowed, an undeclared name
+    # would otherwise reach the warehouse and fail only on the next load.
+    link = Link(name="x", bus0="a", bus1="b")
+
+    # Construction reports a ValidationError; model_copy runs the same check
+    # outside pydantic's validator machinery, so it surfaces the underlying
+    # error. Both are ValueError, which is what a caller can rely on.
+    with pytest.raises(ValueError, match="p_nomm"):
+        link.model_copy(update={"p_nomm": 5})
+
+
+def test_model_copy_still_admits_a_declared_port_attribute() -> None:
+    link = Link(name="x", bus0="a", bus1="b").model_copy(update={"bus2": "heat"})
+
+    assert link.to_wire()["bus2"] == "heat"
+
+
+@pytest.mark.parametrize(
+    "field,value", [("bus2", 17), ("efficiency2", "not-a-number"), ("delay2", "half")]
+)
+def test_a_badly_typed_port_attribute_is_named_in_the_error(field: str, value: object) -> None:
+    # The coercion runs through a standalone TypeAdapter, whose error carries its
+    # own loc rather than the attribute's - so without help the caller is told
+    # "Input should be a valid string" with nothing naming the field.
+    with pytest.raises(ValidationError) as excinfo:
+        Link(name="x", bus0="a", bus1="b", **{field: value})  # type: ignore[arg-type]
+
+    assert field in _message(excinfo)
+
+
+def test_a_port_attribute_carries_a_series_where_its_base_can() -> None:
+    # PyPSA stores a time-varying efficiency2 in links_t, which is the
+    # temperature-dependent heat-pump case the attribute's own docs cite.
+    link = Link(name="x", bus0="a", bus1="b", bus2="heat", efficiency2=[0.2, 0.3])  # type: ignore[call-arg]
+
+    # A series is projected as a parameter, never into the wire body - the same
+    # place the base attribute's series goes.
+    assert [(p.attribute, p.values) for p in link.parameters] == [("efficiency2", (0.2, 0.3))]
+    assert "efficiency2" not in link.to_wire()
+
+
+def test_a_port_attribute_whose_base_takes_no_series_still_refuses_one() -> None:
+    # bus1 is a name, so bus2 is a name; extending capability to the family must
+    # not extend it to families whose base never had it.
+    with pytest.raises(ValueError, match="series-capable"):
+        Link(name="x", bus0="a", bus1="b", bus2=["a", "b"])  # type: ignore[call-arg]
+
+
+def test_a_series_on_an_undeclared_attribute_is_still_refused() -> None:
+    with pytest.raises(ValueError):
+        Link(name="x", bus0="a", bus1="b", p_nomm=[1.0, 2.0])  # type: ignore[call-arg]
