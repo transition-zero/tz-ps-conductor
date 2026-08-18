@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import InMemoryResultWarehouse
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_http.routes import runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
@@ -110,15 +109,12 @@ class _InlineExecutor:
         self._worker.run(job_id, model, params)
 
 
-def _stub_runner(
-    run_store: SqliteRunStore, job_store: SqliteJobStore, solved: SolvedResult
-) -> Runner:
+def _stub_runner(run_store: SqliteRunStore, solved: SolvedResult) -> Runner:
     solvers = SolverRegistry()
     solvers.register(_StubSolver(solved))
     executor = _InlineExecutor()
     runner = Runner(
         run_store=run_store,
-        job_store=job_store,
         result_warehouse=InMemoryResultWarehouse(),
         solvers=solvers,
         executor=executor,
@@ -177,10 +173,9 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _start_with_solver(
     context: LifecycleContext,
     run_store: SqliteRunStore,
-    job_store: SqliteJobStore,
     solved: SolvedResult,
 ) -> None:
-    runner = _stub_runner(run_store, job_store, solved)
+    runner = _stub_runner(run_store, solved)
     context.client = build_client(context.stack, {runner_dependency: lambda: runner})
 
 
@@ -188,25 +183,19 @@ def _start_with_solver(
 def _(
     lifecycle_context: LifecycleContext,
     run_store: SqliteRunStore,
-    job_store: SqliteJobStore,
     name: str,
     value: str,
 ) -> None:
-    _start_with_solver(
-        lifecycle_context, run_store, job_store, lambda model: _with_output(model, name, value)
-    )
+    _start_with_solver(lifecycle_context, run_store, lambda model: _with_output(model, name, value))
 
 
 @given(parsers.parse('a running API whose solver reports a p per snapshot for generator "{name}"'))
 def _(
     lifecycle_context: LifecycleContext,
     run_store: SqliteRunStore,
-    job_store: SqliteJobStore,
     name: str,
 ) -> None:
-    _start_with_solver(
-        lifecycle_context, run_store, job_store, lambda model: _with_series(model, name)
-    )
+    _start_with_solver(lifecycle_context, run_store, lambda model: _with_series(model, name))
 
 
 @given(
@@ -215,12 +204,11 @@ def _(
 def _(
     lifecycle_context: LifecycleContext,
     run_store: SqliteRunStore,
-    job_store: SqliteJobStore,
     name: str,
 ) -> None:
     gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
     _start_with_solver(
-        lifecycle_context, run_store, job_store, lambda model: _with_series(model, name, gapped)
+        lifecycle_context, run_store, lambda model: _with_series(model, name, gapped)
     )
 
 
@@ -228,11 +216,10 @@ def _(
 def _(
     lifecycle_context: LifecycleContext,
     run_store: SqliteRunStore,
-    job_store: SqliteJobStore,
     name: str,
 ) -> None:
     _start_with_solver(
-        lifecycle_context, run_store, job_store, lambda model: _result(model, framework_name=name)
+        lifecycle_context, run_store, lambda model: _result(model, framework_name=name)
     )
 
 
@@ -240,7 +227,6 @@ def _(
 def _(
     lifecycle_context: LifecycleContext,
     run_store: SqliteRunStore,
-    job_store: SqliteJobStore,
     type_name: str,
 ) -> None:
     def _solved(model: NetworkModel) -> RunResult:
@@ -255,7 +241,7 @@ def _(
             }
         )
 
-    _start_with_solver(lifecycle_context, run_store, job_store, _solved)
+    _start_with_solver(lifecycle_context, run_store, _solved)
 
 
 @given(parsers.parse('project "{project}" holds network "{network}" with the dispatch components'))

@@ -10,15 +10,13 @@ from __future__ import annotations
 import logging
 import shutil
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import duckdb
 from tz_ps_models import (
-    ComponentKey,
     ExtendedFloat,
-    Parameter,
     RecordResult,
     RunAttribute,
     RunId,
@@ -37,7 +35,7 @@ from tz_ps_datawarehouse.adapters.outbound._parquet_records import (
     to_value,
 )
 from tz_ps_datawarehouse.errors import UnknownResultError
-from tz_ps_datawarehouse.result_warehouse import ResultParameterQuery, ResultWarehouse
+from tz_ps_datawarehouse.result_warehouse import ResultWarehouse
 
 logger = logging.getLogger(__name__)
 
@@ -105,19 +103,6 @@ class DuckDbResultWarehouse(ResultWarehouse):
     def timesteps(self, run_id: RunId) -> tuple[str, ...]:
         return self._meta(run_id)[1]
 
-    def result_parameters(
-        self, query: ResultParameterQuery
-    ) -> Mapping[ComponentKey, tuple[Parameter, ...]]:
-        self._require(query.run_id)
-        predicates, arguments = _filters(query)
-        rows = self._query(
-            f"SELECT * FROM read_parquet('{self._file(query.run_id, _PARAMETERS)}') "
-            f"WHERE {' AND '.join(predicates)} ORDER BY timestep_index",
-            arguments,
-        )
-        logger.debug("read %d result values for run %r", len(rows), query.run_id)
-        return parameters_by_component(rows)
-
     def _meta(self, run_id: RunId) -> tuple[str, tuple[str, ...]]:
         self._require(run_id)
         rows = self._query(
@@ -140,22 +125,6 @@ class DuckDbResultWarehouse(ResultWarehouse):
     def _file(self, run_id: RunId, name: str) -> str:
         # as_posix, or the path carries backslashes DuckDB reads as escapes on Windows.
         return (self._directory(run_id) / name).as_posix()
-
-
-def _filters(query: ResultParameterQuery) -> tuple[list[str], list[Any]]:
-    predicates = ["attribute = ?"]
-    arguments: list[Any] = [query.attribute]
-    if query.start is not None:
-        predicates.append("timestep_index >= ?")
-        arguments.append(query.start)
-    if query.end is not None:
-        predicates.append("timestep_index < ?")
-        arguments.append(query.end)
-    for name, value in query.coordinates.items():
-        # A subset match: the row may hold coordinates the query does not name.
-        predicates.append("json_extract_string(coordinates, ?) = ?")
-        arguments += [name, value]
-    return predicates, arguments
 
 
 def _write(staged: Path, results: RunResult) -> None:

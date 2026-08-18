@@ -10,13 +10,13 @@ from pathlib import Path
 import pytest
 from sqlalchemy.exc import ArgumentError, NoSuchModuleError
 from tz_ps_datawarehouse import (
-    JobStore,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     LastVersionError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    RunStore,
     UnknownJobError,
     UnknownNetworkError,
     UnknownProjectError,
@@ -24,7 +24,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import UnusableSqliteUrlError
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,
     JobId,
@@ -39,7 +39,7 @@ RUN = RunId("run-1")
 
 _NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_network_warehouse"
 _PROJECT_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_project_warehouse"
-_JOB_STORE_LOGGER = "tz_ps_datawarehouse.adapters.outbound.sqlite_job_store"
+_RUN_STORE_LOGGER = "tz_ps_datawarehouse.adapters.outbound.sqlite_run_store"
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -422,44 +422,44 @@ class TestProjectErrorLogging:
         _assert_warning_logged(caplog)
 
 
-class TestJobStoreLogging:
+class TestRunStoreLogging:
     def test_creating_a_job_logs_at_info(
-        self, caplog: pytest.LogCaptureFixture, job_store: JobStore
+        self, caplog: pytest.LogCaptureFixture, run_store: RunStore
     ) -> None:
-        with caplog.at_level(logging.INFO, logger=_JOB_STORE_LOGGER):
-            job_id = job_store.create(RUN)
+        with caplog.at_level(logging.INFO, logger=_RUN_STORE_LOGGER):
+            job_id = run_store.create_job(RUN)
         assert any(job_id in record.getMessage() for record in caplog.records)
 
     def test_reading_a_job_logs_at_debug(
-        self, caplog: pytest.LogCaptureFixture, job_store: JobStore
+        self, caplog: pytest.LogCaptureFixture, run_store: RunStore
     ) -> None:
-        job_id = job_store.create(RUN)
-        with caplog.at_level(logging.DEBUG, logger=_JOB_STORE_LOGGER):
-            job_store.get(job_id)
+        job_id = run_store.create_job(RUN)
+        with caplog.at_level(logging.DEBUG, logger=_RUN_STORE_LOGGER):
+            run_store.get_job(job_id)
         assert any(
             record.levelno == logging.DEBUG and "read job" in record.message
             for record in caplog.records
         )
 
     def test_an_unknown_job_logs_a_warning_with_its_error(
-        self, caplog: pytest.LogCaptureFixture, job_store: JobStore
+        self, caplog: pytest.LogCaptureFixture, run_store: RunStore
     ) -> None:
         with (
-            caplog.at_level(logging.WARNING, logger=_JOB_STORE_LOGGER),
+            caplog.at_level(logging.WARNING, logger=_RUN_STORE_LOGGER),
             pytest.raises(UnknownJobError),
         ):
-            job_store.mark_running(JobId("nope"))
+            run_store.mark_running(JobId("nope"))
         assert [record.levelno for record in caplog.records] == [logging.WARNING]
 
     def test_a_refused_conflicting_outcome_stays_at_error(
-        self, caplog: pytest.LogCaptureFixture, job_store: JobStore
+        self, caplog: pytest.LogCaptureFixture, run_store: RunStore
     ) -> None:
         """A refusal that does not raise cannot go through log_and_raise, and it is a
         genuine fault rather than an expected miss, so it keeps its own ERROR record."""
-        job_id = job_store.create(RUN)
-        job_store.record_outcome(job_id, Outcome.success())
-        with caplog.at_level(logging.ERROR, logger=_JOB_STORE_LOGGER):
-            job_store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE, "no"))
+        job_id = run_store.create_job(RUN)
+        run_store.record_outcome(job_id, Outcome.success())
+        with caplog.at_level(logging.ERROR, logger=_RUN_STORE_LOGGER):
+            run_store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE, "no"))
         assert [record.levelno for record in caplog.records] == [logging.ERROR]
 
 
@@ -500,6 +500,6 @@ def test_a_url_sqlalchemy_rejects_names_its_rejection_as_the_cause(
     url: str, cause: type[Exception]
 ) -> None:
     with pytest.raises(UnusableSqliteUrlError) as raised:
-        SqliteJobStore(url)
+        SqliteRunStore(url)
 
     assert isinstance(raised.value.__cause__, cause)

@@ -19,7 +19,6 @@ from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
     DuckDbResultWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
 from tz_ps_models import NetworkModel, RunResult
@@ -53,14 +52,13 @@ def main(state_dir: Path) -> None:
     solvers = SolverRegistry()
     solvers.register(BlockingSolver(state_dir))
     storage = StorageConfig(root_path=str(state_dir))
-    jobs = SqliteJobStore(storage.jobs_url())
+    runs = SqliteRunStore(storage.jobs_url())
     config = DurableConfig()
     runner = Runner(
-        run_store=SqliteRunStore(storage.jobs_url()),
-        job_store=jobs,
+        run_store=runs,
         result_warehouse=DuckDbResultWarehouse(storage.results_path()),
         solvers=solvers,
-        executor=DbosExecutor(jobs, config.retry_policy()),
+        executor=DbosExecutor(runs, config.retry_policy()),
     )
     launch(
         DurableRuntime(

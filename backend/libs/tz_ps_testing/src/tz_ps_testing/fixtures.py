@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
     from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
     from tz_ps_runner import Runner, SolverRegistry
 
@@ -33,17 +32,9 @@ def database_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def job_store(database_url: str) -> SqliteJobStore:
+def run_store(database_url: str) -> SqliteRunStore:
     # Imported here rather than at module level: this plugin loads into every member's
     # suite, including those that do not install the sqlite extra.
-    from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
-
-    return SqliteJobStore(database_url)
-
-
-@pytest.fixture
-def run_store(database_url: str) -> SqliteRunStore:
-    """Runs and jobs share one database, so this is the same file as ``job_store``."""
     from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 
     return SqliteRunStore(database_url)
@@ -66,7 +57,6 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
     from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
         DuckDbResultWarehouse,
     )
-    from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
     from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
     from tz_ps_durable_runner import (
         DbosExecutor,
@@ -80,14 +70,13 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
 
     def _build(solvers: SolverRegistry) -> Runner:
         storage = StorageConfig(root_path=str(durable_state_path))
-        jobs = SqliteJobStore(storage.jobs_url())
+        runs = SqliteRunStore(storage.jobs_url())
         config = DurableConfig(backoff_seconds=0.01, backoff_rate=1.0)
         runner = Runner(
-            run_store=SqliteRunStore(storage.jobs_url()),
-            job_store=jobs,
+            run_store=runs,
             result_warehouse=DuckDbResultWarehouse(storage.results_path()),
             solvers=solvers,
-            executor=DbosExecutor(jobs, config.retry_policy()),
+            executor=DbosExecutor(runs, config.retry_policy()),
         )
         launch(
             DurableRuntime(

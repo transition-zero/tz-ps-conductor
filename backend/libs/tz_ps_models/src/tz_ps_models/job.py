@@ -89,3 +89,7 @@ class Job(BaseModel):
     run_id: RunId
     status: JobStatus
     outcome: Outcome | None = None
+
+    workflow_id: str | None = None
+    """The workflow last dispatched for this job, and None until one is. An executor
+    records it before it enqueues, so None means nothing ever accepted the job."""

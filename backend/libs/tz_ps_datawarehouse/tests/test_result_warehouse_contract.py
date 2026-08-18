@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 import pytest
-from tz_ps_datawarehouse import ResultParameterQuery, ResultWarehouse, UnknownResultError
+from tz_ps_datawarehouse import ResultWarehouse, UnknownResultError
 from tz_ps_models import (
     OBJECTIVE,
     SOLVE_TIME,
@@ -98,37 +98,13 @@ def test_the_timesteps_read_back(result_warehouse: ResultWarehouse) -> None:
     assert result_warehouse.timesteps(_stored(result_warehouse)) == ("now", "later", "later still")
 
 
-def test_one_attribute_selects_its_parameters(result_warehouse: ResultWarehouse) -> None:
-    matching = result_warehouse.result_parameters(
-        ResultParameterQuery(run_id=_stored(result_warehouse), attribute="p")
-    )
-
-    assert set(matching) == {GAS, COAL}
-    assert [each.attribute for each in matching[GAS]] == ["p"]
-
-
-def test_a_half_open_timestep_window_slices_the_series(result_warehouse: ResultWarehouse) -> None:
-    matching = result_warehouse.result_parameters(
-        ResultParameterQuery(run_id=_stored(result_warehouse), attribute="p", start=1, end=3)
-    )
-
-    assert matching[GAS][0].values == (20.0, 10.0)
-
-
-def test_a_window_open_at_the_end_runs_to_the_last_timestep(
+def test_every_component_that_reported_a_value_reads_back(
     result_warehouse: ResultWarehouse,
 ) -> None:
-    matching = result_warehouse.result_parameters(
-        ResultParameterQuery(run_id=_stored(result_warehouse), attribute="p", start=2)
-    )
+    stored = result_warehouse.get(_stored(result_warehouse))
 
-    assert matching[GAS][0].values == (10.0,)
-
-
-def test_an_attribute_nothing_produced_matches_nothing(result_warehouse: ResultWarehouse) -> None:
-    query = ResultParameterQuery(run_id=_stored(result_warehouse), attribute="nothing_reports_this")
-
-    assert result_warehouse.result_parameters(query) == {}
+    assert set(stored.result_parameters) == {GAS, COAL}
+    assert [each.attribute for each in stored.result_parameters[GAS]] == ["mu_upper", "p"]
 
 
 def _at_coordinates() -> RunResult:
@@ -148,35 +124,15 @@ def _at_coordinates() -> RunResult:
     )
 
 
-def test_a_coordinate_filter_matches_a_subset_of_what_a_parameter_holds(
+def test_two_parameters_of_one_attribute_keep_the_coordinates_that_tell_them_apart(
     result_warehouse: ResultWarehouse,
 ) -> None:
-    """A parameter holding coordinates the query does not name still matches."""
-    query = ResultParameterQuery(
-        run_id=_stored(result_warehouse, _at_coordinates()),
-        attribute="p",
-        coordinates={"region": "north"},
-    )
+    stored = result_warehouse.get(_stored(result_warehouse, _at_coordinates()))
 
-    matching = result_warehouse.result_parameters(query)
-
-    assert [each.values for each in matching[GAS]] == [(11.0,)]
-
-
-def test_no_coordinate_filter_matches_every_parameter(result_warehouse: ResultWarehouse) -> None:
-    query = ResultParameterQuery(run_id=_stored(result_warehouse, _at_coordinates()), attribute="p")
-
-    assert len(result_warehouse.result_parameters(query)[GAS]) == 2
-
-
-def test_a_coordinate_nothing_holds_matches_nothing(result_warehouse: ResultWarehouse) -> None:
-    query = ResultParameterQuery(
-        run_id=_stored(result_warehouse, _at_coordinates()),
-        attribute="p",
-        coordinates={"region": "east"},
-    )
-
-    assert result_warehouse.result_parameters(query) == {}
+    assert [(each.coordinates, each.values) for each in stored.result_parameters[GAS]] == [
+        ((("region", "north"), ("season", "winter")), (11.0,)),
+        ((("region", "south"),), (22.0,)),
+    ]
 
 
 def _non_finite() -> RunResult:
@@ -196,9 +152,9 @@ def test_a_non_finite_attribute_survives_a_round_trip(result_warehouse: ResultWa
 
 
 def test_a_non_finite_value_survives_a_round_trip(result_warehouse: ResultWarehouse) -> None:
-    query = ResultParameterQuery(run_id=_stored(result_warehouse, _non_finite()), attribute="p")
+    stored = result_warehouse.get(_stored(result_warehouse, _non_finite()))
 
-    assert result_warehouse.result_parameters(query)[GAS][0].values == ("NaN", "-Infinity", 1.0)
+    assert stored.result_parameters[GAS][0].values == ("NaN", "-Infinity", 1.0)
 
 
 def test_a_constant_keeps_its_kind(result_warehouse: ResultWarehouse) -> None:
@@ -210,9 +166,10 @@ def test_a_constant_keeps_its_kind(result_warehouse: ResultWarehouse) -> None:
             GAS: (Parameter(attribute="p", value_kind=ValueKind.CONSTANT, values=(30.0,)),)
         },
     )
-    query = ResultParameterQuery(run_id=_stored(result_warehouse, results), attribute="p")
 
-    assert result_warehouse.result_parameters(query)[GAS][0].value_kind is ValueKind.CONSTANT
+    stored = result_warehouse.get(_stored(result_warehouse, results))
+
+    assert stored.result_parameters[GAS][0].value_kind is ValueKind.CONSTANT
 
 
 def test_a_run_that_produced_nothing_still_reads_back(result_warehouse: ResultWarehouse) -> None:

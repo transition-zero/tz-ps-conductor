@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultWarehouse, JobStore, RunStore
+from tz_ps_datawarehouse import InMemoryResultWarehouse, RunRequest, RunStore
 from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunId, RunResult
 from tz_ps_ports import Executor, TransientSolveError
 from tz_ps_runner import (
@@ -42,9 +42,9 @@ class _Solver:
 
 def _run(runner: Runner, run_id: RunId, behaviour: str) -> tuple[Outcome, JobId]:
     runner.solvers.register(_Solver(behaviour))
-    job_id = runner.jobs.create(run_id)
+    job_id = runner.runs.create_job(run_id)
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
-    job = runner.jobs.get(job_id)
+    job = runner.runs.get_job(job_id)
     assert job.outcome is not None
     return job.outcome, job_id
 
@@ -56,6 +56,19 @@ def test_success_stores_results_and_succeeds(runner: Runner, run_id: RunId) -> N
     result = runner.results.get(runner.run_of(job_id))
     assert isinstance(result, RunResult)
     assert result.attribute(OBJECTIVE) == 1.0
+
+
+def test_a_redelivered_success_is_recorded_although_the_results_are_stored(
+    runner: Runner, run_id: RunId
+) -> None:
+    """A completion that published its results and then failed to record them arrives
+    again; the redelivery must finish the run rather than read as already done."""
+    runner.results.put(run_id, RunResult(framework_name="faux"))
+
+    outcome, _ = _run(runner, run_id, "ok")
+
+    assert outcome.is_success is True
+    assert runner.runs.get(run_id).finished_at is not None
 
 
 def test_solve_failure_maps_its_reason(runner: Runner, run_id: RunId) -> None:
@@ -76,16 +89,16 @@ def test_unprovisioned_solver_fails_cleanly(runner: Runner, run_id: RunId) -> No
 
 
 def test_no_solver_for_framework_is_no_solver_found(runner: Runner, run_id: RunId) -> None:
-    job_id = runner.jobs.create(run_id)
+    job_id = runner.runs.create_job(run_id)
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="unregistered"), {})
-    job = runner.jobs.get(job_id)
+    job = runner.runs.get_job(job_id)
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
 
 def test_a_transient_failure_escapes_the_worker(runner: Runner, run_id: RunId) -> None:
     runner.solvers.register(_Solver("transient"))
-    job_id = runner.jobs.create(run_id)
+    job_id = runner.runs.create_job(run_id)
 
     with pytest.raises(TransientSolveError):
         runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
@@ -95,12 +108,12 @@ def test_a_transient_failure_records_no_outcome(runner: Runner, run_id: RunId) -
     # Recording here would make the job terminal and there would be nothing left to
     # retry.
     runner.solvers.register(_Solver("transient"))
-    job_id = runner.jobs.create(run_id)
+    job_id = runner.runs.create_job(run_id)
 
     with pytest.raises(TransientSolveError):
         runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
 
-    job = runner.jobs.get(job_id)
+    job = runner.runs.get_job(job_id)
     assert job.outcome is None
     assert job.status is not JobStatus.FAILED
 
@@ -126,26 +139,26 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
             raise malformed
 
     runner.solvers.register(_Malformed())
-    job_id = runner.jobs.create(run_id)
+    job_id = runner.runs.create_job(run_id)
 
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
 
-    job = runner.jobs.get(job_id)
+    job = runner.runs.get_job(job_id)
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.SOLVER_ERROR
 
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(
-    run_store: RunStore, run_id: RunId, unreachable_job_store: JobStore, runner_executor: Executor
+    unreachable_run_store: RunStore, runner_executor: Executor
 ) -> None:
     runner = Runner(
-        run_store=run_store,
-        job_store=unreachable_job_store,
+        run_store=unreachable_run_store,
         result_warehouse=InMemoryResultWarehouse(),
         executor=runner_executor,
     )
+    run_id = unreachable_run_store.submit(RunRequest()).run_id
     runner.solvers.register(_Solver("ok"))
-    job_id = runner.jobs.create(run_id)
+    job_id = runner.runs.create_job(run_id)
 
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})  # must not raise

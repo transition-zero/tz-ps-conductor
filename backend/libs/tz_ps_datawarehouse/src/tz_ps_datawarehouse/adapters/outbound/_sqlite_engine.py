@@ -46,7 +46,7 @@ class PathlessSqliteUrlError(ValueError):
     """
 
     def __init__(self, url: str) -> None:
-        super().__init__(f"{url!r} has no file path; SqliteJobStore requires sqlite:///<path>")
+        super().__init__(f"{url!r} has no file path; SqliteRunStore requires sqlite:///<path>")
         self.url = url
 
 
@@ -57,14 +57,14 @@ class InMemorySqliteUrlError(ValueError):
 
     def __init__(self, url: str) -> None:
         super().__init__(
-            f"{url!r} is an in-memory database; SqliteJobStore requires sqlite:///<path>"
+            f"{url!r} is an in-memory database; SqliteRunStore requires sqlite:///<path>"
         )
         self.url = url
 
 
 class NonSqliteUrlError(ValueError):
     def __init__(self, url: str, backend: str) -> None:
-        super().__init__(f"{url!r} is a {backend} url; SqliteJobStore requires sqlite:///<path>")
+        super().__init__(f"{url!r} is a {backend} url; SqliteRunStore requires sqlite:///<path>")
         self.url = url
 
 

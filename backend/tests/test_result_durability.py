@@ -10,9 +10,8 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import ResultParameterQuery, StorageConfig
+from tz_ps_datawarehouse import RunStore, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import DuckDbResultWarehouse
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     OBJECTIVE,
@@ -21,7 +20,9 @@ from tz_ps_models import (
     JobStatus,
     NetworkModel,
     NetworkRef,
+    Outcome,
     Parameter,
+    RecordResult,
     RunAttribute,
     RunResult,
     VersionId,
@@ -65,19 +66,36 @@ class _InlineExecutor:
 
 def _runner(root: Path) -> Runner:
     """A fresh runner over the storage root, which is what a restarted process builds."""
-    storage = StorageConfig(root_path=str(root))
+    return _runner_storing_in(SqliteRunStore(StorageConfig(root_path=str(root)).jobs_url()), root)
+
+
+def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
     solvers = SolverRegistry()
     solvers.register(_Solver())
     executor = _InlineExecutor()
     runner = Runner(
-        run_store=SqliteRunStore(storage.jobs_url()),
-        job_store=SqliteJobStore(storage.jobs_url()),
-        result_warehouse=DuckDbResultWarehouse(storage.results_path()),
+        run_store=run_store,
+        result_warehouse=DuckDbResultWarehouse(StorageConfig(root_path=str(root)).results_path()),
         solvers=solvers,
         executor=executor,
     )
     executor.bind(runner.worker)
     return runner
+
+
+class _RefusingTheFirstCompletion(SqliteRunStore):
+    """Stands in for the database being unreachable at the moment the outcome is
+    written, which is the one window between the results and the record."""
+
+    def __init__(self, url: str) -> None:
+        super().__init__(url)
+        self._has_refused = False
+
+    def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+        if not self._has_refused:
+            self._has_refused = True
+            raise OSError("the database was unreachable")
+        return super().record_outcome(job_id, outcome)
 
 
 @pytest.fixture
@@ -104,8 +122,7 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_parameters(
     restarted = _runner(solved)
     run_id = restarted.list_runs()[0].run_id
 
-    query = ResultParameterQuery(run_id=run_id, attribute="p")
-    assert restarted.results.result_parameters(query)[_GAS][0].values == (30.0, 20.0)
+    assert restarted.results.get(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
 
 
 def test_the_network_a_run_solved_survives_a_restart(solved: Path) -> None:
@@ -120,11 +137,29 @@ def test_a_run_is_finished_only_once_its_results_are_readable(solved: Path) -> N
     assert restarted.results.exists(run.run_id)
 
 
+def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: Path) -> None:
+    """The results are published before the outcome, so a redelivery has only the
+    record left to write, and it must write it rather than read as a duplicate."""
+    store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url())
+    runner = _runner_storing_in(store, tmp_path)
+    run_id = runner.solve(
+        NetworkModel(name="baseline", framework_name=_FRAMEWORK), {}, network=_BASELINE
+    )
+    assert runner.status(run_id) is JobStatus.RUNNING
+
+    runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.success())
+
+    restarted = _runner(tmp_path)
+    assert restarted.status(run_id) is JobStatus.SUCCEEDED
+    assert restarted.get_run(run_id).finished_at is not None
+    assert restarted.results.exists(run_id)
+
+
 def test_one_entry_per_solve_however_many_attempts_it_took(solved: Path) -> None:
     """A retry is a second job against the same run, not a second run."""
     restarted = _runner(solved)
     run_id = restarted.list_runs()[0].run_id
-    restarted.jobs.create(run_id)
+    restarted.runs.create_job(run_id)
 
     assert [each.run_id for each in restarted.list_runs(_BASELINE)] == [run_id]
-    assert len(restarted.jobs.list(run_id)) == 2
+    assert len(restarted.runs.list_jobs(run_id)) == 2

@@ -17,7 +17,7 @@ from typing import TypeVar
 
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
-    DurableJobStore,
+    DurableRunStore,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
@@ -25,14 +25,12 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     ResultWarehouse,
-    RunStore,
     StorageConfig,
     WarehouseKind,
 )
 from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
     DuckDbResultWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import Config
@@ -160,7 +158,6 @@ def build_runner() -> Runner:
         DurableRunnerRequest(
             storage=storage,
             runs=build_run_store(storage),
-            jobs=build_job_store(storage),
             results=build_result_warehouse(storage),
             solvers=build_solvers(),
             config=get_config(DurableConfig),
@@ -174,13 +171,9 @@ def build_solvers() -> SolverRegistry:
     return solvers
 
 
-def build_job_store(storage: StorageConfig) -> DurableJobStore:
+def build_run_store(storage: StorageConfig) -> DurableRunStore:
     """The one place a storage backend is named; `kind` gains a branch when a
     second one exists."""
-    return SqliteJobStore(storage.jobs_url())
-
-
-def build_run_store(storage: StorageConfig) -> RunStore:
     return SqliteRunStore(storage.jobs_url())
 
 

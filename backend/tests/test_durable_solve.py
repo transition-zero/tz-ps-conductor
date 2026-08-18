@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import ComponentKey, JobStatus, NetworkModel, RunResult
 from tz_ps_runner import Runner
@@ -117,7 +116,7 @@ def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     runner = build_runner()
     try:
-        assert isinstance(runner.jobs, SqliteJobStore)
+        assert isinstance(runner.runs, SqliteRunStore)
         assert isinstance(runner.executor, DbosExecutor)
     finally:
         stop_runner()

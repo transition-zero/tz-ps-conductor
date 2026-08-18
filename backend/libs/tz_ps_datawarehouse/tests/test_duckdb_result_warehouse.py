@@ -9,7 +9,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from tz_ps_datawarehouse import ResultParameterQuery, RunRequest
+from tz_ps_datawarehouse import RunRequest
 from tz_ps_datawarehouse.adapters.outbound import duckdb_result_warehouse
 from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import DuckDbResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
@@ -44,8 +44,6 @@ def test_a_run_s_results_are_three_parquet_files(root: Path) -> None:
 
 
 def test_a_series_is_one_row_per_value(root: Path) -> None:
-    """One row per number is what makes the timestep window a predicate DuckDB pushes
-    into the parquet reader."""
     DuckDbResultWarehouse(root).put(RUN, _results())
 
     with duckdb.connect() as connection:
@@ -109,9 +107,8 @@ def test_results_survive_a_fresh_warehouse_over_the_same_root(root: Path) -> Non
 
 def test_the_run_a_solve_recorded_finds_its_results(root: Path, database_url: str) -> None:
     """The run id is the only key, so nothing has to be threaded between the two."""
-    run_id = SqliteRunStore(database_url).create(RunRequest()).run_id
+    run_id = SqliteRunStore(database_url).submit(RunRequest()).run_id
     warehouse = DuckDbResultWarehouse(root)
     warehouse.put(run_id, _results())
 
-    query = ResultParameterQuery(run_id=run_id, attribute="p")
-    assert warehouse.result_parameters(query)[GAS][0].values == (30.0, 20.0)
+    assert warehouse.get(run_id).result_parameters[GAS][0].values == (30.0, 20.0)

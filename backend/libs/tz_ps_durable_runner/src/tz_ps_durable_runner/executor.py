@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from dbos import DBOS, SetWorkflowID
-from tz_ps_datawarehouse import DurableJobStore
+from tz_ps_datawarehouse import DurableRunStore
 from tz_ps_models import JobId, NetworkModel
 from tz_ps_ports import Executor
 
@@ -12,7 +12,7 @@ from tz_ps_durable_runner.runtime import QUEUE_NAME, run_solve, workflow_id_for
 
 
 class DbosExecutor(Executor):
-    def __init__(self, dispatches: DurableJobStore, retries: RetryPolicy) -> None:
+    def __init__(self, dispatches: DurableRunStore, retries: RetryPolicy) -> None:
         self._dispatches = dispatches
         self._retries = retries
 

@@ -3,9 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import (
-    DurableJobStore,
+    DurableRunStore,
     ResultWarehouse,
-    RunStore,
     StorageConfig,
 )
 from tz_ps_durable_runner import (
@@ -23,8 +22,7 @@ from tz_ps_runner import Runner, SolverRegistry
 @dataclass(frozen=True)
 class DurableRunnerRequest:
     storage: StorageConfig
-    runs: RunStore
-    jobs: DurableJobStore
+    runs: DurableRunStore
     results: ResultWarehouse
     solvers: SolverRegistry
     config: DurableConfig
@@ -35,10 +33,9 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
     it, which is what a bump of the pinned application version leaves behind."""
     runner = Runner(
         run_store=request.runs,
-        job_store=request.jobs,
         result_warehouse=request.results,
         solvers=request.solvers,
-        executor=DbosExecutor(request.jobs, request.config.retry_policy()),
+        executor=DbosExecutor(request.runs, request.config.retry_policy()),
     )
     launch(
         DurableRuntime(
@@ -48,7 +45,7 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
             config=request.config,
         )
     )
-    fail_stranded_jobs(request.jobs, runner)
+    fail_stranded_jobs(request.runs, runner)
     return runner
 
 

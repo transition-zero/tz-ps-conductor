@@ -252,13 +252,13 @@ class TestGetRunner:
 
     def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
         before = get_runner()
-        job_id = before.jobs.create(before.runs.create(RunRequest()).run_id)
+        job_id = before.runs.submit(RunRequest()).job_id
 
         reset_dependencies()
 
         after = get_runner()
         assert after is not before
-        assert after.jobs.get(job_id).job_id == job_id
+        assert after.runs.get_job(job_id).job_id == job_id
 
 
 def _slow_build_runner() -> Runner:

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from dbos import DBOS
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, RetryPolicy, SolveWork
 from tz_ps_models import JobId, NetworkModel
 
@@ -18,7 +18,7 @@ LaunchDurable = Callable[[SolveWork], None]
 WorkFactory = Any
 
 
-class RecordingDispatches(SqliteJobStore):
+class RecordingDispatches(SqliteRunStore):
     def __init__(self, url: str) -> None:
         super().__init__(url)
         self.calls: list[tuple[JobId, str]] = []
@@ -90,7 +90,7 @@ def test_the_dispatch_is_recorded_before_the_workflow_is_enqueued(
 ) -> None:
     launch_durable(recording_work())
 
-    class FailingDispatches(SqliteJobStore):
+    class FailingDispatches(SqliteRunStore):
         def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
             raise RuntimeError("disk full")
 

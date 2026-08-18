@@ -116,11 +116,9 @@ def _network_columns(network_json: str | None) -> dict[str, str | None]:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_jobs_run_id", table_name="jobs")
-    with op.batch_alter_table("jobs") as batch:
-        batch.add_column(sa.Column("network_json", sa.Text(), nullable=True))
-        batch.add_column(sa.Column("idempotency_key", sa.String(), nullable=True))
-        batch.create_unique_constraint("uq_jobs_idempotency_key", ["idempotency_key"])
-        batch.drop_column("run_id")
-    op.drop_index("ix_runs_network", table_name="runs")
-    op.drop_table("runs")
+    # Raised before anything is changed: the 0001 schema holds one row per solve, so a
+    # run with more than one attempt has no shape to be written back to.
+    raise NotImplementedError(
+        "0002 cannot be downgraded: the jobs table it replaced holds one row per solve, "
+        "so a run with more than one attempt would lose every attempt but one"
+    )

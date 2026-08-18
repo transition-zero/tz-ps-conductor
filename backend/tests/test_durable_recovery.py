@@ -16,7 +16,6 @@ from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
     DuckDbResultWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
@@ -62,14 +61,13 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         solvers = SolverRegistry()
         solvers.register(CompletingSolver(tmp_path))
         storage = StorageConfig(root_path=str(tmp_path))
-        jobs = SqliteJobStore(storage.jobs_url())
+        runs = SqliteRunStore(storage.jobs_url())
         config = DurableConfig()
         runner = Runner(
-            run_store=SqliteRunStore(storage.jobs_url()),
-            job_store=jobs,
+            run_store=runs,
             result_warehouse=DuckDbResultWarehouse(storage.results_path()),
             solvers=solvers,
-            executor=DbosExecutor(jobs, config.retry_policy()),
+            executor=DbosExecutor(runs, config.retry_policy()),
         )
         launch(
             DurableRuntime(
@@ -134,7 +132,7 @@ def test_the_job_survives_the_kill_as_non_terminal(tmp_path: Path) -> None:
     run_id = _kill_child_mid_solve(tmp_path)
     jobs_url = StorageConfig(root_path=str(tmp_path)).jobs_url()
 
-    attempt = SqliteJobStore(jobs_url).list(run_id)[-1]
+    attempt = SqliteRunStore(jobs_url).list_jobs(run_id)[-1]
 
     assert attempt.status is not JobStatus.SUCCEEDED
     assert attempt.outcome is None

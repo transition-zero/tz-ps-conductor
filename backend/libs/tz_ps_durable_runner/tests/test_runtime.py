@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from dbos import DBOS
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
     DbosExecutor,
@@ -24,7 +24,7 @@ _TIMEOUT_SECONDS = 30.0
 WorkFactory = Any
 
 
-class DiscardedDispatches(SqliteJobStore):
+class DiscardedDispatches(SqliteRunStore):
     """Nothing here reconciles, so the dispatch log is not read back."""
 
     def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:

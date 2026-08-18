@@ -49,16 +49,3 @@ class Run(BaseModel):
     def _a_named_network_pins_its_version(self) -> Run:
         require_a_pinned_version(self.network)
         return self
-
-
-class RunCreateResult(BaseModel):
-    """The disposition of a ``create`` call.
-
-    ``is_new`` is False only when an idempotency key replayed an existing run, and is
-    what tells a caller not to dispatch the work a second time.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    run_id: RunId
-    is_new: bool

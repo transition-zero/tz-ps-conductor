@@ -12,9 +12,17 @@ import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from tz_ps_models import ComponentKey, ComponentType, Parameter, RunResult
+from tz_ps_models import (
+    OBJECTIVE,
+    ComponentKey,
+    ComponentType,
+    Parameter,
+    RunResult,
+    UnknownAttributeError,
+)
 from tz_ps_models.parameter import ValueKind
 
+from tz_ps_http.errors import UnreportableObjectiveError
 from tz_ps_http.schemas import OutputsByType
 from tz_ps_http.vocabulary import Vocabulary
 
@@ -35,6 +43,18 @@ class SolvedSeries:
     field_name: str
     component_name: str
     values: list[float]
+
+
+def objective_of(result: RunResult, run_id: str) -> float:
+    """Raises UnreportableObjectiveError rather than letting a value the contract types
+    as a number reach the encoder, which refuses inf and nan."""
+    try:
+        value = result.attribute(OBJECTIVE)
+    except UnknownAttributeError:
+        raise UnreportableObjectiveError(run_id, "the run never produced") from None
+    if _is_non_finite(value) or isinstance(value, str):
+        raise UnreportableObjectiveError(run_id, "no number can hold")
+    return float(value)
 
 
 def outputs_of(result: RunResult) -> OutputsByType:

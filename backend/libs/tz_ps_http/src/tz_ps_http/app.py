@@ -38,7 +38,11 @@ from tz_ps_composer import (
     stop_runner,
 )
 from tz_ps_http.correlation import CorrelationIdMiddleware, correlation_id_of
-from tz_ps_http.errors import AmbiguousComponentTypeError, ComponentTypeMismatchError
+from tz_ps_http.errors import (
+    AmbiguousComponentTypeError,
+    ComponentTypeMismatchError,
+    UnreportableObjectiveError,
+)
 from tz_ps_http.routes import router
 from tz_ps_http.schemas import PROBLEM_JSON, FieldError, problem_schemas
 
@@ -170,6 +174,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     # with nothing to serve. That is the normal restart path, not corruption.
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_did_not_survive
+    ),
+    UnreportableObjectiveError: Problem(
+        409, "objective-unreportable", "Run objective cannot be reported"
     ),
     InvalidComponentAttributesError: Problem(
         422,

@@ -1,5 +1,10 @@
-"""The RunStore outbound (driven) port: the record of a solve, which its jobs are
-attempts to execute.
+"""The RunStore outbound (driven) port: the record of a solve, and the jobs that are
+attempts to execute it.
+
+One port holds both, because the two are written together: a submission creates a run
+and its first job, and a successful outcome finishes the run. An implementer must make
+each of those one atomic write, or a crash can leave a run whose results are readable
+reporting that it never finished.
 """
 
 from __future__ import annotations
@@ -8,7 +13,7 @@ from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue
-from tz_ps_models import JobId, NetworkRef, Run, RunCreateResult, RunId
+from tz_ps_models import Job, JobId, JobStatus, NetworkRef, Outcome, RecordResult, Run, RunId
 
 
 class RunRequest(BaseModel):
@@ -31,16 +36,7 @@ class RunSubmission(NamedTuple):
 
 class RunStore(Protocol):
     def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
-        """Claim a run and create its initial job atomically.
-
-        A replay returns the original run and job with ``is_new`` false.  The caller may
-        dispatch only a new submission, so a crashed submission is never left as a run
-        that no executor can discover.
-        """
-        ...
-
-    def create(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunCreateResult:
-        """Record a solve and report the disposition.
+        """Record a solve, claim its idempotency key and create its first job, atomically.
 
         Raises UnpinnedNetworkError if ``request.network`` names no ``version_id``: a
         run's results answer for one stored version, and which one cannot be worked out
@@ -56,7 +52,8 @@ class RunStore(Protocol):
           onto one run. A caller wanting no deduplication passes None.
         - key unseen — a fresh run, ``is_new`` True, with the key recorded *in the same
           atomic step* as the run. Two concurrent claims on one key must not both create.
-        - key seen, same ``request`` — the existing run id, ``is_new`` False.
+        - key seen, same ``request`` — the existing run and its first job, ``is_new``
+          False.
         - key seen, different ``request`` — raises IdempotencyConflictError. Returning
           the original run would silently answer for something other than what was asked
           for.
@@ -69,16 +66,69 @@ class RunStore(Protocol):
 
     def exists(self, run_id: RunId) -> bool: ...
 
-    def finish(self, run_id: RunId) -> None:
-        """Stamp the run as having produced its results.
+    def create_job(self, run_id: RunId) -> JobId:
+        """Create a job in the SUBMITTED state as a further attempt at ``run_id``.
 
-        Called once the results are readable and never before, so ``finished_at`` being
-        set is what says a run has results. Raises UnknownRunError if absent.
+        Deduplicating a resubmission is ``submit``'s job, not this one: a retry of a run
+        that failed is a second attempt at the same solve and must create a second
+        record here.
+        """
+        ...
+
+    def get_job(self, job_id: JobId) -> Job:
+        """Load a job by id. Raises UnknownJobError if absent."""
+        ...
+
+    def job_exists(self, job_id: JobId) -> bool: ...
+
+    def mark_running(self, job_id: JobId) -> JobStatus:
+        """Advance a job to RUNNING and return its status after the call.
+
+        Returns RUNNING when applied. If the job is already terminal it is left
+        untouched and its terminal status is returned — a late or redelivered
+        'started' is absorbed, not an error, so an out-of-process caller can ack the
+        delivery instead of looping. Raises UnknownJobError if the job is absent.
+        """
+        ...
+
+    def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+        """Attach a terminal outcome and, for a success, finish the run, atomically.
+
+        The run's ``finished_at`` is written in the same step as the outcome, so a run
+        whose attempt succeeded can never read as unfinished. The caller stores the
+        results before it calls this, which is what makes ``finished_at`` mean the
+        results are readable.
+
+        APPLIED when written; DUPLICATE if the same terminal status was already
+        recorded (first write stands); CONFLICT if a *different* terminal status was
+        refused — a genuine fault the adapter logs, which an out-of-process caller
+        should alert on and ack, never retry. Raises UnknownJobError if absent.
         """
         ...
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
+    def list_jobs(self, run_id: RunId | None = None) -> list[Job]:
+        """Jobs in creation order, optionally only the attempts at one run."""
+        ...
+
     def list(self, network: NetworkRef | None = None) -> list[Run]:
         """Runs, most recent first, optionally only those for one stored network."""
+        ...
+
+
+class DurableRunStore(RunStore, Protocol):
+    def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
+        """Note the workflow now carrying this job.
+
+        Written before the workflow is enqueued: a crash in between leaves an id
+        whose workflow does not exist, which reconciliation can see and fail. The
+        reverse order would leave a live workflow the store cannot find. Raises
+        UnknownJobError if the job is absent.
+        """
+        ...
+
+    def pending_dispatches(self) -> list[Job]:
+        """The non-terminal jobs, in creation order, each carrying the workflow last
+        dispatched for it."""
         ...

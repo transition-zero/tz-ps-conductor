@@ -634,10 +634,12 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            Either the run is not in a terminal state yet — retry after polling
-            (`/problems/run-unfinished`) — or it succeeded and its results did not
-            survive a server restart (`/problems/results-expired`), which no retry
-            recovers. Results are held in memory; only the run record is durable.
+            One of three. The run is not in a terminal state yet, so retry after
+            polling (`/problems/run-unfinished`). It succeeded and the results it
+            produced cannot be read (`/problems/results-expired`), which no retry
+            recovers. It succeeded and its objective is not a number this response
+            can carry (`/problems/objective-unreportable`), which no retry recovers
+            either.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

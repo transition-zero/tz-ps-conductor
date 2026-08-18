@@ -39,14 +39,18 @@ from tz_ps_datawarehouse.errors import (
     VersionConflictError,
     VersionHasDerivedVersionsError,
 )
-from tz_ps_datawarehouse.job_store import DurableJobStore, JobStore, PendingDispatch
-from tz_ps_datawarehouse.result_warehouse import ResultParameterQuery, ResultWarehouse
-from tz_ps_datawarehouse.run_store import RunRequest, RunStore, RunSubmission
+from tz_ps_datawarehouse.result_warehouse import ResultWarehouse
+from tz_ps_datawarehouse.run_store import (
+    DurableRunStore,
+    RunRequest,
+    RunStore,
+    RunSubmission,
+)
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
 
 # The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
 # importing it here would put sqlalchemy in every consumer of a contract. Reach it at
-# `tz_ps_datawarehouse.adapters.outbound.sqlite_job_store`.
+# `tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`.
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
@@ -55,12 +59,9 @@ __all__ = [
     "StorageConfig",
     "WarehouseKind",
     # contracts
-    "DurableJobStore",
-    "JobStore",
+    "DurableRunStore",
     "NetworkWarehouse",
-    "PendingDispatch",
     "ProjectWarehouse",
-    "ResultParameterQuery",
     "ResultWarehouse",
     "RunRequest",
     "RunStore",

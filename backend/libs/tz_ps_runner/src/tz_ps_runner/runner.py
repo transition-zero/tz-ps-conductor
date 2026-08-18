@@ -9,7 +9,6 @@ from concurrent.futures import Future
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import (
-    JobStore,
     ResultWarehouse,
     RunRequest,
     RunStore,
@@ -42,13 +41,11 @@ class Runner:
         self,
         *,
         run_store: RunStore,
-        job_store: JobStore,
         result_warehouse: ResultWarehouse,
         executor: Executor,
         solvers: SolverRegistry | None = None,
     ) -> None:
         self.runs = run_store
-        self.jobs = job_store
         self.results = result_warehouse
         self.solvers: SolverRegistry = solvers or SolverRegistry()
         self._waiters: dict[JobId, Future[Outcome]] = {}
@@ -77,9 +74,15 @@ class Runner:
         another request."""
         request = RunRequest(network=network, solve_params=dict(params))
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
-        if submission.is_new:
+        if submission.is_new or self._awaits_dispatch(submission.job_id):
             self._dispatch(submission.job_id, model, params)
         return submission.run_id
+
+    def _awaits_dispatch(self, job_id: JobId) -> bool:
+        """An executor records the workflow before it enqueues, so no workflow id means
+        nothing ever accepted the job."""
+        attempt = self.runs.get_job(job_id)
+        return attempt.status is JobStatus.SUBMITTED and attempt.workflow_id is None
 
     def _dispatch(
         self, job_id: JobId, model: NetworkModel, params: Mapping[str, JsonValue]
@@ -101,7 +104,7 @@ class Runner:
 
         Raises UnknownRunError if there is no such run.
         """
-        attempts = self.jobs.list(run_id)
+        attempts = self.runs.list_jobs(run_id)
         if not attempts:
             self.runs.get(run_id)  # raises UnknownRunError, which is the honest answer
             raise UnknownRunError(run_id)
@@ -115,7 +118,7 @@ class Runner:
 
     def list_jobs(self) -> list[Job]:
         """Every attempt, in creation order, so a caller can index them by run."""
-        return self.jobs.list()
+        return self.runs.list_jobs()
 
     def status(self, run_id: RunId) -> JobStatus:
         """The current lifecycle status of a run."""
@@ -127,7 +130,7 @@ class Runner:
 
     def run_of(self, job_id: JobId) -> RunId:
         """The inbound seam's view of which solve a job is an attempt at."""
-        return self.jobs.get(job_id).run_id
+        return self.runs.get_job(job_id).run_id
 
     def result(self, run_id: RunId) -> RunResult:
         """The solved results; raises RunNotFinishedError unless the run has succeeded."""
@@ -158,7 +161,7 @@ class Runner:
     def _notify_waiter(self, job_id: JobId) -> None:
         with self._waiters_lock:
             waiter = self._waiters.pop(job_id, None)
-        outcome = self.jobs.get(job_id).outcome
+        outcome = self.runs.get_job(job_id).outcome
         if waiter is not None and outcome is not None:
             waiter.set_result(outcome)
 
@@ -166,14 +169,12 @@ class Runner:
         """The inbound seam's 'started' entry point; returns the status after the attempt.
 
         RUNNING when applied; the terminal status if a late 'started' arrived after
-        the job already finished (see JobStore.mark_running)."""
-        return self.jobs.mark_running(job_id)
+        the job already finished (see RunStore.mark_running)."""
+        return self.runs.mark_running(job_id)
 
     def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult:
         """The inbound seam's completion entry point; reports the disposition
-        (see JobStore.record_outcome). Idempotent on redelivery."""
-        record_result = self.jobs.record_outcome(job_id, outcome)
-        if outcome.is_success:
-            self.runs.finish(self.run_of(job_id))
+        (see RunStore.record_outcome). Idempotent on redelivery."""
+        record_result = self.runs.record_outcome(job_id, outcome)
         self._notify_waiter(job_id)
         return record_result

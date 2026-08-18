@@ -6,7 +6,6 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
 from tz_ps_models import (
-    OBJECTIVE,
     ComponentModel,
     ComponentType,
     Framework,
@@ -24,7 +23,7 @@ from tz_ps_composer import ComposerWarehouse, Network, Project, get_runner, get_
 from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
 from tz_ps_http.errors import ComponentTypeMismatchError
-from tz_ps_http.results import outputs_of
+from tz_ps_http.results import objective_of, outputs_of
 from tz_ps_http.vocabulary import Vocabulary, every_spelling
 
 
@@ -289,7 +288,7 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
     result = runner.result(RunId(run_id))
     return schemas.RunResults(
         run_id=run_id,
-        objective=float(result.attribute(OBJECTIVE)),
+        objective=objective_of(result, run_id),
         snapshots=list(result.timesteps),
         outputs=outputs_of(result),
     )

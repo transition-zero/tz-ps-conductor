@@ -1,6 +1,9 @@
 """Every state change is one guarded UPDATE, never a read then a write: pysqlite emits
 BEGIN before DML only, so a SELECT inside ``engine.begin()`` runs outside the
 transaction and a read-modify-write here would be last-write-wins across processes.
+
+``outcome_json`` holds the Pydantic ``Outcome`` verbatim, so ``FailureReason`` and its
+detail survive a restart intact; DBOS's own workflow status can express neither.
 """
 
 from __future__ import annotations
@@ -13,80 +16,66 @@ from typing import Any
 
 from sqlalchemy import Connection, Row, select
 from sqlalchemy.exc import IntegrityError
-from tz_ps_models import JobId, JobStatus, NetworkRef, Run, RunCreateResult, RunId, VersionId
+from tz_ps_models import (
+    FailureReason,
+    Job,
+    JobId,
+    JobStatus,
+    NetworkRef,
+    Outcome,
+    RecordResult,
+    Run,
+    RunId,
+    VersionId,
+)
 from tz_ps_models.run import require_a_pinned_version
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_engine, migrate
+from tz_ps_datawarehouse.adapters.outbound._sqlite_records import dump_model, load_model
 from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, RUNS
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
+    UnknownJobError,
     UnknownRunError,
 )
-from tz_ps_datawarehouse.run_store import RunRequest, RunStore, RunSubmission
+from tz_ps_datawarehouse.run_store import DurableRunStore, RunRequest, RunSubmission
 
 logger = logging.getLogger(__name__)
 
+_LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
 
-class SqliteRunStore(RunStore):
+# The stored value stays in the log, not on the wire, matching how an unmapped error is
+# reported.
+_UNREADABLE_DETAIL = "the stored outcome could not be read"
+
+
+class SqliteRunStore(DurableRunStore):
     def __init__(self, url: str) -> None:
         self._engine = build_engine(url)
         migrate(self._engine)
-
-    def create(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunCreateResult:
-        require_a_pinned_version(request.network)
-        if idempotency_key == "":
-            log_and_raise(logger, EmptyIdempotencyKeyError())
-        if idempotency_key is None:
-            return RunCreateResult(run_id=self._insert(request, None), is_new=True)
-        replayed = self._replay(idempotency_key, request)
-        return replayed if replayed is not None else self._claim(idempotency_key, request)
 
     def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
         require_a_pinned_version(request.network)
         if idempotency_key == "":
             log_and_raise(logger, EmptyIdempotencyKeyError())
         if idempotency_key is None:
-            return self._insert_submission(request, None)
-        replayed = self._replayed_submission(idempotency_key, request)
-        return (
-            replayed if replayed is not None else self._claim_submission(idempotency_key, request)
-        )
+            return self._insert(request, None)
+        replayed = self._replay(idempotency_key, request)
+        return replayed if replayed is not None else self._claim(idempotency_key, request)
 
-    def _claim(self, idempotency_key: str, request: RunRequest) -> RunCreateResult:
+    def _claim(self, idempotency_key: str, request: RunRequest) -> RunSubmission:
         """Take the key, or yield to whoever took it between our read and our insert."""
         try:
-            return RunCreateResult(run_id=self._insert(request, idempotency_key), is_new=True)
+            return self._insert(request, idempotency_key)
         except IntegrityError:
             replayed = self._replay(idempotency_key, request)
             if replayed is None:
                 raise
             return replayed
 
-    def _claim_submission(self, idempotency_key: str, request: RunRequest) -> RunSubmission:
-        try:
-            return self._insert_submission(request, idempotency_key)
-        except IntegrityError:
-            replayed = self._replayed_submission(idempotency_key, request)
-            if replayed is None:
-                raise
-            return replayed
-
-    def _replay(self, idempotency_key: str, request: RunRequest) -> RunCreateResult | None:
-        with self._engine.connect() as connection:
-            row = connection.execute(
-                select(RUNS).where(RUNS.c.idempotency_key == idempotency_key)
-            ).one_or_none()
-        if row is None:
-            return None
-        if _request_of(row) != request:
-            log_and_raise(logger, IdempotencyConflictError(idempotency_key))
-        return RunCreateResult(run_id=RunId(row.run_id), is_new=False)
-
-    def _replayed_submission(
-        self, idempotency_key: str, request: RunRequest
-    ) -> RunSubmission | None:
+    def _replay(self, idempotency_key: str, request: RunRequest) -> RunSubmission | None:
         with self._engine.connect() as connection:
             row = connection.execute(
                 select(RUNS).where(RUNS.c.idempotency_key == idempotency_key)
@@ -103,48 +92,23 @@ class SqliteRunStore(RunStore):
             ).scalar_one()
         return RunSubmission(run_id=RunId(row.run_id), job_id=JobId(job_id), is_new=False)
 
-    def _insert(self, request: RunRequest, idempotency_key: str | None) -> RunId:
-        run_id = RunId(uuid.uuid4().hex)
-        with self._engine.begin() as connection:
-            self._insert_run(connection, run_id, request, idempotency_key)
-        logger.info("created run %r", run_id)
-        return run_id
-
-    def _insert_submission(self, request: RunRequest, idempotency_key: str | None) -> RunSubmission:
+    def _insert(self, request: RunRequest, idempotency_key: str | None) -> RunSubmission:
         run_id = RunId(uuid.uuid4().hex)
         job_id = JobId(uuid.uuid4().hex)
         with self._engine.begin() as connection:
-            self._insert_run(connection, run_id, request, idempotency_key)
             connection.execute(
-                JOBS.insert().values(
-                    job_id=job_id,
+                RUNS.insert().values(
                     run_id=run_id,
-                    status=JobStatus.SUBMITTED.value,
-                    outcome_json=None,
-                    created_at=datetime.now(UTC).isoformat(),
-                    workflow_id=None,
+                    **_network_columns(request.network),
+                    solve_params_json=json.dumps(dict(request.solve_params)),
+                    created_at=_now(),
+                    finished_at=None,
+                    idempotency_key=idempotency_key,
                 )
             )
+            _insert_job(connection, run_id, job_id)
         logger.info("submitted run %r as job %r", run_id, job_id)
         return RunSubmission(run_id=run_id, job_id=job_id, is_new=True)
-
-    def _insert_run(
-        self,
-        connection: Connection,
-        run_id: RunId,
-        request: RunRequest,
-        idempotency_key: str | None,
-    ) -> None:
-        connection.execute(
-            RUNS.insert().values(
-                run_id=run_id,
-                **_network_columns(request.network),
-                solve_params_json=json.dumps(dict(request.solve_params)),
-                created_at=datetime.now(UTC).isoformat(),
-                finished_at=None,
-                idempotency_key=idempotency_key,
-            )
-        )
 
     def get(self, run_id: RunId) -> Run:
         with self._engine.connect() as connection:
@@ -159,23 +123,73 @@ class SqliteRunStore(RunStore):
             ).one_or_none()
         return row is not None
 
-    def finish(self, run_id: RunId) -> None:
+    def create_job(self, run_id: RunId) -> JobId:
+        job_id = JobId(uuid.uuid4().hex)
         with self._engine.begin() as connection:
-            exists = connection.execute(
-                select(RUNS.c.run_id).where(RUNS.c.run_id == run_id)
+            _insert_job(connection, run_id, job_id)
+        logger.info("created job %r for run %r", job_id, run_id)
+        return job_id
+
+    def get_job(self, job_id: JobId) -> Job:
+        with self._engine.connect() as connection:
+            job = self._require_job(connection, job_id)
+        logger.debug("read job %r", job_id)
+        return job
+
+    def job_exists(self, job_id: JobId) -> bool:
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                select(JOBS.c.job_id).where(JOBS.c.job_id == job_id)
             ).one_or_none()
-            if exists is None:
-                log_and_raise(logger, UnknownRunError(run_id))
+        return row is not None
+
+    def mark_running(self, job_id: JobId) -> JobStatus:
+        with self._engine.begin() as connection:
+            if not _advance(connection, job_id, {"status": JobStatus.RUNNING.value}):
+                # A late or redelivered 'started' must not resurrect a finished job.
+                return self._require_job(connection, job_id).status
+        logger.info("job %r is running", job_id)
+        return JobStatus.RUNNING
+
+    def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+        values = {"status": outcome.status.value, "outcome_json": dump_model(outcome)}
+        with self._engine.begin() as connection:
+            if not _advance(connection, job_id, values):
+                return _refuse(self._require_job(connection, job_id), outcome)
+            if outcome.is_success:
+                _finish_the_run_of(connection, job_id)
+        logger.info("job %r finished %s", job_id, outcome.status.value)
+        return RecordResult.APPLIED
+
+    def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
+        with self._engine.begin() as connection:
             written = connection.execute(
-                RUNS.update()
-                .where(RUNS.c.run_id == run_id, RUNS.c.finished_at.is_(None))
-                .values(finished_at=datetime.now(UTC).isoformat())
+                JOBS.update().where(JOBS.c.job_id == job_id).values(workflow_id=workflow_id)
             ).rowcount
-        if written:
-            logger.info("run %r finished", run_id)
+        if not written:
+            log_and_raise(logger, UnknownJobError(job_id))
+        logger.info("job %r dispatched as workflow %r", job_id, workflow_id)
+
+    def pending_dispatches(self) -> list[Job]:
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                select(JOBS).where(JOBS.c.status.in_(_LIVE_STATUSES)).order_by(JOBS.c.sequence)
+            )
+            dispatches = [_to_job(row) for row in rows]
+        logger.debug("listed pending dispatches: %d found", len(dispatches))
+        return dispatches
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
+    def list_jobs(self, run_id: RunId | None = None) -> list[Job]:
+        statement = select(JOBS).order_by(JOBS.c.sequence)
+        if run_id is not None:
+            statement = statement.where(JOBS.c.run_id == run_id)
+        with self._engine.connect() as connection:
+            jobs = [_to_job(row) for row in connection.execute(statement)]
+        logger.debug("listed jobs: %d found", len(jobs))
+        return jobs
+
     def list(self, network: NetworkRef | None = None) -> list[Run]:
         statement = select(RUNS).order_by(RUNS.c.sequence.desc())
         if network is not None:
@@ -192,6 +206,63 @@ class SqliteRunStore(RunStore):
         if row is None:
             log_and_raise(logger, UnknownRunError(run_id))
         return _to_run(row)
+
+    def _require_job(self, connection: Connection, job_id: JobId) -> Job:
+        row = connection.execute(select(JOBS).where(JOBS.c.job_id == job_id)).one_or_none()
+        if row is None:
+            log_and_raise(logger, UnknownJobError(job_id))
+        return _to_job(row)
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _insert_job(connection: Connection, run_id: RunId, job_id: JobId) -> None:
+    connection.execute(
+        JOBS.insert().values(
+            job_id=job_id,
+            run_id=run_id,
+            status=JobStatus.SUBMITTED.value,
+            outcome_json=None,
+            created_at=_now(),
+            workflow_id=None,
+        )
+    )
+
+
+def _finish_the_run_of(connection: Connection, job_id: JobId) -> None:
+    """One statement, so the run is stamped in the same transaction as the outcome."""
+    connection.execute(
+        RUNS.update()
+        .where(
+            RUNS.c.run_id == select(JOBS.c.run_id).where(JOBS.c.job_id == job_id).scalar_subquery(),
+            RUNS.c.finished_at.is_(None),
+        )
+        .values(finished_at=_now())
+    )
+
+
+def _advance(connection: Connection, job_id: JobId, values: dict[str, str | None]) -> bool:
+    return bool(
+        connection.execute(
+            JOBS.update()
+            .where(JOBS.c.job_id == job_id, JOBS.c.status.in_(_LIVE_STATUSES))
+            .values(**values)
+        ).rowcount
+    )
+
+
+def _refuse(job: Job, outcome: Outcome) -> RecordResult:
+    if outcome.status is job.status:
+        return RecordResult.DUPLICATE
+    logger.error(
+        "conflicting outcome for job %r: recorded %s, refused %s",
+        job.job_id,
+        job.status.value,
+        outcome.status.value,
+    )
+    return RecordResult.CONFLICT
 
 
 def _network_columns(network: NetworkRef | None) -> dict[str, str | None]:
@@ -226,3 +297,28 @@ def _network_of(row: Row[Any]) -> NetworkRef | None:
         name=row.network_name,
         version_id=VersionId(row.network_version_id),
     )
+
+
+def _to_job(row: Row[Any]) -> Job:
+    return Job(
+        job_id=JobId(row.job_id),
+        run_id=RunId(row.run_id),
+        status=JobStatus(row.status),
+        outcome=_outcome_of(row),
+        workflow_id=row.workflow_id,
+    )
+
+
+def _outcome_of(row: Row[Any]) -> Outcome | None:
+    if row.outcome_json is None:
+        return None
+    outcome = load_model(Outcome, row.outcome_json, f"job {row.job_id!r}")
+    return outcome if outcome is not None else _stand_in_for(JobStatus(row.status))
+
+
+def _stand_in_for(status: JobStatus) -> Outcome | None:
+    """The status column is authoritative: a failed job still reports a failure, while a
+    succeeded one has lost the reference to its results and can report none."""
+    if status is not JobStatus.FAILED:
+        return None
+    return Outcome.failure(FailureReason.UNKNOWN, detail=_UNREADABLE_DETAIL)
