@@ -96,16 +96,7 @@ class SqliteRunStore(DurableRunStore):
         run_id = RunId(uuid.uuid4().hex)
         job_id = JobId(uuid.uuid4().hex)
         with self._engine.begin() as connection:
-            connection.execute(
-                RUNS.insert().values(
-                    run_id=run_id,
-                    **_network_columns(request.network),
-                    solve_params_json=json.dumps(dict(request.solve_params)),
-                    created_at=_now(),
-                    finished_at=None,
-                    idempotency_key=idempotency_key,
-                )
-            )
+            _insert_run(connection, run_id, request, idempotency_key)
             _insert_job(connection, run_id, job_id)
         logger.info("submitted run %r as job %r", run_id, job_id)
         return RunSubmission(run_id=run_id, job_id=job_id, is_new=True)
@@ -216,6 +207,24 @@ class SqliteRunStore(DurableRunStore):
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _insert_run(
+    connection: Connection,
+    run_id: RunId,
+    request: RunRequest,
+    idempotency_key: str | None,
+) -> None:
+    connection.execute(
+        RUNS.insert().values(
+            run_id=run_id,
+            **_network_columns(request.network),
+            solve_params_json=json.dumps(dict(request.solve_params)),
+            created_at=_now(),
+            finished_at=None,
+            idempotency_key=idempotency_key,
+        )
+    )
 
 
 def _insert_job(connection: Connection, run_id: RunId, job_id: JobId) -> None:
