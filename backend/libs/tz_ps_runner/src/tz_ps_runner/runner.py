@@ -71,7 +71,8 @@ class Runner:
         network the solve is for, and is None for a model that was never saved.
         ``idempotency_key`` makes a retried submission return the first run instead of
         solving again; it raises IdempotencyConflictError if the key was used for
-        another request."""
+        another request. A key whose run already failed answers with that failed run
+        and starts no further attempt: submit again with no key for a fresh run."""
         request = RunRequest(network=network, solve_params=dict(params))
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
         if submission.is_new or self._awaits_dispatch(submission.job_id):

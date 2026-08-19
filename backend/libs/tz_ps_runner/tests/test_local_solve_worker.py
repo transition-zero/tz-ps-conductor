@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 import pytest
 from tz_ps_datawarehouse import InMemoryResultWarehouse, RunRequest, RunStore
-from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunId, RunResult
+from tz_ps_models import OBJECTIVE, NetworkModel, RecordResult, RunAttribute, RunId, RunResult
 from tz_ps_ports import Executor, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
@@ -147,6 +147,28 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.SOLVER_ERROR
+
+
+def test_a_warehouse_that_cannot_store_the_results_is_not_a_solver_error(
+    run_store: RunStore, runner_executor: Executor
+) -> None:
+    """The solve returned, so a full disk must not read as a bad network."""
+
+    class _UnwritableWarehouse(InMemoryResultWarehouse):
+        def put(self, run_id: RunId, results: RunResult) -> RecordResult:
+            raise OSError("no space left on device")
+
+    runner = Runner(
+        run_store=run_store,
+        result_warehouse=_UnwritableWarehouse(),
+        executor=runner_executor,
+    )
+
+    outcome, _ = _run(runner, run_store.submit(RunRequest()).run_id, "ok")
+
+    assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+    assert outcome.detail is not None
+    assert "no space left on device" in outcome.detail
 
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(

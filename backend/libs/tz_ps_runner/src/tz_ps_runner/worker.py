@@ -22,6 +22,7 @@ from tz_ps_models import (
     Outcome,
     RecordResult,
     RunId,
+    RunResult,
 )
 from tz_ps_ports import SolveFailure, Solver, TransientSolveError
 
@@ -80,7 +81,7 @@ class LocalSolveWorker:
             solver = self._get_solver(model.framework_name)
             self._lifecycle.mark_running(job_id)
             results = solver.solve(model, params)
-            self._results.put(self._lifecycle.run_of(job_id), results)
+            self._publish(self._lifecycle.run_of(job_id), results)
             return Outcome.success()
         except TransientSolveError:
             raise
@@ -90,6 +91,16 @@ class LocalSolveWorker:
             return Outcome.failure(
                 FailureReason.SOLVER_ERROR, detail=f"{type(exc).__name__}: {exc}"
             )
+
+    def _publish(self, run_id: RunId, results: RunResult) -> None:
+        """The solve already returned, so anything failing here is storage, not the
+        model, and reporting it as SOLVER_ERROR would read as a bad network."""
+        try:
+            self._results.put(run_id, results)
+        except Exception as exc:
+            raise SolveFailure(
+                FailureReason.STORAGE_ERROR, detail=f"{type(exc).__name__}: {exc}"
+            ) from exc
 
     def _get_solver(self, framework: str) -> Solver:
         # Translate every resolution failure into the one SolveFailure channel.
