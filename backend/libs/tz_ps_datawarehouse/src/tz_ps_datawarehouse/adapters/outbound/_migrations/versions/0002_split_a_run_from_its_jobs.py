@@ -2,6 +2,10 @@
 
 Revision ID: 0002
 Revises: 0001
+
+Results lived in memory before this revision, so a job that succeeded under 0001 gets a
+run with no stored results and no ``finished_at``. An operator upgrading a live database
+cannot read the results of an earlier solve back, whatever the job says.
 """
 
 from __future__ import annotations

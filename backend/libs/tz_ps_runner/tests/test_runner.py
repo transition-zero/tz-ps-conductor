@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -12,23 +14,29 @@ from tz_ps_datawarehouse import (
     RunStore,
     UnknownRunError,
 )
-from tz_ps_models import NetworkModel, NetworkRef, RunId, VersionId
+from tz_ps_models import NetworkModel, NetworkRef, RecordResult, RunId, VersionId
 from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, Runner
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 MODEL = NetworkModel(name="n", framework_name="pypsa")
 
+_CONCURRENT_REPLAYS = 8
+
 
 class _RecordingExecutor:
-    """Stands in for the durable executor, which records the workflow it enqueues."""
+    """Stands in for the durable executor, which claims the job before it enqueues and
+    enqueues nothing when another dispatch already holds it."""
 
     def __init__(self, store: DurableRunStore) -> None:
         self.calls: list[JobId] = []
         self._store = store
+        self._lock = threading.Lock()
 
     def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-        self.calls.append(job_id)
-        self._store.record_dispatch(job_id, f"workflow-{job_id}")
+        if self._store.record_dispatch(job_id, f"workflow-{job_id}") is not RecordResult.APPLIED:
+            return
+        with self._lock:
+            self.calls.append(job_id)
 
 
 def _runner_dispatching_to(run_store: RunStore, executor: Executor) -> Runner:
@@ -89,6 +97,27 @@ def test_a_replayed_submission_dispatches_a_job_nothing_ran(run_store: DurableRu
     runner.solve(MODEL, {}, idempotency_key="retry-me")
 
     assert executor.calls == [stranded.job_id]
+
+
+def test_concurrent_replays_of_one_submission_start_one_workflow(
+    run_store: DurableRunStore,
+) -> None:
+    """Every caller can read the job as undispatched before any of them records one, so
+    the store's claim is the only thing that separates them."""
+    executor = _RecordingExecutor(run_store)
+    runner = _runner_dispatching_to(run_store, executor)
+    barrier = threading.Barrier(_CONCURRENT_REPLAYS)
+
+    def replay() -> RunId:
+        barrier.wait()
+        return runner.solve(MODEL, {}, network=BASELINE, idempotency_key="retry-me")
+
+    with ThreadPoolExecutor(max_workers=_CONCURRENT_REPLAYS) as pool:
+        replayed = [pool.submit(replay) for _ in range(_CONCURRENT_REPLAYS)]
+        run_ids = {each.result() for each in replayed}
+
+    assert len(run_ids) == 1
+    assert executor.calls == [runner.latest_attempt(run_ids.pop()).job_id]
 
 
 def test_the_latest_attempt_is_the_run_s_most_recent_job(runner: Runner, run_id: RunId) -> None:

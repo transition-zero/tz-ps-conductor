@@ -43,6 +43,8 @@ class Run(BaseModel):
     network: NetworkRef | None = None
     solve_params: Mapping[str, JsonValue] = {}
     created_at: datetime
+    # Only a success stamps this, so it means the results are readable; a run whose
+    # attempts all failed keeps None and reports through the latest attempt's status.
     finished_at: datetime | None = None
 
     @model_validator(mode="after")

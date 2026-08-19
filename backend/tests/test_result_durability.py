@@ -100,10 +100,10 @@ class _RefusingTheFirstCompletion(SqliteRunStore):
 
 @pytest.fixture
 def solved(tmp_path: Path) -> Path:
-    job_id = _runner(tmp_path).solve(
+    run_id = _runner(tmp_path).solve(
         NetworkModel(name="baseline", framework_name=_FRAMEWORK), {}, network=_BASELINE
     )
-    assert _runner(tmp_path).status(job_id) is JobStatus.SUCCEEDED
+    assert _runner(tmp_path).status(run_id) is JobStatus.SUCCEEDED
     return tmp_path
 
 
