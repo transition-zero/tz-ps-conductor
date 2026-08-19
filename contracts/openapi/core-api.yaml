@@ -37,9 +37,12 @@ info:
         correlation id as `urn:uuid:<uuid>`, quotable when reporting a
         failure. The `Error` schema is open to extension members, which
         a client must ignore rather than reject.
-      * Optimisation is asynchronous: submission returns 202 with a job
+      * Optimisation is asynchronous: submission returns 202 with a run
         reference. Poll the run resource until it reaches a terminal
-        state, then retrieve its results.
+        state, then retrieve its results. A `succeeded` status alone does
+        not mean the results are readable: read them with
+        `GET /runs/{id}/results`, which answers 409 `results-expired`
+        when the run succeeded but its results are gone.
       * Component attributes are stored sparsely: supply only the
         fields you intend to set. Unset fields take their default
         values, documented per field in the component schemas.
@@ -85,8 +88,11 @@ components:
         Client-chosen token that makes a retried submission safe. Replaying it
         returns the original run instead of queueing a second one. A blank value
         is rejected rather than read as absent, and reusing a key for a different
-        network is a 409. Deduplication is per process, so it does not survive a
-        redeploy and does not span replicas.
+        network is a 409. The claim is stored with the run, so it survives a
+        restart and is shared by every replica on the same database.
+
+        Replaying a key whose run failed returns that failed run and starts no
+        further attempt. Submit again without the key for a fresh run.
     ComponentType:
       name: type
       in: path
@@ -546,7 +552,9 @@ paths:
         Send an Idempotency-Key to make a retry safe: a replay returns 202 and
         the original run rather than queueing a second one. The body carries
         that run's current status, so a replay is not a byte-for-byte repeat of
-        the first response.
+        the first response. A replay of a run that failed returns that failed
+        run and starts no further attempt; submit again without the key to run
+        the network once more.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:

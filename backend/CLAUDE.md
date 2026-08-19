@@ -162,7 +162,22 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   before the outcome is recorded, which is what makes `finished_at` mean the results are
   readable. A completion that failed before it recorded is repaired by a redelivery,
   because `ResultWarehouse.put` reports `DUPLICATE` rather than raising and the worker
-  records the outcome whatever `put` reported.
+  records the outcome whatever `put` reported. Only a success stamps `finished_at`, so a
+  run whose attempts all failed keeps None and reports through the latest attempt's
+  status.
+- **A failure to store the results is `STORAGE_ERROR`, never `SOLVER_ERROR`.** The solve
+  has already returned by the time `LocalSolveWorker._publish` calls `put`, so anything
+  raised there is the storage layer, and reporting it under the solver's reason would
+  tell an operator the network is wrong when the disk is full. `_publish` catches
+  `Exception` rather than `OSError`, because the worker may not import the adapter whose
+  driver errors it would otherwise have to name.
+- **A replayed idempotency key never starts a further attempt.** A key whose run failed
+  answers with that failed run, because the key claims the run and the run already
+  exists. There is no retry route: a caller wanting another attempt submits again with
+  no key or with a new one, and `contracts/openapi/core-api.yaml` says so on both the
+  `Idempotency-Key` parameter and `create_run`. `RunStore.create_job` is the internal
+  way to add an attempt, and it does not check that the run exists; give it that guard
+  if a route ever reaches it.
 - **A job carries the workflow dispatched for it**, and None until one is. An
   executor records the workflow before it enqueues, so None means nothing ever accepted
   the job: that is what `Runner.solve` reads to dispatch a replayed submission whose

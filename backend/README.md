@@ -216,7 +216,14 @@ reason `retries_exhausted`.
   future webhook or queue consumer reporting outcomes need not share that database.
 - **Results are parquet files under the storage root**, one directory per run, read
   with DuckDB. A run that finished before a restart still answers for its objective
-  and its result parameters afterwards.
+  and its result parameters afterwards. A storage failure fails the job with reason
+  `storage_error`, which is what tells an operator the disk is full rather than the
+  network being wrong.
+- **A solve that ran before migration 0002 keeps no results.** Results lived in memory
+  before that revision, so upgrading a live database gives every earlier solve a run
+  with no parquet directory and no `finished_at`. The job still reads `succeeded`, and
+  `GET /runs/{id}/results` answers 409 `results-expired`. Run those solves again if the
+  numbers are still wanted.
 - **The application version is pinned, and bumping it is a deliberate act.** DBOS
   recovers a workflow only when its executor id *and* application version match the
   current process. Left derived, that version is a hash of the workflow source, so

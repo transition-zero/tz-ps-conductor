@@ -23,6 +23,7 @@ class FailureReason(Enum):
     TRANSPORT_NOT_CONFIGURED = "transport_not_configured"
     NO_SOLVER_FOUND = "no_solver_found"
     DISPATCH_ERROR = "dispatch_error"
+    STORAGE_ERROR = "storage_error"
     SOLVER_ERROR = "solver_error"
     RETRIES_EXHAUSTED = "retries_exhausted"
     UNKNOWN = "unknown"

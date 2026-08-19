@@ -53,7 +53,9 @@ class RunStore(Protocol):
         - key unseen — a fresh run, ``is_new`` True, with the key recorded *in the same
           atomic step* as the run. Two concurrent claims on one key must not both create.
         - key seen, same ``request`` — the existing run and its first job, ``is_new``
-          False.
+          False. That holds however the run ended: a key whose run failed answers with
+          the failed run, and starts no further attempt. A caller wanting another
+          attempt submits again with no key or with a new one.
         - key seen, different ``request`` — raises IdempotencyConflictError. Returning
           the original run would silently answer for something other than what was asked
           for.
@@ -72,6 +74,9 @@ class RunStore(Protocol):
         Deduplicating a resubmission is ``submit``'s job, not this one: a retry of a run
         that failed is a second attempt at the same solve and must create a second
         record here.
+
+        There is no HTTP route to this yet, so ``run_id`` is not checked and a caller
+        that invents one gets a job no run owns.
         """
         ...
 
@@ -134,5 +139,9 @@ class DurableRunStore(RunStore, Protocol):
 
     def pending_dispatches(self) -> list[Job]:
         """The non-terminal jobs, in creation order, each carrying the workflow
-        dispatched for it."""
+        dispatched for it, or None when no dispatch ever claimed it.
+
+        Both are wanted: a job nothing claimed is exactly what the start-up sweep must
+        fail, so this must not filter on the workflow id being set.
+        """
         ...
