@@ -152,14 +152,12 @@ class SqliteRunStore(DurableRunStore):
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED
 
-    def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
+    def record_dispatch(self, job_id: JobId, workflow_id: str) -> RecordResult:
         with self._engine.begin() as connection:
-            written = connection.execute(
-                JOBS.update().where(JOBS.c.job_id == job_id).values(workflow_id=workflow_id)
-            ).rowcount
-        if not written:
-            log_and_raise(logger, UnknownJobError(job_id))
+            if not _claim_dispatch(connection, job_id, workflow_id):
+                return _refuse_dispatch(self._require_job(connection, job_id))
         logger.info("job %r dispatched as workflow %r", job_id, workflow_id)
+        return RecordResult.APPLIED
 
     def pending_dispatches(self) -> list[Job]:
         with self._engine.connect() as connection:
@@ -260,6 +258,21 @@ def _advance(connection: Connection, job_id: JobId, values: dict[str, str | None
             .values(**values)
         ).rowcount
     )
+
+
+def _claim_dispatch(connection: Connection, job_id: JobId, workflow_id: str) -> bool:
+    return bool(
+        connection.execute(
+            JOBS.update()
+            .where(JOBS.c.job_id == job_id, JOBS.c.workflow_id.is_(None))
+            .values(workflow_id=workflow_id)
+        ).rowcount
+    )
+
+
+def _refuse_dispatch(job: Job) -> RecordResult:
+    logger.info("job %r is already dispatched as workflow %r", job.job_id, job.workflow_id)
+    return RecordResult.DUPLICATE
 
 
 def _refuse(job: Job, outcome: Outcome) -> RecordResult:

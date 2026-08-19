@@ -118,17 +118,21 @@ class RunStore(Protocol):
 
 
 class DurableRunStore(RunStore, Protocol):
-    def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
-        """Note the workflow now carrying this job.
+    def record_dispatch(self, job_id: JobId, workflow_id: str) -> RecordResult:
+        """Claim the job for a workflow, and report whether this call took it.
 
         Written before the workflow is enqueued: a crash in between leaves an id
         whose workflow does not exist, which reconciliation can see and fail. The
-        reverse order would leave a live workflow the store cannot find. Raises
-        UnknownJobError if the job is absent.
+        reverse order would leave a live workflow the store cannot find.
+
+        APPLIED when this call claimed the job. DUPLICATE when a workflow already
+        holds it, and then the caller must not enqueue: two callers can read one job
+        as undispatched at the same time, and this claim is the only thing that stops
+        both of them starting a workflow for it. Raises UnknownJobError if absent.
         """
         ...
 
     def pending_dispatches(self) -> list[Job]:
-        """The non-terminal jobs, in creation order, each carrying the workflow last
+        """The non-terminal jobs, in creation order, each carrying the workflow
         dispatched for it."""
         ...

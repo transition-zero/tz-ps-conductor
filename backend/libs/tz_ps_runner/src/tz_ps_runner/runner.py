@@ -106,7 +106,7 @@ class Runner:
         """
         attempts = self.runs.list_jobs(run_id)
         if not attempts:
-            self.runs.get(run_id)  # raises UnknownRunError, which is the honest answer
+            # submit creates a run and its first job together, so no attempt means no run.
             raise UnknownRunError(run_id)
         return attempts[-1]
 

@@ -43,6 +43,9 @@ _META = "meta.parquet"
 _ATTRIBUTES = "attributes.parquet"
 _PARAMETERS = "parameters.parquet"
 
+_META_FIELDS = "framework_name, timesteps"
+_ATTRIBUTE_FIELDS = "name, value"
+
 
 class DuckDbResultWarehouse(ResultWarehouse):
     def __init__(self, root: Path) -> None:
@@ -72,47 +75,35 @@ class DuckDbResultWarehouse(ResultWarehouse):
         return RecordResult.APPLIED
 
     def get(self, run_id: RunId) -> RunResult:
-        framework_name, timesteps = self._meta(run_id)
-        attributes = self._query(
-            f"SELECT name, value FROM read_parquet('{self._file(run_id, _ATTRIBUTES)}')"
-        )
-        parameters = self._query(f"SELECT * FROM read_parquet('{self._file(run_id, _PARAMETERS)}')")
+        self._require(run_id)
+        with duckdb.connect() as connection:
+            meta = _fetch(connection, self._select(run_id, _META, _META_FIELDS))
+            attributes = _fetch(connection, self._select(run_id, _ATTRIBUTES, _ATTRIBUTE_FIELDS))
+            parameters = _fetch(connection, self._select(run_id, _PARAMETERS, "*"))
         logger.debug("read results for run %r", run_id)
-        return RunResult(
-            framework_name=framework_name,
-            timesteps=timesteps,
-            attributes=tuple(
-                RunAttribute(name=name, value=to_value(value)) for name, value in attributes
-            ),
-            result_parameters=parameters_by_component(parameters),
-        )
+        return _to_result(meta[0], attributes, parameters)
 
     def exists(self, run_id: RunId) -> bool:
         return self._directory(run_id).is_dir()
 
     def attribute(self, run_id: RunId, name: str) -> ExtendedFloat:
         self._require(run_id)
-        rows = self._query(
-            f"SELECT value FROM read_parquet('{self._file(run_id, _ATTRIBUTES)}') WHERE name = ?",
-            [name],
-        )
+        rows = self._query(f"{self._select(run_id, _ATTRIBUTES, 'value')} WHERE name = ?", [name])
         if not rows:
             log_and_raise(logger, UnknownAttributeError(f"run {run_id!r} produced no {name!r}"))
         return to_value(rows[0][0])
 
     def timesteps(self, run_id: RunId) -> tuple[str, ...]:
-        return self._meta(run_id)[1]
-
-    def _meta(self, run_id: RunId) -> tuple[str, tuple[str, ...]]:
         self._require(run_id)
-        rows = self._query(
-            f"SELECT framework_name, timesteps FROM read_parquet('{self._file(run_id, _META)}')"
-        )
-        return rows[0][0], tuple(rows[0][1])
+        rows = self._query(self._select(run_id, _META, _META_FIELDS))
+        return tuple(rows[0][1])
+
+    def _select(self, run_id: RunId, file_name: str, fields: str) -> str:
+        return f"SELECT {fields} FROM read_parquet('{self._file(run_id, file_name)}')"
 
     def _query(self, statement: str, arguments: Sequence[Any] | None = None) -> list[Any]:
         with duckdb.connect() as connection:
-            return connection.execute(statement, arguments).fetchall()
+            return _fetch(connection, statement, arguments)
 
     def _require(self, run_id: RunId) -> None:
         if not self.exists(run_id):
@@ -125,6 +116,25 @@ class DuckDbResultWarehouse(ResultWarehouse):
     def _file(self, run_id: RunId, name: str) -> str:
         # as_posix, or the path carries backslashes DuckDB reads as escapes on Windows.
         return (self._directory(run_id) / name).as_posix()
+
+
+def _fetch(
+    connection: duckdb.DuckDBPyConnection,
+    statement: str,
+    arguments: Sequence[Any] | None = None,
+) -> list[Any]:
+    return connection.execute(statement, arguments).fetchall()
+
+
+def _to_result(meta: tuple[Any, ...], attributes: list[Any], parameters: list[Any]) -> RunResult:
+    return RunResult(
+        framework_name=meta[0],
+        timesteps=tuple(meta[1]),
+        attributes=tuple(
+            RunAttribute(name=name, value=to_value(value)) for name, value in attributes
+        ),
+        result_parameters=parameters_by_component(parameters),
+    )
 
 
 def _write(staged: Path, results: RunResult) -> None:

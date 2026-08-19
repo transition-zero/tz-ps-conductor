@@ -41,6 +41,8 @@ from tz_ps_models import (
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 RUN = RunId("run-1")
 
+_CONCURRENT_DISPATCHES = 8
+
 
 def test_a_run_survives_reopening_the_database(database_url: str) -> None:
     request = RunRequest(network=BASELINE, solve_params={"solver": "highs"})
@@ -249,19 +251,37 @@ def test_a_recorded_dispatch_survives_reopening(database_url: str) -> None:
 
 
 def test_recording_a_dispatch_for_an_unknown_job_raises(run_store: DurableRunStore) -> None:
-    """Reconciliation forks a workflow and then records it; if the job vanished, the
-    new workflow id must not be dropped silently."""
+    """A job that vanished must not swallow the workflow id silently."""
     with pytest.raises(UnknownJobError):
         run_store.record_dispatch(JobId("nope"), "workflow-1")
 
 
-def test_a_later_dispatch_replaces_the_recorded_workflow(run_store: DurableRunStore) -> None:
+def test_a_second_dispatch_is_refused_and_the_first_workflow_stands(
+    run_store: DurableRunStore,
+) -> None:
     job_id = run_store.create_job(RUN)
-    run_store.record_dispatch(job_id, "first")
+    assert run_store.record_dispatch(job_id, "first") is RecordResult.APPLIED
 
-    run_store.record_dispatch(job_id, "second")
+    assert run_store.record_dispatch(job_id, "second") is RecordResult.DUPLICATE
 
-    assert [job.workflow_id for job in run_store.pending_dispatches()] == ["second"]
+    assert [job.workflow_id for job in run_store.pending_dispatches()] == ["first"]
+
+
+def test_one_of_many_concurrent_dispatches_claims_the_job(run_store: DurableRunStore) -> None:
+    """Two callers can read one job as undispatched at the same time, so the claim is
+    the only thing that stops both of them starting a workflow for it."""
+    job_id = run_store.create_job(RUN)
+    barrier = threading.Barrier(_CONCURRENT_DISPATCHES)
+
+    def claim(number: int) -> RecordResult:
+        barrier.wait()
+        return run_store.record_dispatch(job_id, f"workflow-{number}")
+
+    with ThreadPoolExecutor(max_workers=_CONCURRENT_DISPATCHES) as pool:
+        claimed = list(pool.map(claim, range(_CONCURRENT_DISPATCHES)))
+
+    assert claimed.count(RecordResult.APPLIED) == 1
+    assert claimed.count(RecordResult.DUPLICATE) == _CONCURRENT_DISPATCHES - 1
 
 
 def test_concurrent_writers_do_not_lose_outcomes(run_store: DurableRunStore) -> None:

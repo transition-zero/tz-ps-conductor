@@ -40,7 +40,7 @@ class JobStatus(Enum):
 
 
 class RecordResult(Enum):
-    """The disposition of a ``record_outcome`` call.
+    """The disposition of a write a redelivery can repeat.
 
     CONFLICT is a genuine fault (two different terminal outcomes for one job); the
     store logs it and an out-of-process caller should alert on it and ack — never

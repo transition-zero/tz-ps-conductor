@@ -7,7 +7,7 @@ import pytest
 from dbos import DBOS
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, RetryPolicy, SolveWork
-from tz_ps_models import JobId, NetworkModel
+from tz_ps_models import JobId, NetworkModel, RecordResult
 
 _TIMEOUT_SECONDS = 30.0
 _RETRIES = RetryPolicy(max_attempts=1, backoff_seconds=0.0, backoff_rate=1.0)
@@ -23,8 +23,9 @@ class RecordingDispatches(SqliteRunStore):
         super().__init__(url)
         self.calls: list[tuple[JobId, str]] = []
 
-    def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
+    def record_dispatch(self, job_id: JobId, workflow_id: str) -> RecordResult:
         self.calls.append((job_id, workflow_id))
+        return RecordResult.APPLIED
 
 
 def test_an_enqueued_solve_reaches_the_worker(
@@ -91,12 +92,32 @@ def test_the_dispatch_is_recorded_before_the_workflow_is_enqueued(
     launch_durable(recording_work())
 
     class FailingDispatches(SqliteRunStore):
-        def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
+        def record_dispatch(self, job_id: JobId, workflow_id: str) -> RecordResult:
             raise RuntimeError("disk full")
 
     with pytest.raises(RuntimeError):
         DbosExecutor(FailingDispatches(jobs_url), _RETRIES).solve(JobId("job-order"), network, {})
     assert DBOS.get_workflow_status("job-order") is None
+
+
+def test_a_job_another_dispatch_already_holds_is_not_enqueued(
+    launch_durable: LaunchDurable,
+    network: NetworkModel,
+    recording_work: WorkFactory,
+    jobs_url: str,
+) -> None:
+    launch_durable(recording_work())
+
+    class ClaimedDispatches(RecordingDispatches):
+        def record_dispatch(self, job_id: JobId, workflow_id: str) -> RecordResult:
+            super().record_dispatch(job_id, workflow_id)
+            return RecordResult.DUPLICATE
+
+    dispatches = ClaimedDispatches(jobs_url)
+    DbosExecutor(dispatches, _RETRIES).solve(JobId("job-claimed"), network, {})
+
+    (_, workflow_id) = dispatches.calls[0]
+    assert DBOS.get_workflow_status(workflow_id) is None
 
 
 def test_the_network_model_survives_dbos_serialization(

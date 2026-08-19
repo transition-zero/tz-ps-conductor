@@ -163,11 +163,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   readable. A completion that failed before it recorded is repaired by a redelivery,
   because `ResultWarehouse.put` reports `DUPLICATE` rather than raising and the worker
   records the outcome whatever `put` reported.
-- **A job carries the workflow last dispatched for it**, and None until one is. An
+- **A job carries the workflow dispatched for it**, and None until one is. An
   executor records the workflow before it enqueues, so None means nothing ever accepted
   the job: that is what `Runner.solve` reads to dispatch a replayed submission whose
   first attempt was lost between the store and the executor, and what the start-up sweep
-  reads to fail one nothing will ever run.
+  reads to fail one nothing will ever run. That read is only a cheap pre-check;
+  `record_dispatch` is the guard. It claims the job with `workflow_id IS NULL` in the
+  WHERE clause and reports `DUPLICATE` when another dispatch already holds it, and the
+  executor then enqueues nothing. Without the claim, two concurrent replays of one
+  submission both read the job as undispatched and each start a workflow for it.
 - **Results are parquet under the storage root, read with DuckDB**, one directory per
   run: `meta.parquet` for the framework and snapshot labels, `attributes.parquet` for
   the run-level numbers, `parameters.parquet` for one row per single number. One row per
