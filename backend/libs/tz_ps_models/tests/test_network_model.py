@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
-from tz_ps_models.network import NetworkKey, NetworkModel
+from tz_ps_models.network import NetworkKey, NetworkModel, NetworkStatus
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -642,6 +642,31 @@ class TestRoundTrip:
         restored = NetworkModel.model_validate(n.model_dump())
         assert restored == n
         assert restored.timesteps == ("2024-01-01T00:00:00", "2024-01-01T01:00:00")
+
+
+# ---------------------------------------------------------------------------
+# Status
+# ---------------------------------------------------------------------------
+
+
+class TestStatus:
+    def test_a_new_network_has_not_been_run(self, framework: Framework) -> None:
+        assert _network().status is NetworkStatus.NOT_RUN
+
+    def test_status_survives_a_round_trip(self, framework: Framework) -> None:
+        network = _network()
+        network.status = NetworkStatus.SUCCEEDED
+        restored = NetworkModel.model_validate(network.model_dump())
+        assert restored.status is NetworkStatus.SUCCEEDED
+
+    def test_a_stored_network_without_a_status_reads_as_not_run(self, framework: Framework) -> None:
+        # Every network stored before this field existed.
+        stored = _network().model_dump()
+        del stored["status"]
+        assert NetworkModel.model_validate(stored).status is NetworkStatus.NOT_RUN
+
+    def test_infeasible_is_spelt_as_the_failure_reason_spells_it(self) -> None:
+        assert NetworkStatus.INFEASIBLE.value == "infeasible"
 
 
 # ---------------------------------------------------------------------------
