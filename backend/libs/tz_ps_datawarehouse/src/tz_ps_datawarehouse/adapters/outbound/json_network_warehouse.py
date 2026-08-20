@@ -72,7 +72,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
 
     @contextmanager
     def _existing(self, key: NetworkKey) -> Iterator[Path]:
-        """The record's path, locked, with its absence already reported.
+        """The record's path, with its absence already reported, and the record lock
+        held for the whole of the caller's body.
 
         The check belongs inside the lock: Path.exists answers False for a file a
         concurrent rename is replacing.
@@ -84,8 +85,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             yield path
 
     def _load(self, path: Path) -> Any:
-        """Every read of a record file passes through here, so this is where the
-        lock excludes atomic_write's rename."""
+        """Every read of a record file passes through here, so a read takes the lock
+        here and no caller can forget it; one already holding it re-enters, as
+        atomic_write does inside update."""
         try:
             with record_lock(path):
                 return json.loads(path.read_text(encoding="utf-8"))
@@ -167,12 +169,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         parent_version_id: VersionId | None = None,
     ) -> VersionInfo:
         key = network.network_key
-        path = self._path_for(key)
-        # Held across the read and the write: without it two writers read one version,
-        # both pass the check below, and the second rename discards the first's write.
-        with record_lock(path):
-            if not path.exists():
-                log_and_raise(logger, UnknownNetworkError(key))
+        # The lock _existing holds covers the write as well as the read: without that,
+        # two writers read one version, both pass the check, and the second rename
+        # discards the first's write.
+        with self._existing(key) as path:
             stored = self._read(path)
             info = self._next_version_of(key, stored, title, description, parent_version_id)
             # The record's creation time is carried forward, not restamped.

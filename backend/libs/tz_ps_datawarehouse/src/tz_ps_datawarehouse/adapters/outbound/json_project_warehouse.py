@@ -11,6 +11,8 @@ construction-order problem to route around.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, VersionInfo
@@ -50,13 +52,22 @@ class JsonProjectWarehouse(ProjectWarehouse):
             atomic_write(path, project.model_dump_json(indent=2) + "\n")
         logger.info("created project %r", project.name)
 
-    def update(self, project: ProjectModel) -> None:
-        path = self._path_for(project.name)
-        # Held across the check and the write: Path.exists answers False for a file a
-        # concurrent rename is replacing.
+    @contextmanager
+    def _existing(self, name: str) -> Iterator[Path]:
+        """The project's path, with its absence already reported, and the record lock
+        held for the whole of the caller's body.
+
+        The check belongs inside the lock: Path.exists answers False for a file a
+        concurrent rename is replacing.
+        """
+        path = self._path_for(name)
         with record_lock(path):
             if not path.exists():
-                log_and_raise(logger, UnknownProjectError(project.name))
+                log_and_raise(logger, UnknownProjectError(name))
+            yield path
+
+    def update(self, project: ProjectModel) -> None:
+        with self._existing(project.name) as path:
             atomic_write(path, project.model_dump_json(indent=2) + "\n")
         logger.info("updated project %r", project.name)
 
@@ -79,18 +90,15 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return model
 
     def _read(self, path: Path) -> ProjectModel:
-        """Every read of a project file passes through here, so this is where the
-        lock excludes atomic_write's rename."""
+        """Every read of a project file passes through here, so a read takes the lock
+        here and no caller can forget it; one already holding it re-enters."""
         with record_lock(path):
             return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
 
     def delete(self, name: str) -> None:
-        path = self._path_for(name)
         # Takes a network record lock while holding this project's: nothing takes the
         # two in the other order, and reversing it here would deadlock against that.
-        with record_lock(path):
-            if not path.exists():
-                log_and_raise(logger, UnknownProjectError(name))
+        with self._existing(name) as path:
             remaining = self._networks.list(name)
             if remaining:
                 log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
