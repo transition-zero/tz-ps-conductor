@@ -442,7 +442,48 @@ class NetworkModel(NamedModel):
         key = component.component_key
         result = self._components.get(key)
         self._components[key] = component
+        self.clear_results()
         return result
+
+    # -- results ------------------------------------------------------------
+
+    def clear_results(self) -> None:
+        """Drop every value the last solve produced, and report as never run.
+
+        Called by each edit the network owns, so a model can never be stored
+        claiming results for inputs it no longer has. What counts as an output is
+        asked of the ``ComponentType``, which is the one place that rule lives.
+        """
+        if self.status is NetworkStatus.NOT_RUN and not self._holds_an_output():
+            return
+        for component in self._components.values():
+            self._drop_outputs_of(component)
+        self.status = NetworkStatus.NOT_RUN
+
+    def _drop_outputs_of(self, component: ComponentModel) -> None:
+        component_type = self._declared_type_named(component.component_type)
+        if component_type is None:
+            return
+        for parameter in component.parameters:
+            if component_type.names_an_output(parameter.attribute):
+                component.remove_series(parameter.attribute, coordinates=parameter.coordinates)
+
+    def _holds_an_output(self) -> bool:
+        return any(
+            (declared := self._declared_type_named(component.component_type)) is not None
+            and declared.names_an_output(parameter.attribute)
+            for component in self._components.values()
+            for parameter in component.parameters
+        )
+
+    def _declared_type_named(self, name: str) -> ComponentType | None:
+        """None when the framework is not registered, or declares no such type: an
+        edit must still work, and nothing can be called an output without it."""
+        from tz_ps_models.framework import Framework
+
+        if not Framework.is_registered(self.framework_name):
+            return None
+        return next((each for each in self.framework.component_types if each.name == name), None)
 
     # -- parameters ---------------------------------------------------------
 
@@ -549,7 +590,10 @@ class NetworkModel(NamedModel):
         component. Any parameters attached to it are removed with it - they ride
         on the component, so orphaning is structurally impossible.
         """
-        return self._components.pop(key, None)
+        removed = self._components.pop(key, None)
+        if removed is not None:
+            self.clear_results()
+        return removed
 
     @overload
     def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
