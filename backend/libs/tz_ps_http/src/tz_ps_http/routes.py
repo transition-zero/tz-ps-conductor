@@ -15,6 +15,7 @@ from tz_ps_models import (
     Outcome,
     Run,
     RunId,
+    VersionId,
     VersionInfo,
 )
 from tz_ps_runner import Runner
@@ -116,11 +117,29 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     responses=schemas.problem_responses(404, 503),
     tags=["networks"],
 )
-def get_network(project: str, name: str, warehouse: WarehouseDep) -> schemas.Network:
-    return _network_resource(Project.using(warehouse).get(project).network_record(name))
+def get_network(
+    project: str, name: str, warehouse: WarehouseDep, version: str | None = None
+) -> schemas.Network:
+    """``version`` reads one version rather than the latest; omit it and nothing changes."""
+    holder = Project.using(warehouse).get(project)
+    # Two reads, because the body mixes the two levels: created_at belongs to the record
+    # and never moves, while the status and the metadata belong to the version asked for.
+    record = holder.network_record(name)
+    loaded = holder.load_network(name, version_id=VersionId(version) if version else None)
+    return schemas.Network(
+        project=record.key.project,
+        name=record.key.name,
+        framework=record.framework_name,
+        created_at=record.created_at,
+        version_id=loaded.version,
+        status=loaded.model.status,
+        metadata=dict(loaded.model.metadata),
+    )
 
 
 def _network_resource(record: NetworkRecord) -> schemas.Network:
+    """The record-level facts alone, for a listing and for a network just written -
+    neither loads a model, so both report the default status."""
     return schemas.Network(
         project=record.key.project,
         name=record.key.name,
@@ -310,6 +329,7 @@ def _to_run(run: Run, attempt: Job | None) -> schemas.Run:
         status=_run_status_of(attempt),
         error=_error_of(attempt) if attempt else None,
         network=run.network,
+        output_version_id=run.output_version_id,
     )
 
 

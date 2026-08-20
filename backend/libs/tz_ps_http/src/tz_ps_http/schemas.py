@@ -5,7 +5,8 @@ from enum import StrEnum
 from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
-from tz_ps_models import NetworkRef, require_addressable_name
+from tz_ps_models import NetworkRef, NetworkStatus, require_addressable_name
+from tz_ps_models.values import MetadataValue
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -98,6 +99,12 @@ class Network(BaseModel):
     framework: str
     created_at: datetime
     version_id: str | None = None
+    status: NetworkStatus = NetworkStatus.NOT_RUN
+    """What the last solve made of this version. A version a run authored carries its
+    outcome; one a person saved reads NOT_RUN."""
+
+    metadata: dict[str, MetadataValue] = {}
+    """The network-level values that solve produced, such as the objective."""
 
 
 class NetworkPage(BaseModel):
@@ -142,6 +149,10 @@ class Run(BaseModel):
     status: RunStatus
     error: str | None = None
     network: NetworkRef | None = None
+    output_version_id: str | None = None
+    """The network version this run wrote its results onto. Follow it to read the solved
+    model; None until the run reaches an outcome, and for a solve of a model never
+    saved."""
 
 
 SeriesByComponent = dict[str, list[float]]

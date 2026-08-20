@@ -170,7 +170,21 @@ components:
           description: When the network's first version was recorded.
         version_id:
           type: [string, 'null']
-          description: The network's current version.
+          description: >-
+            The version this body reports, which is the current one unless a
+            `version` parameter asked for another.
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+          description: >-
+            What the last solve made of this version. A version a run authored
+            carries that run's outcome; one a person saved reads `not_run`.
+        metadata:
+          type: object
+          additionalProperties:
+            type: [string, number, boolean]
+          description: >-
+            The network-level values that solve produced, such as the objective.
 
     NetworkCreate:
       type: object
@@ -271,6 +285,12 @@ components:
             - $ref: '#/components/schemas/RunNetwork'
             - type: 'null'
           description: Null for a run submitted from a network that was never saved.
+        output_version_id:
+          type: [string, 'null']
+          description: >-
+            The network version this run wrote its results onto. Follow it to read
+            the solved model. Null until the run reaches an outcome, and for a solve
+            of a model that was never saved.
 
     RunResults:
       type: object
@@ -410,6 +430,14 @@ paths:
       tags: [networks]
       operationId: get_network
       summary: Get one network.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: >-
+            Read this version rather than the latest. A version a run authored is
+            reachable here by the run's output_version_id.
       responses:
         '200':
           description: The network.

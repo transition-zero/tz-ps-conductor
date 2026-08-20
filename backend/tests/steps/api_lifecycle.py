@@ -332,6 +332,28 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), network_url(project, network))
 
 
+@when(parsers.parse('that same version of network "{network}" of "{project}" is fetched by id'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    version = _body(lifecycle_context)["version_id"]
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}?version={version}"
+    )
+
+
+@when(parsers.parse('version "{version}" of network "{network}" of "{project}" is fetched by id'))
+def _(lifecycle_context: LifecycleContext, version: str, network: str, project: str) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}?version={version}"
+    )
+
+
+@then(parsers.parse('the network reports status "{status}" and no metadata'))
+def _(lifecycle_context: LifecycleContext, status: str) -> None:
+    body = _body(lifecycle_context)
+    assert body["status"] == status, body
+    assert body["metadata"] == {}, body
+
+
 @when("the component types are listed")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), "/component-types")
