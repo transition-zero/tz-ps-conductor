@@ -268,6 +268,9 @@ class TestAReadDuringAWrite:
 
     Only Windows breaks that way, so the two racing tests below cannot fail on Linux or
     macOS; the first test asserts the exclusion itself and fails anywhere without it.
+
+    Do not skip the racing tests off Windows. A deadlock or a lost update introduced by
+    the read lock fails them on any platform, and a skipif would drop that.
     """
 
     @pytest.fixture

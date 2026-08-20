@@ -87,7 +87,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _load(self, path: Path) -> Any:
         """Every read of a record file passes through here, so a read takes the lock
         here and no caller can forget it; one already holding it re-enters, as
-        atomic_write does inside update."""
+        atomic_write does inside update.
+
+        Do not hoist the lock out to the callers and leave an unlocked read body
+        behind: that turns a guarantee the code makes into an obligation on every
+        caller that nothing checks. A re-entry costs one path.resolve() and two
+        counter increments.
+        """
         try:
             with record_lock(path):
                 return json.loads(path.read_text(encoding="utf-8"))

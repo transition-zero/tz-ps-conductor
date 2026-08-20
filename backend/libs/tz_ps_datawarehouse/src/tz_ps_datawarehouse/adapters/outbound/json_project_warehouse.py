@@ -91,7 +91,13 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def _read(self, path: Path) -> ProjectModel:
         """Every read of a project file passes through here, so a read takes the lock
-        here and no caller can forget it; one already holding it re-enters."""
+        here and no caller can forget it; one already holding it re-enters.
+
+        Do not hoist the lock out to the callers and leave an unlocked read body
+        behind: that turns a guarantee the code makes into an obligation on every
+        caller that nothing checks. A re-entry costs one path.resolve() and two
+        counter increments.
+        """
         with record_lock(path):
             return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
 
