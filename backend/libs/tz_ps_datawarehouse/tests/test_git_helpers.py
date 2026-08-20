@@ -189,7 +189,17 @@ class TestParseMessage:
     commit_tree()'s narrower range of inputs."""
 
     def test_returns_empty_title_and_description_for_a_trailer_only_message(self) -> None:
-        assert _git._parse_message("Version-Number: 5\n") == ("", "", 5)
+        parsed = _git._parse_message("Version-Number: 5\n")
+        assert (parsed.title, parsed.description, parsed.version_number) == ("", "", 5)
+
+    def test_a_message_with_no_run_trailer_names_no_run(self) -> None:
+        assert _git._parse_message("v1\n\nVersion-Number: 1\n").authoring_run_id is None
+
+    def test_a_run_trailer_survives_a_round_trip(self) -> None:
+        message = _git._build_message("results", "why", 4, "R1")
+        parsed = _git._parse_message(message)
+        assert parsed.authoring_run_id == "R1"
+        assert (parsed.title, parsed.description, parsed.version_number) == ("results", "why", 4)
 
 
 class TestRefs:

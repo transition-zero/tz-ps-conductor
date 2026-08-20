@@ -28,7 +28,7 @@ from tz_ps_datawarehouse import (
     VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionId
+from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, RunId, VersionId
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -511,3 +511,75 @@ class TestProjectListing:
         _git.update_refs(tmp_path, [_git.RefUpdate(stray_ref, commit_sha)])
 
         assert [p.name for p in project_warehouse.list()] == ["acme"]
+
+
+class TestAddAuthoredVersionLeavesTheTipAlone:
+    """The case the whole design exists for: a person edits the network while a
+    solve runs, and the solve's results must not become the latest version."""
+
+    def _network_with_a_project(self, root: Path) -> GitJSONNetworkWarehouse:
+        warehouse = GitJSONNetworkWarehouse(root)
+        projects = GitJSONProjectWarehouse(root, warehouse)
+        projects.create(ProjectModel(name="acme"))
+        projects.add_network(_network(), title="create network")
+        return warehouse
+
+    def test_the_edit_made_during_the_solve_stays_the_latest_version(self, tmp_path: Path) -> None:
+        warehouse = self._network_with_a_project(tmp_path)
+        solved_input = warehouse.get_version(_network().network_key).version
+
+        edit = warehouse.update(_network(), title="add wind")
+        results = warehouse.add_authored_version(
+            _network(),
+            title="results of R1",
+            run_id=RunId("R1"),
+            parent_version_id=solved_input.version_id,
+        )
+
+        current = warehouse.get_record(_network().network_key).current_version
+        assert current.version_id == edit.version_id
+        assert current.version_id != results.version_id
+
+    def test_the_authored_version_hangs_off_the_version_the_run_read(self, tmp_path: Path) -> None:
+        warehouse = self._network_with_a_project(tmp_path)
+        solved_input = warehouse.get_version(_network().network_key).version
+        warehouse.update(_network(), title="add wind")
+
+        results = warehouse.add_authored_version(
+            _network(),
+            title="results of R1",
+            run_id=RunId("R1"),
+            parent_version_id=solved_input.version_id,
+        )
+
+        assert results.parent_version_id == solved_input.version_id
+
+    def test_the_history_holds_the_edit_and_the_results(self, tmp_path: Path) -> None:
+        warehouse = self._network_with_a_project(tmp_path)
+        solved_input = warehouse.get_version(_network().network_key).version
+        edit = warehouse.update(_network(), title="add wind")
+        results = warehouse.add_authored_version(
+            _network(),
+            title="results of R1",
+            run_id=RunId("R1"),
+            parent_version_id=solved_input.version_id,
+        )
+
+        history = {info.version_id for info in warehouse.get_history(_network().network_key)}
+        assert {edit.version_id, results.version_id} <= history
+
+    def test_the_mirror_still_holds_the_current_version(self, tmp_path: Path) -> None:
+        # The mirror is what a switch back to NON_VERSIONED reads, so a version
+        # that is not current must not overwrite it.
+        warehouse = self._network_with_a_project(tmp_path)
+        solved_input = warehouse.get_version(_network().network_key).version
+        edit = warehouse.update(_network(), title="add wind")
+        warehouse.add_authored_version(
+            _network(),
+            title="results of R1",
+            run_id=RunId("R1"),
+            parent_version_id=solved_input.version_id,
+        )
+
+        mirrored = JsonNetworkWarehouse(tmp_path).get_version(_network().network_key)
+        assert mirrored.version.version_id == edit.version_id
