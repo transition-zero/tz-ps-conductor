@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import RunStore, StorageConfig
+from tz_ps_datawarehouse import JsonNetworkWarehouse, RunStore, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import DuckDbResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
@@ -76,6 +76,7 @@ def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
     runner = Runner(
         run_store=run_store,
         result_warehouse=DuckDbResultWarehouse(StorageConfig(root_path=str(root)).results_path()),
+        networks=JsonNetworkWarehouse(root),
         solvers=solvers,
         executor=executor,
     )

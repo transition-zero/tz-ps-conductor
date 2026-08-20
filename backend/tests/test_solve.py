@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import tz_ps_pypsa
-from tz_ps_datawarehouse import InMemoryResultWarehouse
+from tz_ps_datawarehouse import InMemoryResultWarehouse, JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunResult
 from tz_ps_runner import (
@@ -99,12 +100,13 @@ def test_job_failure_is_a_failed_job_not_an_exception(
     assert outcome.failure_reason is FailureReason.INFEASIBLE
 
 
-def test_dispatch_failure_records_a_failed_job(run_store: SqliteRunStore) -> None:
+def test_dispatch_failure_records_a_failed_job(run_store: SqliteRunStore, tmp_path: Path) -> None:
     # The executor cannot even accept the work; solve() records DISPATCH_ERROR and
     # returns rather than propagating, so this one is terminal without waiting.
     runner = Runner(
         run_store=run_store,
         result_warehouse=InMemoryResultWarehouse(),
+        networks=JsonNetworkWarehouse(tmp_path / "warehouse"),
         executor=_RaisingExecutor(),
     )
 

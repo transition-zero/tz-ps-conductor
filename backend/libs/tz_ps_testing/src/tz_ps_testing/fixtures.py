@@ -53,7 +53,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
     # Imported inside the body, not at module scope: this module is a pytest11 plugin
     # and so loads for every suite in the workspace, including ones with no durable
     # dependency at all.
-    from tz_ps_datawarehouse import StorageConfig
+    from tz_ps_datawarehouse import JsonNetworkWarehouse, StorageConfig
     from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
         DuckDbResultWarehouse,
     )
@@ -75,6 +75,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
         runner = Runner(
             run_store=runs,
             result_warehouse=DuckDbResultWarehouse(storage.results_path()),
+            networks=JsonNetworkWarehouse(storage.resolved_root_path()),
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy()),
         )

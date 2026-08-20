@@ -9,6 +9,7 @@ from concurrent.futures import Future
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import (
+    NetworkWarehouse,
     ResultWarehouse,
     RunRequest,
     RunStore,
@@ -26,6 +27,7 @@ from tz_ps_models import (
     Run,
     RunId,
     RunResult,
+    VersionId,
 )
 from tz_ps_ports import Executor
 
@@ -42,18 +44,20 @@ class Runner:
         *,
         run_store: RunStore,
         result_warehouse: ResultWarehouse,
+        networks: NetworkWarehouse,
         executor: Executor,
         solvers: SolverRegistry | None = None,
     ) -> None:
         self.runs = run_store
         self.results = result_warehouse
+        self.networks = networks
         self.solvers: SolverRegistry = solvers or SolverRegistry()
         self._waiters: dict[JobId, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
         # Public because the durable runtime takes it as the workflow's SolveWork.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
-        self.worker = LocalSolveWorker(self.solvers, self.results, self)
+        self.worker = LocalSolveWorker(self.solvers, self.results, self.networks, self)
         self.executor = executor
 
     def solve(
@@ -133,6 +137,10 @@ class Runner:
         """The inbound seam's view of which solve a job is an attempt at."""
         return self.runs.get_job(job_id).run_id
 
+    def run_for(self, job_id: JobId) -> Run:
+        """The solve this job attempts, with the network and version it read."""
+        return self.runs.get(self.run_of(job_id))
+
     def result(self, run_id: RunId) -> RunResult:
         """The solved results; raises RunNotFinishedError unless the run has succeeded."""
         attempt = self.latest_attempt(run_id)
@@ -173,9 +181,13 @@ class Runner:
         the job already finished (see RunStore.mark_running)."""
         return self.runs.mark_running(job_id)
 
-    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def update_job_status(
+        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+    ) -> RecordResult:
         """The inbound seam's completion entry point; reports the disposition
         (see RunStore.record_outcome). Idempotent on redelivery."""
-        record_result = self.runs.record_outcome(job_id, outcome)
+        record_result = self.runs.record_outcome(
+            job_id, outcome, output_version_id=output_version_id
+        )
         self._notify_waiter(job_id)
         return record_result
