@@ -644,6 +644,39 @@ class TestRoundTrip:
         assert restored.timesteps == ("2024-01-01T00:00:00", "2024-01-01T01:00:00")
 
 
+# ---------------------------------------------------------------------------
+# Deterministic serialisation
+# ---------------------------------------------------------------------------
+
+
+class TestDeterministicSerialisation:
+    """Git can only compress a version history if the same content gives the same
+    bytes, whatever order the network was assembled in."""
+
+    def test_component_order_does_not_change_the_json(self, framework: Framework) -> None:
+        first, second = _network(), _network()
+        first.set_components([_component("bus_1"), _component("bus_2")])
+        second.set_components([_component("bus_2"), _component("bus_1")])
+        assert first.model_dump_json(indent=2) == second.model_dump_json(indent=2)
+
+    def test_component_type_orders_before_name(self, framework: Framework) -> None:
+        first, second = _network(), _network()
+        first.set_components([_component("a", "generator"), _component("z", "bus")])
+        second.set_components([_component("z", "bus"), _component("a", "generator")])
+        assert first.model_dump_json(indent=2) == second.model_dump_json(indent=2)
+
+    def test_metadata_order_does_not_change_the_json(self, framework: Framework) -> None:
+        first, second = _network(), _network()
+        first.set_components([_component("bus_1", "bus", v_nom=110.0, carrier="AC")])
+        second.set_components([_component("bus_1", "bus", carrier="AC", v_nom=110.0)])
+        assert first.model_dump_json(indent=2) == second.model_dump_json(indent=2)
+
+    def test_timesteps_keep_their_given_order(self, framework: Framework) -> None:
+        # The time axis, not a set: sorting it would silently re-index every series.
+        network = _network(timesteps=("2024-01-02T00:00:00", "2024-01-01T00:00:00"))
+        assert network.timesteps == ("2024-01-02T00:00:00", "2024-01-01T00:00:00")
+
+
 def _with_timesteps(timesteps: object) -> NetworkModel:
     """Build a network from a raw timestep sequence via the validation path.
 
