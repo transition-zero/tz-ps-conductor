@@ -163,7 +163,7 @@ def create_component(
     network = _network_in(project, name, warehouse)
     vocabulary = Vocabulary.of(network.framework_name)
     declared = vocabulary.component_type_for(component_type)
-    _require_matching_type(declared, component_type, body.component_type)
+    _require_matching_type(declared, body.component_type)
     component = network.add(declared.name, body.name, **body.attributes())
     network.save(title=f"add {component_type} {body.name}", description=_note_of(request))
     response.headers["Location"] = _path_of(
@@ -212,21 +212,22 @@ def _revision_of(spellings: list[tuple[str, str]]) -> str:
     return "sha256:" + hashlib.sha256(catalogue.encode("utf-8")).hexdigest()
 
 
-def _require_matching_type(declared: ComponentType, segment: str, discriminator: str) -> None:
-    """The path and the body spell a type differently on purpose - `buses` addresses the
-    collection, `Bus` names the type - so the two are translated before being compared,
-    never checked for equality."""
+def _require_matching_type(declared: ComponentType, discriminator: str) -> None:
+    """``declared`` is the type the path segment already resolved to, so the body's
+    discriminator is compared against its singular name exactly - a body spelling the
+    plural, or a different casing, is a mismatch."""
     if discriminator != declared.name:
         raise ComponentTypeMismatchError(
             f"component_type {discriminator!r} is not the type the path segment "
-            f"{segment!r} addresses, which is {declared.name!r}"
+            f"{declared.list_name!r} addresses, which is {declared.name!r}"
         )
 
 
 def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schemas.ComponentBody:
-    """The body names the type, not the collection: reads and writes agree, and the
-    plural belongs in the URL that addressed them."""
-    declared = vocabulary.component_type_for(vocabulary.segment_for(component.component_type))
+    """A component stored under a different casing (`bus`) still goes out under the
+    declared spelling (`Bus`), so a body that is read back can be written back
+    unchanged - the write path compares the discriminator exactly."""
+    declared = vocabulary.declared_type_for(component.component_type)
     return {**component.to_wire(), "component_type": declared.name}
 
 

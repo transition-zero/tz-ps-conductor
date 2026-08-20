@@ -199,9 +199,11 @@ components:
     ComponentTypesResponse:
       type: object
       description: |
-        The component types this deployment accepts — always consistent
-        with the component schemas in this document, as both derive from
-        the same registry.
+        The component types this deployment accepts. This is the runtime
+        set, assembled from every registered framework, so it is a superset
+        of the component schemas in this document whenever a deployment
+        registers more than one framework. Do not validate entries against
+        those schemas.
       required: [registry_revision, component_types]
       properties:
         registry_revision:
@@ -213,11 +215,13 @@ components:
         component_types:
           type: array
           description: |
-            Each entry carries both spellings of a component type, because
-            the two spellings cannot be derived from each other by any rule,
-            so both are given: `url_token` is the plural `{type}` path
-            segment, and `component_type` is the singular value a request
-            body carries.
+            Each entry carries both spellings of a component type, because no
+            single rule turns one into the other across every framework:
+            PyPSA's pairs are a plain lowercase-and-pluralise (`Bus`/`buses`),
+            but OSeMOSYS's are not (`storage`/`storage`,
+            `technology`/`technologies`). `url_token` is the plural `{type}`
+            path segment, and `component_type` is the singular value a
+            request body carries.
           items:
             type: object
             required: [url_token, component_type]

@@ -1,16 +1,16 @@
 """Translation between the public component-type names and the data model's.
 
-The API spells a component type in the plural (``buses``); the data model uses the
-singular class name (``Bus``). Every name here is read from the registry at call time,
-so a framework that adds or renames a component type changes what the API accepts with
-no change to this package.
+A URL addresses the collection in the plural (``buses``); a request or response body
+names the type in the singular (``Bus``), which is also what the data model stores.
+Every name here is read from the registry at call time, so a framework that adds or
+renames a component type changes what the API accepts with no change to this package.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_models import ComponentType, Framework, UnknownComponentTypeError
+from tz_ps_models import ComponentType, Framework, NamedModel, UnknownComponentTypeError
 
 from tz_ps_http.errors import AmbiguousComponentTypeError
 
@@ -34,43 +34,63 @@ class Vocabulary:
             return None
         return cls.of(framework_name)
 
-    @property
-    def segments(self) -> list[str]:
-        return sorted(each.list_name for each in self.declared_types)
-
     def component_type_for(self, segment: str) -> ComponentType:
         matching = next((each for each in self.declared_types if each.list_name == segment), None)
         if matching is None:
             raise UnknownComponentTypeError(f"no component type {segment!r}")
         return matching
 
-    def segment_for(self, type_name: str) -> str:
-        matching = next((each for each in self.declared_types if each.name == type_name), None)
+    def declared_type_for(self, type_name: str) -> ComponentType:
+        """The declared type a stored ``component_type`` names, matched the way the data
+        model matches it, which is lowercased. A network can hold a component stored as
+        ``bus`` against a framework declaring ``Bus`` - an importer chooses the casing -
+        and ``of_type`` finds it, so reading it back must find it too rather than refuse
+        a component the same request just listed.
+        """
+        wanted = _tidied(type_name)
+        matching = next((e for e in self.declared_types if _tidied(e.name) == wanted), None)
         if matching is None:
             raise UnknownComponentTypeError(f"no component type named {type_name!r}")
-        return matching.list_name
+        return matching
 
 
-def every_segment() -> list[str]:
-    """The public names across every registered framework, deduplicated."""
-    vocabularies = (Vocabulary(each.component_types) for each in Framework.get_all())
-    return sorted({segment for each in vocabularies for segment in each.segments})
+def _tidied(name: str) -> str:
+    """A blank name is refused as an unknown component type. ``normalise_name`` raises a
+    plain ValueError for one, which nothing maps to a status code, so it would answer a
+    500 where every other unrecognised type answers 422."""
+    try:
+        return NamedModel.normalise_name(name, "component type")
+    except ValueError as blank:
+        raise UnknownComponentTypeError(f"no component type named {name!r}") from blank
 
 
 def every_spelling() -> list[tuple[str, str]]:
     """Both spellings of every registered component type, as (url token, type name).
 
-    Neither can be derived from the other by any rule - `buses`/`Bus` and
-    `storage_units`/`StorageUnit` do not share one transformation - so a client is given
-    both rather than left to guess which belongs in a URL and which in a body.
+    A client is given both because no single rule turns one into the other across every
+    framework: PyPSA's pairs are a plain lowercase-and-pluralise (`Bus`/`buses`), but
+    OSeMOSYS's are not (`storage`/`storage`, `technology`/`technologies`).
+
+    Raises AmbiguousComponentTypeError when the two spellings do not pair up one to one,
+    in either direction. A client builds a map each way, so either clash would leave one
+    entry decided by registration order.
     """
-    declared: dict[str, str] = {}
+    spellings: dict[str, str] = {}
+    by_token: dict[str, str] = {}
+    by_name: dict[str, str] = {}
     for framework in Framework.get_all():
         for each in framework.component_types:
-            held = declared.setdefault(each.list_name, each.name)
-            if held != each.name:
+            held_name = by_token.setdefault(_tidied(each.list_name), each.name)
+            if _tidied(held_name) != _tidied(each.name):
                 raise AmbiguousComponentTypeError(
-                    f"{each.list_name!r} names {held!r} in one registered framework and "
-                    f"{each.name!r} in another; the catalogue cannot answer for both"
+                    f"url token {each.list_name!r} names both {held_name!r} and "
+                    f"{each.name!r}; the catalogue cannot answer for both"
                 )
-    return sorted(declared.items())
+            held_token = by_name.setdefault(_tidied(each.name), each.list_name)
+            if _tidied(held_token) != _tidied(each.list_name):
+                raise AmbiguousComponentTypeError(
+                    f"component type {each.name!r} is addressed by both {held_token!r} "
+                    f"and {each.list_name!r}; the catalogue cannot answer for both"
+                )
+            spellings[each.list_name] = each.name
+    return sorted(spellings.items())

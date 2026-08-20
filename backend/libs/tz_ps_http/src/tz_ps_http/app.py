@@ -174,7 +174,8 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
     # 500 rather than a client error: the deployment registered two frameworks that
     # disagree, and nothing the caller sent is wrong. Mapped rather than left to the
-    # catch-all so the operator is told which types collide.
+    # catch-all so the response carries the `ambiguous-component-type` slug a client can
+    # match on; either way the unexpected-error handler would log the detail.
     AmbiguousComponentTypeError: Problem(
         500, "ambiguous-component-type", "Ambiguous component type"
     ),

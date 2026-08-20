@@ -12,9 +12,11 @@ class ComponentTypeMismatchError(HttpError):
 
 
 class AmbiguousComponentTypeError(HttpError):
-    """Two registered frameworks address one collection but name different types.
+    """The catalogue's two spellings do not pair up one to one: a url token naming more
+    than one component type, or a type addressed by more than one url token.
 
-    Nothing forbids this: a framework declares its own vocabulary and knows nothing of
-    its siblings. It is refused rather than resolved because either answer would be
-    wrong for one of them, and which one survived would depend on registration order.
+    Nothing forbids it. A framework declares its own vocabulary and knows nothing of its
+    siblings, and one framework can declare the clash by itself. It is refused rather
+    than resolved because either answer would be wrong for one of them, and which one
+    survived would depend on registration order.
     """
