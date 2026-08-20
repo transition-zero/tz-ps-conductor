@@ -48,6 +48,20 @@ and ignores the rest; a key no package claims is ignored.
 }
 ```
 
+### Choosing a warehouse backend
+
+`storage.warehouse_kind` is `NON_VERSIONED` by default and keeps one version of each
+network. `GIT` keeps every version, and selecting it imports the storage directory into
+git, which is one way — so it is asked for in config or not at all.
+
+The difference matters once a network is solved. A solve writes its results as a new
+version hanging off the version it read, and that version deliberately does not become
+the latest one, so an edit made while the solve was running stays the current model. The
+`NON_VERSIONED` backend has no second version to put the results in: it replaces its one
+version, and refuses the write once an edit has moved that version on. So on the default
+backend a solve that raced an edit stores no results and the network still reads
+`NOT_RUN`. Choose `GIT` if that matters.
+
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:
 

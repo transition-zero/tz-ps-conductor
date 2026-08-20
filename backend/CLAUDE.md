@@ -208,6 +208,59 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   tied back to the input they answer for; `RunStore.submit` refuses one. Because the
   params are stored with the run, `Network.solve` and `Runner.solve` take them typed as
   JSON.
+- **A run authors a network version, and that version does not become the latest one.**
+  A solve reads one version and writes another. If a person edits the network while the
+  solve runs, their edit stays the current version, so the results cannot be appended to
+  the tip. `NetworkWarehouse.add_authored_version` writes the version and leaves the
+  current one alone. It is a second method beside `update` rather than an argument on it,
+  because a flag deciding whether the tip moves is the boolean flag argument the coding
+  rules refuse. Its `parent_version_id` is required, not defaulted: a solve always knows
+  the version it read, and defaulting to the tip would attach the results to the edit.
+
+  The git adapter writes the version ref only, and leaves the on-disk mirror pointing at
+  the current version — the mirror is what a switch back to `NON_VERSIONED` reads, and a
+  version that is not current must not overwrite it. The JSON adapter keeps one version,
+  so it replaces it, and refuses with `UnknownVersionError` once an edit has moved that
+  version on. That asymmetry is deliberate: a result can be computed again, an edit
+  cannot, so the default backend loses the results rather than the edit. A solve that
+  raced an edit therefore stores nothing there and the network still reads `NOT_RUN`.
+- **The run-to-version edge is held on both sides, on purpose.**
+  `VersionInfo.authoring_run_id` says which run wrote a version, and
+  `Run.output_version_id` says which version a run wrote. Without the second, naming a
+  run's results is a scan of the network's whole history. It is written in the same
+  statement as `finished_at`, so the two cannot disagree, and it is recorded for a failed
+  run too, because a failure authors a version to carry its status. Only a success still
+  stamps `finished_at`, so that keeps meaning the results are readable. The git adapter
+  carries the run in an `Authoring-Run` commit trailer, absent when a person saved the
+  version, which is what `None` means.
+- **A network carries the status of the solve that made it.** `NetworkStatus` is a new
+  `StrEnum` — `NOT_RUN`, `SUCCEEDED`, `FAILED`, `INVALID`, `INFEASIBLE` — not a reuse of
+  `JobStatus` or the HTTP `RunStatus`, neither of which has an `INVALID` and both of
+  which carry states a stored model has no use for. It denormalises the run's outcome so
+  a version answers for itself without its run being read. `INFEASIBLE` is spelt as
+  `FailureReason.INFEASIBLE` already spells it, since the rule is one word per concept.
+  A network stored before the field reads back as `NOT_RUN`.
+- **Editing the inputs drops the results.** `NetworkModel.clear_results` runs on every
+  edit the network owns — `add_or_replace`, `remove_if_present` — so a model can never be
+  stored claiming results for inputs it no longer has. What counts as an output is asked
+  of the `ComponentType`, which already holds that rule for the solver and the results
+  reader. A framework this deployment does not register cannot say what an output is, so
+  an edit leaves the values alone rather than failing.
+- **How a held value is classified lives in `values.py`, not in whatever holds it.** A
+  component and a network both keep a bag of attribute-to-value pairs and both split it
+  the same way: a scalar is metadata, an ordered sequence is a series and belongs in a
+  `Parameter`. That rule was written inside `ComponentModel`, where only a component
+  could reach it; `NetworkModel.metadata` — the network-level values a solve produces,
+  such as the objective — goes through the same door, and refuses a series for the reason
+  a component does.
+- **Both stored formats are written deterministically, because git compresses a version
+  history only if a small change makes a small textual change.** A network's components
+  serialize in key order and a component's extra fields in name order; neither followed
+  insertion order, so two identical models used to differ. `indent=2` and a trailing
+  newline were already there, which is what makes one changed number a one-line diff.
+  **Two things must never be sorted:** `timesteps`, which is the model's time axis, and a
+  series' values, which are positional against it. Sorting either silently re-indexes
+  every series, and both are what someone tidying up the ordering would reach for.
 - **Schema changes are migrations.** The runs and jobs tables are only ever created or
   changed by the alembic revisions in
   `tz_ps_datawarehouse/adapters/outbound/_migrations`, which the SQLite stores run to
