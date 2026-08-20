@@ -11,6 +11,7 @@ from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkKey, NetworkModel, NetworkStatus
+from tz_ps_models.parameter import Parameter, ParameterType, ValueType
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -642,6 +643,112 @@ class TestRoundTrip:
         restored = NetworkModel.model_validate(n.model_dump())
         assert restored == n
         assert restored.timesteps == ("2024-01-01T00:00:00", "2024-01-01T01:00:00")
+
+
+# ---------------------------------------------------------------------------
+# clear_results
+# ---------------------------------------------------------------------------
+
+
+def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
+    return ParameterType(
+        name=name,
+        framework_name="solving_fw",
+        value_type=ValueType.FLOAT,
+        supports_series=True,
+        display_name=name,
+        is_output_field=is_output,
+    )
+
+
+class SolvingFramework(MockFramework):
+    """Declares one component type whose ``p`` is an output and whose ``p_max_pu``
+    is not, which is the only thing clear_results needs to tell them apart."""
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return (
+            ComponentType(
+                name="generator",
+                framework_name=self._name,
+                list_name="generators",
+                parameter_types=(
+                    _parameter_type("p", is_output=True),
+                    _parameter_type("p_max_pu", is_output=False),
+                ),
+            ),
+        )
+
+
+@pytest.fixture()
+def solving_framework() -> Framework:
+    return Framework.register(SolvingFramework("solving_fw"))
+
+
+def _solved_network() -> NetworkModel:
+    network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+    generator = ComponentModel(name="gas", component_type="generator")
+    network.add_or_replace(generator)
+    capable = frozenset({"p", "p_max_pu"})
+    generator.set_parameter(Parameter(attribute="p_max_pu", values=(0.1, 0.2)), capable=capable)
+    generator.set_parameter(Parameter(attribute="p", values=(5.0, 6.0)), capable=capable)
+    network.status = NetworkStatus.SUCCEEDED
+    return network
+
+
+def _attributes_of(network: NetworkModel) -> set[str]:
+    return {parameter.attribute for parameter in network.parameters}
+
+
+class TestClearResults:
+    def test_an_output_parameter_is_dropped(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+
+        network.clear_results()
+
+        assert "p" not in _attributes_of(network)
+
+    def test_an_input_parameter_is_kept(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+
+        network.clear_results()
+
+        assert "p_max_pu" in _attributes_of(network)
+
+    def test_the_status_goes_back_to_not_run(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+
+        network.clear_results()
+
+        assert network.status is NetworkStatus.NOT_RUN
+
+    def test_clearing_a_network_that_never_ran_changes_nothing(
+        self, solving_framework: Framework
+    ) -> None:
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+        network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
+        before = network.model_dump_json(indent=2)
+
+        network.clear_results()
+
+        assert network.model_dump_json(indent=2) == before
+
+    def test_adding_a_component_clears_the_results(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+
+        network.add_or_replace(ComponentModel(name="wind", component_type="generator"))
+
+        assert "p" not in _attributes_of(network)
+        assert network.status is NetworkStatus.NOT_RUN
+
+    def test_removing_a_component_clears_the_results(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+        network.add_or_replace(ComponentModel(name="wind", component_type="generator"))
+        network.status = NetworkStatus.SUCCEEDED
+
+        network.remove_if_present(_key("wind", "generator"))
+
+        assert network.status is NetworkStatus.NOT_RUN
 
 
 # ---------------------------------------------------------------------------
