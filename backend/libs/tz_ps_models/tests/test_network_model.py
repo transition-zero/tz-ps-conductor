@@ -646,6 +646,44 @@ class TestRoundTrip:
 
 
 # ---------------------------------------------------------------------------
+# Network-level metadata
+# ---------------------------------------------------------------------------
+
+
+class TestMetadata:
+    """The network-level values a solve produces — the objective and its like —
+    held by the same rule a component holds its scalars by."""
+
+    def test_a_new_network_holds_none(self, framework: Framework) -> None:
+        assert _network().metadata == {}
+
+    def test_metadata_survives_a_round_trip(self, framework: Framework) -> None:
+        network = _network(metadata={"objective": 1234.5, "solver": "highs"})
+
+        restored = NetworkModel.model_validate(network.model_dump())
+
+        assert restored.metadata == {"objective": 1234.5, "solver": "highs"}
+
+    def test_a_stored_network_without_metadata_reads_as_empty(self, framework: Framework) -> None:
+        stored = _network().model_dump()
+        del stored["metadata"]
+
+        assert NetworkModel.model_validate(stored).metadata == {}
+
+    def test_a_series_is_refused_as_a_metadata_value(self, framework: Framework) -> None:
+        # The same rule a component holds: a year of hourly values is a parameter,
+        # not metadata.
+        with pytest.raises(ValidationError):
+            _network(metadata={"objective": [1.0, 2.0]})
+
+    def test_metadata_keys_are_written_in_order(self, framework: Framework) -> None:
+        first = _network(metadata={"solver": "highs", "objective": 1.0})
+        second = _network(metadata={"objective": 1.0, "solver": "highs"})
+
+        assert first.model_dump_json(indent=2) == second.model_dump_json(indent=2)
+
+
+# ---------------------------------------------------------------------------
 # clear_results
 # ---------------------------------------------------------------------------
 
@@ -721,6 +759,14 @@ class TestClearResults:
         network.clear_results()
 
         assert network.status is NetworkStatus.NOT_RUN
+
+    def test_the_network_level_metadata_goes_with_them(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+        network.metadata = {"objective": 1234.5}
+
+        network.clear_results()
+
+        assert network.metadata == {}
 
     def test_clearing_a_network_that_never_ran_changes_nothing(
         self, solving_framework: Framework

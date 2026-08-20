@@ -10,13 +10,13 @@ from tz_ps_models.component import (
     ComponentKey,
     ComponentModel,
     ComponentType,
-    MetadataValue,
     component_type_name,
 )
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import ParameterType, ValueType
+from tz_ps_models.values import MetadataValue
 
 
 def _pt(name: str, *, supports_series: bool = False, output_field: bool = False) -> ParameterType:
