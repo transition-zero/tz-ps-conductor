@@ -1908,8 +1908,9 @@ ComponentTypeDiscriminator:
   - Transformer
   - TransformerType
   description: The singular value a component body carries in its `component_type` field,
-    e.g. `Link`. Nothing in this document references it - each component schema states its
-    own value as a const - but core-api.yaml does. The plural path form is ComponentTypeUrlSegment.
+    e.g. `Link`. Nothing references this enum directly - each component schema states its
+    own value as a const - so it stands as the published list of them. The plural path form
+    is ComponentTypeUrlSegment.
 ComponentInput:
   description: A component write body for the generic component routes; the `component_type`
     discriminator selects the variant and must name the same component type as the path parameter.
@@ -1983,4 +1984,4 @@ ComponentUpdate:
       Store: '#/StoreUpdate'
       Transformer: '#/TransformerUpdate'
       TransformerType: '#/TransformerTypeUpdate'
-x-content-hash: sha256:3c256ea43be563e48be62581c71bfe529d4e5dc9ea8447e1a3959b6a3a1f90c4
+x-content-hash: sha256:29608f791c6367eeac836b31628a229d0236f7edb2b0ceb27174eebd559241a3

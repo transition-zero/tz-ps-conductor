@@ -37,7 +37,7 @@ from tz_ps_composer import (
     stop_runner,
 )
 from tz_ps_http.correlation import CorrelationIdMiddleware, correlation_id_of
-from tz_ps_http.errors import ComponentTypeMismatchError
+from tz_ps_http.errors import AmbiguousComponentTypeError, ComponentTypeMismatchError
 from tz_ps_http.routes import router
 from tz_ps_http.schemas import PROBLEM_JSON, FieldError, problem_schemas
 
@@ -172,6 +172,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
+    # 500 rather than a client error: the deployment registered two frameworks that
+    # disagree, and nothing the caller sent is wrong. Mapped rather than left to the
+    # catch-all so the operator is told which types collide.
+    AmbiguousComponentTypeError: Problem(
+        500, "ambiguous-component-type", "Ambiguous component type"
+    ),
     ComponentTypeMismatchError: Problem(
         422, "component-type-mismatch", "Component type does not match the path"
     ),

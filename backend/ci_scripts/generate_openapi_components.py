@@ -276,9 +276,10 @@ def generic_schemas(list_names: dict[str, str]) -> dict[str, Any]:
             "enum": list(stems),
             "description": (
                 "The singular value a component body carries in its `component_type` "
-                "field, e.g. `Link`. Nothing in this document references it - each "
-                "component schema states its own value as a const - but core-api.yaml "
-                "does. The plural path form is ComponentTypeUrlSegment."
+                "field, e.g. `Link`. Nothing references this enum directly - each "
+                "component schema states its own value as a const - so it stands as "
+                "the published list of them. The plural path form is "
+                "ComponentTypeUrlSegment."
             ),
         },
     }
