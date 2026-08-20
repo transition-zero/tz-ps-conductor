@@ -80,14 +80,18 @@ def every_spelling() -> list[tuple[str, str]]:
     by_name: dict[str, str] = {}
     for framework in Framework.get_all():
         for each in framework.component_types:
+            # Keyed lowercased so spellings that differ only by case land in the same
+            # bucket, but compared exactly: a client writes the published spelling back
+            # and the write path compares it with ==, so `Bus` and `bus` are a clash,
+            # not a match.
             held_name = by_token.setdefault(_tidied(each.list_name), each.name)
-            if _tidied(held_name) != _tidied(each.name):
+            if held_name != each.name:
                 raise AmbiguousComponentTypeError(
                     f"url token {each.list_name!r} names both {held_name!r} and "
                     f"{each.name!r}; the catalogue cannot answer for both"
                 )
             held_token = by_name.setdefault(_tidied(each.name), each.list_name)
-            if _tidied(held_token) != _tidied(each.list_name):
+            if held_token != each.list_name:
                 raise AmbiguousComponentTypeError(
                     f"component type {each.name!r} is addressed by both {held_token!r} "
                     f"and {each.list_name!r}; the catalogue cannot answer for both"

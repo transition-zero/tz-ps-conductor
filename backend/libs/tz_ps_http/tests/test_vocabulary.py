@@ -218,6 +218,36 @@ def test_a_clash_differing_only_by_case_is_refused(monkeypatch: pytest.MonkeyPat
         every_spelling()
 
 
+def test_one_token_named_in_two_casings_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The wire spelling has to be exact: `create_component` compares the discriminator
+    # to the declared name with ==. Two frameworks spelling one type `Bus` and `bus`
+    # are not interchangeable, so publishing either would hand some clients a value the
+    # write path rejects, chosen by whichever framework registered last.
+    one = _StubFramework("one", (_component_type("Bus", "buses"),))
+    two = _StubFramework("two", (_component_type("bus", "buses"),))
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
+
+    from tz_ps_http.errors import AmbiguousComponentTypeError
+    from tz_ps_http.vocabulary import every_spelling
+
+    with pytest.raises(AmbiguousComponentTypeError):
+        every_spelling()
+
+
+def test_one_type_addressed_by_two_token_casings_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    one = _StubFramework("one", (_component_type("Bus", "buses"),))
+    two = _StubFramework("two", (_component_type("Bus", "Buses"),))
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
+
+    from tz_ps_http.errors import AmbiguousComponentTypeError
+    from tz_ps_http.vocabulary import every_spelling
+
+    with pytest.raises(AmbiguousComponentTypeError):
+        every_spelling()
+
+
 def test_the_same_type_declared_twice_is_not_ambiguous(monkeypatch: pytest.MonkeyPatch) -> None:
     # Two frameworks agreeing on both spellings is a duplicate, not a conflict.
     one = _StubFramework("one", (_component_type("Bus", "buses"),))
