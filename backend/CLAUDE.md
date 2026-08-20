@@ -306,8 +306,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   uuid. A project is created explicitly by `POST /projects` before a network can go in
   it. A version written by a request is titled with fixed wording (`create network`,
   `add generators gas`) and describes itself with that request's correlation id.
-- **The public component-type vocabulary is the registry's plural `list_name`**
-  (`buses`), while the data model uses the singular class name (`Bus`). `tz_ps_http`
+- **A URL addresses the collection in the plural, a body names the type in the
+  singular.** The `{type}` path segment is the registry's `list_name` (`buses`); the
+  `component_type` a request or response body carries is the singular class name
+  (`Bus`), which is what the data model stores. `/component-types` publishes both
+  spellings per type (`url_token`, `component_type`) because no one rule turns either
+  into the other across frameworks. The data model matches type names lowercased, so
+  reading a component resolves its stored spelling case-insensitively and puts the
+  declared spelling on the wire - a body that is read back is one the write path,
+  which compares exactly, still accepts. `tz_ps_http`
   owns the translation, in `vocabulary.py`, because a framework package is the one thing
   it may not import. A `Vocabulary` is built at call time from one framework's
   `component_types`, so no type name is written down here and adding one to the registry
@@ -315,8 +322,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   network uses that network's framework, never a dictionary flattened across all of them:
   flattened, a second framework declaring the same `list_name` would silently win.
   `/component-types` reports the union across registered frameworks and digests exactly
-  what it reports for `registry_revision`. Do not memoise a `Vocabulary` on a framework
-  name: tests register stub frameworks against the same registry.
+  what it reports for `registry_revision`. The two spellings must pair up one to one
+  across that union, compared lowercased: a url token naming two types, or a type
+  addressed by two url tokens, raises `AmbiguousComponentTypeError` rather than letting
+  registration order decide which entry a client's map keeps. Do not memoise a
+  `Vocabulary` on a framework name: tests register stub frameworks against the same
+  registry.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a solved
   network into `SolvedSeries` values — component type, field, component, one number per
   snapshot — and nests them into the wire mapping once, at the boundary. A solver

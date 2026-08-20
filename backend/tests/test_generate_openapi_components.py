@@ -15,6 +15,7 @@ these tests lock the projection itself:
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -22,6 +23,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 from tz_ps_pypsa.registry import UNSET, FieldType
 
 Row = Callable[..., dict[str, str]]
@@ -96,7 +98,7 @@ class TestBuild:
             _registry({"Ghost": derived, "Widget": _component(registry_row, "widgets")})
         )
         assert "GhostInput" not in spec
-        assert spec["ComponentTypeName"]["enum"] == ["widgets"]
+        assert spec["ComponentTypeUrlSegment"]["enum"] == ["widgets"]
 
     def test_duplicate_list_name_raises(self, registry_row: Row) -> None:
         components = {
@@ -112,9 +114,88 @@ class TestBuild:
 
     def test_discriminator_const_matches_mapping_token(self, registry_row: Row) -> None:
         spec = gen.build(_registry({"Widget": _component(registry_row, "widgets")}))
-        assert spec["WidgetInput"]["properties"]["component_type"]["const"] == "widgets"
-        assert spec["ComponentInput"]["discriminator"]["mapping"] == {"widgets": "#/WidgetInput"}
+        assert spec["WidgetInput"]["properties"]["component_type"]["const"] == "Widget"
+        assert spec["ComponentInput"]["discriminator"]["mapping"] == {"Widget": "#/WidgetInput"}
+        assert spec["ComponentTypeUrlSegment"]["enum"] == ["widgets"]
+        assert spec["ComponentTypeDiscriminator"]["enum"] == ["Widget"]
 
     def test_content_hash_is_stable(self, registry_row: Row) -> None:
         registry = _registry({"Widget": _component(registry_row, "widgets")})
         assert gen.build(registry)["x-content-hash"] == gen.build(registry)["x-content-hash"]
+
+
+@pytest.fixture(scope="module")
+def spec() -> dict[str, Any]:
+    # The committed artefact, not a fresh build: the bug this guards is only
+    # visible where both projections exist, and gen.build runs on a synthetic
+    # registry with no models to compare against.
+    loaded: dict[str, Any] = yaml.safe_load(gen.OUTPUT_DEFAULT.read_text(encoding="utf-8"))
+    return loaded
+
+
+class TestDiscriminatorAgreesWithTheModels:
+    """The schema's `component_type` value must be the one the models carry."""
+
+    def test_the_committed_artefact_matches_the_generator(self) -> None:
+        # Otherwise every assertion below tests a file nobody regenerated. No CI
+        # job runs `make openapi-check`, so this is what makes drift fail.
+        assert gen.main(["--check"]) == 0
+
+    def test_every_schema_const_matches_its_models_literal(self, spec: dict[str, Any]) -> None:
+        from tz_ps_pypsa import models as generated
+
+        for component_type in generated.component_types:
+            stem = component_type.name
+            const = spec[f"{stem}Input"]["properties"]["component_type"]["const"]
+            literal = getattr(generated, stem).model_fields["component_type"].default
+            assert const == literal, f"{stem}: schema says {const!r}, model says {literal!r}"
+
+    @pytest.mark.parametrize(
+        "union,suffix", [("ComponentInput", "Input"), ("ComponentUpdate", "Update")]
+    )
+    def test_the_union_mapping_is_keyed_by_the_same_value(
+        self, spec: dict[str, Any], union: str, suffix: str
+    ) -> None:
+        # Both unions build their mapping from a separate comprehension, so one
+        # can drift while the other is right.
+        mapping = spec[union]["discriminator"]["mapping"]
+        for stem, target in mapping.items():
+            assert target == f"#/{stem}{suffix}"
+            assert spec[f"{stem}{suffix}"]["properties"]["component_type"]["const"] == stem
+
+    @pytest.mark.parametrize(
+        "union,suffix", [("ComponentInput", "Input"), ("ComponentUpdate", "Update")]
+    )
+    def test_the_union_members_and_its_mapping_cover_the_same_types(
+        self, spec: dict[str, Any], union: str, suffix: str
+    ) -> None:
+        # Iterating the mapping alone cannot see a type missing from it.
+        mapping = spec[union]["discriminator"]["mapping"]
+        members = {r["$ref"].removeprefix("#/").removesuffix(suffix) for r in spec[union]["oneOf"]}
+        assert set(mapping) == members
+        assert set(mapping) == set(spec["ComponentTypeDiscriminator"]["enum"])
+
+    def test_both_enums_name_every_component_type(self, spec: dict[str, Any]) -> None:
+        # The plural is the URL segment and the singular the body value, so each
+        # has to be complete on its own; a spot check on one pair would miss a
+        # partial migration.
+        from tz_ps_pypsa import models as generated
+
+        assert spec["ComponentTypeUrlSegment"]["enum"] == [
+            c.list_name for c in generated.component_types
+        ]
+        assert spec["ComponentTypeDiscriminator"]["enum"] == [
+            c.name for c in generated.component_types
+        ]
+
+
+class TestTheHandWrittenContract:
+    def test_every_cross_file_reference_resolves(self) -> None:
+        # core-api.yaml points into the generated file by name. Nothing else
+        # checks those land, so a rename here is only discovered by whoever next
+        # runs an SDK generator.
+        core = (gen.OUTPUT_DEFAULT.parent / "core-api.yaml").read_text(encoding="utf-8")
+        spec = yaml.safe_load(gen.OUTPUT_DEFAULT.read_text(encoding="utf-8"))
+        referenced = set(re.findall(r"\./components\.gen\.yaml#/(\w+)", core))
+        assert referenced, "expected core-api.yaml to reference the generated schemas"
+        assert referenced <= set(spec), f"dangling: {sorted(referenced - set(spec))}"

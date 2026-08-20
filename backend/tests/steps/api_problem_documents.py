@@ -125,12 +125,12 @@ def _undeclared_component_type(client: TestClient) -> Response:
 
 def _mismatched_discriminator(client: TestClient) -> Response:
     store_dispatch_network(client)
-    return post(client, components_url("buses"), {"component_type": "generators", "name": "zone_2"})
+    return post(client, components_url("buses"), {"component_type": "Generator", "name": "zone_2"})
 
 
 def _add_generator(client: TestClient, **attributes: Any) -> Response:
     store_dispatch_network(client)
-    body = {"component_type": "generators", "name": "coal", **attributes}
+    body = {"component_type": "Generator", "name": "coal", **attributes}
     return post(client, components_url("generators"), body)
 
 
@@ -151,7 +151,7 @@ def _a_component_write(client: TestClient) -> Response:
     # write reaches the warehouse method the superseding scenario refuses.
     create_project(client)
     create_network(client)
-    return post(client, components_url("buses"), {"component_type": "buses", "name": "zone_1"})
+    return post(client, components_url("buses"), {"component_type": "Bus", "name": "zone_1"})
 
 
 def _two_undeclared_port_attributes(client: TestClient) -> Response:
@@ -162,7 +162,7 @@ def _two_undeclared_port_attributes(client: TestClient) -> Response:
         client,
         components_url("links"),
         {
-            "component_type": "links",
+            "component_type": "Link",
             "name": "electrolyser",
             "bus0": "zone_1",
             "bus1": "zone_1",
@@ -174,7 +174,7 @@ def _two_undeclared_port_attributes(client: TestClient) -> Response:
 
 def _duplicate_component(client: TestClient) -> Response:
     store_dispatch_network(client)
-    return post(client, components_url("buses"), {"component_type": "buses", "name": "zone_1"})
+    return post(client, components_url("buses"), {"component_type": "Bus", "name": "zone_1"})
 
 
 def _duplicate_network(client: TestClient) -> Response:

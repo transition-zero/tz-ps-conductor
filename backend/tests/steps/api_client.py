@@ -26,15 +26,15 @@ DISPATCH_PER_SNAPSHOT = (30.0, 20.0)
 # One bus carrying a 30 MW load and a 100 MW generator priced at 50, so the objective is
 # 30 * 50 and the generator is dispatched to 30 MW.
 DISPATCH_COMPONENTS: tuple[dict[str, Any], ...] = (
-    {"component_type": "buses", "name": "zone_1"},
+    {"component_type": "Bus", "name": "zone_1"},
     {
-        "component_type": "generators",
+        "component_type": "Generator",
         "name": "gas",
         "bus": "zone_1",
         "p_nom": 100.0,
         "marginal_cost": 50.0,
     },
-    {"component_type": "loads", "name": "demand", "bus": "zone_1", "p_set": 30.0},
+    {"component_type": "Load", "name": "demand", "bus": "zone_1", "p_set": 30.0},
 )
 
 EXPANSION_OBJECTIVE = 1800.0
@@ -43,16 +43,16 @@ EXPANSION_CAPACITY = 30.0
 # The same bus and 30 MW load, with the generator's capacity left to the solver at 10 per
 # MW, so it builds 30 MW and the objective is 30 * 50 + 30 * 10.
 EXPANSION_COMPONENTS: tuple[dict[str, Any], ...] = (
-    {"component_type": "buses", "name": "zone_1"},
+    {"component_type": "Bus", "name": "zone_1"},
     {
-        "component_type": "generators",
+        "component_type": "Generator",
         "name": "gas",
         "bus": "zone_1",
         "p_nom_extendable": True,
         "capital_cost": 10.0,
         "marginal_cost": 50.0,
     },
-    {"component_type": "loads", "name": "demand", "bus": "zone_1", "p_set": 30.0},
+    {"component_type": "Load", "name": "demand", "bus": "zone_1", "p_set": 30.0},
 )
 
 COUPLED_OBJECTIVE = 1000.0
@@ -62,20 +62,20 @@ COUPLED_PORT_FLOW = -5.0
 # which PyPSA grows per network instance. 10 MW of hydrogen at 0.5 efficiency draws
 # 20 MW, so the objective is 20 * 50, and the heat port carries 0.25 * 20.
 COUPLED_COMPONENTS: tuple[dict[str, Any], ...] = (
-    {"component_type": "buses", "name": "zone_1"},
-    {"component_type": "buses", "name": "h2"},
-    {"component_type": "buses", "name": "heat"},
+    {"component_type": "Bus", "name": "zone_1"},
+    {"component_type": "Bus", "name": "h2"},
+    {"component_type": "Bus", "name": "heat"},
     {
-        "component_type": "generators",
+        "component_type": "Generator",
         "name": "gas",
         "bus": "zone_1",
         "p_nom": 100.0,
         "marginal_cost": 50.0,
     },
-    {"component_type": "loads", "name": "d_h2", "bus": "h2", "p_set": 10.0},
-    {"component_type": "loads", "name": "d_heat", "bus": "heat", "p_set": 5.0},
+    {"component_type": "Load", "name": "d_h2", "bus": "h2", "p_set": 10.0},
+    {"component_type": "Load", "name": "d_heat", "bus": "heat", "p_set": 5.0},
     {
-        "component_type": "links",
+        "component_type": "Link",
         "name": "electrolyser",
         "bus0": "zone_1",
         "bus1": "h2",
@@ -139,6 +139,18 @@ def create_network(
     return post(client, networks_url(project), {"name": network, "framework": framework})
 
 
+# The URL segment and the body's component_type are different spellings of one type and
+# cannot be derived from each other, so a fixture states both rather than reusing one.
+URL_TOKENS = {
+    "Bus": "buses",
+    "Generator": "generators",
+    "Link": "links",
+    "Load": "loads",
+    "StorageUnit": "storage_units",
+    "Store": "stores",
+}
+
+
 def add_components(
     client: TestClient,
     bodies: tuple[dict[str, Any], ...],
@@ -146,7 +158,7 @@ def add_components(
     network: str = NETWORK,
 ) -> list[Response]:
     return [
-        post(client, components_url(body["component_type"], project, network), body)
+        post(client, components_url(URL_TOKENS[body["component_type"]], project, network), body)
         for body in bodies
     ]
 

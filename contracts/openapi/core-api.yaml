@@ -18,8 +18,9 @@ info:
 
     Component request and response bodies are strongly typed per
     component type and form a discriminated union: the `component_type`
-    property selects the concrete schema and must match the `{type}`
-    path segment; a mismatch is rejected with 422. The available
+    property selects the concrete schema and must name the same component
+    type as the `{type}` path segment - `Link` for `links`. Naming a
+    different type is rejected with 422. The available
     component types and their fields are defined by the modelling
     framework this deployment is configured with — discover them at
     runtime via `GET /component-types`.
@@ -91,9 +92,10 @@ components:
       in: path
       required: true
       schema:
-        $ref: './components.gen.yaml#/ComponentTypeName'
+        $ref: './components.gen.yaml#/ComponentTypeUrlSegment'
       description: |
-        A component-type token. Discover the accepted set at runtime via
+        The plural path segment for a component type, e.g. `links`. Discover
+        the accepted set at runtime via
         GET /component-types. Tokens admitted by the schema but not
         enabled in a deployment are rejected with 422.
     RunId:
@@ -197,9 +199,11 @@ components:
     ComponentTypesResponse:
       type: object
       description: |
-        The component types this deployment accepts — always consistent
-        with the component schemas in this document, as both derive from
-        the same registry.
+        The component types this deployment accepts. This is the runtime
+        set, assembled from every registered framework, so it is a superset
+        of the component schemas in this document whenever a deployment
+        registers more than one framework. Do not validate entries against
+        those schemas.
       required: [registry_revision, component_types]
       properties:
         registry_revision:
@@ -210,8 +214,31 @@ components:
             cache key.
         component_types:
           type: array
+          description: |
+            Each entry carries both spellings of a component type, because no
+            single rule turns one into the other across every framework:
+            PyPSA's pairs are a plain lowercase-and-pluralise (`Bus`/`buses`),
+            but OSeMOSYS's are not (`storage`/`storage`,
+            `technology`/`technologies`). `url_token` is the plural `{type}`
+            path segment, and `component_type` is the singular value a
+            request body carries.
           items:
-            $ref: './components.gen.yaml#/ComponentTypeName'
+            type: object
+            required: [url_token, component_type]
+            additionalProperties: false
+            properties:
+              # Open strings, not the enums in components.gen.yaml. Those are
+              # generated from one framework's registry, while this catalogue is
+              # assembled at runtime from every framework the deployment
+              # registers - so a PyPSA + OSeMOSYS install returns 29 types
+              # against a 15-entry enum. Discovering that set is what this
+              # endpoint is for; constraining it to build time defeats it.
+              url_token:
+                type: string
+                description: The plural `{type}` path segment, e.g. `links`.
+              component_type:
+                type: string
+                description: The singular value a request body carries, e.g. `Link`.
 
     RunNetwork:
       type: object
@@ -244,7 +271,7 @@ components:
       description: |
         Results of a completed run: the objective value plus output
         series addressable as
-        `outputs.{component_type}.{field}.{component_name}`. Every
+        `outputs.{url_token}.{field}.{component_name}`. Every
         series is aligned to the `snapshots` array.
       required: [run_id, objective, snapshots, outputs]
       properties:
@@ -258,7 +285,10 @@ components:
           description: Snapshot labels the output series are indexed by.
         outputs:
           type: object
-          description: component_type → output field → component name → series.
+          description: |
+            url_token → output field → component name → series. Keyed by the
+            plural, the spelling that addresses the collection, not by the
+            singular a component body carries.
           additionalProperties:
             type: object
             additionalProperties:
@@ -404,10 +434,11 @@ paths:
       operationId: create_component
       summary: Create a component.
       description: |
-        The body's `component_type` discriminator must match the `{type}`
-        path segment. Attributes are stored sparsely — supply only the
-        fields you intend to set. Unset fields take their default
-        values, documented per field in the component schemas.
+        The body's `component_type` discriminator must name the same
+        component type as the `{type}` path segment: `Link` for `links`.
+        Attributes are stored sparsely — supply only the fields you intend
+        to set. Unset fields take their default values, documented per
+        field in the component schemas.
       requestBody:
         required: true
         content:
@@ -441,9 +472,10 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            Validation error — discriminator/path mismatch, unknown
-            attribute for the component type, wrong value type, or
-            missing required attribute.
+            Validation error: the body's `component_type` names a
+            different component type from the `{type}` path segment,
+            an attribute is unknown for the component type, a value
+            has the wrong type, or a required attribute is missing.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

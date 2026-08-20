@@ -35,8 +35,8 @@ BusInput:
       description: Unique name
     component_type:
       type: string
-      const: buses
-      description: Component-type discriminator; always `buses`.
+      const: Bus
+      description: Component-type discriminator; always `Bus`.
     v_nom:
       type: number
       default: 1
@@ -99,8 +99,8 @@ CarrierInput:
       description: Unique name
     component_type:
       type: string
-      const: carriers
-      description: Component-type discriminator; always `carriers`.
+      const: Carrier
+      description: Component-type discriminator; always `Carrier`.
     co2_emissions:
       type: number
       default: 0
@@ -145,8 +145,8 @@ GeneratorInput:
       description: Unique name
     component_type:
       type: string
-      const: generators
-      description: Component-type discriminator; always `generators`.
+      const: Generator
+      description: Component-type discriminator; always `Generator`.
     bus:
       type: string
       description: Name of bus to which generator is attached
@@ -366,8 +366,8 @@ GlobalConstraintInput:
       description: Unique name
     component_type:
       type: string
-      const: global_constraints
-      description: Component-type discriminator; always `global_constraints`.
+      const: GlobalConstraint
+      description: Component-type discriminator; always `GlobalConstraint`.
     type:
       type: string
       default: primary_energy
@@ -419,8 +419,8 @@ LineInput:
       description: Unique name
     component_type:
       type: string
-      const: lines
-      description: Component-type discriminator; always `lines`.
+      const: Line
+      description: Component-type discriminator; always `Line`.
     bus0:
       type: string
       description: Name of origin bus to which branch is attached.
@@ -574,8 +574,8 @@ LineTypeInput:
       description: Unique name
     component_type:
       type: string
-      const: line_types
-      description: Component-type discriminator; always `line_types`.
+      const: LineType
+      description: Component-type discriminator; always `LineType`.
     f_nom:
       type: number
       default: 50.0
@@ -630,8 +630,8 @@ LinkInput:
       description: Unique name
     component_type:
       type: string
-      const: links
-      description: Component-type discriminator; always `links`.
+      const: Link
+      description: Component-type discriminator; always `Link`.
     bus0:
       type: string
       description: Name of origin bus to which link is attached.
@@ -873,8 +873,8 @@ LoadInput:
       description: Unique name
     component_type:
       type: string
-      const: loads
-      description: Component-type discriminator; always `loads`.
+      const: Load
+      description: Component-type discriminator; always `Load`.
     bus:
       type: string
       description: Name of bus to which load is attached.
@@ -925,8 +925,8 @@ ProcessInput:
       description: Unique name
     component_type:
       type: string
-      const: processes
-      description: Component-type discriminator; always `processes`.
+      const: Process
+      description: Component-type discriminator; always `Process`.
     bus0:
       type: string
       description: Name of first bus to which process is attached.
@@ -1190,8 +1190,8 @@ ShapeInput:
       description: Unique name
     component_type:
       type: string
-      const: shapes
-      description: Component-type discriminator; always `shapes`.
+      const: Shape
+      description: Component-type discriminator; always `Shape`.
     geometry:
       type: string
       description: Geometry WKT geometry string.
@@ -1226,8 +1226,8 @@ ShuntImpedanceInput:
       description: Unique name
     component_type:
       type: string
-      const: shunt_impedances
-      description: Component-type discriminator; always `shunt_impedances`.
+      const: ShuntImpedance
+      description: Component-type discriminator; always `ShuntImpedance`.
     bus:
       type: string
       description: Name of bus to which shunt impedance is attached.
@@ -1269,8 +1269,8 @@ StorageUnitInput:
       description: Unique name
     component_type:
       type: string
-      const: storage_units
-      description: Component-type discriminator; always `storage_units`.
+      const: StorageUnit
+      description: Component-type discriminator; always `StorageUnit`.
     bus:
       type: string
       description: Name of bus to which storage unit is attached.
@@ -1471,8 +1471,8 @@ StoreInput:
       description: Unique name
     component_type:
       type: string
-      const: stores
-      description: Component-type discriminator; always `stores`.
+      const: Store
+      description: Component-type discriminator; always `Store`.
     bus:
       type: string
       description: Name of bus to which store is attached.
@@ -1631,8 +1631,8 @@ TransformerInput:
       description: Unique name
     component_type:
       type: string
-      const: transformers
-      description: Component-type discriminator; always `transformers`.
+      const: Transformer
+      description: Component-type discriminator; always `Transformer`.
     bus0:
       type: string
       description: Name of origin bus (typically higher voltage) to which transformer is attached.
@@ -1798,8 +1798,8 @@ TransformerTypeInput:
       description: Unique name
     component_type:
       type: string
-      const: transformer_types
-      description: Component-type discriminator; always `transformer_types`.
+      const: TransformerType
+      description: Component-type discriminator; always `TransformerType`.
     f_nom:
       type: number
       default: 50.0
@@ -1869,7 +1869,7 @@ TransformerTypeUpdate:
     codegen needs it).
   properties: *id017
   additionalProperties: false
-ComponentTypeName:
+ComponentTypeUrlSegment:
   type: string
   enum:
   - buses
@@ -1887,11 +1887,33 @@ ComponentTypeName:
   - stores
   - transformers
   - transformer_types
-  description: Registry-derived component-type tokens -- used as URI segments and as the `component_type`
-    discriminator value.
+  description: The plural `{type}` path segment, which addresses the collection of components
+    of one type, e.g. `links`. A request body names its type differently -- see ComponentTypeDiscriminator.
+ComponentTypeDiscriminator:
+  type: string
+  enum:
+  - Bus
+  - Carrier
+  - Generator
+  - GlobalConstraint
+  - Line
+  - LineType
+  - Link
+  - Load
+  - Process
+  - Shape
+  - ShuntImpedance
+  - StorageUnit
+  - Store
+  - Transformer
+  - TransformerType
+  description: The singular value a component body carries in its `component_type` field,
+    e.g. `Link`. Nothing references this enum directly - each component schema states its
+    own value as a const - so it stands as the published list of them. The plural path form
+    is ComponentTypeUrlSegment.
 ComponentInput:
   description: A component write body for the generic component routes; the `component_type`
-    discriminator selects the variant and must match the component-type path parameter.
+    discriminator selects the variant and must name the same component type as the path parameter.
   oneOf:
   - $ref: '#/BusInput'
   - $ref: '#/CarrierInput'
@@ -1911,21 +1933,21 @@ ComponentInput:
   discriminator:
     propertyName: component_type
     mapping:
-      buses: '#/BusInput'
-      carriers: '#/CarrierInput'
-      generators: '#/GeneratorInput'
-      global_constraints: '#/GlobalConstraintInput'
-      lines: '#/LineInput'
-      line_types: '#/LineTypeInput'
-      links: '#/LinkInput'
-      loads: '#/LoadInput'
-      processes: '#/ProcessInput'
-      shapes: '#/ShapeInput'
-      shunt_impedances: '#/ShuntImpedanceInput'
-      storage_units: '#/StorageUnitInput'
-      stores: '#/StoreInput'
-      transformers: '#/TransformerInput'
-      transformer_types: '#/TransformerTypeInput'
+      Bus: '#/BusInput'
+      Carrier: '#/CarrierInput'
+      Generator: '#/GeneratorInput'
+      GlobalConstraint: '#/GlobalConstraintInput'
+      Line: '#/LineInput'
+      LineType: '#/LineTypeInput'
+      Link: '#/LinkInput'
+      Load: '#/LoadInput'
+      Process: '#/ProcessInput'
+      Shape: '#/ShapeInput'
+      ShuntImpedance: '#/ShuntImpedanceInput'
+      StorageUnit: '#/StorageUnitInput'
+      Store: '#/StoreInput'
+      Transformer: '#/TransformerInput'
+      TransformerType: '#/TransformerTypeInput'
 ComponentUpdate:
   description: A component merge-patch body for the generic routes.
   oneOf:
@@ -1947,19 +1969,19 @@ ComponentUpdate:
   discriminator:
     propertyName: component_type
     mapping:
-      buses: '#/BusUpdate'
-      carriers: '#/CarrierUpdate'
-      generators: '#/GeneratorUpdate'
-      global_constraints: '#/GlobalConstraintUpdate'
-      lines: '#/LineUpdate'
-      line_types: '#/LineTypeUpdate'
-      links: '#/LinkUpdate'
-      loads: '#/LoadUpdate'
-      processes: '#/ProcessUpdate'
-      shapes: '#/ShapeUpdate'
-      shunt_impedances: '#/ShuntImpedanceUpdate'
-      storage_units: '#/StorageUnitUpdate'
-      stores: '#/StoreUpdate'
-      transformers: '#/TransformerUpdate'
-      transformer_types: '#/TransformerTypeUpdate'
-x-content-hash: sha256:36f7ea1b560c63ad57d940a1410e359f0f79b1b10108839c36d4c3e71945b889
+      Bus: '#/BusUpdate'
+      Carrier: '#/CarrierUpdate'
+      Generator: '#/GeneratorUpdate'
+      GlobalConstraint: '#/GlobalConstraintUpdate'
+      Line: '#/LineUpdate'
+      LineType: '#/LineTypeUpdate'
+      Link: '#/LinkUpdate'
+      Load: '#/LoadUpdate'
+      Process: '#/ProcessUpdate'
+      Shape: '#/ShapeUpdate'
+      ShuntImpedance: '#/ShuntImpedanceUpdate'
+      StorageUnit: '#/StorageUnitUpdate'
+      Store: '#/StoreUpdate'
+      Transformer: '#/TransformerUpdate'
+      TransformerType: '#/TransformerTypeUpdate'
+x-content-hash: sha256:29608f791c6367eeac836b31628a229d0236f7edb2b0ceb27174eebd559241a3
