@@ -13,7 +13,17 @@ from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue
-from tz_ps_models import Job, JobId, JobStatus, NetworkRef, Outcome, RecordResult, Run, RunId
+from tz_ps_models import (
+    Job,
+    JobId,
+    JobStatus,
+    NetworkRef,
+    Outcome,
+    RecordResult,
+    Run,
+    RunId,
+    VersionId,
+)
 
 
 class RunRequest(BaseModel):
@@ -96,13 +106,20 @@ class RunStore(Protocol):
         """
         ...
 
-    def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def record_outcome(
+        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+    ) -> RecordResult:
         """Attach a terminal outcome and, for a success, finish the run, atomically.
 
         The run's ``finished_at`` is written in the same step as the outcome, so a run
         whose attempt succeeded can never read as unfinished. The caller stores the
         results before it calls this, which is what makes ``finished_at`` mean the
         results are readable.
+
+        ``output_version_id`` is the network version the caller wrote the results
+        onto, recorded whether the outcome succeeded or failed: a failed run still
+        authors a version, carrying its status and no outputs. It stays None for a
+        solve of a model that was never saved, which has no network to author.
 
         APPLIED when written; DUPLICATE if the same terminal status was already
         recorded (first write stands); CONFLICT if a *different* terminal status was
