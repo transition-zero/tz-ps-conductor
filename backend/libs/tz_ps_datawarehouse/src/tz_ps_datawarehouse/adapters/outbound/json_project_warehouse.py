@@ -52,33 +52,49 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def update(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
-        if not path.exists():
-            log_and_raise(logger, UnknownProjectError(project.name))
-        atomic_write(path, project.model_dump_json(indent=2) + "\n")
+        # Held across the check and the write: Path.exists answers False for a file a
+        # concurrent rename is replacing.
+        with record_lock(path):
+            if not path.exists():
+                log_and_raise(logger, UnknownProjectError(project.name))
+            atomic_write(path, project.model_dump_json(indent=2) + "\n")
         logger.info("updated project %r", project.name)
 
     def get(self, name: str) -> ProjectModel:
         path = self._path_for(name)
-        if not path.exists():
-            if name == "":
-                # "" is the reserved, always-existing "unassigned" project:
-                # materialize it lazily rather than raising.
-                model = ProjectModel(name="")
-                atomic_write(path, model.model_dump_json(indent=2) + "\n")
-                logger.info("materialized the reserved unassigned project")
-                return model
-            log_and_raise(logger, UnknownProjectError(name))
-        logger.debug("read project %r", name)
-        return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
+        with record_lock(path):
+            if path.exists():
+                logger.debug("read project %r", name)
+                return self._read(path)
+            if name != "":
+                log_and_raise(logger, UnknownProjectError(name))
+            return self._materialize_unassigned(path)
+
+    def _materialize_unassigned(self, path: Path) -> ProjectModel:
+        # The reserved "unassigned" project always exists, so a first read writes it
+        # rather than raising.
+        model = ProjectModel(name="")
+        atomic_write(path, model.model_dump_json(indent=2) + "\n")
+        logger.info("materialized the reserved unassigned project")
+        return model
+
+    def _read(self, path: Path) -> ProjectModel:
+        """Every read of a project file passes through here, so this is where the
+        lock excludes atomic_write's rename."""
+        with record_lock(path):
+            return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
 
     def delete(self, name: str) -> None:
         path = self._path_for(name)
-        if not path.exists():
-            log_and_raise(logger, UnknownProjectError(name))
-        remaining = self._networks.list(name)
-        if remaining:
-            log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
-        path.unlink()
+        # Takes a network record lock while holding this project's: nothing takes the
+        # two in the other order, and reversing it here would deadlock against that.
+        with record_lock(path):
+            if not path.exists():
+                log_and_raise(logger, UnknownProjectError(name))
+            remaining = self._networks.list(name)
+            if remaining:
+                log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
+            path.unlink()
         logger.info("deleted project %r", name)
 
     def exists(self, name: str) -> bool:
@@ -86,7 +102,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
             # The reserved "unassigned" project always exists by definition,
             # whether or not it has been materialized on disk yet.
             return True
-        found = self._path_for(name).exists()
+        path = self._path_for(name)
+        with record_lock(path):
+            found = path.exists()
         logger.debug("exists check for project %r: %s", name, found)
         return found
 
@@ -115,10 +133,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         if not self._root.is_dir():
             logger.debug("listed projects: 0 found (no root dir)")
             return []
-        projects = [
-            ProjectModel.model_validate_json(file.read_text(encoding="utf-8"))
-            for file in self._root.glob("*.json")
-        ]
+        projects = [self._read(file) for file in self._root.glob("*.json")]
         sorted_projects = sorted(projects, key=lambda project: project.name)
         logger.debug("listed projects: %d found", len(sorted_projects))
         return sorted_projects

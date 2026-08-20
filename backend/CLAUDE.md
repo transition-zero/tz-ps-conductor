@@ -167,6 +167,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   The lock file is `<record>.lock`, which is why `_paths._LONGEST_SUFFIX` is
   `.json.lock` rather than `.json.tmp`.
 
+  **A read of a JSON record takes that same record lock**, including the `exists` check
+  in front of it, so a read excludes `atomic_write`'s rename. On Windows an open of a
+  delete-pending file fails and `Path.exists` answers `False`, so an unguarded read of a
+  network being written raises a raw `PermissionError` or reports the network as
+  unknown; on Linux and macOS the reader keeps the old file open and neither happens.
+  The lock is exclusive, so two readers of one record serialise: the pinned filelock
+  does offer a shared `ReadWriteLock`, and it counts its lock level per instance rather
+  than per thread, so a reader thread holding it makes a writer thread in the same
+  process raise `RuntimeError` instead of waiting. `JsonNetworkWarehouse._load` and
+  `JsonProjectWarehouse._read` are the single points every read passes through, which is
+  where the lock goes. Acquiring the lock creates the lock file and its parent
+  directory, so a read of a record that does not exist leaves an empty directory behind.
+
   The two adapters differ on a stale `parent_version_id`, and correctly. Git keeps every
   version, so a parent that is no longer the tip is a branch it supports; only the
   current ref moving is a conflict. The JSON adapter keeps one version, so a parent that

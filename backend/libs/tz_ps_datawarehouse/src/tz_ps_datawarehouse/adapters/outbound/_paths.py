@@ -153,6 +153,14 @@ def record_lock(path: Path) -> Iterator[None]:
 
     A read-modify-write is last-write-wins without this, however each half is
     guarded on its own: two writers read the same version and one write is lost.
+
+    A plain read takes it too, including the ``exists`` check that precedes one.
+    ``atomic_write`` renames over the record, and on Windows an open of a
+    delete-pending file fails while ``Path.exists`` answers False, so a read
+    that does not exclude the rename fails or reports the record as absent.
+
+    Taking the lock creates the lock file and its parent directory, so a read of
+    a record that does not exist leaves an empty directory behind.
     """
     with _held(path):
         logger.debug("acquired record lock for %s", path)

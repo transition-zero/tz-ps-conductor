@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import NamedTuple
 
@@ -99,7 +100,7 @@ class TestConcurrentWriters:
 
         # Not "at least one was refused": how many race is up to the scheduler. The
         # deterministic tests below are what prove a refusal happens at all.
-        assert all(isinstance(failure, VersionConflictError) for failure in failures)
+        assert all(isinstance(failure, VersionConflictError) for failure in failures), failures
 
 
 class TestATipThatMovesDuringTheWrite:
@@ -249,6 +250,118 @@ class TestAStaleParentOnTheNonVersionedAdapter:
         assert [component.name for component in stored.components] == ["zone_1"]
 
 
+_WRITES_IN_THE_RACE = 50
+
+_HELD_WRITE_SECONDS = 30.0
+"""Upper bound on how long a deliberately blocked writer stays inside write_text."""
+
+_BLOCKED_SECONDS = 0.5
+"""How long something blocked is given to prove it is blocked. Short on purpose: this
+one has to expire on every run, so a generous value would only slow the suite."""
+
+
+class TestAReadDuringAWrite:
+    """The JSON adapter only. atomic_write renames a .tmp file over the record, and on
+    Windows an open of a delete-pending file fails while Path.exists answers False, so
+    an unguarded read raises an OSError or reports the record as absent. The git
+    adapter reads through git rather than the record file.
+
+    Only Windows breaks that way, so the two racing tests below cannot fail on Linux or
+    macOS; the first test asserts the exclusion itself and fails anywhere without it.
+    """
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        networks = JsonNetworkWarehouse(tmp_path)
+        return Warehouses(JsonProjectWarehouse(tmp_path, networks), networks)
+
+    def test_a_read_waits_for_the_write_it_meets(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        held = _seeded(warehouses)
+        blocked = _hold_every_write(monkeypatch)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pool.submit(_add_a_bus, warehouses, held, "zone_1")
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), "no writer arrived"
+            reading = pool.submit(warehouses.networks.get_version, KEY)
+            assert not wait([reading], timeout=_BLOCKED_SECONDS).done, "the read did not wait"
+            blocked.release.set()
+            version = reading.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert [component.name for component in version.network.components] == ["zone_1"]
+
+    def test_a_network_read_racing_a_write_never_fails(self, warehouses: Warehouses) -> None:
+        _seeded(warehouses)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            writing = pool.submit(_rewrite_the_network, warehouses)
+            reading = pool.submit(_read_the_network_until, writing, warehouses)
+
+        writing.result()
+        assert reading.result() > 0
+        stored = warehouses.networks.get_version(KEY).network
+        assert [component.name for component in stored.components] == [
+            f"zone_{_WRITES_IN_THE_RACE - 1}"
+        ]
+
+    def test_a_project_read_racing_a_write_never_fails(self, warehouses: Warehouses) -> None:
+        warehouses.projects.create(ProjectModel(name=PROJECT))
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            writing = pool.submit(_rewrite_the_project, warehouses)
+            reading = pool.submit(_read_the_project_until, writing, warehouses)
+
+        writing.result()
+        assert reading.result() > 0
+        assert warehouses.projects.get(PROJECT).description == f"write {_WRITES_IN_THE_RACE - 1}"
+
+
+class _ABlockedWrite(NamedTuple):
+    entered: threading.Event
+    release: threading.Event
+
+
+def _hold_every_write(monkeypatch: pytest.MonkeyPatch) -> _ABlockedWrite:
+    """Stop a writer inside atomic_write, where it holds the record lock."""
+    blocked = _ABlockedWrite(threading.Event(), threading.Event())
+    real_write_text = Path.write_text
+
+    def blocking_write_text(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        blocked.entered.set()
+        blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
+        return real_write_text(self, data, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", blocking_write_text)
+    return blocked
+
+
+def _rewrite_the_network(warehouses: Warehouses) -> None:
+    for index in range(_WRITES_IN_THE_RACE):
+        warehouses.networks.update(_network(f"zone_{index}"), title=f"write {index}")
+
+
+def _read_the_network_until(writing: Future[None], warehouses: Warehouses) -> int:
+    reads = 0
+    while not writing.done():
+        warehouses.networks.get_version(KEY)
+        reads += 1
+    return reads
+
+
+def _rewrite_the_project(warehouses: Warehouses) -> None:
+    for index in range(_WRITES_IN_THE_RACE):
+        warehouses.projects.update(ProjectModel(name=PROJECT, description=f"write {index}"))
+
+
+def _read_the_project_until(writing: Future[None], warehouses: Warehouses) -> int:
+    reads = 0
+    while not writing.done():
+        warehouses.projects.get(PROJECT)
+        reads += 1
+    return reads
+
+
 _A_SECOND_PROCESS_HOLDING_THE_LOCK = """
 import sys, time
 from pathlib import Path
@@ -260,7 +373,6 @@ with record_lock(Path(sys.argv[1])):
 """
 
 _HELD_BY_THE_CHILD_SECONDS = 3.0
-_BLOCKED_SECONDS = 0.5
 
 
 class TestASecondProcess:
