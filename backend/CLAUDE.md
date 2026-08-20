@@ -180,6 +180,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   where the lock goes. Acquiring the lock creates the lock file and its parent
   directory, so a read of a record that does not exist leaves an empty directory behind.
 
+  **`atomic_write` waits out a rename Windows refuses.** Windows refuses a rename while
+  any handle is open on either file, and a virus scanner opens a file it has just seen
+  written, so `Path.replace` can raise `PermissionError` with no other writer of ours
+  involved. The record lock cannot exclude a process outside the application, so
+  `_replace_with_retries` retries for the same five seconds `_sqlite_engine`
+  gives the jobs database for the same class of refusal. A refusal that outlasts the
+  deadline is raised, so a real permission problem still reports itself.
+
   The two adapters differ on a stale `parent_version_id`, and correctly. Git keeps every
   version, so a parent that is no longer the tip is a branch it supports; only the
   current ref moving is a conflict. The JSON adapter keeps one version, so a parent that

@@ -210,6 +210,56 @@ class TestAtomicWrite:
         assert path_a.read_text() == "A"
 
 
+_SHORT_RETRY_SECONDS = 0.05
+"""The retry window for the test that has to give up. The real one is seconds long,
+and this test has to reach the raise on every run."""
+
+_EVERY_ATTEMPT = 1_000_000
+"""More refusals than any retry window allows, so the rename never lands."""
+
+
+class TestAReplaceWindowsRefuses:
+    """Windows refuses a rename while any handle is open on either file, and a virus
+    scanner opens a file it has just seen written."""
+
+    def test_a_refusal_that_clears_is_waited_out(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "target.json"
+        attempts = _refuse_the_next_replaces(monkeypatch, 1)
+
+        atomic_write(path, "hello")
+
+        assert path.read_text() == "hello"
+        assert attempts == [2]
+
+    def test_a_refusal_that_outlasts_the_deadline_is_raised(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(_paths, "_REPLACE_RETRY_SECONDS", _SHORT_RETRY_SECONDS)
+        _refuse_the_next_replaces(monkeypatch, _EVERY_ATTEMPT)
+
+        with pytest.raises(PermissionError):
+            atomic_write(tmp_path / "target.json", "hello")
+
+
+def _refuse_the_next_replaces(monkeypatch: pytest.MonkeyPatch, count: int) -> list[int]:
+    """Refuse the first ``count`` renames the way Windows does, then let one through.
+    The returned single-element list counts every attempt.
+    """
+    attempts = [0]
+    real_replace = Path.replace
+
+    def refusing_replace(self: Path, target: Path) -> Path:
+        attempts[0] += 1
+        if attempts[0] <= count:
+            raise PermissionError(13, "Access is denied")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", refusing_replace)
+    return attempts
+
+
 class TestAtomicWriteLogging:
     def test_logs_debug_records_for_lock_and_write(
         self, caplog: pytest.LogCaptureFixture, tmp_path: Path

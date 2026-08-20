@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -50,6 +51,12 @@ _MAX_SLUG_LENGTH = _NAME_MAX - len(_LONGEST_SUFFIX) - _HASH_LENGTH - 1
 _locks_guard = threading.Lock()
 _write_locks: dict[Path, threading.RLock] = {}
 _file_locks: dict[Path, FileLock] = {}
+
+_REPLACE_RETRY_SECONDS = 5.0
+_REPLACE_POLL_SECONDS = 0.05
+"""How long a rename refused by Windows is waited out, and how often it is retried.
+The same window _sqlite_engine gives the jobs database for the same class of refusal.
+"""
 
 _LOCK_SUFFIX = ".lock"
 """Appended to a record's path for its lock file. Distinct from ".tmp", which
@@ -185,5 +192,24 @@ def atomic_write(path: Path, text: str) -> None:
         # newline="\n" or Windows would store CRLF, making the same warehouse
         # byte-different across platforms.
         tmp_path.write_text(text, encoding="utf-8", newline="\n")
-        tmp_path.replace(path)
+        _replace_with_retries(tmp_path, path)
         logger.debug("wrote %s (%d bytes)", path, len(text.encode("utf-8")))
+
+
+def _replace_with_retries(tmp_path: Path, path: Path) -> None:
+    """Windows refuses a rename while any handle is open on either file, and a virus
+    scanner opens a file it has just seen written, so a rename can be refused for a
+    moment with no other writer of ours involved. The record lock cannot exclude a
+    process outside the application, so the refusal is waited out instead. A refusal
+    that outlasts the deadline is raised, as a real permission problem must be.
+    """
+    deadline = time.monotonic() + _REPLACE_RETRY_SECONDS
+    while True:
+        try:
+            tmp_path.replace(path)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            logger.debug("rename of %s was refused; waiting", tmp_path)
+            time.sleep(_REPLACE_POLL_SECONDS)
