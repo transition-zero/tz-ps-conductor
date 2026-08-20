@@ -288,10 +288,13 @@ class ComponentModel(NamedModel):
         Every non-None field except series-valued ones: a series travels in the
         network-level parameters list (see ``parameter_wire_bodies``), never in a
         component body, so it is not emitted twice.
+
+        Keys are sorted, because an extra field keeps the order it was assigned
+        in and two components holding the same values have to serialize to the
+        same bytes.
         """
-        return {
-            k: v for k, v in self.model_dump(exclude_none=True).items() if not _is_series_value(v)
-        }
+        dumped = self.model_dump(exclude_none=True)
+        return {k: dumped[k] for k in sorted(dumped) if not _is_series_value(dumped[k])}
 
     @model_validator(mode="before")
     @classmethod

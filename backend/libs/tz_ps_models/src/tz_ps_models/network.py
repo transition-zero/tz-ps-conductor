@@ -330,8 +330,15 @@ class NetworkModel(NamedModel):
     @computed_field  # type: ignore
     @property
     def components(self) -> tuple[ComponentModel, ...]:
-        """All components in insertion order."""
-        return tuple(self._components.values())
+        """All components, ordered by key.
+
+        Not insertion order: two networks holding the same components have to
+        serialize to the same bytes, or git cannot compress a version history.
+        """
+        return tuple(component for _, component in self._components_by_key())
+
+    def _components_by_key(self) -> list[tuple[ComponentKey, ComponentModel]]:
+        return sorted(self._components.items(), key=lambda item: item[0])
 
     def set_components(self, components: list[ComponentModel]) -> None:
         new_components: dict[ComponentKey, ComponentModel] = {
@@ -366,12 +373,12 @@ class NetworkModel(NamedModel):
     def parameters(self) -> tuple[Parameter, ...]:
         """Every attached parameter, assembled across components (a read view).
 
-        Deterministic order: component insertion order, then each component's own
-        attribute order. The parameters carry no component identity; the wire form
-        adds that (see ``_serialize_model``)."""
+        Deterministic order: component key, then each component's own attribute
+        order. The parameters carry no component identity; the wire form adds
+        that (see ``_serialize_model``)."""
         return tuple(
             parameter
-            for component in self._components.values()
+            for _, component in self._components_by_key()
             for parameter in component.parameters
         )
 
@@ -385,7 +392,7 @@ class NetworkModel(NamedModel):
         data: dict[str, Any] = handler(self)
         data["parameters"] = [
             {"component_type": key.component_type, "component_name": key.name, **body}
-            for key, component in self._components.items()
+            for key, component in self._components_by_key()
             for body in component.parameter_wire_bodies()
         ]
         return data
