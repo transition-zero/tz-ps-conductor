@@ -33,6 +33,7 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkVersion,
     ProjectModel,
+    RunId,
     VersionId,
     VersionInfo,
 )
@@ -169,6 +170,34 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             info.version_number,
         )
         return info
+
+    def add_authored_version(
+        self,
+        network: NetworkModel,
+        *,
+        title: str,
+        description: str = "",
+        run_id: RunId,
+        parent_version_id: VersionId,
+    ) -> VersionInfo:
+        """A run's results replace the stored network, so an edit made while the solve
+        ran is overwritten. ``run_id`` and ``parent_version_id`` are accepted because
+        the Protocol requires them and neither is stored: this adapter keeps no version
+        genealogy, so nothing here can say which run authored a record."""
+        key = network.network_key
+        with self._existing(key) as path:
+            # The record's creation time is carried forward, not restamped.
+            created_at = self._read(path).created_at
+            self._write(path, network, created_at)
+            info = self._version_info(path, created_at)
+        logger.info(
+            "run %s authored network %r (project %r), replacing the stored version",
+            run_id,
+            key.name,
+            key.project,
+        )
+        return info
+
 
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None

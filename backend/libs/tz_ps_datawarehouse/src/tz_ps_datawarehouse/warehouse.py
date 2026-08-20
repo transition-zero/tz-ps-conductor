@@ -26,6 +26,7 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkVersion,
     ProjectModel,
+    RunId,
     VersionId,
     VersionInfo,
 )
@@ -148,6 +149,35 @@ class NetworkWarehouse(Protocol):
 
         Raises UnknownNetworkError if ``network.network_key`` does not exist,
         on every adapter.
+        """
+        ...
+
+    def add_authored_version(
+        self,
+        network: NetworkModel,
+        *,
+        title: str,
+        description: str = "",
+        run_id: RunId,
+        parent_version_id: VersionId,
+    ) -> VersionInfo:
+        """Append a version a run produced, and do not move the current version.
+
+        That last part is the whole point: a solve reads one version and writes
+        another, and a person editing the network while it runs must keep the
+        latest version. An implementer that keeps only one version has nowhere
+        to put the distinction and replaces its one version instead.
+
+        ``parent_version_id`` is required, not defaulted: a solve always knows
+        the version it read, and defaulting it to the tip would attach the
+        results to whatever was saved in the meantime.
+
+        A separate method rather than a flag on ``update`` — an argument that
+        decides whether the tip moves is exactly the boolean flag argument the
+        coding rules refuse.
+
+        Raises UnknownNetworkError if ``network.network_key`` does not exist, and
+        UnknownVersionError if ``parent_version_id`` does not exist for it.
         """
         ...
 

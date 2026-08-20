@@ -52,6 +52,8 @@ def ref_migrated() -> str:
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
+_AUTHORING_RUN_TRAILER = "Authoring-Run"
+"""Absent on a version a person saved, which is what None means."""
 
 _MIGRATED_VERSION_NUMBER = 1
 _GENERIC_PROJECT_TITLE = "Imported from existing warehouse"
@@ -239,12 +241,29 @@ def _config_value(root: Path, key: str) -> str | None:
     return value or None
 
 
-def _build_message(title: str, description: str, version_number: int) -> str:
+def hash_object(root: Path, data: bytes) -> str:
+    return run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
+
+
+def write_single_entry_tree(root: Path, entry_name: str, blob_sha: str) -> str:
+    """A fresh tree containing just one blob at `entry_name` - independent
+    of whatever tree any other commit uses."""
+    if any(ch in entry_name for ch in ("\n", "\r", "\t")):
+        raise ValueError(f"entry_name {entry_name!r} is not a valid git tree entry name")
+    line = f"100644 blob {blob_sha}\t{entry_name}\n"
+    return run_git(["mktree"], cwd=root, input_bytes=line.encode("utf-8")).decode().strip()
+
+
+def _build_message(
+    title: str, description: str, version_number: int, authoring_run_id: str | None
+) -> str:
     parts = [title]
     if description:
         parts.append("")
         parts.append(description)
     parts.append("")
+    if authoring_run_id is not None:
+        parts.append(f"{_AUTHORING_RUN_TRAILER}: {authoring_run_id}")
     parts.append(f"{_VERSION_NUMBER_TRAILER}: {version_number}")
     return "\n".join(parts) + "\n"
 
@@ -257,13 +276,14 @@ def _commit_tree(
     description: str,
     version_number: int,
     author_date: datetime | None = None,
+    authoring_run_id: str | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
     version's original created_at instead of stamping "now"); omitted,
     git stamps the current time as usual."""
     name, email = _resolve_commit_identity(root)
-    message = _build_message(title, description, version_number)
+    message = _build_message(title, description, version_number, authoring_run_id)
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
         args += ["-p", parent_sha]
@@ -287,6 +307,7 @@ class CommitMetadata:
     version_number: int
     created_at: datetime
     parent_sha: str | None
+    authoring_run_id: str | None
 
 
 def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
@@ -299,31 +320,45 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
             parent_sha = line.removeprefix("parent ").strip()
         elif line.startswith("author "):
             author_line = line.removeprefix("author ").strip()
-    title, description, version_number = _parse_message(message)
+    parsed = _parse_message(message)
     return CommitMetadata(
-        title=title,
-        description=description,
-        version_number=version_number,
+        title=parsed.title,
+        description=parsed.description,
+        version_number=parsed.version_number,
         created_at=_parse_author_timestamp(author_line),
         parent_sha=parent_sha,
+        authoring_run_id=parsed.authoring_run_id,
     )
 
 
-def _parse_message(message: str) -> tuple[str, str, int]:
-    """Reverse of _build_message(): (title, description, version_number)."""
+@dataclass(frozen=True)
+class _ParsedMessage:
+    title: str
+    description: str
+    version_number: int
+    authoring_run_id: str | None
+
+
+def _parse_message(message: str) -> _ParsedMessage:
+    """Reverse of _build_message()."""
     lines = message.rstrip("\n").split("\n")
-    trailer_prefix = f"{_VERSION_NUMBER_TRAILER}: "
-    version_number = int(lines[-1][len(trailer_prefix) :])
+    version_number = int(lines[-1][len(f"{_VERSION_NUMBER_TRAILER}: ") :])
     body_lines = lines[:-1]
+    run_prefix = f"{_AUTHORING_RUN_TRAILER}: "
+    authoring_run_id: str | None = None
+    if body_lines and body_lines[-1].startswith(run_prefix):
+        authoring_run_id = body_lines[-1][len(run_prefix) :]
+        body_lines = body_lines[:-1]
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
-        return "", "", version_number
-    title = body_lines[0]
+        return _ParsedMessage("", "", version_number, authoring_run_id)
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
         description_lines = description_lines[1:]
-    return title, "\n".join(description_lines), version_number
+    return _ParsedMessage(
+        body_lines[0], "\n".join(description_lines), version_number, authoring_run_id
+    )
 
 
 def root_commit_date(root: Path, commit_sha: str) -> datetime:

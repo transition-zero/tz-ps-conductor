@@ -8,7 +8,7 @@ from typing import NewType
 
 from pydantic import BaseModel, ConfigDict
 
-from tz_ps_models.run import RunId
+from tz_ps_models.types import RunId
 
 # Opaque correlation id linking a submission to its later completion.
 JobId = NewType("JobId", str)

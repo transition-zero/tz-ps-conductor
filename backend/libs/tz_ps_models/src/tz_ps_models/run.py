@@ -5,14 +5,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import NewType
 
 from pydantic import BaseModel, ConfigDict, JsonValue, model_validator
 
 from tz_ps_models.errors import UnpinnedNetworkError
+from tz_ps_models.types import RunId
 from tz_ps_models.version import VersionId
-
-RunId = NewType("RunId", str)
 
 
 class NetworkRef(BaseModel):

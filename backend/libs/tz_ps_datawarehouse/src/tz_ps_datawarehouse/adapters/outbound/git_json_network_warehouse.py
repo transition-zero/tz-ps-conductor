@@ -31,6 +31,7 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkVersion,
     ProjectModel,
+    RunId,
     VersionId,
     VersionInfo,
 )
@@ -71,6 +72,13 @@ class _Save:
     """What the network's current ref held when this save was prepared, or
     ``_git.UNBORN`` for a first version. The write is refused if it has moved."""
 
+    authoring_run_id: str | None = None
+    """The run that produced this version, or None when a person saved it."""
+
+    moves_the_current_version: bool = True
+    """False for a version a run authored: it is written off the version the run
+    read, and the latest version stays whatever a person last saved."""
+
 
 def _segments_for(key: NetworkKey) -> tuple[str, str]:
     return project_segment(key.project), encode_segment(key.name)
@@ -84,6 +92,7 @@ def _to_version_info(commit_sha: str, meta: _git.CommitMetadata) -> VersionInfo:
         description=meta.description,
         created_at=meta.created_at,
         parent_version_id=VersionId(meta.parent_sha) if meta.parent_sha else None,
+        authoring_run_id=RunId(meta.authoring_run_id) if meta.authoring_run_id else None,
     )
 
 
@@ -120,29 +129,31 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
         project, name = _segments_for(key)
         commit_sha = self._commit_network(name, save)
-        self._point_refs_at(key, commit_sha, save.expected_current_sha)
+        self._point_refs_at(key, commit_sha, save)
         info = _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
+        if not save.moves_the_current_version:
+            # The mirror is the current version's, and this one is not it.
+            return info
         created_at = _git.root_commit_date(self._root, commit_sha)
         self._write_mirror(project, name, save.network, created_at)
         return info
 
-    def _point_refs_at(self, key: NetworkKey, commit_sha: str, expected_current: str) -> None:
+    def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> None:
         project, name = _segments_for(key)
         current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
-        try:
-            _git.update_refs(
-                self._root,
-                [
-                    _git.RefUpdate(
-                        GitJSONNetworkWarehouse.network_version_ref(project, name, commit_sha),
-                        commit_sha,
-                        _git.UNBORN,
-                    ),
-                    _git.RefUpdate(current_ref, commit_sha, expected_current),
-                ],
+        updates = [
+            _git.RefUpdate(
+                GitJSONNetworkWarehouse.network_version_ref(project, name, commit_sha),
+                commit_sha,
+                _git.UNBORN,
             )
+        ]
+        if save.moves_the_current_version:
+            updates.append(_git.RefUpdate(current_ref, commit_sha, save.expected_current_sha))
+        try:
+            _git.update_refs(self._root, updates)
         except GitCommandError:
-            self._reject_a_moved_tip(key, current_ref, expected_current)
+            self._reject_a_moved_tip(key, current_ref, save.expected_current_sha)
             raise
 
     def _reject_a_moved_tip(self, key: NetworkKey, current_ref: str, expected: str) -> None:
@@ -173,6 +184,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             save.title,
             save.description,
             version_number,
+            authoring_run_id=save.authoring_run_id,
         )
 
     def _write_mirror(
@@ -237,6 +249,47 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             key.name,
             key.project,
             info.version_number,
+        )
+        return info
+
+    def add_authored_version(
+        self,
+        network: NetworkModel,
+        *,
+        title: str,
+        description: str = "",
+        run_id: RunId,
+        parent_version_id: VersionId,
+    ) -> VersionInfo:
+        key = network.network_key
+        project, name = _segments_for(key)
+        current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
+        if current_sha is None:
+            log_and_raise(logger, UnknownNetworkError(key))
+        parent_sha = str(parent_version_id)
+        if (
+            _git.resolve_ref(self._root, _git.network_version_ref(project, name, parent_sha))
+            is None
+        ):
+            log_and_raise(logger, UnknownVersionError(key, parent_version_id))
+        info = self._write_version(
+            key,
+            _Save(
+                network,
+                title,
+                description,
+                parent_sha,
+                expected_current_sha=current_sha,
+                authoring_run_id=str(run_id),
+                moves_the_current_version=False,
+            ),
+        )
+        logger.info(
+            "run %s authored version %d of network %r (project %r); current version unchanged",
+            run_id,
+            info.version_number,
+            key.name,
+            key.project,
         )
         return info
 

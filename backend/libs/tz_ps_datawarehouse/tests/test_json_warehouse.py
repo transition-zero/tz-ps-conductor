@@ -25,7 +25,7 @@ from tz_ps_datawarehouse import (
     UnknownVersionError,
 )
 from tz_ps_datawarehouse.adapters.outbound._paths import encode_segment
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, VersionId
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, RunId, VersionId
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -865,3 +865,42 @@ class TestReferentialIntegrity:
         project_warehouse.create(_project(name="empty"))
         assert network_warehouse.list("empty") == []
         assert [p.name for p in project_warehouse.list()] == ["empty"]
+
+
+class TestAddAuthoredVersionReplacesTheOneVersion:
+    """This adapter keeps one version, so results replace it. If a person edited
+    the network while the solve ran, the version the run read is gone and the
+    results are refused rather than written over that edit: a result can be
+    computed again, an edit cannot. The git adapter is what keeps both."""
+
+    def test_the_results_become_the_stored_version(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        first = project_warehouse.add_network(_network(), title="create network")
+
+        results = network_warehouse.add_authored_version(
+            _network(),
+            title="results of R1",
+            run_id=RunId("R1"),
+            parent_version_id=first.version_id,
+        )
+
+        current = network_warehouse.get_record(_network().network_key).current_version
+        assert current.version_id == results.version_id
+        assert current.authoring_run_id == RunId("R1")
+
+    def test_results_are_refused_once_an_edit_has_moved_the_version_on(
+        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        solved_input = project_warehouse.add_network(_network(), title="create network")
+        network_warehouse.update(_network(), title="add wind")
+
+        with pytest.raises(UnknownVersionError):
+            network_warehouse.add_authored_version(
+                _network(),
+                title="results of R1",
+                run_id=RunId("R1"),
+                parent_version_id=solved_input.version_id,
+            )
