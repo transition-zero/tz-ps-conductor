@@ -27,6 +27,7 @@ from tz_ps_models.network import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    NetworkStatus,
     NetworkVersion,
 )
 from tz_ps_models.parameter import Parameter, ParameterType, ValueType
@@ -43,6 +44,7 @@ __all__ = [
     "Framework",
     "NetworkModel",
     "NetworkKey",
+    "NetworkStatus",
     "NetworkDiff",
     "NetworkRecord",
     "NetworkVersion",

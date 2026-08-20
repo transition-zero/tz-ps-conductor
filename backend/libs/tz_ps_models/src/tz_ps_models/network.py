@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Set
 from datetime import datetime
+from enum import StrEnum
 from typing import Any, NamedTuple, overload
 
 from pydantic import (
@@ -46,6 +47,21 @@ class NetworkKey(NamedTuple):
     name: str
 
 
+class NetworkStatus(StrEnum):
+    """What the last solve made of this network.
+
+    A copy of the run's outcome, held on the network so a version answers for
+    itself without its run being read. ``INFEASIBLE`` is spelt as
+    ``FailureReason.INFEASIBLE`` already spells it.
+    """
+
+    NOT_RUN = "not_run"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    INVALID = "invalid"
+    INFEASIBLE = "infeasible"
+
+
 class NetworkModel(NamedModel):
     """A named collection of components, unique per (component_type, name).
 
@@ -73,6 +89,11 @@ class NetworkModel(NamedModel):
 
     project_name: str = Field(
         default="", description="Name of the project this network belongs to."
+    )
+
+    status: NetworkStatus = Field(
+        default=NetworkStatus.NOT_RUN,
+        description="What the last solve made of this network.",
     )
 
     @field_validator("project_name")

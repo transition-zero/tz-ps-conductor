@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
+    GitJSONNetworkWarehouse,
+    GitJSONProjectWarehouse,
     InMemoryResultWarehouse,
+    JsonNetworkWarehouse,
+    JsonProjectWarehouse,
+    NetworkWarehouse,
+    ProjectWarehouse,
     ResultWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import DuckDbResultWarehouse
@@ -30,3 +37,45 @@ def result_warehouse(request: pytest.FixtureRequest, tmp_path: Path) -> ResultWa
     the root it may write under."""
     built: ResultWarehouse = request.param(tmp_path / "results")
     return built
+
+
+class _Warehouses(NamedTuple):
+    """Both halves of one backend, matched.
+
+    Private, and exposed through the two fixtures below rather than imported: a
+    test module cannot import this conftest, because `--import-mode=importlib`
+    resolves every `tests/` directory to the bare module `tests`.
+    """
+
+    networks: NetworkWarehouse
+    projects: ProjectWarehouse
+
+
+def _json_warehouses(root: Path) -> _Warehouses:
+    networks = JsonNetworkWarehouse(root)
+    return _Warehouses(networks, JsonProjectWarehouse(root, networks))
+
+
+def _git_warehouses(root: Path) -> _Warehouses:
+    networks = GitJSONNetworkWarehouse(root)
+    return _Warehouses(networks, GitJSONProjectWarehouse(root, networks))
+
+
+@pytest.fixture(params=[_json_warehouses, _git_warehouses], ids=["json", "git"])
+def _both_warehouses(request: pytest.FixtureRequest, tmp_path: Path) -> _Warehouses:
+    """A new backend joins the contract suite by joining `params`, as a callable
+    taking the root it may write under."""
+    built: _Warehouses = request.param(tmp_path)
+    return built
+
+
+@pytest.fixture()
+def networks(_both_warehouses: _Warehouses) -> NetworkWarehouse:
+    return _both_warehouses.networks
+
+
+@pytest.fixture()
+def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
+    """The project warehouse matching `networks`, which is what creates a
+    network's first version."""
+    return _both_warehouses.projects
