@@ -33,6 +33,7 @@ from tz_ps_models.errors import NoSingleValueError, ValueCountError, ValueKindEr
 from tz_ps_models.framework import Framework, resolve_declared_kind, resolve_default
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import ExtendedFloat, NamedModel, require_addressable_name
+from tz_ps_models.values import MetadataValue, is_metadata_value
 from tz_ps_models.version import VersionInfo
 
 
@@ -95,6 +96,23 @@ class NetworkModel(NamedModel):
         default=NetworkStatus.NOT_RUN,
         description="What the last solve made of this network.",
     )
+
+    metadata: dict[str, MetadataValue] = Field(
+        default_factory=dict,
+        description="Network-level values the last solve produced, such as the objective.",
+    )
+    """Scalars only, by the same rule a component splits its own values by: a series
+    belongs in a ``Parameter``, because a year of hourly values does not belong here."""
+
+    @field_validator("metadata")
+    @classmethod
+    def _refuse_a_series_as_metadata(cls, metadata: dict[str, Any]) -> dict[str, Any]:
+        for name, value in metadata.items():
+            if not is_metadata_value(value):
+                raise ValueError(
+                    f"network metadata {name!r} is not a supported value type ({type(value)})"
+                )
+        return dict(sorted(metadata.items()))
 
     @field_validator("project_name")
     @classmethod
@@ -454,10 +472,15 @@ class NetworkModel(NamedModel):
         claiming results for inputs it no longer has. What counts as an output is
         asked of the ``ComponentType``, which is the one place that rule lives.
         """
-        if self.status is NetworkStatus.NOT_RUN and not self._holds_an_output():
+        if (
+            self.status is NetworkStatus.NOT_RUN
+            and not self.metadata
+            and not self._holds_an_output()
+        ):
             return
         for component in self._components.values():
             self._drop_outputs_of(component)
+        self.metadata = {}
         self.status = NetworkStatus.NOT_RUN
 
     def _drop_outputs_of(self, component: ComponentModel) -> None:
