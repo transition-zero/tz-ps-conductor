@@ -365,3 +365,47 @@ def test_a_run_keeps_the_time_its_first_success_stamped(run_store: RunStore) -> 
     run_store.record_outcome(retry, Outcome.success())
 
     assert run_store.get(submission.run_id).finished_at == finished_at
+
+
+def test_a_new_run_names_no_output_version(run_store: RunStore) -> None:
+    run = run_store.get(run_store.submit(RunRequest(network=BASELINE)).run_id)
+
+    assert run.output_version_id is None
+
+
+def test_a_successful_outcome_names_the_version_it_authored(run_store: RunStore) -> None:
+    submission = run_store.submit(RunRequest(network=BASELINE))
+
+    run_store.record_outcome(
+        submission.job_id, Outcome.success(), output_version_id=VersionId("v4")
+    )
+
+    run = run_store.get(submission.run_id)
+    assert run.output_version_id == VersionId("v4")
+    assert run.finished_at is not None
+
+
+def test_a_failed_outcome_still_names_the_version_carrying_its_status(
+    run_store: RunStore,
+) -> None:
+    # A failure writes a version too, so the status has somewhere to land, and
+    # finished_at stays None because only a success stamps it.
+    submission = run_store.submit(RunRequest(network=BASELINE))
+
+    run_store.record_outcome(
+        submission.job_id,
+        Outcome.failure(FailureReason.INFEASIBLE),
+        output_version_id=VersionId("v4"),
+    )
+
+    run = run_store.get(submission.run_id)
+    assert run.output_version_id == VersionId("v4")
+    assert run.finished_at is None
+
+
+def test_a_run_that_authored_nothing_keeps_no_output_version(run_store: RunStore) -> None:
+    submission = run_store.submit(RunRequest())
+
+    run_store.record_outcome(submission.job_id, Outcome.success())
+
+    assert run_store.get(submission.run_id).output_version_id is None

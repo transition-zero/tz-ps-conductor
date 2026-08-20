@@ -29,6 +29,9 @@ RUNS = Table(
     # Set once the results are readable, so this being present is what says a run
     # produced results.
     Column("finished_at", String, nullable=True),
+    # The network version this run authored. Null until it reaches a terminal
+    # outcome, and for a solve of a model that was never saved.
+    Column("output_version_id", String, nullable=True),
     # Unique, so two concurrent claims on one key are settled by the database rather
     # than by a lock only one process holds.
     Column("idempotency_key", String, nullable=True, unique=True),
