@@ -7,7 +7,7 @@ import asyncio
 import threading
 from collections.abc import Mapping
 
-from tz_ps_datawarehouse import InMemoryResultWarehouse, RunStore
+from tz_ps_datawarehouse import InMemoryResultWarehouse, NetworkWarehouse, RunStore
 from tz_ps_models import (
     OBJECTIVE,
     JobId,
@@ -68,11 +68,14 @@ async def _awaited(run: SolveRun) -> SolveRun:
     return await run
 
 
-def test_await_wakes_on_the_completion_event_without_polling(run_store: RunStore) -> None:
+def test_await_wakes_on_the_completion_event_without_polling(
+    run_store: RunStore, networks: NetworkWarehouse
+) -> None:
     executor = _ThreadedExecutor()
     runner = Runner(
         run_store=run_store,
         result_warehouse=InMemoryResultWarehouse(),
+        networks=networks,
         executor=executor,
     )
     executor.worker = runner.worker
@@ -89,7 +92,9 @@ def test_await_wakes_on_the_completion_event_without_polling(run_store: RunStore
     assert run.result() == _solved("n")
 
 
-def test_await_survives_the_completion_landing_on_another_replica(run_store: RunStore) -> None:
+def test_await_survives_the_completion_landing_on_another_replica(
+    run_store: RunStore, networks: NetworkWarehouse
+) -> None:
     # Two runners on one pair of stores stand in for two copies of the service
     # sharing a database. One copy submits the solve and awaits it; the "job done"
     # call arrives at the other copy, so the awaiting one never has its future set
@@ -98,11 +103,13 @@ def test_await_survives_the_completion_landing_on_another_replica(run_store: Run
     submitting = Runner(
         run_store=run_store,
         result_warehouse=results,
+        networks=networks,
         executor=_RemoteQueueExecutor(),
     )
     notified = Runner(
         run_store=run_store,
         result_warehouse=results,
+        networks=networks,
         executor=_RemoteQueueExecutor(),
     )
 

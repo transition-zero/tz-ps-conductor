@@ -15,7 +15,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import JsonNetworkWarehouse, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
     DuckDbResultWarehouse,
 )
@@ -57,6 +57,7 @@ def main(state_dir: Path) -> None:
     runner = Runner(
         run_store=runs,
         result_warehouse=DuckDbResultWarehouse(storage.results_path()),
+        networks=JsonNetworkWarehouse(storage.resolved_root_path()),
         solvers=solvers,
         executor=DbosExecutor(runs, config.retry_policy()),
     )

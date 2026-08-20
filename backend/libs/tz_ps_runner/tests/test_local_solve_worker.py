@@ -3,18 +3,41 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultWarehouse, RunRequest, RunStore
-from tz_ps_models import OBJECTIVE, NetworkModel, RecordResult, RunAttribute, RunId, RunResult
+from tz_ps_datawarehouse import (
+    DurableRunStore,
+    InMemoryResultWarehouse,
+    JsonNetworkWarehouse,
+    JsonProjectWarehouse,
+    NetworkWarehouse,
+    RunRequest,
+    RunStore,
+)
+from tz_ps_models import (
+    OBJECTIVE,
+    NetworkKey,
+    NetworkModel,
+    NetworkRef,
+    NetworkStatus,
+    ProjectModel,
+    RecordResult,
+    RunAttribute,
+    RunId,
+    RunResult,
+    VersionInfo,
+)
 from tz_ps_ports import Executor, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
     JobId,
     JobStatus,
+    LocalSolveWorker,
     Outcome,
     Runner,
     SolveFailure,
+    SolverRegistry,
 )
 
 
@@ -150,7 +173,7 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
 
 
 def test_a_warehouse_that_cannot_store_the_results_is_not_a_solver_error(
-    run_store: RunStore, runner_executor: Executor
+    networks: NetworkWarehouse, run_store: RunStore, runner_executor: Executor
 ) -> None:
     """The solve returned, so a full disk must not read as a bad network."""
 
@@ -161,6 +184,7 @@ def test_a_warehouse_that_cannot_store_the_results_is_not_a_solver_error(
     runner = Runner(
         run_store=run_store,
         result_warehouse=_UnwritableWarehouse(),
+        networks=networks,
         executor=runner_executor,
     )
 
@@ -172,11 +196,12 @@ def test_a_warehouse_that_cannot_store_the_results_is_not_a_solver_error(
 
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(
-    unreachable_run_store: RunStore, runner_executor: Executor
+    networks: NetworkWarehouse, unreachable_run_store: RunStore, runner_executor: Executor
 ) -> None:
     runner = Runner(
         run_store=unreachable_run_store,
         result_warehouse=InMemoryResultWarehouse(),
+        networks=networks,
         executor=runner_executor,
     )
     run_id = unreachable_run_store.submit(RunRequest()).run_id
@@ -184,3 +209,102 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
     job_id = runner.runs.create_job(run_id)
 
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})  # must not raise
+
+
+_KEY = NetworkKey(project="acme", name="baseline")
+
+
+def _stored_model() -> NetworkModel:
+    return NetworkModel(project_name="acme", name="baseline", framework_name="pypsa")
+
+
+class _EmptySolver:
+    """Reports nothing but an objective, which is all the fold needs to be visible."""
+
+    framework = "pypsa"
+
+    def is_provisioned(self) -> bool:
+        return True
+
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+        return RunResult(
+            framework_name="pypsa",
+            timesteps=model.timesteps,
+            attributes=(RunAttribute(name=OBJECTIVE, value=1234.5),),
+        )
+
+
+def _solving_runner(run_store: DurableRunStore, networks: NetworkWarehouse) -> Runner:
+    solvers = SolverRegistry()
+    solvers.register(_EmptySolver())
+    executor = _InlineExecutor()
+    runner = Runner(
+        run_store=run_store,
+        result_warehouse=InMemoryResultWarehouse(),
+        networks=networks,
+        solvers=solvers,
+        executor=executor,
+    )
+    executor.bind(runner.worker)
+    return runner
+
+
+class _InlineExecutor:
+    def __init__(self) -> None:
+        self._worker: LocalSolveWorker | None = None
+
+    def bind(self, worker: LocalSolveWorker) -> None:
+        self._worker = worker
+
+    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+        assert self._worker is not None
+        self._worker.run(job_id, model, params)
+
+
+class TestTheRunAuthorsAVersion:
+    """The whole point of the fold: a solve leaves its results as a version of the
+    network it read, and that version names the run."""
+
+    def _stored_network(self, networks: JsonNetworkWarehouse, root: Path) -> VersionInfo:
+        projects = JsonProjectWarehouse(root, networks)
+        projects.create(ProjectModel(name="acme"))
+        return projects.add_network(
+            NetworkModel(project_name="acme", name="baseline", framework_name="pypsa"),
+            title="create network",
+        )
+
+    def test_a_successful_run_authors_a_version_naming_it(
+        self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
+    ) -> None:
+        first = self._stored_network(networks, tmp_path / "warehouse")
+        runner = _solving_runner(run_store, networks)
+        reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
+
+        run_id = runner.solve(_stored_model(), {}, network=reference)
+
+        authored = runner.get_run(run_id).output_version_id
+        assert authored is not None
+        assert networks.get_version(_KEY, version_id=authored).version.authoring_run_id == run_id
+
+    def test_the_authored_version_reports_that_it_succeeded(
+        self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
+    ) -> None:
+        first = self._stored_network(networks, tmp_path / "warehouse")
+        runner = _solving_runner(run_store, networks)
+        reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
+
+        run_id = runner.solve(_stored_model(), {}, network=reference)
+
+        authored = runner.get_run(run_id).output_version_id
+        assert authored is not None
+        solved = networks.get_version(_KEY, version_id=authored).network
+        assert solved.status is NetworkStatus.SUCCEEDED
+
+    def test_a_solve_of_a_model_never_saved_authors_nothing(
+        self, run_store: DurableRunStore, networks: NetworkWarehouse
+    ) -> None:
+        runner = _solving_runner(run_store, networks)
+
+        run_id = runner.solve(_stored_model(), {})
+
+        assert runner.get_run(run_id).output_version_id is None

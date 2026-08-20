@@ -159,6 +159,7 @@ def build_runner() -> Runner:
             storage=storage,
             runs=build_run_store(storage),
             results=build_result_warehouse(storage),
+            networks=get_warehouse().networks,
             solvers=build_solvers(),
             config=get_config(DurableConfig),
         )

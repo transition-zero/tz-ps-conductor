@@ -45,6 +45,7 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
+from tz_ps_composer.dependencies import get_warehouse
 
 
 @dataclass
@@ -116,6 +117,9 @@ def _stub_runner(run_store: SqliteRunStore, solved: SolvedResult) -> Runner:
     runner = Runner(
         run_store=run_store,
         result_warehouse=InMemoryResultWarehouse(),
+        # The same warehouse the app reads, so the version the solve authors is one a
+        # scenario can then fetch back over HTTP.
+        networks=get_warehouse().networks,
         solvers=solvers,
         executor=executor,
     )

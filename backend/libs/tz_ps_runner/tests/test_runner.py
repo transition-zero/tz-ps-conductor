@@ -10,6 +10,7 @@ import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
     InMemoryResultWarehouse,
+    NetworkWarehouse,
     RunRequest,
     RunStore,
     UnknownRunError,
@@ -39,25 +40,32 @@ class _RecordingExecutor:
             self.calls.append(job_id)
 
 
-def _runner_dispatching_to(run_store: RunStore, executor: Executor) -> Runner:
+def _runner_dispatching_to(
+    run_store: RunStore, executor: Executor, networks: NetworkWarehouse
+) -> Runner:
     return Runner(
         run_store=run_store,
         result_warehouse=InMemoryResultWarehouse(),
+        networks=networks,
         executor=executor,
     )
 
 
-def test_solve_creates_a_job_and_delegates_to_the_executor(run_store: DurableRunStore) -> None:
+def test_solve_creates_a_job_and_delegates_to_the_executor(
+    run_store: DurableRunStore, networks: NetworkWarehouse
+) -> None:
     executor = _RecordingExecutor(run_store)
-    runner = _runner_dispatching_to(run_store, executor)
+    runner = _runner_dispatching_to(run_store, executor, networks)
 
     run_id = runner.solve(MODEL, {})
 
     assert executor.calls == [runner.latest_attempt(run_id).job_id]
 
 
-def test_solve_records_the_run_the_job_attempts(run_store: DurableRunStore) -> None:
-    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store))
+def test_solve_records_the_run_the_job_attempts(
+    run_store: DurableRunStore, networks: NetworkWarehouse
+) -> None:
+    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store), networks)
 
     run_id = runner.solve(MODEL, {"solver": "highs"}, network=BASELINE)
 
@@ -66,8 +74,10 @@ def test_solve_records_the_run_the_job_attempts(run_store: DurableRunStore) -> N
     assert run.solve_params == {"solver": "highs"}
 
 
-def test_a_replayed_idempotency_key_returns_the_first_job(run_store: DurableRunStore) -> None:
-    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store))
+def test_a_replayed_idempotency_key_returns_the_first_job(
+    run_store: DurableRunStore, networks: NetworkWarehouse
+) -> None:
+    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store), networks)
 
     first = runner.solve(MODEL, {}, idempotency_key="retry-me")
     second = runner.solve(MODEL, {}, idempotency_key="retry-me")
@@ -76,10 +86,10 @@ def test_a_replayed_idempotency_key_returns_the_first_job(run_store: DurableRunS
 
 
 def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
-    run_store: DurableRunStore,
+    run_store: DurableRunStore, networks: NetworkWarehouse
 ) -> None:
     executor = _RecordingExecutor(run_store)
-    runner = _runner_dispatching_to(run_store, executor)
+    runner = _runner_dispatching_to(run_store, executor, networks)
 
     run_id = runner.solve(MODEL, {}, idempotency_key="retry-me")
     runner.solve(MODEL, {}, idempotency_key="retry-me")
@@ -87,11 +97,13 @@ def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
     assert executor.calls == [runner.latest_attempt(run_id).job_id]
 
 
-def test_a_replayed_submission_dispatches_a_job_nothing_ran(run_store: DurableRunStore) -> None:
+def test_a_replayed_submission_dispatches_a_job_nothing_ran(
+    run_store: DurableRunStore, networks: NetworkWarehouse
+) -> None:
     """A crash between recording the submission and handing it over leaves a job no
     executor ever saw; the client's retry is what repairs it."""
     executor = _RecordingExecutor(run_store)
-    runner = _runner_dispatching_to(run_store, executor)
+    runner = _runner_dispatching_to(run_store, executor, networks)
     stranded = run_store.submit(RunRequest(), idempotency_key="retry-me")
 
     runner.solve(MODEL, {}, idempotency_key="retry-me")
@@ -100,12 +112,12 @@ def test_a_replayed_submission_dispatches_a_job_nothing_ran(run_store: DurableRu
 
 
 def test_concurrent_replays_of_one_submission_start_one_workflow(
-    run_store: DurableRunStore,
+    run_store: DurableRunStore, networks: NetworkWarehouse
 ) -> None:
     """Every caller can read the job as undispatched before any of them records one, so
     the store's claim is the only thing that separates them."""
     executor = _RecordingExecutor(run_store)
-    runner = _runner_dispatching_to(run_store, executor)
+    runner = _runner_dispatching_to(run_store, executor, networks)
     barrier = threading.Barrier(_CONCURRENT_REPLAYS)
 
     def replay() -> RunId:
