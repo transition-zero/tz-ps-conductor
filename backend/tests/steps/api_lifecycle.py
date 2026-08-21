@@ -9,7 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_http.routes import runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
@@ -116,7 +115,6 @@ def _stub_runner(run_store: SqliteRunStore, solved: SolvedResult) -> Runner:
     executor = _InlineExecutor()
     runner = Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
         # The same warehouse the app reads, so the version the solve authors is one a
         # scenario can then fetch back over HTTP.
         networks=get_warehouse().networks,

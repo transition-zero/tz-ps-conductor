@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import tz_ps_pypsa
-from tz_ps_datawarehouse import InMemoryResultWarehouse, JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunResult
 from tz_ps_runner import (
@@ -20,7 +19,8 @@ from tz_ps_runner import (
 from tz_ps_runner.solve_run import SolveRun
 from tz_ps_testing.fixtures import BuildDurableRunner
 
-from tz_ps_composer.network import Network
+from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.network import UNFILED_PROJECT, Network
 
 _TIMEOUT_SECONDS = 60.0
 
@@ -105,8 +105,7 @@ def test_dispatch_failure_records_a_failed_job(run_store: SqliteRunStore, tmp_pa
     # returns rather than propagating, so this one is terminal without waiting.
     runner = Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
-        networks=JsonNetworkWarehouse(tmp_path / "warehouse"),
+        networks=get_warehouse().networks,
         executor=_RaisingExecutor(),
     )
 
@@ -131,10 +130,28 @@ def test_a_replayed_idempotency_key_solves_once(
     assert len(runner.list_jobs()) == 1
 
 
-def test_solve_does_not_mutate_the_network(build_durable_runner: BuildDurableRunner) -> None:
+def test_solve_does_not_change_what_the_network_holds(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    """Solving stores the network so its results have somewhere to go, so the copy the
+    caller holds gains a project and a version. What it holds must not change: the
+    results land on the version the run authors, never on the caller's model."""
     n = _network()
     before = n.model_dump()
 
     _settled(n.solve(runner=_durable_runner(build_durable_runner)))
 
-    assert n.model_dump() == before
+    after = n.model_dump()
+    assert after["components"] == before["components"]
+    assert after["parameters"] == before["parameters"]
+    assert after["status"] == before["status"]
+    assert after["metadata"] == before["metadata"]
+
+
+def test_solving_an_unfiled_network_files_it(build_durable_runner: BuildDurableRunner) -> None:
+    n = _network()
+
+    _settled(n.solve(runner=_durable_runner(build_durable_runner)))
+
+    assert n.project_name == UNFILED_PROJECT
+    assert n.version is not None

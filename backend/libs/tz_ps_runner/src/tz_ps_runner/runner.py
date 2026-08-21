@@ -10,16 +10,19 @@ from concurrent.futures import Future
 from pydantic import JsonValue
 from tz_ps_datawarehouse import (
     NetworkWarehouse,
-    ResultWarehouse,
     RunRequest,
     RunStore,
+    UnknownNetworkError,
+    UnknownResultError,
     UnknownRunError,
+    UnknownVersionError,
 )
 from tz_ps_models import (
     FailureReason,
     Job,
     JobId,
     JobStatus,
+    NetworkKey,
     NetworkModel,
     NetworkRef,
     Outcome,
@@ -32,6 +35,7 @@ from tz_ps_models import (
 from tz_ps_ports import Executor
 
 from tz_ps_runner.errors import RunNotFinishedError
+from tz_ps_runner.fold import results_of
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.worker import LocalSolveWorker
 
@@ -43,13 +47,11 @@ class Runner:
         self,
         *,
         run_store: RunStore,
-        result_warehouse: ResultWarehouse,
         networks: NetworkWarehouse,
         executor: Executor,
         solvers: SolverRegistry | None = None,
     ) -> None:
         self.runs = run_store
-        self.results = result_warehouse
         self.networks = networks
         self.solvers: SolverRegistry = solvers or SolverRegistry()
         self._waiters: dict[JobId, Future[Outcome]] = {}
@@ -57,7 +59,7 @@ class Runner:
         # Public because the durable runtime takes it as the workflow's SolveWork.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
-        self.worker = LocalSolveWorker(self.solvers, self.results, self.networks, self)
+        self.worker = LocalSolveWorker(self.solvers, self.networks, self)
         self.executor = executor
 
     def solve(
@@ -142,11 +144,27 @@ class Runner:
         return self.runs.get(self.run_of(job_id))
 
     def result(self, run_id: RunId) -> RunResult:
-        """The solved results; raises RunNotFinishedError unless the run has succeeded."""
+        """The solved results, read out of the version the run authored.
+
+        There is no second store: a result is a value on a component, so the version
+        holding it is the record of what the solve produced.
+
+        Raises RunNotFinishedError unless the run has succeeded.
+        """
         attempt = self.latest_attempt(run_id)
         if attempt.outcome is None or not attempt.outcome.is_success:
             raise RunNotFinishedError(run_id, attempt.status.value)
-        return self.results.get(run_id)
+        run = self.runs.get(run_id)
+        if run.network is None or run.output_version_id is None:
+            raise RunNotFinishedError(run_id, attempt.status.value)
+        key = NetworkKey(project=run.network.project, name=run.network.name)
+        try:
+            authored = self.networks.get_version(key, version_id=run.output_version_id)
+        except (UnknownNetworkError, UnknownVersionError) as gone:
+            # The run succeeded and the version it wrote has since been deleted, which
+            # is what "results expired" means now that results are that version.
+            raise UnknownResultError(run_id) from gone
+        return results_of(authored.network)
 
     def terminal_future(self, run_id: RunId) -> Future[Outcome]:
         """A thread-safe future resolved with the run's terminal outcome by the

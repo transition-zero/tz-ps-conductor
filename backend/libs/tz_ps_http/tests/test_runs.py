@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from tz_ps_datawarehouse import InMemoryResultWarehouse, JsonNetworkWarehouse
+from tz_ps_datawarehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     OBJECTIVE,
@@ -90,7 +90,6 @@ def make_solving_runner(build_durable_runner: BuildDurableRunner) -> Callable[[s
 def noop_runner(run_store: SqliteRunStore, tmp_path: Path) -> Runner:
     return Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
         networks=JsonNetworkWarehouse(tmp_path / "warehouse"),
         executor=_NoopExecutor(),
     )

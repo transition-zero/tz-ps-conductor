@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
-    InMemoryResultWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkWarehouse,
@@ -22,7 +21,6 @@ from tz_ps_models import (
     NetworkRef,
     NetworkStatus,
     ProjectModel,
-    RecordResult,
     RunAttribute,
     RunId,
     RunResult,
@@ -72,22 +70,19 @@ def _run(runner: Runner, run_id: RunId, behaviour: str) -> tuple[Outcome, JobId]
     return job.outcome, job_id
 
 
-def test_success_stores_results_and_succeeds(runner: Runner, run_id: RunId) -> None:
-    outcome, job_id = _run(runner, run_id, "ok")
+def test_a_solve_of_an_unstored_network_still_succeeds(runner: Runner, run_id: RunId) -> None:
+    """This run names no stored network, so there is no version to author. The solve
+    still succeeds: having nowhere to write is a fact about the warehouse, not a fault
+    in the model."""
+    outcome, _ = _run(runner, run_id, "ok")
+
     assert outcome.is_success is True
-    # Keyed by the run, not the attempt: a retry answers for the same solve.
-    result = runner.results.get(runner.run_of(job_id))
-    assert isinstance(result, RunResult)
-    assert result.attribute(OBJECTIVE) == 1.0
+    assert runner.runs.get(run_id).output_version_id is None
 
 
-def test_a_redelivered_success_is_recorded_although_the_results_are_stored(
-    runner: Runner, run_id: RunId
-) -> None:
-    """A completion that published its results and then failed to record them arrives
-    again; the redelivery must finish the run rather than read as already done."""
-    runner.results.put(run_id, RunResult(framework_name="faux"))
-
+def test_a_redelivered_success_is_recorded(runner: Runner, run_id: RunId) -> None:
+    """A completion that wrote its version and then failed to record it arrives again;
+    the redelivery must finish the run rather than read as already done."""
     outcome, _ = _run(runner, run_id, "ok")
 
     assert outcome.is_success is True
@@ -172,23 +167,23 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
     assert job.outcome.failure_reason is FailureReason.SOLVER_ERROR
 
 
-def test_a_warehouse_that_cannot_store_the_results_is_not_a_solver_error(
-    networks: NetworkWarehouse, run_store: RunStore, runner_executor: Executor
+def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
+    networks: JsonNetworkWarehouse, run_store: RunStore, runner_executor: Executor, tmp_path: Path
 ) -> None:
     """The solve returned, so a full disk must not read as a bad network."""
 
-    class _UnwritableWarehouse(InMemoryResultWarehouse):
-        def put(self, run_id: RunId, results: RunResult) -> RecordResult:
+    class _UnwritableWarehouse(JsonNetworkWarehouse):
+        def add_authored_version(self, *args: object, **kwargs: object) -> VersionInfo:
             raise OSError("no space left on device")
 
-    runner = Runner(
-        run_store=run_store,
-        result_warehouse=_UnwritableWarehouse(),
-        networks=networks,
-        executor=runner_executor,
-    )
+    unwritable = _UnwritableWarehouse(tmp_path / "warehouse")
+    first = JsonProjectWarehouse(tmp_path / "warehouse", networks)
+    first.create(ProjectModel(name="acme"))
+    version = first.add_network(_stored_model(), title="create network")
+    runner = Runner(run_store=run_store, networks=unwritable, executor=runner_executor)
+    reference = NetworkRef(project="acme", name="baseline", version_id=version.version_id)
 
-    outcome, _ = _run(runner, run_store.submit(RunRequest()).run_id, "ok")
+    outcome, _ = _run(runner, run_store.submit(RunRequest(network=reference)).run_id, "ok")
 
     assert outcome.failure_reason is FailureReason.STORAGE_ERROR
     assert outcome.detail is not None
@@ -200,7 +195,6 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
 ) -> None:
     runner = Runner(
         run_store=unreachable_run_store,
-        result_warehouse=InMemoryResultWarehouse(),
         networks=networks,
         executor=runner_executor,
     )
@@ -240,7 +234,6 @@ def _solving_runner(run_store: DurableRunStore, networks: NetworkWarehouse) -> R
     executor = _InlineExecutor()
     runner = Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
         networks=networks,
         solvers=solvers,
         executor=executor,

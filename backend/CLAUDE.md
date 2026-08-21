@@ -123,7 +123,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   it is checked when loaded. Which *sets* index a parameter is compared, never their order -
   the configuration is authoritative for order.
 - **A contract lives with the package that owns the concept:** the storage contracts
-  (`NetworkWarehouse`, `ProjectWarehouse`, `ResultWarehouse`, `RunStore`)
+  (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`)
   live in `tz_ps_datawarehouse` beside the adapters that implement them, so a contract
   is reached by depending on the storage package — never by re-export through a
   consumer. `tz_ps_ports` holds the compute and execution seams, `Solver` and
@@ -131,15 +131,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Warehouse or store.** A *warehouse* holds the modelling data the system exists to
   hold: networks, projects, and the numbers a solve produced. A *store* holds the
   bookkeeping of executing a solve: which solve was asked for, and each attempt at
-  running it. That is why results are a `ResultWarehouse` while runs and their jobs are
-  one `RunStore`, even though results are the one thing kept in a columnar format.
+  running it. That is why runs and their jobs are one `RunStore`, and why results are not
+  a store at all: they are values on a network, so the `NetworkWarehouse` holds them.
 - **One shape across all of them.** `get` raises rather than answering None, `exists`
   is there for the question form, and a listing is one `list(filter=None)` rather than
   a method per filter — including the ordering rule that a method annotated `list[...]`
   must sit above `def list`. A lifecycle transition is the exception: `mark_running`,
-  `record_outcome` and `ResultWarehouse.put` report a `RecordResult` disposition
-  instead of raising, because a redelivered event is normal on those paths rather than
-  a fault.
+  `record_outcome` report a `RecordResult` disposition instead of raising, because a
+  redelivered event is normal on those paths rather than a fault.
 - **Contracts at the package root, driver-backed adapters at their module path:** the
   root `tz_ps_datawarehouse` re-exports contracts, errors, and the stdlib-only JSON
   warehouses; anything behind an optional extra is reached at its full path
@@ -160,17 +159,20 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `finished_at` in another. So a run whose results are stored can never read as
   unfinished, and a run that no job attempts cannot exist. The results are published
   before the outcome is recorded, which is what makes `finished_at` mean the results are
-  readable. A completion that failed before it recorded is repaired by a redelivery,
-  because `ResultWarehouse.put` reports `DUPLICATE` rather than raising and the worker
-  records the outcome whatever `put` reported. Only a success stamps `finished_at`, so a
+  readable. A completion that failed before it recorded is repaired by a redelivery: the version
+  was written first, so only the record is left to write. That redelivery arrives through
+  the inbound seam with an outcome and no version, so the run's `output_version_id` stays
+  null while the version it names is still in the network's history. Only a success stamps `finished_at`, so a
   run whose attempts all failed keeps None and reports through the latest attempt's
   status.
 - **A failure to store the results is `STORAGE_ERROR`, never `SOLVER_ERROR`.** The solve
-  has already returned by the time `LocalSolveWorker._publish` calls `put`, so anything
-  raised there is the storage layer, and reporting it under the solver's reason would
-  tell an operator the network is wrong when the disk is full. `_publish` catches
+  has already returned by the time `LocalSolveWorker._author` writes the version, so
+  anything raised there is the storage layer, and reporting it under the solver's reason
+  would tell an operator the network is wrong when the disk is full. It catches
   `Exception` rather than `OSError`, because the worker may not import the adapter whose
-  driver errors it would otherwise have to name.
+  driver errors it would otherwise have to name. One case is not a storage failure at
+  all: a network or version that is gone means there is nothing to author against, so the
+  outcome stands unchanged and no version is written.
 - **A replayed idempotency key never starts a further attempt.** A key whose run failed
   answers with that failed run, because the key claims the run and the run already
   exists. There is no retry route: a caller wanting another attempt submits again with
@@ -187,22 +189,27 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   WHERE clause and reports `DUPLICATE` when another dispatch already holds it, and the
   executor then enqueues nothing. Without the claim, two concurrent replays of one
   submission both read the job as undispatched and each start a workflow for it.
-- **Results are parquet under the storage root, read with DuckDB**, one directory per
-  run: `meta.parquet` for the framework and snapshot labels, `attributes.parquet` for
-  the run-level numbers, `parameters.parquet` for one row per single number. One row per
-  number is what lets an attribute filter and a timestep window be predicates DuckDB
-  pushes into the reader, and what lets one attribute be read without touching a series.
-  The port serves whole results (`get`) plus the two reads that touch no series
-  (`attribute`, `timesteps`); there is no filtered read, because no endpoint asks for
-  one. Whether results move to object storage is #10 and is deliberately still open.
-- **Both engines earn their place.** DuckDB allows one writing process, and the durable
-  path needs many: the crash-recovery test writes job records from a second process,
-  the unique idempotency column is what settles two concurrent claims, and DBOS keeps
-  its own checkpoints in a second SQLite database. The records are also what has a
-  Postgres future, per the comment on `StorageConfig.kind`. Results are the opposite
-  shape — written once, read back filtered — so they get a columnar format any other
-  tool can read. DuckDB's `sqlite_scanner` can join across the two if a query ever
-  needs to.
+- **Results are the network version a run authored; there is no results store.** A
+  solved output value is a parameter on a component, stored the way an input is, which is
+  why nothing holds results separately. `Runner.result` reads the version
+  `Run.output_version_id` names and projects it back through
+  `tz_ps_runner.fold.results_of`, the inverse of the fold that wrote it. Reading results
+  therefore needs the framework registered, because only a `ComponentType` can say which
+  parameters are outputs. A run whose authored version has been deleted reports
+  `UnknownResultError`, which is the 409 `results-expired`.
+- **Solving stores the network first.** A run writes its results as a version of the
+  network it read, so a network that was never saved has nowhere for them to go.
+  `Network.solve` saves it, filing a network that names no project under
+  `UNFILED_PROJECT`. The run's `NetworkRef` is authoritative for which stored network the
+  results belong to: the worker writes the authored version at that key, not at whatever
+  names the in-memory model happens to carry.
+- **SQLite holds the records because the durable path writes from many processes.** The
+  crash-recovery test writes job records from a second process, the unique idempotency
+  column is what settles two concurrent claims, and DBOS keeps its own checkpoints in a
+  second SQLite database. The records are also what has a Postgres future, per the
+  comment on `StorageConfig.kind`. DuckDB is still an extra of the storage package but
+  nothing imports it: the results warehouse that did is gone, and the codec that stores a
+  long series as a parquet file is what claims it next.
 - **A run's network names the version it solved.** `NetworkRef.version_id` is optional,
   so a solve against "latest" would record no version and its results could never be
   tied back to the input they answer for; `RunStore.submit` refuses one. Because the

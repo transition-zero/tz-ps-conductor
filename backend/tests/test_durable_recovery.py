@@ -12,10 +12,7 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import JsonNetworkWarehouse, StorageConfig
-from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
-    DuckDbResultWarehouse,
-)
+from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
@@ -29,6 +26,7 @@ from tz_ps_models import JobStatus, NetworkModel, RunId, RunResult
 from tz_ps_runner import Runner, SolverRegistry
 
 from tests.support.durable_child import ATTEMPTS, FRAMEWORK, RUN_ID, SENTINEL
+from tz_ps_composer.dependencies import get_warehouse
 
 _CHILD = Path(__file__).parent / "support" / "durable_child.py"
 _TIMEOUT_SECONDS = 60.0
@@ -65,8 +63,7 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         config = DurableConfig()
         runner = Runner(
             run_store=runs,
-            result_warehouse=DuckDbResultWarehouse(storage.results_path()),
-            networks=JsonNetworkWarehouse(storage.resolved_root_path()),
+            networks=get_warehouse().networks,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy()),
         )

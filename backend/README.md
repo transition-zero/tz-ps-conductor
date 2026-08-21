@@ -167,7 +167,7 @@ backend/
 - `tz_ps_models` — the base layer: network, component, framework, and run/job/result models; imports no sibling package.
 - `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
-- `tz_ps_datawarehouse` — persistence for networks, projects, runs, jobs and results: the `NetworkWarehouse`, `ProjectWarehouse`, `ResultWarehouse` and `RunStore` contracts plus their JSON, SQLite, parquet and in-memory adapters.
+- `tz_ps_datawarehouse` — persistence for networks, projects, runs and jobs: the `NetworkWarehouse`, `ProjectWarehouse` and `RunStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
 - `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to a solver via the registry, and records outcomes; ships the in-process executor.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.

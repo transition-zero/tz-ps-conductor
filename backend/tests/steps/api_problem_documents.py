@@ -16,17 +16,15 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
-    InMemoryResultWarehouse,
     NetworkWarehouse,
     VersionConflictError,
 )
 from tz_ps_http.routes import warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
+    NetworkKey,
     NetworkModel,
-    RunAttribute,
-    RunId,
-    RunResult,
+    NetworkVersion,
     VersionId,
     VersionInfo,
 )
@@ -205,27 +203,44 @@ def _results_before_the_end(client: TestClient) -> Response:
 
 
 def _results_that_cannot_be_read(client: TestClient) -> Response:
-    """Swapping in an empty warehouse is what a run whose results have gone missing looks
-    like: the run record says it succeeded, and there is nothing to serve."""
+    """Results are the version the run authored, so deleting the network is what a run
+    whose results have gone missing looks like: the run says it succeeded, and there is
+    nothing left to read."""
     store_dispatch_network(client)
     run_id = post(client, f"{network_url()}/runs").json()["id"]
     poll_until_terminal(client, run_id)
-    get_runner().results = InMemoryResultWarehouse()
+    get_warehouse().networks.delete(NetworkKey(project=PROJECT, name=NETWORK))
     return get(client, f"/runs/{run_id}/results")
 
 
 def _an_objective_no_number_can_hold(client: TestClient) -> Response:
     """An unbounded solve reports an infinite objective, which the results body types
-    as a number and the JSON encoder refuses."""
+    as a number and the JSON encoder refuses. It reaches the reader as the sentinel the
+    authored version carries."""
     store_dispatch_network(client)
     run_id = post(client, f"{network_url()}/runs").json()["id"]
     poll_until_terminal(client, run_id)
-    unbounded = InMemoryResultWarehouse()
-    unbounded.put(
-        RunId(run_id), RunResult(attributes=(RunAttribute(name=OBJECTIVE, value="Infinity"),))
-    )
-    get_runner().results = unbounded
+    get_runner().networks = _ReportingAnUnboundedObjective(get_warehouse().networks)
     return get(client, f"/runs/{run_id}/results")
+
+
+class _ReportingAnUnboundedObjective:
+    """The stored version as it is, with the objective a solver reports when nothing
+    bounds it. Wrapping the read is what keeps the run's pointer valid — rewriting the
+    version in place would give it a new id the run does not name."""
+
+    def __init__(self, real: NetworkWarehouse) -> None:
+        self._real = real
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._real, name)
+
+    def get_version(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkVersion:
+        read = self._real.get_version(key, version_id=version_id)
+        read.network.metadata = {**read.network.metadata, OBJECTIVE: "Infinity"}
+        return read
 
 
 def _unparseable_body(client: TestClient) -> Response:

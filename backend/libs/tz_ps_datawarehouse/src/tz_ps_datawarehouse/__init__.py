@@ -14,7 +14,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
     GitJSONProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.in_memory_result_warehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
@@ -39,7 +38,6 @@ from tz_ps_datawarehouse.errors import (
     VersionConflictError,
     VersionHasDerivedVersionsError,
 )
-from tz_ps_datawarehouse.result_warehouse import ResultWarehouse
 from tz_ps_datawarehouse.run_store import (
     DurableRunStore,
     RunRequest,
@@ -62,14 +60,12 @@ __all__ = [
     "DurableRunStore",
     "NetworkWarehouse",
     "ProjectWarehouse",
-    "ResultWarehouse",
     "RunRequest",
     "RunStore",
     "RunSubmission",
     # adapters
     "GitJSONNetworkWarehouse",
     "GitJSONProjectWarehouse",
-    "InMemoryResultWarehouse",
     "JsonNetworkWarehouse",
     "JsonProjectWarehouse",
     # errors
