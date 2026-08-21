@@ -125,6 +125,13 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
 
+  Scenario: A network listing says which of its networks have been solved
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the networks of "acme" are listed
+    Then the API answers 200
+    And the listing reports network "baseline" with status "not_run"
+
   Scenario: A network body says it has not been solved yet
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
@@ -155,6 +162,7 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the version listing ends at the version just fetched
     And no version names a run that authored it
+    And every listed version reports status "not_run"
 
   Scenario: The components of a named version are listed
     Given a running API against an empty warehouse

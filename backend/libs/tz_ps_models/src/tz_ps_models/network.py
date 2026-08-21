@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Set
 from datetime import datetime
-from enum import StrEnum
 from typing import Any, NamedTuple, overload
 
 from pydantic import (
@@ -32,7 +31,12 @@ from tz_ps_models.component import (
 from tz_ps_models.errors import NoSingleValueError, ValueCountError, ValueKindError
 from tz_ps_models.framework import Framework, resolve_declared_kind, resolve_default
 from tz_ps_models.parameter import Parameter, ValueKind
-from tz_ps_models.types import ExtendedFloat, NamedModel, require_addressable_name
+from tz_ps_models.types import (
+    ExtendedFloat,
+    NamedModel,
+    NetworkStatus,
+    require_addressable_name,
+)
 from tz_ps_models.values import MetadataValue, is_metadata_value
 from tz_ps_models.version import VersionInfo
 
@@ -46,21 +50,6 @@ class NetworkKey(NamedTuple):
 
     project: str
     name: str
-
-
-class NetworkStatus(StrEnum):
-    """What the last solve made of this network.
-
-    A copy of the run's outcome, held on the network so a version answers for
-    itself without its run being read. ``INFEASIBLE`` is spelt as
-    ``FailureReason.INFEASIBLE`` already spells it.
-    """
-
-    NOT_RUN = "not_run"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    INVALID = "invalid"
-    INFEASIBLE = "infeasible"
 
 
 class NetworkModel(NamedModel):

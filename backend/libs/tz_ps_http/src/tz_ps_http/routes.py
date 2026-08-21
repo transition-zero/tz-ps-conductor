@@ -165,18 +165,23 @@ def _version_resource(info: VersionInfo) -> schemas.NetworkVersion:
         created_at=info.created_at,
         parent_version_id=info.parent_version_id,
         authoring_run_id=info.authoring_run_id,
+        status=info.status,
     )
 
 
 def _network_resource(record: NetworkRecord) -> schemas.Network:
-    """The record-level facts alone, for a listing and for a network just written -
-    neither loads a model, so both report the default status."""
+    """The record-level facts alone. The status comes off the version rather than a
+    model, which is what lets a listing report it without loading one.
+
+    The metadata does not: it is the network's own values, and only a model holds them.
+    """
     return schemas.Network(
         project=record.key.project,
         name=record.key.name,
         framework=record.framework_name,
         created_at=record.created_at,
         version_id=record.current_version.version_id,
+        status=record.current_version.status,
     )
 
 
