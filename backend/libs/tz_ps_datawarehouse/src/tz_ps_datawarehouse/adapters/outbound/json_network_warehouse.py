@@ -42,9 +42,9 @@ from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
-    encode_segment,
+    network_record,
+    network_records,
     project_name,
-    project_segment,
     read_partitions,
     record_lock,
     record_lock_if_present,
@@ -65,10 +65,10 @@ logger = logging.getLogger(__name__)
 
 class JsonNetworkWarehouse(NetworkWarehouse):
     def __init__(self, root: Path) -> None:
-        self._root = root / "networks"
+        self._root = root
 
     def _path_for(self, key: NetworkKey) -> Path:
-        return self._root / project_segment(key.project) / f"{encode_segment(key.name)}.json"
+        return network_record(self._root, key.project, key.name)
 
     @contextmanager
     def _existing(self, key: NetworkKey) -> Iterator[Path]:
@@ -256,17 +256,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return [info]
 
     def _files_in(self, name: str | None) -> list[Path]:
-        if name is not None:
-            project_dir = self._root / project_segment(name)
-            return sorted(project_dir.glob("*.json")) if project_dir.is_dir() else []
-        if not self._root.is_dir():
-            return []
-        return sorted(
-            file
-            for project_dir in self._root.iterdir()
-            if project_dir.is_dir()
-            for file in project_dir.glob("*.json")
-        )
+        return network_records(self._root, name)
 
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
         name = None if project is None else project_name(project)

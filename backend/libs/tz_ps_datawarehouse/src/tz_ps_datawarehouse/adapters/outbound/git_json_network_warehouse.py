@@ -42,6 +42,9 @@ from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
 from tz_ps_datawarehouse.adapters.outbound._paths import (
+    NETWORK_FILE,
+    NETWORKS_DIRECTORY,
+    PROJECTS_DIRECTORY,
     atomic_write,
     encode_segment,
     project_name,
@@ -113,7 +116,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         _git.assert_git_installed()
         _git.ensure_repo(root)
         self._root = root
-        self._mirror_root = root / "networks"
+        # ensure_repo already migrates an existing JSON warehouse into git.
+        self._mirror_root = root
 
     @classmethod
     def networks_ref(cls) -> str:
@@ -136,7 +140,14 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         return cls.network_project_ref(project_segment, name_segment) + f"/versions/{version_id}"
 
     def _mirror_path_for(self, project: str, name: str) -> Path:
-        return self._mirror_root / project / f"{name}.json"
+        return (
+            self._mirror_root
+            / PROJECTS_DIRECTORY
+            / project
+            / NETWORKS_DIRECTORY
+            / name
+            / NETWORK_FILE
+        )
 
     def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
         project, name = _segments_for(key)
