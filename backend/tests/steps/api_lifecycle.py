@@ -55,6 +55,7 @@ class LifecycleContext:
     component_responses: list[Response] = field(default_factory=list)
     run_id: str = ""
     created_at: str = ""
+    version_id: str = ""
 
 
 @pytest.fixture
@@ -354,6 +355,42 @@ def _(lifecycle_context: LifecycleContext, status: str) -> None:
     body = _body(lifecycle_context)
     assert body["status"] == status, body
     assert body["metadata"] == {}, body
+
+
+@when(parsers.parse('the versions of network "{network}" of "{project}" are listed'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    lifecycle_context.version_id = _body(lifecycle_context)["version_id"]
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}/versions"
+    )
+
+
+@then("the version listing ends at the version just fetched")
+def _(lifecycle_context: LifecycleContext) -> None:
+    listed = _body(lifecycle_context)["items"]
+    assert listed, "the history is empty"
+    assert listed[-1]["version_id"] == lifecycle_context.version_id, listed
+
+
+@then("no version names a run that authored it")
+def _(lifecycle_context: LifecycleContext) -> None:
+    """Every version here was saved by a request, not written by a solve."""
+    authors = [each["authoring_run_id"] for each in _body(lifecycle_context)["items"]]
+    assert authors == [None] * len(authors), authors
+
+
+@when("the generators of that same version are listed by id")
+def _(lifecycle_context: LifecycleContext) -> None:
+    version = _body(lifecycle_context)["version_id"]
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{components_url('generators')}?version={version}"
+    )
+
+
+@then(parsers.parse('the listing names generator "{name}"'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    names = [each["name"] for each in _body(lifecycle_context)["items"]]
+    assert name in names, names
 
 
 @when("the component types are listed")

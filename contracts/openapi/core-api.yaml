@@ -186,6 +186,32 @@ components:
           description: >-
             The network-level values that solve produced, such as the objective.
 
+    NetworkVersion:
+      type: object
+      required: [version_id, version_number, title, created_at]
+      properties:
+        version_id: {type: string}
+        version_number: {type: integer}
+        title: {type: string}
+        description: {type: string}
+        created_at: {type: string, format: date-time}
+        parent_version_id:
+          type: [string, 'null']
+          description: The version this one was derived from.
+        authoring_run_id:
+          type: [string, 'null']
+          description: >-
+            The run that wrote this version, or null where a person saved it. A
+            run's results are the version it authored.
+
+    NetworkVersionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/NetworkVersion'}
+
     NetworkCreate:
       type: object
       required: [name, framework]
@@ -455,6 +481,26 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/versions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: list_network_versions
+      summary: List the network's versions, oldest first.
+      responses:
+        '200':
+          description: The network's version history.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersionPage'}
+        '404':
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/components/{type}:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -464,6 +510,14 @@ paths:
       tags: [components]
       operationId: list_components
       summary: List components of one type.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: >-
+            List the components of this version rather than the latest, which is
+            how a client reads the components a run solved.
       responses:
         '200':
           description: The components, as concrete typed records.

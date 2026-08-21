@@ -111,6 +111,21 @@ class NetworkPage(BaseModel):
     items: list[Network]
 
 
+class NetworkVersion(BaseModel):
+    version_id: str
+    version_number: int
+    title: str
+    description: str = ""
+    created_at: datetime
+    parent_version_id: str | None = None
+    authoring_run_id: str | None = None
+    """The run that wrote this version, or null where a person saved it."""
+
+
+class NetworkVersionPage(BaseModel):
+    items: list[NetworkVersion]
+
+
 class ComponentCreate(BaseModel):
     """Deliberately not the generated discriminated union: import-linter forbids this
     package from importing a framework, so per-type validation happens at runtime
