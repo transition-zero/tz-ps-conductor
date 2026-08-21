@@ -14,10 +14,14 @@ from tz_ps_datawarehouse import (
     UnknownNetworkError,
     UnknownVersionError,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_codec import MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
+    Parameter,
     ProjectModel,
     RunId,
     VersionId,
@@ -113,3 +117,69 @@ class TestStatusIsStored:
         stored.update(solved, title=f"set {status.value}")
 
         assert stored.get_version(KEY).network.status is status
+
+
+class TestALongSeriesSurvives:
+    """Above the threshold a series leaves the document for parquet. Whichever backend
+    holds it, a caller reads back the numbers it wrote."""
+
+    def _with_a_series(self, length: int) -> tuple[NetworkModel, tuple[float, ...]]:
+        network = _network()
+        network.timesteps = tuple(f"t{index}" for index in range(length))
+        generator = ComponentModel(name="gas", component_type="Generator")
+        network.add_or_replace(generator)
+        values = tuple(float(index) for index in range(length))
+        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+        return network, values
+
+    def test_a_series_past_the_threshold_reads_back_whole(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        network, values = self._with_a_series(MAX_INLINE_SERIES_LENGTH + 1)
+        projects.create(ProjectModel(name=KEY.project))
+        projects.add_network(network, title="create network")
+
+        read = networks.get_version(KEY).network
+
+        held = read.get(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        assert {p.attribute: p.values for p in held.parameters}["p"] == values
+
+    def test_a_series_under_the_threshold_reads_back_whole(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        network, values = self._with_a_series(MAX_INLINE_SERIES_LENGTH)
+        projects.create(ProjectModel(name=KEY.project))
+        projects.add_network(network, title="create network")
+
+        read = networks.get_version(KEY).network
+
+        held = read.get(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        assert {p.attribute: p.values for p in held.parameters}["p"] == values
+
+    def test_a_long_series_leaves_the_document(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        """The point of the threshold: the JSON stays readable and diffable."""
+        network, _ = self._with_a_series(MAX_INLINE_SERIES_LENGTH + 1)
+        projects.create(ProjectModel(name=KEY.project))
+        projects.add_network(network, title="create network")
+
+        read = networks.get_version(KEY).network
+
+        assert read.model_dump_json().count("511.0") == 1
+
+    def test_a_second_version_still_reads_the_first(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        network, values = self._with_a_series(MAX_INLINE_SERIES_LENGTH + 1)
+        projects.create(ProjectModel(name=KEY.project))
+        first = projects.add_network(network, title="create network")
+        networks.update(network, title="again", parent_version_id=first.version_id)
+
+        read = networks.get_version(KEY).network
+
+        held = read.get(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        assert {p.attribute: p.values for p in held.parameters}["p"] == values

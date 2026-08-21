@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import shutil
 import sys
 import threading
 import time
@@ -44,10 +45,10 @@ act on the other colliding name.
 _NAME_MAX = 255
 """ext4, APFS and NTFS alike cap a single path component here."""
 
-_LONGEST_SUFFIX = ".json.lock"
-"""The adapters append ".json"; atomic_write appends ".tmp" on top of that and the
-record lock appends ".lock", so the longest of those sidecars — not the record file —
-is what has to fit.
+_LONGEST_SUFFIX = ".json.series"
+"""The adapters append ".json"; on top of that atomic_write appends ".tmp", the record
+lock appends ".lock" and the series directory appends ".series", so the longest of those
+sidecars — not the record file — is what has to fit.
 """
 
 _MAX_SLUG_LENGTH = _NAME_MAX - len(_LONGEST_SUFFIX) - _HASH_LENGTH - 1
@@ -69,6 +70,42 @@ _IS_WINDOWS = sys.platform == "win32"
 a refused rename is a permanent permission problem, and waiting it out would hold the
 record lock against every other reader and writer of that record.
 """
+
+SERIES_SUFFIX = ".series"
+"""Appended to a record's path for the directory its long series are written to.
+A sidecar, like ".lock" and ".tmp", and shorter than either, so nothing about the
+maximum segment length changes."""
+
+
+def write_partitions(record: Path, partitions: dict[str, bytes]) -> None:
+    """Replace whatever the record's series directory held. A version's partitions are
+    written together, so a stale one left behind would be read as part of this version."""
+    directory = record.with_name(record.name + SERIES_SUFFIX)
+    if directory.exists():
+        shutil.rmtree(directory)
+    for relative, payload in partitions.items():
+        written = directory / relative
+        written.parent.mkdir(parents=True, exist_ok=True)
+        written.write_bytes(payload)
+
+
+def read_partitions(record: Path) -> dict[str, bytes]:
+    """Empty for a record whose series are all inline, which is every record written
+    before long ones went to parquet."""
+    directory = record.with_name(record.name + SERIES_SUFFIX)
+    if not directory.is_dir():
+        return {}
+    return {
+        str(each.relative_to(directory).as_posix()): each.read_bytes()
+        for each in sorted(directory.rglob("*.parquet"))
+    }
+
+
+def remove_partitions(record: Path) -> None:
+    directory = record.with_name(record.name + SERIES_SUFFIX)
+    if directory.exists():
+        shutil.rmtree(directory)
+
 
 _LOCK_SUFFIX = ".lock"
 """Appended to a record's path for its lock file. Distinct from ".tmp", which

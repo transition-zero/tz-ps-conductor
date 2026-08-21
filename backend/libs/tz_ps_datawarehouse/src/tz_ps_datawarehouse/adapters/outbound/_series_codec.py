@@ -110,6 +110,17 @@ def _row_order(row: Row) -> tuple[str, str, str, str, int]:
     return (attribute, component_type, component_name, coordinates, index)
 
 
+def holds_a_partition(document: dict[str, Any]) -> bool:
+    """Whether anything in this document was written to parquet.
+
+    A reader asks first so a version with no long series costs no lookup at all, which
+    is most of them.
+    """
+    return any(
+        parameter.get(_FORM) == _PARQUET for parameter in document.get(_PARAMETERS, []) or []
+    )
+
+
 def restore_long_series(document: dict[str, Any], rows: Iterable[Row]) -> dict[str, Any]:
     """Put the numbers back. A parameter with no form tag is inline: every series
     stored before the tag existed has none, and that is all a missing one can mean."""
