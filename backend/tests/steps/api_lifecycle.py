@@ -393,6 +393,20 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
     assert name in names, names
 
 
+@then(parsers.parse('every listed version reports status "{status}"'))
+def _(lifecycle_context: LifecycleContext, status: str) -> None:
+    reported = [each["status"] for each in _body(lifecycle_context)["items"]]
+    assert reported == [status] * len(reported), reported
+
+
+@then(parsers.parse('the listing reports network "{network}" with status "{status}"'))
+def _(lifecycle_context: LifecycleContext, network: str, status: str) -> None:
+    """A listing loads no model, so this only works because the status is on the
+    version the record already carries."""
+    by_name = {each["name"]: each["status"] for each in _body(lifecycle_context)["items"]}
+    assert by_name[network] == status, by_name
+
+
 @when("the component types are listed")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), "/component-types")

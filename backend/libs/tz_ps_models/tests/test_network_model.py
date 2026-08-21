@@ -10,8 +10,9 @@ from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
-from tz_ps_models.network import NetworkKey, NetworkModel, NetworkStatus
+from tz_ps_models.network import NetworkKey, NetworkModel
 from tz_ps_models.parameter import Parameter, ParameterType, ValueType
+from tz_ps_models.types import NetworkStatus
 
 # ---------------------------------------------------------------------------
 # Helpers

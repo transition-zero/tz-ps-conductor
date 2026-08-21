@@ -183,3 +183,59 @@ class TestALongSeriesSurvives:
         held = read.get(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         assert {p.attribute: p.values for p in held.parameters}["p"] == values
+
+
+class TestTheVersionCarriesTheStatus:
+    """A listing and a history both hold VersionInfo but no model, so the status has to
+    travel with the version or neither can report it without loading every network."""
+
+    def _saved_with(self, projects: ProjectWarehouse, status: NetworkStatus) -> None:
+        network = _network()
+        network.status = status
+        projects.create(ProjectModel(name=KEY.project))
+        projects.add_network(network, title="create network")
+
+    def test_a_version_a_person_saved_reports_not_run(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        self._saved_with(projects, NetworkStatus.NOT_RUN)
+
+        assert networks.get_record(KEY).current_version.status is NetworkStatus.NOT_RUN
+
+    def test_the_version_reports_what_the_network_it_stored_said(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        self._saved_with(projects, NetworkStatus.SUCCEEDED)
+
+        assert networks.get_record(KEY).current_version.status is NetworkStatus.SUCCEEDED
+
+    def test_the_history_reports_it_too(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        self._saved_with(projects, NetworkStatus.INFEASIBLE)
+
+        assert networks.get_history(KEY)[-1].status is NetworkStatus.INFEASIBLE
+
+    def test_an_authored_version_reports_the_status_it_was_written_with(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        self._saved_with(projects, NetworkStatus.NOT_RUN)
+        parent = networks.get_record(KEY).current_version.version_id
+        solved = _network()
+        solved.status = NetworkStatus.SUCCEEDED
+
+        authored = networks.add_authored_version(
+            solved, title="results", run_id=RUN, parent_version_id=parent
+        )
+
+        assert authored.status is NetworkStatus.SUCCEEDED
+
+    def test_the_version_and_the_model_agree(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        """Two copies of one fact, so the one writer that sets them has to keep them
+        together."""
+        self._saved_with(projects, NetworkStatus.FAILED)
+
+        read = networks.get_version(KEY)
+        assert read.version.status is read.network.status

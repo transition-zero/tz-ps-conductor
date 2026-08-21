@@ -94,19 +94,21 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         except (json.JSONDecodeError, KeyError, TypeError) as exc:
             raise CorruptRecordError(path) from exc
 
-    def _version_info(self, path: Path, created_at: datetime) -> VersionInfo:
+    def _version_info(self, path: Path, stored: StoredNetwork) -> VersionInfo:
         """There is no version genealogy for this adapter: version_number, title,
         description and parent_version_id are always the same fixed values.
         version_id is derived from the file's own mtime, which changes on every
         write, so a fresh save is still a fresh identity without persisting
-        anything beyond the network and its creation time."""
+        anything beyond the network and its creation time. The status is the stored
+        network's own, which is what lets a listing report it."""
         return VersionInfo(
             version_id=VersionId(str(path.stat().st_mtime_ns)),
             version_number=1,
             title="",
             description="",
-            created_at=created_at,
+            created_at=stored.created_at,
             parent_version_id=None,
+            status=stored.network.status,
         )
 
     def _record_in(self, path: Path) -> NetworkRecord:
@@ -115,7 +117,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         # model with the next write's version_id.
         with record_lock(path):
             stored = self._read(path)
-            version = self._version_info(path, stored.created_at)
+            version = self._version_info(path, stored)
         return NetworkRecord(
             key=stored.network.network_key,
             framework_name=stored.network.framework_name,
@@ -141,7 +143,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 log_and_raise(logger, NetworkAlreadyExistsError(network.network_key))
             created_at = datetime.now(UTC)
             self._write(path, network, created_at)
-            info = self._version_info(path, created_at)
+            info = self._version_info(path, StoredNetwork(network, created_at))
         logger.info(
             "created network %r (project %r) version %d",
             network.network_key.name,
@@ -166,7 +168,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             # The record's creation time is carried forward, not restamped.
             created_at = self._read(path).created_at
             self._write(path, network, created_at)
-            info = self._version_info(path, created_at)
+            info = self._version_info(path, StoredNetwork(network, created_at))
         logger.info(
             "updated network %r (project %r) to version %d",
             key.name,
@@ -193,7 +195,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             # The record's creation time is carried forward, not restamped.
             created_at = self._read(path).created_at
             self._write(path, network, created_at)
-            info = self._version_info(path, created_at)
+            info = self._version_info(path, StoredNetwork(network, created_at))
         logger.info(
             "run %s authored network %r (project %r), replacing the stored version",
             run_id,
@@ -208,7 +210,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> NetworkVersion:
         with self._existing(key) as path:
             stored = self._read(path)
-            info = self._version_info(path, stored.created_at)
+            info = self._version_info(path, stored)
         if version_id is not None and version_id != info.version_id:
             log_and_raise(logger, UnknownVersionError(key, version_id))
         logger.debug(
@@ -230,7 +232,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         with self._existing(key) as path:
-            current = self._version_info(path, self._read(path).created_at)
+            current = self._version_info(path, self._read(path))
             if version_id != current.version_id:
                 log_and_raise(logger, UnknownVersionError(key, version_id))
         log_and_raise(logger, LastVersionError(key, version_id))
@@ -250,8 +252,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
 
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         with self._existing(key) as path:
-            created_at = self._read(path).created_at
-            info = self._version_info(path, created_at)
+            info = self._version_info(path, self._read(path))
         logger.debug("read history for network %r (project %r): 1 version", key.name, key.project)
         return [info]
 

@@ -12,6 +12,9 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import GitJSONNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+    GitJSONProjectWarehouse,
+)
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 
 
@@ -174,7 +177,7 @@ class TestWriteTree:
 
         tree_sha = _git.write_tree(repo, {"a/b.parquet": first, "a/c.parquet": second})
 
-        listed = _git.run_git(["ls-tree", "-r", "--name-only", tree_sha], cwd=repo).decode()
+        listed = _git._run_git(["ls-tree", "-r", "--name-only", tree_sha], cwd=repo).decode()
         assert sorted(listed.split()) == ["a/b.parquet", "a/c.parquet"]
 
     def test_two_versions_sharing_a_partition_share_its_blob(self, repo: Path) -> None:
@@ -248,7 +251,7 @@ class TestParseMessage:
         assert _git._parse_message("v1\n\nVersion-Number: 1\n").authoring_run_id is None
 
     def test_a_run_trailer_survives_a_round_trip(self) -> None:
-        message = _git._build_message("results", "why", 4, "R1")
+        message = _git._build_message("results", "why", 4, "R1", "succeeded")
         parsed = _git._parse_message(message)
         assert parsed.authoring_run_id == "R1"
         assert (parsed.title, parsed.description, parsed.version_number) == ("results", "why", 4)
@@ -354,3 +357,54 @@ class TestRefTransactions:
         # git verifies an old value only when one is given, so a delete of
         # something already gone succeeds - relied on when a delete retries.
         _git.delete_refs(repo, ["refs/tz-ps-warehouse/absent"])
+
+
+class TestRefPathBuilders:
+    def test_network_refs_are_namespaced_by_project_and_name(self) -> None:
+        assert (
+            GitJSONNetworkWarehouse.network_current_ref("acme", "baseline")
+            == "refs/tz-ps-warehouse/networks/acme/baseline/current"
+        )
+        assert (
+            GitJSONNetworkWarehouse.network_version_ref("acme", "baseline", "abc123")
+            == "refs/tz-ps-warehouse/networks/acme/baseline/versions/abc123"
+        )
+        assert (
+            GitJSONNetworkWarehouse.network_versions_prefix("acme", "baseline")
+            == "refs/tz-ps-warehouse/networks/acme/baseline/versions/"
+        )
+
+    def test_project_refs_are_namespaced_by_name(self) -> None:
+        assert (
+            GitJSONProjectWarehouse.project_current_ref("acme")
+            == "refs/tz-ps-warehouse/projects/acme/current"
+        )
+
+
+class TestTheStatusTrailer:
+    """A version's status is part of its commit, so it is fixed when the version is
+    written and a version can never have it corrected in place."""
+
+    def test_it_survives_a_round_trip(self) -> None:
+        message = _git._build_message("results", "", 4, "R1", "infeasible")
+
+        assert _git._parse_message(message).status == "infeasible"
+
+    def test_a_commit_written_before_it_existed_reads_as_not_run(self) -> None:
+        # The trailers were positional before, so an older commit carries only two.
+        older = "add generators gas\n\nAuthoring-Run: R1\nVersion-Number: 4\n"
+
+        parsed = _git._parse_message(older)
+
+        assert parsed.status == "not_run"
+        assert parsed.version_number == 4
+        assert parsed.authoring_run_id == "R1"
+
+    def test_the_title_and_description_still_come_back(self) -> None:
+        message = _git._build_message("results", "why it ran", 4, None, "succeeded")
+
+        parsed = _git._parse_message(message)
+
+        assert parsed.title == "results"
+        assert parsed.description == "why it ran"
+        assert parsed.authoring_run_id is None

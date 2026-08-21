@@ -56,6 +56,11 @@ _VERSION_NUMBER_TRAILER = "Version-Number"
 _AUTHORING_RUN_TRAILER = "Authoring-Run"
 """Absent on a version a person saved, which is what None means."""
 
+_STATUS_TRAILER = "Status"
+
+_DEFAULT_STATUS = "not_run"
+"""What a commit written before the status trailer existed reports."""
+
 _MIGRATED_VERSION_NUMBER = 1
 _GENERIC_PROJECT_TITLE = "Imported from existing warehouse"
 
@@ -106,8 +111,19 @@ def commit_tree(
     title: str,
     description: str,
     version_number: int,
+    authoring_run_id: str | None = None,
+    status: str = _DEFAULT_STATUS,
 ) -> str:
-    return _commit_tree(root, tree_sha, parent_sha, title, description, version_number)
+    return _commit_tree(
+        root,
+        tree_sha,
+        parent_sha,
+        title,
+        description,
+        version_number,
+        authoring_run_id=authoring_run_id,
+        status=status,
+    )
 
 
 def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
@@ -121,7 +137,7 @@ def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
 
 def resolve_ref(root: Path, ref: str) -> str | None:
     """The SHA `ref` points at, or None if it doesn't exist - a missing
-    ref is a normal outcome, so this bypasses run_git()'s
+    ref is a normal outcome, so this bypasses _run_git()'s
     raise-on-nonzero-exit behaviour, like _config_value(). Still logs at
     DEBUG around the subprocess call like every other git invocation in
     this module."""
@@ -220,7 +236,7 @@ def _resolve_commit_identity(root: Path) -> tuple[str, str]:
 
 def _config_value(root: Path, key: str) -> str | None:
     """A single git config value, or None if unset - a missing key is a
-    normal outcome here, not a failure, so this bypasses run_git()'s
+    normal outcome here, not a failure, so this bypasses _run_git()'s
     raise-on-nonzero-exit behaviour. Still logs at DEBUG around the
     subprocess call like every other git invocation in this module."""
     result = _run_git(["config", "--get", key], cwd=root, on_error_raise=False)
@@ -229,12 +245,12 @@ def _config_value(root: Path, key: str) -> str | None:
 
 
 def hash_object(root: Path, data: bytes) -> str:
-    return run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
+    return _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
 
 
 def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
     """Every blob path beneath ``directory`` in this commit, empty when it holds none."""
-    found = run_git(
+    found = _run_git(
         ["ls-tree", "-r", "--name-only", commit_sha, "--", f"{directory}/"], cwd=root
     ).decode()
     return [line for line in found.splitlines() if line]
@@ -255,17 +271,24 @@ def write_tree(root: Path, entries: Mapping[str, str]) -> str:
     with tempfile.TemporaryDirectory() as scratch:
         environment = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
         for name, blob_sha in sorted(entries.items()):
-            run_git(
+            _run_git(
                 ["update-index", "--add", "--cacheinfo", f"100644,{blob_sha},{name}"],
                 cwd=root,
                 env=environment,
             )
-        return run_git(["write-tree"], cwd=root, env=environment).decode().strip()
+        return _run_git(["write-tree"], cwd=root, env=environment).decode().strip()
 
 
 def _build_message(
-    title: str, description: str, version_number: int, authoring_run_id: str | None
+    title: str,
+    description: str,
+    version_number: int,
+    authoring_run_id: str | None,
+    status: str,
 ) -> str:
+    """A version's metadata lives in the commit, so anything git does not already hold
+    becomes a trailer. That makes it part of the commit's identity: a version's status
+    is fixed when it is written, never edited afterwards."""
     parts = [title]
     if description:
         parts.append("")
@@ -273,6 +296,7 @@ def _build_message(
     parts.append("")
     if authoring_run_id is not None:
         parts.append(f"{_AUTHORING_RUN_TRAILER}: {authoring_run_id}")
+    parts.append(f"{_STATUS_TRAILER}: {status}")
     parts.append(f"{_VERSION_NUMBER_TRAILER}: {version_number}")
     return "\n".join(parts) + "\n"
 
@@ -286,13 +310,14 @@ def _commit_tree(
     version_number: int,
     author_date: datetime | None = None,
     authoring_run_id: str | None = None,
+    status: str = _DEFAULT_STATUS,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
     version's original created_at instead of stamping "now"); omitted,
     git stamps the current time as usual."""
     name, email = _resolve_commit_identity(root)
-    message = _build_message(title, description, version_number, authoring_run_id)
+    message = _build_message(title, description, version_number, authoring_run_id, status)
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
         args += ["-p", parent_sha]
@@ -317,6 +342,7 @@ class CommitMetadata:
     created_at: datetime
     parent_sha: str | None
     authoring_run_id: str | None
+    status: str
 
 
 def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
@@ -337,6 +363,7 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
         created_at=_parse_author_timestamp(author_line),
         parent_sha=parent_sha,
         authoring_run_id=parsed.authoring_run_id,
+        status=parsed.status,
     )
 
 
@@ -346,28 +373,43 @@ class _ParsedMessage:
     description: str
     version_number: int
     authoring_run_id: str | None
+    status: str
 
 
 def _parse_message(message: str) -> _ParsedMessage:
-    """Reverse of _build_message()."""
-    lines = message.rstrip("\n").split("\n")
-    version_number = int(lines[-1][len(f"{_VERSION_NUMBER_TRAILER}: ") :])
-    body_lines = lines[:-1]
-    run_prefix = f"{_AUTHORING_RUN_TRAILER}: "
-    authoring_run_id: str | None = None
-    if body_lines and body_lines[-1].startswith(run_prefix):
-        authoring_run_id = body_lines[-1][len(run_prefix) :]
-        body_lines = body_lines[:-1]
+    """Reverse of _build_message().
+
+    Trailers are taken as a block rather than by position, so adding one does not
+    depend on where it was written or on every older commit carrying it.
+    """
+    body_lines, trailers = _split_trailers(message.rstrip("\n").split("\n"))
+    version_number = int(trailers[_VERSION_NUMBER_TRAILER])
+    authoring_run_id = trailers.get(_AUTHORING_RUN_TRAILER)
+    status = trailers.get(_STATUS_TRAILER, _DEFAULT_STATUS)
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
-        return _ParsedMessage("", "", version_number, authoring_run_id)
+        return _ParsedMessage("", "", version_number, authoring_run_id, status)
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
         description_lines = description_lines[1:]
     return _ParsedMessage(
-        body_lines[0], "\n".join(description_lines), version_number, authoring_run_id
+        body_lines[0], "\n".join(description_lines), version_number, authoring_run_id, status
     )
+
+
+def _split_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
+    """The message body, and the trailers that followed it."""
+    known = (_VERSION_NUMBER_TRAILER, _AUTHORING_RUN_TRAILER, _STATUS_TRAILER)
+    found: dict[str, str] = {}
+    body = list(lines)
+    while body:
+        matched = next((each for each in known if body[-1].startswith(f"{each}: ")), None)
+        if matched is None:
+            break
+        found[matched] = body[-1][len(matched) + 2 :]
+        body = body[:-1]
+    return body, found
 
 
 def root_commit_date(root: Path, commit_sha: str) -> datetime:

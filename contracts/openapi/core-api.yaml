@@ -203,6 +203,10 @@ components:
           description: >-
             The run that wrote this version, or null where a person saved it. A
             run's results are the version it authored.
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+          description: What the solve that wrote this version made of it.
 
     NetworkVersionPage:
       type: object

@@ -31,6 +31,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    NetworkStatus,
     NetworkVersion,
     ProjectModel,
     RunId,
@@ -108,6 +109,7 @@ def _to_version_info(commit_sha: str, meta: _git.CommitMetadata) -> VersionInfo:
         created_at=meta.created_at,
         parent_version_id=VersionId(meta.parent_sha) if meta.parent_sha else None,
         authoring_run_id=RunId(meta.authoring_run_id) if meta.authoring_run_id else None,
+        status=NetworkStatus(meta.status),
     )
 
 
@@ -212,6 +214,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             save.description,
             version_number,
             authoring_run_id=save.authoring_run_id,
+            status=save.network.status.value,
         )
 
     def _write_mirror(
@@ -291,12 +294,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     ) -> VersionInfo:
         key = network.network_key
         project, name = _segments_for(key)
-        current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
+        current_sha = _git.resolve_ref(self._root, GitJSONNetworkWarehouse.network_current_ref(project, name))
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
         parent_sha = str(parent_version_id)
         if (
-            _git.resolve_ref(self._root, _git.network_version_ref(project, name, parent_sha))
+            _git.resolve_ref(self._root, GitJSONNetworkWarehouse.network_version_ref(project, name, parent_sha))
             is None
         ):
             log_and_raise(logger, UnknownVersionError(key, parent_version_id))

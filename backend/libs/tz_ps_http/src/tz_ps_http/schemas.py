@@ -121,6 +121,9 @@ class NetworkVersion(BaseModel):
     authoring_run_id: str | None = None
     """The run that wrote this version, or null where a person saved it."""
 
+    status: NetworkStatus = NetworkStatus.NOT_RUN
+    """What the solve that wrote this version made of it."""
+
 
 class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
