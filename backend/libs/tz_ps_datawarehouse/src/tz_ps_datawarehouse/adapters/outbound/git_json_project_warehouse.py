@@ -69,7 +69,8 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         """
         segment = project_segment(project.name)
         content = project.model_dump_json(indent=2) + "\n"
-        tree_sha = _git.write_text(self._root, f"{segment}.json", content)
+        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
+        tree_sha = _git.write_tree(self._root, {f"{segment}.json": blob_sha})
         ref = GitJSONProjectWarehouse.project_current_ref(segment)
         commit_sha = self._commit_onto(ref, tree_sha, title)
         self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")

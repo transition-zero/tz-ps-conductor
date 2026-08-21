@@ -172,7 +172,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def _commit_network(self, name_segment: str, save: _Save) -> str:
         content = save.network.model_dump_json(indent=2) + "\n"
-        tree_sha = _git.write_text(self._root, f"{name_segment}.json", content)
+        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
+        tree_sha = _git.write_tree(self._root, {f"{name_segment}.json": blob_sha})
         version_number = 1
         if save.parent_sha is not None:
             meta = _git.read_commit_metadata(self._root, save.parent_sha)

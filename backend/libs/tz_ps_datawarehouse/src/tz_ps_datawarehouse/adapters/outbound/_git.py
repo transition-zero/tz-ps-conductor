@@ -26,6 +26,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -96,20 +97,6 @@ def ensure_repo(root: Path) -> bool:
     _migrate_if_needed(root)
 
     return not git_existed
-
-
-def write_text(root: Path, entry_name: str, content: str) -> str:
-    """A fresh tree containing just one blob at `entry_name` - independent
-    of whatever tree any other commit uses."""
-    if any(ch in entry_name for ch in ("\n", "\r", "\t")):
-        raise ValueError(f"entry_name {entry_name!r} is not a valid git tree entry name")
-
-    data = content.encode("utf-8")
-    blob_sha = (
-        _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
-    )
-    line = f"100644 blob {blob_sha}\t{entry_name}\n"
-    return _run_git(["mktree"], cwd=root, input_bytes=line.encode("utf-8")).decode().strip()
 
 
 def commit_tree(
@@ -245,13 +232,27 @@ def hash_object(root: Path, data: bytes) -> str:
     return run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
 
 
-def write_single_entry_tree(root: Path, entry_name: str, blob_sha: str) -> str:
-    """A fresh tree containing just one blob at `entry_name` - independent
-    of whatever tree any other commit uses."""
-    if any(ch in entry_name for ch in ("\n", "\r", "\t")):
-        raise ValueError(f"entry_name {entry_name!r} is not a valid git tree entry name")
-    line = f"100644 blob {blob_sha}\t{entry_name}\n"
-    return run_git(["mktree"], cwd=root, input_bytes=line.encode("utf-8")).decode().strip()
+def write_tree(root: Path, entries: Mapping[str, str]) -> str:
+    """A fresh tree holding each blob at its path — independent of whatever tree any
+    other commit uses.
+
+    A path may name directories (``series/component_type=Generator/…``). Git builds
+    those nested trees itself: the entries go into a scratch index and ``write-tree``
+    turns it into trees, so nothing here walks the path structure. The index is a
+    temporary file of our own, so the repository's real one is never touched.
+    """
+    for name in entries:
+        if any(character in name for character in ("\n", "\r", "\t")):
+            raise ValueError(f"{name!r} is not a valid git tree entry name")
+    with tempfile.TemporaryDirectory() as scratch:
+        environment = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
+        for name, blob_sha in sorted(entries.items()):
+            run_git(
+                ["update-index", "--add", "--cacheinfo", f"100644,{blob_sha},{name}"],
+                cwd=root,
+                env=environment,
+            )
+        return run_git(["write-tree"], cwd=root, env=environment).decode().strip()
 
 
 def _build_message(
@@ -451,7 +452,7 @@ def _commit_network(
     there is no version block left to read them from - so the first commit a
     migration produces always carries these fixed values."""
     content = network.model_dump_json(indent=2) + "\n"
-    tree_sha = write_text(root, f"{name_segment}.json", content)
+    tree_sha = write_tree(root, {f"{name_segment}.json": hash_object(root, content.encode())})
     return _commit_tree(
         root,
         tree_sha,
@@ -477,7 +478,7 @@ def _migrate_project_file(root: Path, path: Path) -> None:
 
 def _commit_project(root: Path, segment: str, project: ProjectModel, mtime: float) -> str:
     content = project.model_dump_json(indent=2) + "\n"
-    tree_sha = write_text(root, f"{segment}.json", content)
+    tree_sha = write_tree(root, {f"{segment}.json": hash_object(root, content.encode())})
     return _commit_tree(
         root,
         tree_sha,

@@ -505,7 +505,7 @@ class TestProjectListing:
         # non-"/current" ref under refs/tz-ps-warehouse/projects/ rather
         # than assuming every matching ref is a project's current pointer.
         project_warehouse.create(_project(name="acme"))
-        tree_sha = _git.write_text(tmp_path, "stray.json", "{}")
+        tree_sha = _git.write_tree(tmp_path, {"stray.json": _git.hash_object(tmp_path, b"{}")})
         commit_sha = _git.commit_tree(tmp_path, tree_sha, None, "stray", "", 1)
         stray_ref = f"{GitJSONProjectWarehouse.projects_ref()}stray/not-current"
         _git.update_refs(tmp_path, [_git.RefUpdate(stray_ref, commit_sha)])
