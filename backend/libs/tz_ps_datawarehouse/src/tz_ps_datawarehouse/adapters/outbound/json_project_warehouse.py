@@ -17,7 +17,8 @@ from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
-    project_segment,
+    project_record,
+    project_records,
     record_lock,
     record_lock_if_present,
 )
@@ -38,11 +39,11 @@ logger = logging.getLogger(__name__)
 
 class JsonProjectWarehouse(ProjectWarehouse):
     def __init__(self, root: Path, networks: JsonNetworkWarehouse) -> None:
-        self._root = root / "projects"
+        self._root = root
         self._networks = networks
 
     def _path_for(self, name: str) -> Path:
-        return self._root / f"{project_segment(name)}.json"
+        return project_record(self._root, name)
 
     def create(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
@@ -137,7 +138,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         if not self._root.is_dir():
             logger.debug("listed projects: 0 found (no root dir)")
             return []
-        projects = [self._read(file) for file in self._root.glob("*.json")]
+        projects = [self._read(file) for file in project_records(self._root)]
         sorted_projects = sorted(projects, key=lambda project: project.name)
         logger.debug("listed projects: %d found", len(sorted_projects))
         return sorted_projects

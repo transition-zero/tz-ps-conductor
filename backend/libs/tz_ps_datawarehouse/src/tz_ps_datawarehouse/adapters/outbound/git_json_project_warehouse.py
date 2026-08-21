@@ -20,6 +20,7 @@ from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
+    project_record,
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
@@ -45,7 +46,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         _git.assert_git_installed()
         _git.ensure_repo(root)
         self._root = root
-        self._mirror_root = root / "projects"
+        self._mirror_root = root
         self._networks = networks
 
     @classmethod
@@ -57,7 +58,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         return f"{cls.projects_ref()}{name_segment}/current"
 
     def _mirror_path_for(self, name: str) -> Path:
-        return self._mirror_root / f"{project_segment(name)}.json"
+        return project_record(self._mirror_root, name)
 
     def _commit_project(self, project: ProjectModel, *, title: str, expected: str | None) -> None:
         """``expected`` is the sha the ref must still hold, or None to write unguarded.

@@ -24,7 +24,11 @@ from tz_ps_datawarehouse import (
     UnknownProjectError,
     UnknownVersionError,
 )
-from tz_ps_datawarehouse.adapters.outbound._paths import encode_segment
+from tz_ps_datawarehouse.adapters.outbound._paths import (
+    network_record,
+    network_records,
+    project_records,
+)
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, RunId, VersionId
 
 
@@ -79,7 +83,7 @@ class TestProjectCreate:
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        files = list((tmp_path / "projects").glob("acme-*.json"))
+        files = [each for each in project_records(tmp_path) if each.parent.name.startswith("acme-")]
         assert len(files) == 1
 
     def test_a_path_traversal_name_is_stored_inside_the_root(
@@ -90,8 +94,8 @@ class TestProjectCreate:
         traversal = "..\\escape"
         project_warehouse.create(ProjectModel(name=traversal))
         # The record and its lock sidecar, both flat in the projects directory.
-        written = list((tmp_path / "projects").iterdir())
-        assert {file.parent for file in written} == {tmp_path / "projects"}
+        written = project_records(tmp_path)
+        assert {file.parent.parent for file in written} == {tmp_path / "projects"}
         assert project_warehouse.get(traversal).name == traversal
 
     def test_allows_creating_the_unassigned_project_explicitly(
@@ -370,7 +374,9 @@ class TestProjectAddNetwork:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        files = list((tmp_path / "networks").glob("*/baseline-*.json"))
+        files = [
+            each for each in network_records(tmp_path) if each.parent.name.startswith("baseline-")
+        ]
         assert len(files) == 1
 
 
@@ -738,7 +744,7 @@ class TestListing:
 def _stored_file(tmp_path: Path, project_warehouse: JsonProjectWarehouse) -> Path:
     project_warehouse.create(_project())
     project_warehouse.add_network(_network(), title="v1")
-    return tmp_path / "networks" / encode_segment("acme") / f"{encode_segment('baseline')}.json"
+    return network_record(tmp_path, "acme", "baseline")
 
 
 def _rewrite(path: Path, **fields: object) -> None:
@@ -754,9 +760,9 @@ class TestCorruptRecord:
         network_warehouse: JsonNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        project_dir = tmp_path / "networks" / encode_segment("acme")
-        project_dir.mkdir(parents=True)
-        (project_dir / "broken.json").write_text("{not valid json", encoding="utf-8")
+        broken = network_record(tmp_path, "acme", "broken")
+        broken.parent.mkdir(parents=True)
+        broken.write_text("{not valid json", encoding="utf-8")
         with pytest.raises(CorruptRecordError):
             network_warehouse.list("acme")
 
@@ -767,9 +773,9 @@ class TestCorruptRecord:
         network_warehouse: JsonNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        project_dir = tmp_path / "networks" / encode_segment("acme")
-        project_dir.mkdir(parents=True)
-        (project_dir / "broken.json").write_text('{"network": {}}', encoding="utf-8")
+        broken = network_record(tmp_path, "acme", "broken")
+        broken.parent.mkdir(parents=True)
+        broken.write_text('{"network": {}}', encoding="utf-8")
         with pytest.raises(CorruptRecordError):
             network_warehouse.list("acme")
 
@@ -781,7 +787,7 @@ class TestCorruptRecord:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        path = tmp_path / "networks" / encode_segment("acme") / f"{encode_segment('baseline')}.json"
+        path = network_record(tmp_path, "acme", "baseline")
         path.write_text("{}", encoding="utf-8")
         with pytest.raises(CorruptRecordError):
             network_warehouse.get_version(_network().network_key)

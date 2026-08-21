@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
     VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound._paths import network_record, project_record
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, RunId, VersionId
 
 
@@ -60,7 +61,7 @@ class TestConstruction:
     def test_migrates_an_existing_json_warehouse_directory_on_construction(
         self, tmp_path: Path
     ) -> None:
-        network_path = tmp_path / "networks" / "acme" / "baseline.json"
+        network_path = network_record(tmp_path, "acme", "baseline")
         network_path.parent.mkdir(parents=True)
         network_path.write_text(
             json.dumps(
@@ -358,8 +359,8 @@ class TestProjectConstruction:
         # GitJSONProjectWarehouse as the *first* thing to touch tmp_path -
         # exercising its own migrate_if_needed() call, not just
         # GitJSONNetworkWarehouse's.
-        project_path = tmp_path / "projects" / "acme.json"
-        project_path.parent.mkdir(parents=True)
+        project_path = project_record(tmp_path, "acme")
+        project_path.parent.mkdir(parents=True, exist_ok=True)
         project_path.write_text(
             json.dumps({"name": "acme", "description": "Acme's networks"}), encoding="utf-8"
         )
