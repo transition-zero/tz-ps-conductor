@@ -18,7 +18,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.parameter import Parameter, ParameterType, ValueType
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute
-from tz_ps_runner.fold import apply_results, status_of
+from tz_ps_runner.fold import apply_results, results_of, status_of
 
 GAS = ComponentKey(name="gas", component_type="generator")
 
@@ -160,3 +160,43 @@ class TestStatusOf:
         # UNKNOWN is the one reason that insists on a detail.
         outcome = Outcome.failure(reason, detail="why" if reason is FailureReason.UNKNOWN else None)
         assert status_of(outcome) is NetworkStatus.FAILED
+
+
+class TestResultsOf:
+    """The inverse of apply_results: reading an authored version back as the result it
+    carries, so the results endpoint keeps its shape while its source changes."""
+
+    def test_the_objective_comes_back(self, solved_input: NetworkModel) -> None:
+        read = results_of(apply_results(solved_input, _result()))
+
+        assert read.attribute(OBJECTIVE) == 1234.5
+
+    def test_an_output_comes_back(self, solved_input: NetworkModel) -> None:
+        read = results_of(apply_results(solved_input, _result()))
+
+        assert read.result_parameters[GAS][0].attribute == "p"
+        assert read.result_parameters[GAS][0].values == (5.0, 6.0)
+
+    def test_an_input_is_not_reported_as_a_result(self, solved_input: NetworkModel) -> None:
+        read = results_of(apply_results(solved_input, _result()))
+
+        assert [p.attribute for p in read.result_parameters[GAS]] == ["p"]
+
+    def test_the_framework_and_timesteps_come_back(self, solved_input: NetworkModel) -> None:
+        read = results_of(apply_results(solved_input, _result()))
+
+        assert read.framework_name == "solving_fw"
+        assert read.timesteps == ("t1", "t2")
+
+    def test_a_network_that_declared_no_axis_reports_the_one_it_was_solved_on(self) -> None:
+        # The solver chooses the axis when the network declares none, and the authored
+        # version has to carry it or the series it holds index nothing.
+        network = NetworkModel(name="baseline", framework_name="solving_fw")
+
+        solved = apply_results(network, _result())
+
+        assert solved.timesteps == ("t1", "t2")
+        assert results_of(solved).timesteps == ("t1", "t2")
+
+    def test_a_network_keeps_the_axis_it_declared(self, solved_input: NetworkModel) -> None:
+        assert apply_results(solved_input, _result()).timesteps == ("t1", "t2")

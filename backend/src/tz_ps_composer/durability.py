@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from tz_ps_datawarehouse import (
     DurableRunStore,
     NetworkWarehouse,
-    ResultWarehouse,
     StorageConfig,
 )
 from tz_ps_durable_runner import (
@@ -24,7 +23,6 @@ from tz_ps_runner import Runner, SolverRegistry
 class DurableRunnerRequest:
     storage: StorageConfig
     runs: DurableRunStore
-    results: ResultWarehouse
     networks: NetworkWarehouse
     solvers: SolverRegistry
     config: DurableConfig
@@ -35,7 +33,6 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
     it, which is what a bump of the pinned application version leaves behind."""
     runner = Runner(
         run_store=request.runs,
-        result_warehouse=request.results,
         networks=request.networks,
         solvers=request.solvers,
         executor=DbosExecutor(request.runs, request.config.retry_policy()),

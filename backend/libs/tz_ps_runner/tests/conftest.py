@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
-    InMemoryResultWarehouse,
     JsonNetworkWarehouse,
     NetworkWarehouse,
     RunRequest,
@@ -63,7 +62,6 @@ def networks(tmp_path: Path) -> JsonNetworkWarehouse:
 def runner(run_store: RunStore, runner_executor: Executor, networks: NetworkWarehouse) -> Runner:
     return Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
         networks=networks,
         executor=runner_executor,
     )

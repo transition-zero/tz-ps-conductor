@@ -7,7 +7,7 @@ import asyncio
 import threading
 from collections.abc import Mapping
 
-from tz_ps_datawarehouse import InMemoryResultWarehouse, NetworkWarehouse, RunStore
+from tz_ps_datawarehouse import NetworkWarehouse, RunStore
 from tz_ps_models import (
     OBJECTIVE,
     JobId,
@@ -74,7 +74,6 @@ def test_await_wakes_on_the_completion_event_without_polling(
     executor = _ThreadedExecutor()
     runner = Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
         networks=networks,
         executor=executor,
     )
@@ -89,7 +88,7 @@ def test_await_wakes_on_the_completion_event_without_polling(
     run = asyncio.run(solve_and_await())
 
     assert run.status() is JobStatus.SUCCEEDED
-    assert run.result() == _solved("n")
+    assert run.outcome() is not None
 
 
 def test_await_survives_the_completion_landing_on_another_replica(
@@ -99,16 +98,13 @@ def test_await_survives_the_completion_landing_on_another_replica(
     # sharing a database. One copy submits the solve and awaits it; the "job done"
     # call arrives at the other copy, so the awaiting one never has its future set
     # and can only wake by polling the store.
-    results = InMemoryResultWarehouse()
     submitting = Runner(
         run_store=run_store,
-        result_warehouse=results,
         networks=networks,
         executor=_RemoteQueueExecutor(),
     )
     notified = Runner(
         run_store=run_store,
-        result_warehouse=results,
         networks=networks,
         executor=_RemoteQueueExecutor(),
     )
@@ -118,12 +114,10 @@ def test_await_survives_the_completion_landing_on_another_replica(
         waiting = asyncio.ensure_future(_awaited(run))
         await asyncio.sleep(0.05)
         assert not waiting.done()  # nothing has completed yet
-        results.put(run.run_id, _solved("n"))
         notified.update_job_status(notified.latest_attempt(run.run_id).job_id, Outcome.success())
         return await asyncio.wait_for(waiting, timeout=_AWAIT_TIMEOUT_SECONDS)
 
     run = asyncio.run(await_while_the_other_replica_is_notified())
 
     assert run.status() is JobStatus.SUCCEEDED
-    assert run.result() == _solved("n")
     assert not submitting._waiters  # the poll fallback left no waiter behind

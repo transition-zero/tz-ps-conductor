@@ -9,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
-    InMemoryResultWarehouse,
     NetworkWarehouse,
     RunRequest,
     RunStore,
@@ -45,7 +44,6 @@ def _runner_dispatching_to(
 ) -> Runner:
     return Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
         networks=networks,
         executor=executor,
     )

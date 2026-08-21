@@ -15,14 +15,13 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from tz_ps_datawarehouse import JsonNetworkWarehouse, StorageConfig
-from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
-    DuckDbResultWarehouse,
-)
+from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
 from tz_ps_models import NetworkModel, RunResult
 from tz_ps_runner import Runner, SolverRegistry
+
+from tz_ps_composer.dependencies import get_warehouse
 
 FRAMEWORK = "crash-test"
 SENTINEL = "solving.sentinel"
@@ -56,8 +55,7 @@ def main(state_dir: Path) -> None:
     config = DurableConfig()
     runner = Runner(
         run_store=runs,
-        result_warehouse=DuckDbResultWarehouse(storage.results_path()),
-        networks=JsonNetworkWarehouse(storage.resolved_root_path()),
+        networks=get_warehouse().networks,
         solvers=solvers,
         executor=DbosExecutor(runs, config.retry_policy()),
     )

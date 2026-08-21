@@ -484,7 +484,7 @@ class NetworkModel(NamedModel):
         self.status = NetworkStatus.NOT_RUN
 
     def _drop_outputs_of(self, component: ComponentModel) -> None:
-        component_type = self._declared_type_named(component.component_type)
+        component_type = self.declared_type_named(component.component_type)
         if component_type is None:
             return
         for parameter in component.parameters:
@@ -493,15 +493,17 @@ class NetworkModel(NamedModel):
 
     def _holds_an_output(self) -> bool:
         return any(
-            (declared := self._declared_type_named(component.component_type)) is not None
+            (declared := self.declared_type_named(component.component_type)) is not None
             and declared.names_an_output(parameter.attribute)
             for component in self._components.values()
             for parameter in component.parameters
         )
 
-    def _declared_type_named(self, name: str) -> ComponentType | None:
-        """None when the framework is not registered, or declares no such type: an
-        edit must still work, and nothing can be called an output without it."""
+    def declared_type_named(self, name: str) -> ComponentType | None:
+        """The component type this network's framework declares under ``name``, or None.
+
+        None when the framework is not registered, or declares no such type: an edit
+        must still work, and nothing can be called an output without it."""
         from tz_ps_models.framework import Framework
 
         if not Framework.is_registered(self.framework_name):

@@ -7,8 +7,20 @@ a network again so they can be stored as a version of it.
 
 from __future__ import annotations
 
-from tz_ps_models import NetworkModel, NetworkStatus, Outcome, RunResult
+from typing import cast
+
+from tz_ps_models import (
+    ComponentModel,
+    NetworkModel,
+    NetworkStatus,
+    Outcome,
+    Parameter,
+    RunResult,
+)
 from tz_ps_models.job import FailureReason
+from tz_ps_models.run_result import RunAttribute
+from tz_ps_models.types import ExtendedFloat
+from tz_ps_models.values import MetadataValue
 
 
 def apply_results(network: NetworkModel, result: RunResult) -> NetworkModel:
@@ -30,8 +42,61 @@ def apply_results(network: NetworkModel, result: RunResult) -> NetworkModel:
             # and is not a caller's to attach by hand.
             component.set_parameter(parameter, check_capability=False)
     solved.metadata = {attribute.name: attribute.value for attribute in result.attributes}
+    if not solved.timesteps:
+        # The solver chose the axis, because the network declared none. The version has
+        # to carry it, or the series it now holds index nothing.
+        solved.timesteps = result.timesteps
     solved.status = NetworkStatus.SUCCEEDED
     return solved
+
+
+def results_of(network: NetworkModel) -> RunResult:
+    """What a version a run authored reports as that run's results.
+
+    The inverse of ``apply_results``, so a caller reads results out of the network
+    rather than out of a second store. What counts as an output is asked of the
+    ``ComponentType``, the same question the fold and the clear ask.
+    """
+    return RunResult(
+        framework_name=network.framework_name,
+        timesteps=network.timesteps,
+        attributes=tuple(
+            RunAttribute(name=name, value=_as_extended_float(value))
+            for name, value in network.metadata.items()
+            if _is_a_number(value)
+        ),
+        result_parameters={
+            component.component_key: outputs
+            for component in network.components
+            if (outputs := _outputs_of(network, component))
+        },
+    )
+
+
+def _as_extended_float(value: MetadataValue) -> ExtendedFloat:
+    """Only called for a value ``_is_a_number`` accepted, which is what narrows it."""
+    return cast(ExtendedFloat, value)
+
+
+def _is_a_number(value: object) -> bool:
+    """A bool is not, and a string is only when it spells a value no float can hold —
+    those sentinels are what an unbounded objective is reported as."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, str):
+        return value in ("Infinity", "-Infinity", "NaN")
+    return isinstance(value, (int, float))
+
+
+def _outputs_of(network: NetworkModel, component: ComponentModel) -> tuple[Parameter, ...]:
+    declared = network.declared_type_named(component.component_type)
+    if declared is None:
+        return ()
+    return tuple(
+        parameter
+        for parameter in component.parameters
+        if declared.names_an_output(parameter.attribute)
+    )
 
 
 def status_of(outcome: Outcome) -> NetworkStatus:

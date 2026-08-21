@@ -13,12 +13,7 @@ import logging
 from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
-from tz_ps_datawarehouse import (
-    NetworkWarehouse,
-    ResultWarehouse,
-    UnknownNetworkError,
-    UnknownVersionError,
-)
+from tz_ps_datawarehouse import NetworkWarehouse, UnknownNetworkError, UnknownVersionError
 from tz_ps_models import (
     FailureReason,
     JobId,
@@ -28,7 +23,6 @@ from tz_ps_models import (
     RecordResult,
     Run,
     RunId,
-    RunResult,
     VersionId,
 )
 from tz_ps_ports import SolveFailure, Solver, TransientSolveError
@@ -76,14 +70,9 @@ class _Authored(NamedTuple):
 
 class LocalSolveWorker:
     def __init__(
-        self,
-        solvers: SolverRegistry,
-        results: ResultWarehouse,
-        networks: NetworkWarehouse,
-        lifecycle: JobLifecycle,
+        self, solvers: SolverRegistry, networks: NetworkWarehouse, lifecycle: JobLifecycle
     ) -> None:
         self._solvers = solvers
-        self._results = results
         self._networks = networks
         self._lifecycle = lifecycle
 
@@ -121,7 +110,6 @@ class LocalSolveWorker:
             solver = self._get_solver(model.framework_name)
             self._lifecycle.mark_running(job_id)
             results = solver.solve(model, params)
-            self._publish(self._lifecycle.run_of(job_id), results)
             return _Computed(Outcome.success(), apply_results(model, results))
         except TransientSolveError:
             raise
@@ -143,6 +131,10 @@ class LocalSolveWorker:
         if run.network is None or run.network.version_id is None:
             return _Authored(computed.outcome, None)
         solved = computed.solved if computed.solved is not None else model.model_copy(deep=True)
+        # The run says which stored network it answers for, and that is authoritative:
+        # the model handed to a solve carries whatever names its caller held it under.
+        solved.project_name = run.network.project
+        solved.name = run.network.name
         solved.status = status_of(computed.outcome)
         try:
             info = self._networks.add_authored_version(
@@ -168,16 +160,6 @@ class LocalSolveWorker:
                 Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"), None
             )
         return _Authored(computed.outcome, info.version_id)
-
-    def _publish(self, run_id: RunId, results: RunResult) -> None:
-        """The solve already returned, so anything failing here is storage, not the
-        model, and reporting it as SOLVER_ERROR would read as a bad network."""
-        try:
-            self._results.put(run_id, results)
-        except Exception as exc:
-            raise SolveFailure(
-                FailureReason.STORAGE_ERROR, detail=f"{type(exc).__name__}: {exc}"
-            ) from exc
 
     def _get_solver(self, framework: str) -> Solver:
         # Translate every resolution failure into the one SolveFailure channel.

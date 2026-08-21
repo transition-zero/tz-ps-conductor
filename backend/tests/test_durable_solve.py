@@ -13,17 +13,19 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import ComponentKey, JobStatus, NetworkModel, RunResult
+from tz_ps_models import ComponentKey, JobStatus, NetworkModel, NetworkRef, RunResult
 from tz_ps_runner import Runner
 
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     build_runner,
     get_runner,
+    get_warehouse,
     reset_dependencies,
     stop_runner,
 )
 from tz_ps_composer.network import Network
+from tz_ps_composer.project import Project
 
 _SOLVE_TIMEOUT_SECONDS = 30.0
 
@@ -63,8 +65,23 @@ def _wait_until(predicate: Callable[[], bool]) -> None:
     raise AssertionError("condition not met within timeout")
 
 
-def test_a_durable_solve_succeeds(durable_runner: Runner, dispatch_model: NetworkModel) -> None:
-    run_id = durable_runner.solve(dispatch_model, {})
+@pytest.fixture()
+def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
+    """A run reads a stored version and writes another, so the results of a solve are
+    only readable when the network it solved is in the warehouse."""
+    warehouse = get_warehouse()
+    projects = Project.using(warehouse)
+    projects.create("acme")
+    filed = dispatch_model.model_copy(deep=True)
+    filed.project_name = "acme"
+    version = warehouse.projects.add_network(filed, title="create network")
+    return NetworkRef(project="acme", name=filed.name, version_id=version.version_id)
+
+
+def test_a_durable_solve_succeeds(
+    durable_runner: Runner, dispatch_model: NetworkModel, stored_dispatch: NetworkRef
+) -> None:
+    run_id = durable_runner.solve(dispatch_model, {}, network=stored_dispatch)
 
     _wait_until(lambda: durable_runner.outcome(run_id) is not None)
 
