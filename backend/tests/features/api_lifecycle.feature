@@ -143,6 +143,28 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
 
+  # The default warehouse keeps one version, so the history it can offer is that one.
+  # What holds on either backend is that the listing ends at the current version and
+  # that nothing a person saved names a run.
+  Scenario: A network's versions are listed, ending at the current one
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    When the versions of network "baseline" of "acme" are listed
+    Then the API answers 200
+    And the version listing ends at the version just fetched
+    And no version names a run that authored it
+
+  Scenario: The components of a named version are listed
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    When the generators of that same version are listed by id
+    Then the API answers 200
+    And the listing names generator "gas"
+
   Scenario: A version that does not exist is refused
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components

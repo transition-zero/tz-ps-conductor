@@ -11,6 +11,7 @@ from tz_ps_models import (
     Framework,
     Job,
     JobStatus,
+    NetworkKey,
     NetworkRecord,
     Outcome,
     Run,
@@ -125,7 +126,7 @@ def get_network(
     # Two reads, because the body mixes the two levels: created_at belongs to the record
     # and never moves, while the status and the metadata belong to the version asked for.
     record = holder.network_record(name)
-    loaded = holder.load_network(name, version_id=VersionId(version) if version else None)
+    loaded = _network_in(project, name, warehouse, version)
     return schemas.Network(
         project=record.key.project,
         name=record.key.name,
@@ -134,6 +135,36 @@ def get_network(
         version_id=loaded.version,
         status=loaded.model.status,
         metadata=dict(loaded.model.metadata),
+    )
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/versions",
+    operation_id="list_network_versions",
+    response_model=schemas.NetworkVersionPage,
+    responses=schemas.problem_responses(404),
+    tags=["networks"],
+    description="The network's versions, oldest first.",
+)
+def list_network_versions(
+    project: str, name: str, warehouse: WarehouseDep
+) -> schemas.NetworkVersionPage:
+    """A version a run authored names that run, which is how a client finds the results
+    of a solve without holding the run it came from."""
+    key = NetworkKey(project=Project.using(warehouse).get(project).name, name=name)
+    history = warehouse.networks.get_history(key)
+    return schemas.NetworkVersionPage(items=[_version_resource(each) for each in history])
+
+
+def _version_resource(info: VersionInfo) -> schemas.NetworkVersion:
+    return schemas.NetworkVersion(
+        version_id=info.version_id,
+        version_number=info.version_number,
+        title=info.title,
+        description=info.description,
+        created_at=info.created_at,
+        parent_version_id=info.parent_version_id,
+        authoring_run_id=info.authoring_run_id,
     )
 
 
@@ -200,9 +231,15 @@ def create_component(
     tags=["components"],
 )
 def list_components(
-    project: str, name: str, component_type: ComponentTypeSegment, warehouse: WarehouseDep
+    project: str,
+    name: str,
+    component_type: ComponentTypeSegment,
+    warehouse: WarehouseDep,
+    version: str | None = None,
 ) -> schemas.ComponentPage:
-    network = _network_in(project, name, warehouse)
+    """``version`` lists the components of one version, which is how a client reads the
+    components a run solved rather than the ones the network holds now."""
+    network = _network_in(project, name, warehouse, version)
     vocabulary = Vocabulary.of(network.framework_name)
     components = network.of_type(vocabulary.component_type_for(component_type).name)
     return schemas.ComponentPage(items=[_component_body(each, vocabulary) for each in components])
@@ -355,8 +392,15 @@ def _reason_of(outcome: Outcome) -> str:
 # -- shared ------------------------------------------------------------------
 
 
-def _network_in(project: str, name: str, warehouse: ComposerWarehouse) -> Network:
-    return Project.using(warehouse).get(project).load_network(name)
+def _network_in(
+    project: str, name: str, warehouse: ComposerWarehouse, version: str | None = None
+) -> Network:
+    """``version`` reads one version rather than the latest; omit it and nothing changes."""
+    return (
+        Project.using(warehouse)
+        .get(project)
+        .load_network(name, version_id=VersionId(version) if version else None)
+    )
 
 
 def _note_of(request: Request) -> str:
