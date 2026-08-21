@@ -19,10 +19,12 @@ silently loses history.
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from tz_ps_models import (
     NetworkDiff,
@@ -45,6 +47,13 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_name,
     project_segment,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    decode_partitions,
+    encode_partitions,
+    holds_a_partition,
+    restore_long_series,
+    split_long_series,
+)
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
@@ -57,6 +66,9 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse
+
+SERIES_DIRECTORY = "series"
+"""Where a version's parquet partitions sit inside its commit tree."""
 
 logger = logging.getLogger(__name__)
 
@@ -171,9 +183,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         log_and_raise(logger, VersionConflictError(key, VersionId(expected), VersionId(found)))
 
     def _commit_network(self, name_segment: str, save: _Save) -> str:
-        content = save.network.model_dump_json(indent=2) + "\n"
-        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
-        tree_sha = _git.write_tree(self._root, {f"{name_segment}.json": blob_sha})
+        split = split_long_series(save.network.model_dump(mode="json"))
+        content = json.dumps(split.document, indent=2) + "\n"
+        entries = {f"{name_segment}.json": _git.hash_object(self._root, content.encode("utf-8"))}
+        for relative, payload in encode_partitions(split.rows).items():
+            entries[f"{SERIES_DIRECTORY}/{relative}"] = _git.hash_object(self._root, payload)
+        tree_sha = _git.write_tree(self._root, entries)
         version_number = 1
         if save.parent_sha is not None:
             meta = _git.read_commit_metadata(self._root, save.parent_sha)
@@ -196,7 +211,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         created_at: datetime,
     ) -> None:
         atomic_write(
-            self._mirror_path_for(project, name), StoredNetwork(network, created_at).dump()
+            self._mirror_path_for(project, name),
+            StoredNetwork(network, created_at).dump().text,
         )
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
@@ -341,7 +357,24 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def _network_at(self, name_segment: str, commit_sha: str) -> NetworkModel:
         """The segments in a ref are one-way, so names come from the stored network."""
         content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
-        return NetworkModel.model_validate_json(content)
+        stored = json.loads(content)
+        document = restore_long_series(
+            stored, decode_partitions(self._partitions_at(commit_sha, stored))
+        )
+        return NetworkModel.model_validate(document)
+
+    def _partitions_at(self, commit_sha: str, document: dict[str, Any]) -> dict[str, bytes]:
+        """Whatever this commit holds under the series directory.
+
+        The document is asked first, so a version whose series are all inline — which is
+        every version written before parquet, and most since — costs no extra git call.
+        """
+        if not holds_a_partition(document):
+            return {}
+        return {
+            path[len(SERIES_DIRECTORY) + 1 :]: _git.read_blob_at_path(self._root, commit_sha, path)
+            for path in _git.list_paths_under(self._root, commit_sha, SERIES_DIRECTORY)
+        }
 
     def _record_at(self, name_segment: str, commit_sha: str) -> NetworkRecord:
         network = self._network_at(name_segment, commit_sha)

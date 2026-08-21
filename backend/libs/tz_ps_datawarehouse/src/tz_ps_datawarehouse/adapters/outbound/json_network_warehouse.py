@@ -45,8 +45,10 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     encode_segment,
     project_name,
     project_segment,
+    read_partitions,
     record_lock,
     record_lock_if_present,
+    write_partitions,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.errors import (
@@ -80,7 +82,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             yield path
 
     def _read(self, path: Path) -> StoredNetwork:
-        return StoredNetwork.load(path)
+        return StoredNetwork.load(path, read_partitions(path))
 
     def _key_in(self, path: Path) -> NetworkKey:
         try:
@@ -122,7 +124,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _write(self, path: Path, network: NetworkModel, created_at: datetime) -> None:
-        atomic_write(path, StoredNetwork(network, created_at).dump())
+        record = StoredNetwork(network, created_at).dump()
+        atomic_write(path, record.text)
+        write_partitions(path, record.partitions)
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.

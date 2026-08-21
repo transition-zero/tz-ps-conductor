@@ -232,6 +232,14 @@ def hash_object(root: Path, data: bytes) -> str:
     return run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
 
 
+def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
+    """Every blob path beneath ``directory`` in this commit, empty when it holds none."""
+    found = run_git(
+        ["ls-tree", "-r", "--name-only", commit_sha, "--", f"{directory}/"], cwd=root
+    ).decode()
+    return [line for line in found.splitlines() if line]
+
+
 def write_tree(root: Path, entries: Mapping[str, str]) -> str:
     """A fresh tree holding each blob at its path — independent of whatever tree any
     other commit uses.
