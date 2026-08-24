@@ -1,0 +1,25 @@
+{
+  "source_url": "https://github.com/PyPSA/pypsa-eur",
+  "version": "f6d5feeff0ee71def4e19c5e32fd0d0c2d4871a5",
+  "sha256": "4c8097d6c6539ccd4237b911cf2a000dc38c6fdc06477cd9afa9fdb029555026",
+  "licence": "CC-BY-4.0 at minimum; derived data product, not the code's MIT",
+  "cache_path": "data/pypsa/networks/base_s_30_elec_6h.nc",
+  "multi_period": false,
+  "dimensions": {
+    "buses": 60,
+    "snapshots": 364,
+    "rows_by_component": {
+      "buses": 60,
+      "carriers": 20,
+      "generators": 6002,
+      "global_constraints": 1,
+      "lines": 69,
+      "links": 79,
+      "loads": 30,
+      "storage_units": 30,
+      "stores": 30,
+      "sub_networks": 1
+    },
+    "size_on_disk": 17595020
+  }
+}
