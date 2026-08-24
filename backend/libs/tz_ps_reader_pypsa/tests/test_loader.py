@@ -348,6 +348,45 @@ def test_a_type_row_holding_only_defaults_survives_the_catalogue(tmp_path: Path)
     assert "house-special" in group.static.index
 
 
+class TestTheReasonKeepsWhatWentWrong:
+    """A reason a caller branches on, and a message a person can act on.
+
+    Three of the four classified failures threw the message away, so a mistyped path
+    reported `file_not_found` without naming the path, and a valid file the reader
+    could not decode reported `invalid_netcdf` without saying what it could not decode.
+    """
+
+    @requires_pypsa
+    def test_a_file_that_will_not_decode_says_what_would_not_decode(self, tmp_path: Path) -> None:
+        import numpy as np
+        import xarray as xr
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        # A structurally valid NetCDF whose time units xarray refuses: the file is fine,
+        # the reader cannot read it, and only the message distinguishes the two.
+        dataset = xr.Dataset({"t": ("t", np.arange(3.0))})
+        dataset["t"].attrs = {"units": "days since 0000-01-01", "calendar": "gregorian"}
+        path = tmp_path / "undecodable.nc"
+        dataset.to_netcdf(path)
+
+        with pytest.raises(NetworkLoadError) as raised:
+            load_pypsa_network(path)
+
+        assert raised.value.detail is not None
+        assert "decode" in raised.value.detail
+
+    def test_a_missing_path_names_the_path(self, tmp_path: Path) -> None:
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        missing = tmp_path / "nowhere.nc"
+
+        with pytest.raises(NetworkLoadError) as raised:
+            load_pypsa_network(missing)
+
+        assert raised.value.reason is LoadFailureReason.FILE_NOT_FOUND
+        assert raised.value.detail is not None and "nowhere.nc" in raised.value.detail
+
+
 class TestAGroupTheRegistryDoesNotName:
     """A file may hold a component type the vendored registry has never heard of.
 

@@ -79,14 +79,22 @@ def is_remote(path: Path | str) -> bool:
 
 
 def classify(error: Exception) -> tuple[LoadFailureReason, str | None]:
-    """Map what the reader raised onto a reason a caller can branch on."""
+    """Map what the reader raised onto a reason a caller can branch on.
+
+    The reason is what a caller branches on; the message is what a person needs to act.
+    Both are kept, because they answer different questions: `invalid_netcdf` alone
+    cannot tell a file of the wrong format from one whose time units this reader will
+    not decode, and only the second is something the caller can do anything about.
+    """
     if isinstance(error, (FileNotFoundError, NotADirectoryError)):
-        return LoadFailureReason.FILE_NOT_FOUND, None
+        return LoadFailureReason.FILE_NOT_FOUND, str(error)
     if isinstance(error, PermissionError):
-        return LoadFailureReason.PERMISSION_DENIED, None
+        return LoadFailureReason.PERMISSION_DENIED, str(error)
     if isinstance(error, ValueError):
-        # A backend was guessed and none matched: the bytes are not NetCDF.
-        return LoadFailureReason.INVALID_NETCDF, None
+        # Either a backend was guessed and none matched, so the bytes are not NetCDF, or
+        # the bytes are NetCDF and a value in them could not be decoded. The message is
+        # the only thing that separates the two.
+        return LoadFailureReason.INVALID_NETCDF, str(error)
     if isinstance(error, OSError):
         # An OSError here is two different things, and the errno separates them. The
         # NetCDF layer raises its own negative codes for bad bytes; a truncated file
