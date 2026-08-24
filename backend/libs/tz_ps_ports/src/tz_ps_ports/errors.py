@@ -11,13 +11,23 @@ class LoadFailureReason(StrEnum):
     Every one is decidable from what the filesystem or the reader reports, which
     is what earns a member its place. ``NOT_A_FILE`` covers a path that is not a
     local file at all, a directory included.
+
+    No member names a framework or a file format. This vocabulary belongs to the
+    ``FileLoader`` contract, which every framework's reader raises against, so a member
+    naming either would leave a second reader reporting its failure in the wrong terms,
+    or growing the vocabulary one member per format. ``LOAD_FAILED`` is the catch-all,
+    and which reader failed, in what format, is in the detail.
+
+    ``UNREADABLE_CONTENT`` covers both a file that is not the expected format at all
+    and one that is, but holds a value the reader will not decode. No reader reliably
+    separates the two, which is why they share a member.
     """
 
     FILE_NOT_FOUND = "file_not_found"
     PERMISSION_DENIED = "permission_denied"
     NOT_A_FILE = "not_a_file"
-    INVALID_NETCDF = "invalid_netcdf"
-    PYPSA_LOAD_FAILED = "pypsa_load_failed"
+    UNREADABLE_CONTENT = "unreadable_content"
+    LOAD_FAILED = "load_failed"
 
 
 class NetworkLoadError(Exception):

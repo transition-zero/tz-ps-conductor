@@ -3343,6 +3343,7 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_reader_pypsa" }
 dependencies = [
     { name = "netcdf4" },
+    { name = "pandas" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
@@ -3353,6 +3354,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "netcdf4", specifier = ">=1.6" },
+    { name = "pandas", specifier = ">=3.0.5" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },

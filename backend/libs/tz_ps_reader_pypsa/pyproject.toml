@@ -13,6 +13,9 @@ dependencies = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-pypsa",
+    # Imported directly by the projection, not merely reached through xarray: a
+    # transitive arrival is not a dependency this package may rely on.
+    "pandas>=3.0.5",
     "xarray>=2023.1",
     "netcdf4>=1.6",
     "validators>=0.20",

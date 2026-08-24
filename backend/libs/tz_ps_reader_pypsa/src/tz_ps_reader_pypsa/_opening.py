@@ -82,7 +82,7 @@ def classify(error: Exception) -> tuple[LoadFailureReason, str | None]:
     """Map what the reader raised onto a reason a caller can branch on.
 
     The reason is what a caller branches on; the message is what a person needs to act.
-    Both are kept, because they answer different questions: `invalid_netcdf` alone
+    Both are kept, because they answer different questions: `unreadable_content` alone
     cannot tell a file of the wrong format from one whose time units this reader will
     not decode, and only the second is something the caller can do anything about.
     """
@@ -94,7 +94,7 @@ def classify(error: Exception) -> tuple[LoadFailureReason, str | None]:
         # Either a backend was guessed and none matched, so the bytes are not NetCDF, or
         # the bytes are NetCDF and a value in them could not be decoded. The message is
         # the only thing that separates the two.
-        return LoadFailureReason.INVALID_NETCDF, str(error)
+        return LoadFailureReason.UNREADABLE_CONTENT, str(error)
     if isinstance(error, OSError):
         # An OSError here is two different things, and the errno separates them. The
         # NetCDF layer raises its own negative codes for bad bytes; a truncated file
@@ -103,6 +103,6 @@ def classify(error: Exception) -> tuple[LoadFailureReason, str | None]:
         # to discard a file that is fine.
         if error.errno is not None and error.errno > 0:
             name = errno.errorcode.get(error.errno, str(error.errno))
-            return LoadFailureReason.PYPSA_LOAD_FAILED, name
-        return LoadFailureReason.INVALID_NETCDF, None
-    return LoadFailureReason.PYPSA_LOAD_FAILED, type(error).__name__
+            return LoadFailureReason.LOAD_FAILED, name
+        return LoadFailureReason.UNREADABLE_CONTENT, None
+    return LoadFailureReason.LOAD_FAILED, type(error).__name__

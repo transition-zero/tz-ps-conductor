@@ -19,9 +19,9 @@ def test_a_reason_without_a_detail_reads_as_the_reason() -> None:
 
 
 def test_a_detail_replaces_the_default_message() -> None:
-    error = NetworkLoadError(LoadFailureReason.PYPSA_LOAD_FAILED, detail="not a pypsa network")
+    error = NetworkLoadError(LoadFailureReason.LOAD_FAILED, detail="not a pypsa network")
 
-    assert error.reason is LoadFailureReason.PYPSA_LOAD_FAILED
+    assert error.reason is LoadFailureReason.LOAD_FAILED
     assert error.detail == "not a pypsa network"
     assert str(error) == "not a pypsa network"
 
@@ -30,9 +30,9 @@ def test_it_is_catchable_by_its_type_alone() -> None:
     # PyPSA does not reliably say why it refused a file, so a detail is a hint and
     # never something to branch on. Catching the type has to be enough on its own.
     with pytest.raises(NetworkLoadError) as caught:
-        raise NetworkLoadError(LoadFailureReason.INVALID_NETCDF)
+        raise NetworkLoadError(LoadFailureReason.UNREADABLE_CONTENT)
 
-    assert caught.value.reason is LoadFailureReason.INVALID_NETCDF
+    assert caught.value.reason is LoadFailureReason.UNREADABLE_CONTENT
     assert caught.value.detail is None
 
 
@@ -43,8 +43,8 @@ def test_the_guaranteed_reasons_are_the_five_a_caller_may_branch_on() -> None:
         "file_not_found",
         "permission_denied",
         "not_a_file",
-        "invalid_netcdf",
-        "pypsa_load_failed",
+        "unreadable_content",
+        "load_failed",
     }
 
 
@@ -74,11 +74,11 @@ class TestItSurvivesLeavingTheProcess:
     def test_it_survives_a_pickle_round_trip(self) -> None:
         import pickle
 
-        error = NetworkLoadError(LoadFailureReason.INVALID_NETCDF, "truncated")
+        error = NetworkLoadError(LoadFailureReason.UNREADABLE_CONTENT, "truncated")
 
         restored = pickle.loads(pickle.dumps(error))
 
-        assert restored.reason is LoadFailureReason.INVALID_NETCDF
+        assert restored.reason is LoadFailureReason.UNREADABLE_CONTENT
         assert restored.detail == "truncated"
 
     def test_the_message_still_reads_as_the_detail(self) -> None:

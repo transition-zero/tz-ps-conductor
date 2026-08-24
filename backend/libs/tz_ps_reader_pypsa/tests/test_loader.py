@@ -137,7 +137,7 @@ def test_permission_denied_is_classified(a_pypsa_file: Path, monkeypatch: Any) -
     assert isinstance(caught.value.__cause__, PermissionError)
 
 
-def test_bytes_that_are_not_netcdf_are_invalid_netcdf(tmp_path: Path) -> None:
+def test_bytes_that_are_not_netcdf_are_unreadable_content(tmp_path: Path) -> None:
     from tz_ps_reader_pypsa.loader import load_pypsa_network
 
     junk = tmp_path / "junk.nc"
@@ -146,11 +146,11 @@ def test_bytes_that_are_not_netcdf_are_invalid_netcdf(tmp_path: Path) -> None:
     with pytest.raises(NetworkLoadError) as caught:
         load_pypsa_network(junk)
 
-    assert caught.value.reason is LoadFailureReason.INVALID_NETCDF
+    assert caught.value.reason is LoadFailureReason.UNREADABLE_CONTENT
     assert caught.value.__cause__ is not None
 
 
-def test_a_zero_byte_file_is_invalid_netcdf(tmp_path: Path) -> None:
+def test_a_zero_byte_file_is_unreadable_content(tmp_path: Path) -> None:
     from tz_ps_reader_pypsa.loader import load_pypsa_network
 
     empty = tmp_path / "empty.nc"
@@ -159,7 +159,7 @@ def test_a_zero_byte_file_is_invalid_netcdf(tmp_path: Path) -> None:
     with pytest.raises(NetworkLoadError) as caught:
         load_pypsa_network(empty)
 
-    assert caught.value.reason is LoadFailureReason.INVALID_NETCDF
+    assert caught.value.reason is LoadFailureReason.UNREADABLE_CONTENT
 
 
 def test_an_unclassified_reader_failure_names_its_type(
@@ -175,7 +175,7 @@ def test_an_unclassified_reader_failure_names_its_type(
     with pytest.raises(NetworkLoadError) as caught:
         loader.load_pypsa_network(a_pypsa_file)
 
-    assert caught.value.reason is LoadFailureReason.PYPSA_LOAD_FAILED
+    assert caught.value.reason is LoadFailureReason.LOAD_FAILED
     assert caught.value.detail == "RecursionError"
     assert isinstance(caught.value.__cause__, RecursionError)
 
@@ -194,7 +194,7 @@ def test_a_foreign_netcdf_is_refused_as_not_pypsa(tmp_path: Path) -> None:
     with pytest.raises(NetworkLoadError) as caught:
         load_pypsa_network(foreign)
 
-    assert caught.value.reason is LoadFailureReason.PYPSA_LOAD_FAILED
+    assert caught.value.reason is LoadFailureReason.LOAD_FAILED
     assert caught.value.detail == "not_pypsa"
 
 
@@ -274,7 +274,7 @@ class TestWhatTheOperatingSystemRefused:
 
         reason, detail = _classify(OSError(code, os.strerror(code)))
 
-        assert reason is LoadFailureReason.PYPSA_LOAD_FAILED
+        assert reason is LoadFailureReason.LOAD_FAILED
         assert detail == errno.errorcode[code]
 
     def test_a_netcdf_library_code_is_still_a_bad_file(self) -> None:
@@ -284,14 +284,14 @@ class TestWhatTheOperatingSystemRefused:
 
         reason, _ = _classify(OSError(-101, "NetCDF: HDF error"))
 
-        assert reason is LoadFailureReason.INVALID_NETCDF
+        assert reason is LoadFailureReason.UNREADABLE_CONTENT
 
     def test_bytes_that_are_not_netcdf_are_still_a_bad_file(self) -> None:
         from tz_ps_reader_pypsa._opening import classify as _classify
 
         reason, _ = _classify(ValueError("did not find a match in any of xarray's backends"))
 
-        assert reason is LoadFailureReason.INVALID_NETCDF
+        assert reason is LoadFailureReason.UNREADABLE_CONTENT
 
 
 class TestAnythingTheReaderWouldFetch:
@@ -353,7 +353,7 @@ class TestTheReasonKeepsWhatWentWrong:
 
     Three of the four classified failures threw the message away, so a mistyped path
     reported `file_not_found` without naming the path, and a valid file the reader
-    could not decode reported `invalid_netcdf` without saying what it could not decode.
+    could not decode reported `unreadable_content` without saying what it could not decode.
     """
 
     @requires_pypsa

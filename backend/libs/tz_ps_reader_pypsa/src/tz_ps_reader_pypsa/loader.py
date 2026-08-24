@@ -46,7 +46,7 @@ def _refuse_a_silently_empty_read(dataset: xr.Dataset, network: SimpleNamespace)
     """
     if _holds_anything(network) or _PYPSA_VERSION_ATTRIBUTE in dataset.attrs:
         return
-    raise NetworkLoadError(LoadFailureReason.PYPSA_LOAD_FAILED, "not_pypsa")
+    raise NetworkLoadError(LoadFailureReason.LOAD_FAILED, "not_pypsa")
 
 
 def _holds_anything(network: SimpleNamespace) -> bool:
