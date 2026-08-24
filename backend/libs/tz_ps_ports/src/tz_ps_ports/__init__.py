@@ -1,14 +1,24 @@
-"""The plug-in contracts for the solve seam, and the exceptions they raise."""
+"""The plug-in contracts a framework implements, and the exceptions they raise."""
 
 from __future__ import annotations
 
-from tz_ps_ports.errors import SolveFailure, TransientSolveError
+from tz_ps_ports.errors import (
+    LoadFailureReason,
+    NetworkLoadError,
+    SolveFailure,
+    TransientSolveError,
+)
 from tz_ps_ports.executor import Executor
+from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
 from tz_ps_ports.solver import Solver
 
 __all__ = [
     "Solver",
     "Executor",
+    "FileLoader",
+    "FILE_LOADER_ENTRY_POINT_GROUP",
+    "LoadFailureReason",
+    "NetworkLoadError",
     "SolveFailure",
     "TransientSolveError",
 ]

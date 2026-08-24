@@ -1,6 +1,42 @@
 from __future__ import annotations
 
+from enum import StrEnum
+
 from tz_ps_models import FailureReason
+
+
+class LoadFailureReason(StrEnum):
+    """Why a network file could not be read - a closed vocabulary a caller branches on.
+
+    Every one is decidable from what the filesystem or the reader reports, which
+    is what earns a member its place. ``NOT_A_FILE`` covers a path that is not a
+    local file at all, a directory included.
+    """
+
+    FILE_NOT_FOUND = "file_not_found"
+    PERMISSION_DENIED = "permission_denied"
+    NOT_A_FILE = "not_a_file"
+    INVALID_NETCDF = "invalid_netcdf"
+    PYPSA_LOAD_FAILED = "pypsa_load_failed"
+
+
+class NetworkLoadError(Exception):
+    """A network file could not be read into a framework's own network object.
+
+    Distinct from a translate failure, which happens after a successful read and
+    raises what it raises today. The originating exception is chained as the
+    cause, except under ``NOT_A_FILE``: that path is refused before anything is
+    opened, so nothing has raised.
+
+    ``detail`` is a hint and never something to branch on - PyPSA does not
+    reliably distinguish a file that is not a network from one whose schema it
+    cannot read.
+    """
+
+    def __init__(self, reason: LoadFailureReason, detail: str | None = None) -> None:
+        super().__init__(detail or reason.value)
+        self.reason = reason
+        self.detail = detail
 
 
 class SolveFailure(Exception):
