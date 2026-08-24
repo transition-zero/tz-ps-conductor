@@ -29,6 +29,7 @@ Common tasks are exposed via the `Makefile`:
 | `make coverage`    | Run the test suite with coverage reporting. |
 | `make maintainability` | Score each source file's maintainability index and fail if any drops below grade A. |
 | `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
+| `make convert-warehouse` | Write a git warehouse's current versions where `NON_VERSIONED` reads them. |
 
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
@@ -61,10 +62,15 @@ stays the current model. `NON_VERSIONED` has no second version to put the result
 replaces its one version, and refuses the write once an edit has moved that version on,
 so a solve that raced an edit stores no results and the network still reads `NOT_RUN`.
 
-Switching between them is not one way. A git warehouse also writes each current version,
-and its parquet partitions, at the paths `NON_VERSIONED` reads. Setting the config back
-reads what is already on disk: every network stays at its current version, and the
-history is dropped, since only git holds it.
+Going back is a conversion rather than a setting:
+
+```bash
+make convert-warehouse
+```
+
+That writes every network's current version where `NON_VERSIONED` reads it, reports how
+many versions it left in git, and changes nothing in git. Set `warehouse_kind` afterwards.
+It needs git, because only git reads what a git warehouse holds.
 
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:

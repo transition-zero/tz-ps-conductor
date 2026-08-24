@@ -205,7 +205,8 @@ class TestWriteTree:
 
 class TestTreeAndCommitPlumbing:
     def test_round_trips_content_through_a_commit(self, repo: Path) -> None:
-        tree_sha = _git.write_tree(repo, {"baseline.json": _git.hash_object(repo, b'{"name": "baseline"}')})
+        blob_sha = _git.hash_object(repo, b'{"name": "baseline"}')
+        tree_sha = _git.write_tree(repo, {"baseline.json": blob_sha})
         commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "first version", 1)
         assert _git.read_blob_at_path(repo, commit_sha, "baseline.json") == b'{"name": "baseline"}'
 

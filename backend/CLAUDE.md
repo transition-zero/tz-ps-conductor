@@ -628,11 +628,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   installed, construction fails with `GitNotInstalledError` rather than quietly keeping
   one version per network, and that error names both ways out.
 
-  **Switching is not one way.** A git warehouse writes each current version as a plain
-  record, and its partitions, at the paths `NON_VERSIONED` reads, so setting the config
-  back reads what is already on disk. That keeps every network at its current version
-  and drops the history, which only git holds — including a results version that is not
-  current. `test_json_git_interop.py` is what holds this.
+  **Switching back is a conversion, not a setting.** `conversion.convert_to_non_versioned`
+  reads through the git adapters and writes through the JSON ones
+  (`make convert-warehouse`); set `warehouse_kind` afterwards. It keeps every network at
+  its current version and drops the history, which only git holds — including a results
+  version that is not current — and its `ConversionReport` says how many it left behind.
+  The converted record counts from one, because the warehouse it lands in counts its own
+  saves. It needs git, since only git reads what a git warehouse holds, so a deployment
+  without git has to install it rather than fall back.
 
   It sits beside `kind` rather than extending it: a git warehouse is still a local
   root, and `jobs_url()` still puts the runs and jobs database under it.
