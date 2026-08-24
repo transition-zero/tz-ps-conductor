@@ -59,6 +59,16 @@ def solved_widget(monkeypatch: pytest.MonkeyPatch) -> NetworkModel:
     return network
 
 
+def _component(component_type: str, name: str, **attributes: Any) -> ComponentModel:
+    """A component carrying an attribute its type does not declare.
+
+    `**attributes: Any` rather than a literal at the call site: ComponentModel declares
+    `unmapped` as a dict, and mypy matches an unpacked mapping against every field, so
+    a dict of scalars collides with it.
+    """
+    return ComponentModel(component_type=component_type, name=name, **attributes)
+
+
 def test_a_network_on_an_unregistered_framework_reports_no_outputs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -77,17 +87,13 @@ def test_a_non_finite_float_is_not_a_number(value: float) -> None:
 def test_a_whole_horizon_output_is_repeated_across_the_snapshots(
     solved_widget: NetworkModel,
 ) -> None:
-    solved_widget.add_or_replace(
-        ComponentModel(component_type="Widget", name="w1", **{"capacity_opt": 7.0})
-    )
+    solved_widget.add_or_replace(_component("Widget", "w1", capacity_opt=7.0))
 
     assert outputs_of(solved_widget) == {"widgets": {"capacity_opt": {"w1": [7.0, 7.0]}}}
 
 
 def test_a_non_finite_output_is_left_out(solved_widget: NetworkModel) -> None:
-    solved_widget.add_or_replace(
-        ComponentModel(component_type="Widget", name="w1", **{"capacity_opt": "NaN"})
-    )
+    solved_widget.add_or_replace(_component("Widget", "w1", capacity_opt="NaN"))
 
     assert outputs_of(solved_widget) == {}
 
@@ -102,7 +108,7 @@ def test_an_output_only_the_component_can_name_is_reported(
     solved_widget: NetworkModel,
 ) -> None:
     # A widget grows a port per instance, so no parameter type reaches "flow2".
-    widget = ComponentModel(component_type="Widget", name="w1", **{"capacity_opt": 7.0})
+    widget = _component("Widget", "w1", capacity_opt=7.0)
     widget.flow2 = -3.0
     solved_widget.add_or_replace(widget)
 
@@ -112,7 +118,7 @@ def test_an_output_only_the_component_can_name_is_reported(
 def test_an_input_the_pattern_does_not_match_stays_out_of_the_outputs(
     solved_widget: NetworkModel,
 ) -> None:
-    widget = ComponentModel(component_type="Widget", name="w1", **{"flow_limit": 5.0})
+    widget = _component("Widget", "w1", flow_limit=5.0)
     solved_widget.add_or_replace(widget)
 
     assert outputs_of(solved_widget) == {}

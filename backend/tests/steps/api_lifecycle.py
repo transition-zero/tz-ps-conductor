@@ -137,9 +137,8 @@ def _with_output(model: NetworkModel, name: str, value: object) -> NetworkModel:
     solved = _copy_of(model)
     original = solved.get(ComponentKey(component_type="Generator", name=name))
     assert original is not None
-    solved.add_or_replace(
-        ComponentModel(component_type="Generator", name=name, **{**original.metadata, "p": value})
-    )
+    attributes: dict[str, Any] = {**original.metadata, "p": value}
+    solved.add_or_replace(ComponentModel(component_type="Generator", name=name, **attributes))
     return solved
 
 

@@ -11,7 +11,7 @@ import pytest
 DATA = Path(__file__).parent / "data"
 
 
-def _described(name: str, component_type: str, **metadata: bool | int | float | str) -> Any:
+def _described(name: str, component_type: str, **metadata: Any) -> Any:
     """A component carrying metadata, which reaches it as extra fields."""
     from tz_ps_models.component import ComponentModel
 
