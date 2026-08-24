@@ -204,7 +204,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkVersion:

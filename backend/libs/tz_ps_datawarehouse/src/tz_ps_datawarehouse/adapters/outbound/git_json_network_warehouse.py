@@ -22,7 +22,6 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -43,14 +42,9 @@ from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
 from tz_ps_datawarehouse.adapters.outbound._paths import (
-    NETWORK_FILE,
-    NETWORKS_DIRECTORY,
-    PROJECTS_DIRECTORY,
-    atomic_write,
     encode_segment,
     project_name,
     project_segment,
-    write_partitions,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     decode_partitions,
@@ -59,7 +53,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     restore_long_series,
     split_long_series,
 )
-from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
     GitCommandError,
@@ -119,8 +112,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         _git.assert_git_installed()
         _git.ensure_repo(root)
         self._root = root
-        # ensure_repo already migrates an existing JSON warehouse into git.
-        self._mirror_root = root
+        # ensure_repo converts an existing JSON warehouse into git.
 
     @classmethod
     def networks_ref(cls) -> str:
@@ -142,27 +134,11 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def network_version_ref(cls, project_segment: str, name_segment: str, version_id: str) -> str:
         return cls.network_project_ref(project_segment, name_segment) + f"/versions/{version_id}"
 
-    def _mirror_path_for(self, project: str, name: str) -> Path:
-        return (
-            self._mirror_root
-            / PROJECTS_DIRECTORY
-            / project
-            / NETWORKS_DIRECTORY
-            / name
-            / NETWORK_FILE
-        )
-
     def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
-        project, name = _segments_for(key)
+        _, name = _segments_for(key)
         commit_sha = self._commit_network(name, save)
         self._point_refs_at(key, commit_sha, save)
-        info = _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
-        if not save.moves_the_current_version:
-            # The mirror is the current version's, and this one is not it.
-            return info
-        created_at = _git.root_commit_date(self._root, commit_sha)
-        self._write_mirror(project, name, save.network, created_at)
-        return info
+        return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
 
     def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> None:
         project, name = _segments_for(key)
@@ -217,20 +193,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             authoring_run_id=save.authoring_run_id,
             status=save.network.status.value,
         )
-
-    def _write_mirror(
-        self,
-        project: str,
-        name: str,
-        network: NetworkModel,
-        created_at: datetime,
-    ) -> None:
-        record = StoredNetwork(network, created_at).dump()
-        path = self._mirror_path_for(project, name)
-        atomic_write(path, record.text)
-        # The partitions too, or a switch back reads a document naming parquet files
-        # that are not there and restores empty series rather than failing.
-        write_partitions(path, record.partitions)
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
@@ -297,12 +259,16 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     ) -> VersionInfo:
         key = network.network_key
         project, name = _segments_for(key)
-        current_sha = _git.resolve_ref(self._root, GitJSONNetworkWarehouse.network_current_ref(project, name))
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+        current_sha = _git.resolve_ref(self._root, current_ref)
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
         parent_sha = str(parent_version_id)
         if (
-            _git.resolve_ref(self._root, GitJSONNetworkWarehouse.network_version_ref(project, name, parent_sha))
+            _git.resolve_ref(
+                self._root,
+                GitJSONNetworkWarehouse.network_version_ref(project, name, parent_sha),
+            )
             is None
         ):
             log_and_raise(logger, UnknownVersionError(key, parent_version_id))
@@ -466,7 +432,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
         )
         _git.delete_refs(self._root, [*(ref for ref, _ in version_refs), current_ref])
-        self._mirror_path_for(project, name).unlink(missing_ok=True)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def exists(self, key: NetworkKey) -> bool:

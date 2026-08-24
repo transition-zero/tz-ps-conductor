@@ -94,12 +94,6 @@ class TestInsert:
         assert info.parent_version_id is None
         assert warehouse.get_version(_network().network_key).network == _network()
 
-    def test_insert_writes_a_mirror_the_json_adapter_can_read(
-        self, tmp_path: Path, warehouse: GitJSONNetworkWarehouse
-    ) -> None:
-        warehouse._insert(_network(), title="v1")
-        assert JsonNetworkWarehouse(tmp_path).exists(_network().network_key)
-
     def test_insert_twice_raises_already_exists(self, warehouse: GitJSONNetworkWarehouse) -> None:
         warehouse._insert(_network(), title="v1")
         with pytest.raises(NetworkAlreadyExistsError):
@@ -376,12 +370,6 @@ class TestProjectCreate:
         project_warehouse.create(_project(description="Acme's networks"))
         assert project_warehouse.get("acme").description == "Acme's networks"
 
-    def test_create_writes_a_mirror_the_json_adapter_can_read(
-        self, tmp_path: Path, project_warehouse: GitJSONProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        assert _json_projects(tmp_path).exists("acme")
-
     def test_create_twice_raises_already_exists(
         self, project_warehouse: GitJSONProjectWarehouse
     ) -> None:
@@ -568,19 +556,3 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
 
         history = {info.version_id for info in warehouse.get_history(_network().network_key)}
         assert {edit.version_id, results.version_id} <= history
-
-    def test_the_mirror_still_holds_the_current_version(self, tmp_path: Path) -> None:
-        # The mirror is what a switch back to NON_VERSIONED reads, so a version
-        # that is not current must not overwrite it.
-        warehouse = self._network_with_a_project(tmp_path)
-        solved_input = warehouse.get_version(_network().network_key).version
-        edit = warehouse.update(_network(), title="add wind")
-        warehouse.add_authored_version(
-            _network(),
-            title="results of R1",
-            run_id=RunId("R1"),
-            parent_version_id=solved_input.version_id,
-        )
-
-        mirrored = JsonNetworkWarehouse(tmp_path).get_version(_network().network_key)
-        assert mirrored.version.version_id == edit.version_id

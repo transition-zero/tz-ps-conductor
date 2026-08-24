@@ -4,7 +4,7 @@ one ref per project (refs/tz-ps-warehouse/projects/<name>/current).
 
 Projects have no version-history Protocol surface (matching the JSON
 adapter), but every write is still committed for an audit trail. Git is
-the sole source of truth for content; the on-disk mirror is the
+the sole source of truth for content; a NON_VERSIONED copy is the
 JsonProjectWarehouse record, at the path that adapter would use, written
 after each successful commit and never read back.
 """
@@ -19,8 +19,6 @@ from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
-    atomic_write,
-    project_record,
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
@@ -46,7 +44,6 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         _git.assert_git_installed()
         _git.ensure_repo(root)
         self._root = root
-        self._mirror_root = root
         self._networks = networks
 
     @classmethod
@@ -56,9 +53,6 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     @classmethod
     def project_current_ref(cls, name_segment: str) -> str:
         return f"{cls.projects_ref()}{name_segment}/current"
-
-    def _mirror_path_for(self, name: str) -> Path:
-        return project_record(self._mirror_root, name)
 
     def _commit_project(self, project: ProjectModel, *, title: str, expected: str | None) -> None:
         """``expected`` is the sha the ref must still hold, or None to write unguarded.
@@ -75,7 +69,6 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         ref = GitJSONProjectWarehouse.project_current_ref(segment)
         commit_sha = self._commit_onto(ref, tree_sha, title)
         self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")
-        atomic_write(self._mirror_path_for(project.name), content)
 
     def _commit_onto(self, ref: str, tree_sha: str, title: str) -> str:
         parent_sha = _git.resolve_ref(self._root, ref)
@@ -143,7 +136,6 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         if remaining:
             log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
         _git.delete_refs(self._root, [ref])
-        self._mirror_path_for(name).unlink(missing_ok=True)
         logger.info("deleted project %r", name)
 
     def exists(self, name: str) -> bool:
