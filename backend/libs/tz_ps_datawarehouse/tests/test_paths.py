@@ -329,6 +329,7 @@ class TestAReplaceWindowsRefuses:
     ) -> None:
         # The retries are DEBUG, so without this an operator sees nothing to tell a real
         # permission problem from a scanner holding the file for a moment.
+        path = tmp_path / "target.json"
         _pretend_to_run_on_windows(monkeypatch)
         monkeypatch.setattr(_paths, "_REPLACE_RETRY_SECONDS", _SHORT_RETRY_SECONDS)
         _run_the_clock_off_the_sleeps(monkeypatch)
@@ -338,9 +339,11 @@ class TestAReplaceWindowsRefuses:
             caplog.at_level(logging.WARNING, logger=_paths.logger.name),
             pytest.raises(PermissionError),
         ):
-            atomic_write(tmp_path / "target.json", "hello")
+            atomic_write(path, "hello")
 
-        assert [record.message for record in caplog.records if record.levelno == logging.WARNING]
+        assert _warnings_in(caplog) == [
+            f"rename of {path}.tmp was refused for the whole retry window"
+        ]
 
     def test_a_refusal_anywhere_else_is_raised_at_once(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -352,6 +355,10 @@ class TestAReplaceWindowsRefuses:
             atomic_write(tmp_path / "target.json", "hello")
 
         assert attempts == [1]
+
+
+def _warnings_in(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
 
 
 def _pretend_to_run_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
