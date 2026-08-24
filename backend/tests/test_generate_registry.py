@@ -1,15 +1,23 @@
-"""The registry carries PyPSA's port-expansion rule, and it matches PyPSA.
+"""The PyPSA registry generator's guards: the port-expansion rule and the version pins.
 
 PyPSA grows extra ports per network instance - `bus2`, `efficiency2` - from a rule
 in code rather than a row in `component_attrs`. The registry generator only reads
 those CSVs, so the rule has to be declared alongside it. These tests are what stop
 the declaration drifting from what PyPSA actually does.
+
+Two pypsa pins also exist and Dependabot bumps them independently: the one the
+artefact is generated from, and the one the solver runs against. Nothing compared
+them, so they could drift apart silently.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import sys
+import tomllib
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -131,3 +139,163 @@ def test_the_declared_numbering_matches_pypsas(components: dict[str, Any]) -> No
     ours = _re.compile(f"^bus{_expansion(components, 'Link')['port_pattern']}$")
     for candidate in ("bus1", "bus2", "bus9", "bus02", "bus10", "bus1000", "bus1x", "bus", "bus-1"):
         assert bool(ours.match(candidate)) is bool(RE_PORTS_GE_2.match(candidate)), candidate
+
+
+_SCRIPT = Path(__file__).parents[1] / "ci_scripts" / "generate_registry.py"
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("generate_registry", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+generator = _load()
+
+
+def _write(path: Path, body: str) -> Path:
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+class TestTheRuntimePin:
+    def test_the_exact_pypsa_pin_is_read_from_the_solver(self, tmp_path: Path) -> None:
+        pyproject = _write(
+            tmp_path / "pyproject.toml",
+            '[project]\nname = "x"\n'
+            'dependencies = ["tz-ps-models", "pypsa==1.2.4", "xarray>=2023.1"]\n',
+        )
+        assert generator.pinned_runtime_version(pyproject) == "1.2.4"
+
+    def test_a_missing_pin_is_refused_rather_than_assumed(self, tmp_path: Path) -> None:
+        # A lower bound is not a pin: the artefact is generated from an exact version,
+        # so comparing it against a range would compare against nothing.
+        pyproject = _write(
+            tmp_path / "pyproject.toml",
+            '[project]\nname = "x"\ndependencies = ["pypsa>=1.2.4"]\n',
+        )
+        with pytest.raises(generator.RegistryError, match="pypsa=="):
+            generator.pinned_runtime_version(pyproject)
+
+
+class TestTheSkewCheck:
+    def test_matching_versions_pass(self, capsys: pytest.CaptureFixture[str]) -> None:
+        assert generator.check_runtime_skew("1.2.4", "1.2.4") == 0
+
+    def test_a_mismatch_fails_and_names_both_versions(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert generator.check_runtime_skew("1.2.4", "1.3.0") == 1
+        reported = capsys.readouterr().out
+        assert "1.2.4" in reported and "1.3.0" in reported
+
+
+class TestTheRepositoryItself:
+    def test_the_shipped_artefact_and_the_solver_runtime_agree(self) -> None:
+        # The scenario this whole module exists for, asserted against the real files
+        # rather than fixtures: if these two ever diverge, this is what says so.
+        backend = Path(__file__).parents[1]
+        artefact = generator.artefact_version(generator.OUTPUT)
+        runtime = generator.pinned_runtime_version(
+            backend / "libs" / "tz_ps_solver_pypsa" / "pyproject.toml"
+        )
+        assert artefact == runtime
+
+    def test_the_artefact_records_the_version_it_was_generated_from(self) -> None:
+        assert generator.artefact_version(generator.OUTPUT) == generator.pinned_pypsa_version(
+            generator.PYPROJECT
+        )
+
+    def test_the_registry_group_pin_is_a_real_toml_pin(self) -> None:
+        with generator.PYPROJECT.open("rb") as stream:
+            data = tomllib.load(stream)
+        assert "pypsa==" in " ".join(data["dependency-groups"]["registry"])
+
+
+class TestTheStandardTypeCatalogues:
+    """PyPSA ships catalogues of standard line and transformer types. An import
+    compares a file's type rows against them to tell a standard row from one somebody
+    added, and only the ones that differ are worth keeping. They were reachable only by
+    constructing a live pypsa network, which is the last thing tying the read path to
+    that runtime.
+    """
+
+    def test_the_artefact_carries_every_catalogue_pypsa_ships(self) -> None:
+        """The generator's list of catalogues is a declaration, not something it reads.
+
+        PyPSA names its standard-type components in Python; components.csv carries no
+        flag for them, and the raw file host the generator fetches from cannot list a
+        directory. So the generator hardcodes which tables to fetch. This is what stops
+        that list drifting: a version adding a third catalogue fails here rather than
+        leaving it out of the artefact, where classify_types would then read every row
+        of that type as one somebody added.
+        """
+        import pypsa
+
+        registry = json.loads(generator.OUTPUT.read_text(encoding="utf-8"))
+        components = registry["components"]
+        shipped = pypsa.Network().standard_type_components
+
+        undescribed = sorted(shipped - set(components))
+        assert not undescribed, f"the artefact does not describe {undescribed}; regenerate it"
+        assert set(registry["standard_types"]) == {
+            components[name]["list_name"] for name in shipped
+        }
+
+    def test_the_import_pass_names_the_same_components(self) -> None:
+        """`STANDARD_TYPE_COMPONENTS` is the same knowledge written down a second time.
+
+        It decides which groups say nothing about what a file holds, and which type
+        rows an import compares against a catalogue. Derived from a hardcoded pair, it
+        drifts the way the generator's list does, so it is checked the same way.
+        """
+        import pypsa
+        from tz_ps_pypsa.statics import STANDARD_TYPE_COMPONENTS
+
+        assert set(STANDARD_TYPE_COMPONENTS) == pypsa.Network().standard_type_components
+
+    def test_the_catalogues_hold_rows(self) -> None:
+        import json
+
+        registry = json.loads(generator.OUTPUT.read_text(encoding="utf-8"))
+
+        assert len(registry["standard_types"]["line_types"]) > 1
+        assert len(registry["standard_types"]["transformer_types"]) > 1
+
+    def test_a_row_is_keyed_by_name(self) -> None:
+        # classify_types looks a type up by the name a file references, so the name has
+        # to survive into the artefact rather than being a positional column.
+        import json
+
+        registry = json.loads(generator.OUTPUT.read_text(encoding="utf-8"))
+        first = registry["standard_types"]["line_types"][0]
+
+        assert "name" in first
+
+    def test_they_match_what_the_pinned_pypsa_ships(self) -> None:
+        """Value for value, not just row for row.
+
+        The artefact stores the upstream CSV verbatim, and the framework fills a blank
+        cell with the attribute's declared default when it reads the same file. Counting
+        rows would not have caught that: two catalogues of the same length disagreed on
+        one column, and every row carrying a blank there read as edited.
+        """
+        import pandas as pd
+        import pypsa
+        from tz_ps_pypsa.registry import standard_type_table
+
+        registry = json.loads(generator.OUTPUT.read_text(encoding="utf-8"))
+        shipped = pypsa.Network()
+        for component_type in sorted(shipped.standard_type_components):
+            live = getattr(shipped, registry["components"][component_type]["list_name"])
+            vendored = standard_type_table(component_type)
+            assert set(vendored.index) == set(live.index), component_type
+            for name in live.index:
+                for column in live.columns:
+                    ours, theirs = vendored.loc[name, column], live.loc[name, column]
+                    if pd.isna(ours) and pd.isna(theirs):
+                        continue
+                    assert ours == theirs, f"{component_type}.{name}.{column}"

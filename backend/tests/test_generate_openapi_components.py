@@ -199,3 +199,32 @@ class TestTheHandWrittenContract:
         referenced = set(re.findall(r"\./components\.gen\.yaml#/(\w+)", core))
         assert referenced, "expected core-api.yaml to reference the generated schemas"
         assert referenced <= set(spec), f"dangling: {sorted(referenced - set(spec))}"
+
+
+class TestUnmappedIsPublishedReadOnly:
+    """`unmapped` carries what the framework declares nothing about. It reaches a
+    response, so a schema with additionalProperties:false has to name it or a
+    contract-validating client rejects the body. It is never accepted on input, so
+    it is published readOnly rather than as an ordinary property.
+    """
+
+    def test_the_input_schema_names_it(self) -> None:
+        spec = gen.component_schemas("Bus", [])
+
+        assert "unmapped" in spec["BusInput"]["properties"]
+
+    def test_it_is_marked_read_only(self) -> None:
+        spec = gen.component_schemas("Bus", [])
+
+        assert spec["BusInput"]["properties"]["unmapped"]["readOnly"] is True
+
+    def test_it_is_never_required(self) -> None:
+        spec = gen.component_schemas("Bus", [])
+
+        assert "unmapped" not in spec["BusInput"]["required"]
+
+    def test_it_holds_the_scalar_kinds_a_component_value_can_be(self) -> None:
+        spec = gen.component_schemas("Bus", [])
+        additional = spec["BusInput"]["properties"]["unmapped"]["additionalProperties"]
+
+        assert set(additional["type"]) == {"boolean", "integer", "number", "string"}

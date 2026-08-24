@@ -20,8 +20,10 @@ from tz_ps_pypsa.registry import (
     UNSET,
     Attribute,
     Status,
+    document,
     interpret_default,
     parse_attributes,
+    registry_version,
 )
 
 Row = Callable[..., dict[str, str]]
@@ -112,3 +114,21 @@ class TestInterpretDefault:
     @pytest.mark.parametrize("raw", ["", "n/a", "None", "  "])
     def test_unset_sentinels(self, raw: str) -> None:
         assert interpret_default(raw) is UNSET
+
+
+class TestTheArtefactItself:
+    """The whole document, for a consumer that reads it rather than asking a question.
+
+    A file reader projects every component the registry describes, so it needs the
+    document itself; the alternative is finding another package's data file by path and
+    parsing the same 155 KB a second time.
+    """
+
+    def test_the_document_is_reachable(self) -> None:
+        assert set(document()) >= {"components", "standard_types", "source"}
+
+    def test_it_is_the_same_document_the_rest_of_the_registry_reads(self) -> None:
+        assert document()["source"]["pypsa_version"] == registry_version()
+
+    def test_it_is_read_once(self) -> None:
+        assert document() is document()

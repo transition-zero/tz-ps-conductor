@@ -220,6 +220,20 @@ def _port_properties(
     return {"patternProperties": patterns}
 
 
+_UNMAPPED: dict[str, Any] = {
+    "type": "object",
+    "readOnly": True,
+    "description": (
+        "Values the source file held that this framework declares no attribute for, "
+        "carried verbatim so an import loses nothing. Set when a network is imported; "
+        "a request body carrying it is rejected, which is what `readOnly` says here. "
+        "The schema closes to additional properties, so this has to be named or a "
+        "client validating against it would reject a response that carries one."
+    ),
+    "additionalProperties": {"type": ["boolean", "integer", "number", "string"]},
+}
+
+
 def component_schemas(
     stem: str,
     attributes: list[Attribute],
@@ -228,6 +242,7 @@ def component_schemas(
     """Build the Input and Update schemas for one component type."""
     properties, required = component_properties(stem, attributes)
     ports = _port_properties(expansion, properties)
+    properties = {**properties, "unmapped": _UNMAPPED}
     closed = {"additionalProperties": False}
     return {
         f"{stem}Input": {

@@ -218,7 +218,6 @@ class PyPSAMethods:
         # by the first iteration and no components would be imported.
         network_components = tuple(raw_components)
 
-        ## Pre-pass for referenced type names; standard tables built lazily below.
         referenced = _collect_referenced_type_names(network_components)
         standard_tables: dict[str, pd.DataFrame] | None = None
 
