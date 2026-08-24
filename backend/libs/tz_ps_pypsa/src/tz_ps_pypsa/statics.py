@@ -209,9 +209,8 @@ def classify_types(
 # Which owning component's `type` column references which type component.
 _TYPE_REF_SOURCES = {"Line": "LineType", "Transformer": "TransformerType"}
 # The type components themselves, derived so there is one source of truth. Public
-# because the loader in tz_ps_solver_pypsa needs the same pair: PyPSA ships these
-# two tables populated in every network, so their presence says nothing about what
-# a file actually holds.
+# because the file readers need the same pair: PyPSA ships these two tables populated
+# in every network, so their presence says nothing about what a file actually holds.
 STANDARD_TYPE_COMPONENTS = tuple(_TYPE_REF_SOURCES.values())
 
 
