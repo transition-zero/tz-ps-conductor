@@ -64,7 +64,7 @@ def result(source: pypsa.Network, imported: Network) -> Any:
 
 
 class TestClassifiedOmissions:
-    """Every omission the check can classify maps to a numbered exclusion."""
+    """Every omission the check reports is one it can explain."""
 
     def test_the_projection_check_finds_nothing_unexplained(self, result: Any) -> None:
         assert result.unexplained == [], result.describe()
@@ -76,7 +76,7 @@ class TestClassifiedOmissions:
             if not len(component.static) or name == "sub_networks":
                 continue
             if name in {"line_types", "transformer_types"}:
-                continue  # exclusion 4, checked by unit tests on classify_types
+                continue  # the shipped type catalogues, covered by classify_types tests
             assert imported.of_type(component.name), f"{name} imported nothing"
 
     def test_no_output_attribute_is_present_on_any_component(self, result: Any) -> None:

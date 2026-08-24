@@ -18,9 +18,9 @@ dependencies = [
 [project.optional-dependencies]
 # The PyPSA framework and solver (adds the pypsa runtime).
 pypsa = ["tz-ps-pypsa", "tz-ps-reader-pypsa", "tz-ps-solver-pypsa"]
-# Read and compose a network from a file, without a solver. Not lighter than
-# `pypsa` yet, because the read still runs pypsa; what it buys today is that a
-# host installing it cannot be asked to solve.
+# Read and compose a network from a file, without a solver. Neither package pulls in
+# the pypsa runtime, so a host that only accepts and validates an upload installs
+# neither the framework nor its solver stack.
 pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
 # The OSeMOSYS framework (adds otoole, and pandas through it).
 osemosys = ["tz-ps-osemosys"]

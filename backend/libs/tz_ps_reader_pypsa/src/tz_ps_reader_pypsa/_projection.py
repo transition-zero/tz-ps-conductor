@@ -188,8 +188,9 @@ def _owned_variables(dataset: xr.Dataset, ordered: list[str]) -> dict[str, _Owne
     """Each type's variables, found in a single walk of the file.
 
     A variable belongs to one type, so the file is read through once rather than once
-    per type. `ordered` is longest first, so `storage_units_p_nom` is not read as the
-    `storage` type.
+    per type. `ordered` is longest first, so that a type whose name starts with another
+    type's name would still claim its own variables. No pair of names does today, and
+    the ordering costs nothing to keep for one that might.
     """
     owned = {list_name: _Owned({}, {}) for list_name in ordered}
     for variable in dataset.data_vars:

@@ -1,11 +1,12 @@
 """Compares a composer Network against PyPSA's own read of the same file.
 
-Test-side only, and deliberately narrow. It classifies an omission only where the
-projection's exclusion is decidable from PyPSA's data rather than from our importer's
-logic: exclusions 1, 2, 6 and 7. Exclusions 3, 4 and 5 would mean re-implementing
-`_check_non_default`, `classify_types` and `_series_fields_by_type`, and a check that
-re-derives the logic it checks passes whenever that logic is consistently wrong. Those
-three are guaranteed by unit tests on the mechanisms themselves.
+Test-side only, and deliberately narrow. It explains an omission only where the reason
+is decidable from PyPSA's own data. Three reasons are not, because deciding them means
+re-implementing `_check_non_default`, `classify_types` or `_series_fields_by_type`: a
+value equal to its declared default, a standard type row the framework ships, and an
+attribute that cannot hold a series. A check that re-derives the logic it checks passes
+whenever that logic is consistently wrong, so those three are left to unit tests on the
+mechanisms themselves.
 """
 
 from __future__ import annotations
@@ -17,7 +18,8 @@ import pandas as pd
 from tz_ps_models import ComponentModel, Framework
 from tz_ps_pypsa.statics import _scalars_equal, _to_python_scalar
 
-# Standard-type tables: exclusion 4, which this check deliberately does not classify.
+# The type catalogues the framework ships, which this check deliberately does not judge:
+# deciding which rows are standard means re-implementing `classify_types`.
 _TYPE_TABLES = frozenset({"line_types", "transformer_types"})
 
 
@@ -29,7 +31,6 @@ class Fallback:
 
 @dataclass(frozen=True)
 class Omission:
-    exclusion: int
     what: str
 
 
@@ -88,12 +89,12 @@ def check_projection(source: Any, imported: Any) -> ProjectionResult:
             continue
         type_name = component.name
         if group == "sub_networks":
-            result.omissions.append(Omission(2, "SubNetwork group is not imported"))
+            result.omissions.append(Omission("SubNetwork group is not imported"))
             continue
         if group in _TYPE_TABLES:
             continue
         if type_name not in registered:
-            result.omissions.append(Omission(6, f"no series for unregistered type {type_name!r}"))
+            result.omissions.append(Omission(f"no series for unregistered type {type_name!r}"))
         outputs = _output_attributes(component)
         defaults = _declared_defaults(component)
         for row_name in static.index:
@@ -111,8 +112,8 @@ def _output_attributes(component: Any) -> frozenset[str]:
 
 def _declared_defaults(component: Any) -> dict[str, Any]:
     """PyPSA's own default for each attribute. Read from PyPSA's table rather than
-    re-derived: deciding exclusion 3 by re-implementing `_check_non_default` would make
-    the check pass whenever that function is consistently wrong."""
+    re-derived: deciding "equal to its default" by re-implementing `_check_non_default`
+    would make the check pass whenever that function is consistently wrong."""
     defaults = getattr(component, "defaults", None)
     if defaults is None or "default" not in getattr(defaults, "columns", []):
         return {}
@@ -148,10 +149,10 @@ def _check_component(
         if not row_name.strip():
             # A row with no name is skipped on the way in - a component needs one, and
             # the framework writes such a row as its placeholder for "unset".
-            result.omissions.append(Omission(9, f"{type_name} row with no name"))
+            result.omissions.append(Omission(f"{type_name} row with no name"))
             return
         result.unexplained.append(
-            Finding(type_name, row_name, "", "component absent with no exclusion to explain it")
+            Finding(type_name, row_name, "", "component absent with nothing to explain it")
         )
         return
     for attribute in static.columns:
@@ -163,8 +164,8 @@ def _check_component(
                 )
             continue
         if not present:
-            # Absent is only explainable by exclusion 3, which this check does not
-            # classify - unless the PyPSA-side value is itself absent.
+            # Absent is only explained by the value equalling its declared default,
+            # which this check does not decide - unless the PyPSA-side value is absent.
             _check_absence(result, static, type_name, row_name, attribute, defaults)
             continue
         result.compared += 1
@@ -188,15 +189,14 @@ def _check_absence(
     attribute: str,
     defaults: dict[str, Any],
 ) -> None:
-    """An attribute absent on the composer side is exclusion 3 when it equals the
-    PyPSA default, which this check cannot decide. It records nothing rather than
-    guessing - except where the value is one a default could never be, which is what
-     exercises through a constructed pair."""
+    """An attribute absent on the composer side is explained when it equals the PyPSA
+    default, which this check cannot decide. It records nothing rather than guessing,
+    except where the value is one a default could never be."""
     value = static.at[row_name, attribute]
     if pd.isna(value):
         return
     if attribute in defaults and _scalars_equal(value, defaults[attribute]):
-        return  # exclusion 3, which this check records rather than classifies
+        return  # equal to its declared default, which is why it was not stored
     result.unexplained.append(
         Finding(
             type_name,

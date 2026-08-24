@@ -16,7 +16,7 @@ from tests.import_measurement import measure_import
 
 # What it records is the same whatever it is pointed at, so this runs against a network
 # the suite writes rather than a download. A duration measured here is not a baseline:
-# a baseline needs a real network, which is what MEASUREMENT.md records separately.
+# a baseline needs a real network, measured deliberately rather than in a test run.
 @pytest.fixture(scope="module")
 def measured(generated_network_file_at_scale: Path):  # type: ignore[no-untyped-def]
     return measure_import("pypsa", generated_network_file_at_scale, repetitions=2)

@@ -176,7 +176,7 @@ def opted_in() -> bool:
 
 MANIFEST = Manifest.from_json(Path(__file__).parent / "pinned_fixture_manifest.json")
 
-# The repo root, two levels above this file: tests/ -> backend/ -> repo root. The
+# The repo root, three levels above this file: tests/ -> backend/ -> repo root. The
 # fixture is 17 MB and gitignored, so it lives outside the tree the suite runs in.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 

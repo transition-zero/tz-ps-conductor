@@ -28,7 +28,7 @@ def test_the_errors_a_loader_raises_are_in_the_same_place() -> None:
 
 
 @pytest.mark.parametrize("name", ["Solver", "Executor", "FileLoader"])
-def test_every_plug_in_seam_is_exported_together(name: str) -> None:
+def test_every_plug_in_contract_is_exported_together(name: str) -> None:
     import tz_ps_ports
 
     assert name in tz_ps_ports.__all__

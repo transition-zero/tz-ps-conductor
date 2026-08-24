@@ -14,8 +14,10 @@ something the others cannot:
 - an old writer, a file written by a PyPSA older than the pinned one, which the
   installed PyPSA cannot produce
 
-The pinned real network is added to every check when it is present locally. It is the
-only one nobody constructed, so it is the only one that can still surprise us.
+A solved TransitionZero network is added to every check when a local copy exists. It is
+the only one nobody constructed, so it is the only one that can still surprise us. Not
+the network `pinned_fixture.py` describes, which is a different file for a different
+purpose: that one is checked for provenance, this one is read.
 """
 
 from __future__ import annotations
@@ -31,10 +33,9 @@ from packaging.version import Version
 
 from tests.generated_networks import OLD_WRITER
 
-# Deepens every comparison below when a local copy exists; see PROVENANCE.md beside it.
-# Gitignored, so this is absent on a fresh clone and in CI.
-PINNED = Path(__file__).resolve().parents[2] / "data" / "pypsa" / "networks"
-PINNED_FILE = PINNED / "solved_2030_base.nc"
+# Deepens every comparison below when a local copy exists. Gitignored, so it is absent
+# on a fresh clone and in CI. Named the way the scale checks name the same file.
+WORKING_FIXTURE = Path(__file__).resolve().parents[2] / "data/pypsa/networks/solved_2030_base.nc"
 
 # The fixture each case reads, by the name it reports as. Named rather than positional
 # so a case that skips cannot shift which file the others run against.
@@ -44,12 +45,12 @@ _BY_SESSION_FIXTURE = {
 }
 
 
-@pytest.fixture(params=["generated", "at_scale", "old_writer", "pinned"])
+@pytest.fixture(params=["generated", "at_scale", "old_writer", "working"])
 def network_file(request: pytest.FixtureRequest) -> Path:
-    if request.param == "pinned":
-        if not PINNED_FILE.is_file():
-            pytest.skip(f"the pinned network is not at {PINNED}")
-        return PINNED_FILE
+    if request.param == "working":
+        if not WORKING_FIXTURE.is_file():
+            pytest.skip(f"the working import fixture is not at {WORKING_FIXTURE}")
+        return WORKING_FIXTURE
     if request.param == "old_writer":
         return OLD_WRITER
     path: Path = request.getfixturevalue(_BY_SESSION_FIXTURE[request.param])

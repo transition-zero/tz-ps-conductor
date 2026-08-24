@@ -108,7 +108,7 @@ def test_a_directory_is_refused_without_being_opened(tmp_path: Path, monkeypatch
 
 
 def test_a_remote_url_is_refused_without_being_fetched(monkeypatch: Any) -> None:
-    # PyPSA's own constructor fetches a URL, so the refusal has to happen before
+    # The reader would fetch a URL handed to it, so the refusal has to happen before
     # the call rather than by classifying what comes back from it.
     from tz_ps_reader_pypsa import _opening, loader
 
@@ -181,8 +181,8 @@ def test_an_unclassified_reader_failure_names_its_type(
 
 
 def test_a_foreign_netcdf_is_refused_as_not_pypsa(tmp_path: Path) -> None:
-    # PyPSA reads a NetCDF it has never seen without complaint, returning an empty
-    # network, so a caller pointing at the wrong file would otherwise get an empty
+    # A NetCDF this reader has never seen opens without complaint and yields
+    # nothing, so a caller pointing at the wrong file would otherwise get an empty
     # model and no signal.
     import numpy as np
     import xarray as xr
@@ -295,8 +295,8 @@ class TestWhatTheOperatingSystemRefused:
 
 
 class TestAnythingTheReaderWouldFetch:
-    """The reader fetches whatever its own URL test accepts, and this import path is
-    not an outbound-network surface. Our list of schemes and its test each catch
+    """A path this test calls a URL would be fetched if it reached the reader, and this
+    import path is not an outbound-network surface. Our list of schemes and its test each catch
     things the other misses, so both are asked.
     """
 
@@ -457,3 +457,62 @@ class TestAGroupTheRegistryDoesNotName:
         names = {group.name for group in load_pypsa_network(path).components}
 
         assert not [n for n in names if "_t_" in n]
+
+
+class TestWhichTypeRowWinsANameClash:
+    """The file's row wins over the shipped one, and nothing tested that it did.
+
+    Reversing the rule left every test passing, because the framework's own exporter
+    drops its whole standard-type catalogue on export: a row it ships cannot reach a
+    file it wrote, so no fixture written by it can carry the clash. Only a hand-built
+    dataset or another writer can, which is what this stands in for.
+    """
+
+    @requires_pypsa
+    def test_the_edited_row_is_the_one_kept(self) -> None:
+        import pandas as pd
+        from tz_ps_pypsa.registry import standard_type_table
+        from tz_ps_reader_pypsa._projection import _over_the_shipped_catalogue
+
+        shipped = standard_type_table("LineType")
+        clashing = str(shipped.index[0])
+        edited = pd.DataFrame({"r_per_length": [999.0]}, index=pd.Index([clashing]))
+
+        combined = _over_the_shipped_catalogue("LineType", edited, _no_declared_defaults())
+
+        assert combined.loc[clashing, "r_per_length"] == 999.0
+
+    @requires_pypsa
+    def test_the_rows_the_file_left_out_are_still_there(self) -> None:
+        import pandas as pd
+        from tz_ps_pypsa.registry import standard_type_table
+        from tz_ps_reader_pypsa._projection import _over_the_shipped_catalogue
+
+        shipped = standard_type_table("LineType")
+        edited = pd.DataFrame({"r_per_length": [999.0]}, index=pd.Index([str(shipped.index[0])]))
+
+        combined = _over_the_shipped_catalogue("LineType", edited, _no_declared_defaults())
+
+        assert set(shipped.index) <= set(combined.index)
+
+
+def _no_declared_defaults() -> Any:
+    import pandas as pd
+
+    return pd.DataFrame(columns=["default", "status"])
+
+
+@requires_pypsa
+def test_the_snapshot_weightings_are_the_ones_the_framework_writes() -> None:
+    """The reader finds the timestep labels by removing the weighting columns.
+
+    Anything left on the snapshots dimension counts as an index level, so a weighting
+    column this set does not name turns an ordinary flat index into a structured one
+    and every file is then refused for carrying structured timesteps. The set is a
+    copy of a framework declaration, so it is checked against the framework the way
+    the registry's other copied declarations are.
+    """
+    import pypsa
+    from tz_ps_reader_pypsa._projection import _SNAPSHOT_WEIGHTINGS
+
+    assert set(_SNAPSHOT_WEIGHTINGS) == set(pypsa.Network().snapshot_weightings.columns)
