@@ -19,7 +19,15 @@ from tz_ps_datawarehouse import (
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
 )
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
+from tz_ps_datawarehouse.adapters.outbound._series_codec import MAX_INLINE_SERIES_LENGTH
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    Parameter,
+    ProjectModel,
+)
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -141,3 +149,52 @@ class TestRoundTrip:
         assert [
             component.name for component in back.networks.get_version(KEY).network.components
         ] == ["added-on-git"]
+
+
+class TestALongSeriesSurvivesTheSwitchBack:
+    """The mirror is what a switch back to NON_VERSIONED reads, so it has to carry the
+    partitions as well as the document. Without them the numbers come back empty, which
+    reads as a network that simply holds nothing rather than as a failure."""
+
+    def _with_a_long_series(self) -> tuple[NetworkModel, tuple[float, ...]]:
+        values = tuple(float(index) for index in range(MAX_INLINE_SERIES_LENGTH + 1))
+        network = _network()
+        network.timesteps = tuple(f"t{index}" for index in range(len(values)))
+        generator = ComponentModel(name="gas", component_type="Generator")
+        network.add_or_replace(generator)
+        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+        return network, values
+
+    def _read_back_on_json(self, root: Path) -> NetworkModel:
+        return _json_pair(root).networks.get_version(KEY).network
+
+    def test_the_numbers_come_back(self, tmp_path: Path) -> None:
+        network, values = self._with_a_long_series()
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name=KEY.project))
+        git.projects.add_network(network, title="create network")
+
+        read = self._read_back_on_json(tmp_path)
+
+        held = read.get(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        assert {p.attribute: p.values for p in held.parameters}["p"] == values
+
+    def test_a_later_version_replaces_the_mirrored_partitions(self, tmp_path: Path) -> None:
+        """The mirror holds the current version only, so a stale partition left behind
+        would be read as part of a version that no longer references it."""
+        network, _ = self._with_a_long_series()
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name=KEY.project))
+        first = git.projects.add_network(network, title="create network")
+        changed = tuple(value * 2 for value in range(MAX_INLINE_SERIES_LENGTH + 1))
+        network.get(ComponentKey(name="gas", component_type="Generator")).set_parameter(  # type: ignore[union-attr]
+            Parameter(attribute="p", values=changed), check_capability=False
+        )
+        git.networks.update(network, title="again", parent_version_id=first.version_id)
+
+        read = self._read_back_on_json(tmp_path)
+
+        held = read.get(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        assert {p.attribute: p.values for p in held.parameters}["p"] == changed

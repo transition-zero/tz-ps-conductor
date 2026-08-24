@@ -196,11 +196,19 @@ class EmptyIdempotencyKeyError(ValueError):
 
 
 class GitNotInstalledError(RuntimeError):
-    """Raised at warehouse construction when the `git` binary isn't found."""
+    """Raised at warehouse construction when the `git` binary isn't found.
+
+    Names the way out as well as the fault: every version a git warehouse holds is also
+    written as a plain record at the paths the NON_VERSIONED backend reads, so nothing
+    is stranded by not having git.
+    """
 
     def __init__(self) -> None:
         super().__init__(
-            "git is not installed or not on PATH; the GIT warehouse backend requires it"
+            "git is not installed or not on PATH, and the GIT warehouse backend needs it. "
+            "Either install git, or set storage.warehouse_kind to NON_VERSIONED to read "
+            "the records already on disk - that keeps every network at its current "
+            "version and drops the version history, which only git holds."
         )
 
 

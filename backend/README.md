@@ -50,17 +50,21 @@ and ignores the rest; a key no package claims is ignored.
 
 ### Choosing a warehouse backend
 
-`storage.warehouse_kind` is `NON_VERSIONED` by default and keeps one version of each
-network. `GIT` keeps every version, and selecting it imports the storage directory into
-git, which is one way — so it is asked for in config or not at all.
+`storage.warehouse_kind` is `GIT` by default and keeps every version of each network.
+It needs the `git` binary on PATH; without it the process fails at start-up rather than
+quietly storing less.
 
-The difference matters once a network is solved. A solve writes its results as a new
-version hanging off the version it read, and that version deliberately does not become
-the latest one, so an edit made while the solve was running stays the current model. The
-`NON_VERSIONED` backend has no second version to put the results in: it replaces its one
-version, and refuses the write once an edit has moved that version on. So on the default
-backend a solve that raced an edit stores no results and the network still reads
-`NOT_RUN`. Choose `GIT` if that matters.
+`NON_VERSIONED` keeps one version instead. That matters once a network is solved. A solve
+writes its results as a new version hanging off the version it read, and that version
+deliberately does not become the latest one, so an edit made while the solve was running
+stays the current model. `NON_VERSIONED` has no second version to put the results in: it
+replaces its one version, and refuses the write once an edit has moved that version on,
+so a solve that raced an edit stores no results and the network still reads `NOT_RUN`.
+
+Switching between them is not one way. A git warehouse also writes each current version,
+and its parquet partitions, at the paths `NON_VERSIONED` reads. Setting the config back
+reads what is already on disk: every network stays at its current version, and the
+history is dropped, since only git holds it.
 
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:

@@ -80,9 +80,16 @@ def _split_one(parameter: dict[str, Any], rows: list[Row]) -> None:
     del parameter[_VALUES]
 
 
+_CONSTANT = "constant"
+
+
 def _is_long(parameter: dict[str, Any], values: Sequence[Any]) -> bool:
-    # A constant is one number whatever its length says, so it never leaves.
-    return parameter.get("value_kind") == "series" and len(values) > MAX_INLINE_SERIES_LENGTH
+    """A constant is one number whatever its length says, so it never leaves.
+
+    Absence means series: ``Parameter`` omits ``value_kind`` from the wire when it is
+    the default, so comparing against "series" matches nothing a real network produces.
+    """
+    return parameter.get("value_kind", "") != _CONSTANT and len(values) > MAX_INLINE_SERIES_LENGTH
 
 
 def _rows_of(parameter: dict[str, Any], values: Sequence[Any]) -> Iterable[Row]:

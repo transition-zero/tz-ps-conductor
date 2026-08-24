@@ -26,9 +26,13 @@ class StorageConfig(Config):
 
     kind: Literal["local"] = "local"
     # A directory for a local deployment; a server DSN once Postgres exists.
-    warehouse_kind: WarehouseKind = WarehouseKind.NON_VERSIONED
-    """GIT is never inferred from the machine: choosing it imports the
-    directory into git, one way, so it has to be asked for."""
+    warehouse_kind: WarehouseKind = WarehouseKind.GIT
+    """Keeping every version is what a solve needs: a run writes its results as a version
+    that is deliberately not the latest, and NON_VERSIONED has nowhere to put it.
+
+    Switching is not one way. A git warehouse also writes each current version as a plain
+    record at the paths NON_VERSIONED reads, so setting this back reads what is already on
+    disk - keeping every network at its current version and dropping the history."""
 
     root_path: str = DEFAULT_ROOT_PATH
 

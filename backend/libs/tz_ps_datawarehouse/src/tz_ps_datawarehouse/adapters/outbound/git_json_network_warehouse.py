@@ -50,6 +50,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     encode_segment,
     project_name,
     project_segment,
+    write_partitions,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     decode_partitions,
@@ -224,10 +225,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         network: NetworkModel,
         created_at: datetime,
     ) -> None:
-        atomic_write(
-            self._mirror_path_for(project, name),
-            StoredNetwork(network, created_at).dump().text,
-        )
+        record = StoredNetwork(network, created_at).dump()
+        path = self._mirror_path_for(project, name)
+        atomic_write(path, record.text)
+        # The partitions too, or a switch back reads a document naming parquet files
+        # that are not there and restores empty series rather than failing.
+        write_partitions(path, record.partitions)
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
