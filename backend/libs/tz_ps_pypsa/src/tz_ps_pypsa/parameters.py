@@ -16,7 +16,9 @@ from tz_ps_models.parameter import ParameterType, ValueType
 import tz_ps_pypsa.models as models
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 
-_IDENTITY_FIELDS = ("name", "component_type")
+# Structural fields, not parameters of the type: two identify the component and
+# `unmapped` holds whatever the framework declares nothing about.
+_IDENTITY_FIELDS = ("name", "component_type", "unmapped")
 
 _VALUE_TYPE_BY_TYPE: dict[type, ValueType] = {
     bool: ValueType.BOOL,
