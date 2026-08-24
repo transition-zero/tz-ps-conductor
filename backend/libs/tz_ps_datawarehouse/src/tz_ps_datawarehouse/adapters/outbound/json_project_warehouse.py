@@ -81,8 +81,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def _materialize_unassigned(self, path: Path) -> ProjectModel:
         # The reserved "unassigned" project always exists, so a first read writes it
-        # rather than raising. Looked up again under the lock, or a writer that got
-        # there first has its project overwritten with the blank default.
+        # rather than raising. The lookup is repeated under the lock: without it, a
+        # create that landed since the caller's check loses its project to the blank
+        # default written below.
         with record_lock(path):
             if path.exists():
                 return self._read(path)

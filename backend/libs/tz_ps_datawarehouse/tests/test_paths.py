@@ -324,6 +324,24 @@ class TestAReplaceWindowsRefuses:
         # A raise alone passes with the retry loop deleted, so count the attempts.
         assert attempts[0] > 1
 
+    def test_a_refusal_that_outlasts_the_deadline_says_so_at_warning(
+        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # The retries are DEBUG, so without this an operator sees nothing to tell a real
+        # permission problem from a scanner holding the file for a moment.
+        _pretend_to_run_on_windows(monkeypatch)
+        monkeypatch.setattr(_paths, "_REPLACE_RETRY_SECONDS", _SHORT_RETRY_SECONDS)
+        _run_the_clock_off_the_sleeps(monkeypatch)
+        _refuse_the_next_replaces(monkeypatch, _EVERY_ATTEMPT)
+
+        with (
+            caplog.at_level(logging.WARNING, logger=_paths.logger.name),
+            pytest.raises(PermissionError),
+        ):
+            atomic_write(tmp_path / "target.json", "hello")
+
+        assert [record.message for record in caplog.records if record.levelno == logging.WARNING]
+
     def test_a_refusal_anywhere_else_is_raised_at_once(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

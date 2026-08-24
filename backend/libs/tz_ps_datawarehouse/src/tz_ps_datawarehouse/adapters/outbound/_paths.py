@@ -262,7 +262,21 @@ def _replace_with_retries(tmp_path: Path, path: Path) -> None:
             tmp_path.replace(path)
             return
         except PermissionError:
-            if not _IS_WINDOWS or time.monotonic() >= deadline:
+            if not _is_worth_waiting_out(tmp_path, deadline):
                 raise
-            logger.debug("rename of %s was refused; waiting", tmp_path)
             time.sleep(_REPLACE_POLL_SECONDS)
+
+
+def _is_worth_waiting_out(tmp_path: Path, deadline: float) -> bool:
+    """False for a refusal that will not clear on its own.
+
+    The refusal that outlasted the window says so at WARNING, which is what tells an
+    operator a real permission problem from a scanner holding the file for a moment.
+    """
+    if not _IS_WINDOWS:
+        return False
+    if time.monotonic() >= deadline:
+        logger.warning("rename of %s was refused for the whole retry window", tmp_path)
+        return False
+    logger.debug("rename of %s was refused; waiting", tmp_path)
+    return True
