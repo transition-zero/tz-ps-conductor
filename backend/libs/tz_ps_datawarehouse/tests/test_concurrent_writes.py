@@ -1,7 +1,9 @@
 """A write derived from a read must not discard a write committed in between.
 
-Both adapters are run against the same scenarios, because the guard is part of the
-NetworkWarehouse contract rather than of either implementation.
+Only the git adapter guarantees this today: it keeps every version, so a stale
+parent is detectable. The JSON (NON_VERSIONED) adapter stores no version
+genealogy at all and is last-write-wins - see
+TestAStaleParentOnTheNonVersionedAdapter for its own, weaker guarantee.
 """
 
 from __future__ import annotations
@@ -47,16 +49,6 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
 
 
-@pytest.fixture(params=["json", "git"])
-def warehouses(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Warehouses]:
-    if request.param == "json":
-        json_networks = JsonNetworkWarehouse(tmp_path)
-        yield Warehouses(JsonProjectWarehouse(tmp_path, json_networks), json_networks)
-        return
-    git_networks = GitJSONNetworkWarehouse(tmp_path)
-    yield Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
-
-
 def _network(*components: str) -> NetworkModel:
     model = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
     for name in components:
@@ -77,6 +69,14 @@ def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> None:
 
 
 class TestConcurrentWriters:
+    """Git only: the JSON adapter no longer detects a stale parent at all, so
+    threads racing it can silently discard each other's writes."""
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJSONNetworkWarehouse(tmp_path)
+        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+
     def test_no_write_reported_as_done_is_discarded(self, warehouses: Warehouses) -> None:
         """The invariant, not a count: however the four interleave, a component the
         warehouse said it wrote must still be there. Losing one is the whole finding.
@@ -226,29 +226,33 @@ def _let_another_creator_land_mid_project_commit(warehouses: Warehouses) -> None
 
 
 class TestAStaleParentOnTheNonVersionedAdapter:
-    """The JSON adapter only. The git adapter keeps every version, so a parent that is
-    no longer the tip is a branch it supports rather than a stale read."""
+    """The JSON adapter only. It stores no version genealogy at all, so a
+    parent_version_id naming a superseded version is not a conflict - it is
+    simply ignored, and the write proceeds against whatever is on disk now."""
 
     @pytest.fixture
     def warehouses(self, tmp_path: Path) -> Warehouses:
         networks = JsonNetworkWarehouse(tmp_path)
         return Warehouses(JsonProjectWarehouse(tmp_path, networks), networks)
 
-    def test_a_write_from_a_superseded_version_is_refused(self, warehouses: Warehouses) -> None:
+    def test_a_write_naming_a_superseded_parent_is_not_refused(
+        self, warehouses: Warehouses
+    ) -> None:
         held = _seeded(warehouses)
         _add_a_bus(warehouses, held, "zone_1")
 
-        with pytest.raises(VersionConflictError):
-            _add_a_bus(warehouses, held, "zone_2")
+        _add_a_bus(warehouses, held, "zone_2")  # does not raise
 
-    def test_the_write_it_would_have_overwritten_survives(self, warehouses: Warehouses) -> None:
+    def test_both_writes_are_kept(self, warehouses: Warehouses) -> None:
+        # Each call reads the current file immediately before writing it, so
+        # even with no conflict guard, a sequential caller loses nothing here -
+        # unlike TestConcurrentWriters, where several callers read concurrently.
         held = _seeded(warehouses)
         _add_a_bus(warehouses, held, "zone_1")
-        with pytest.raises(VersionConflictError):
-            _add_a_bus(warehouses, held, "zone_2")
+        _add_a_bus(warehouses, held, "zone_2")
 
         stored = warehouses.networks.get_version(KEY).network
-        assert [component.name for component in stored.components] == ["zone_1"]
+        assert {component.name for component in stored.components} == {"zone_1", "zone_2"}
 
 
 _WRITES_IN_THE_RACE = 50

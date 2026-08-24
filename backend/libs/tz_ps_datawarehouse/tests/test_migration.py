@@ -78,27 +78,21 @@ class TestMigratesUnderTheOriginalNames:
 
         assert warehouse.list() == [NetworkKey(project=awkward, name=awkward)]
 
-    def test_the_stored_version_metadata_is_preserved(self, tmp_path: Path) -> None:
+    def test_migrated_networks_get_no_title_or_description(self, tmp_path: Path) -> None:
+        # The pre-migration JSON file never stored a title/description (there is no
+        # version block in it), so the commit the migration produces can only carry
+        # the fixed, empty values - not whatever a caller passed to add_network().
         _seed(tmp_path)
 
         history = GitJSONNetworkWarehouse(tmp_path).get_history(KEY)
 
-        assert [(info.title, info.description) for info in history] == [
-            ("created baseline", "from the json warehouse")
-        ]
+        assert [(info.title, info.description) for info in history] == [("", "")]
 
     def test_the_migrated_file_still_holds_a_readable_record(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         GitJSONNetworkWarehouse(tmp_path)
 
         assert JsonNetworkWarehouse(tmp_path).get_version(KEY).network.network_key == KEY
-
-    def test_the_migrated_file_names_the_version_git_now_holds(self, tmp_path: Path) -> None:
-        _seed(tmp_path)
-
-        git_version = GitJSONNetworkWarehouse(tmp_path).get_history(KEY)[0].version_id
-
-        assert JsonNetworkWarehouse(tmp_path).get_history(KEY)[0].version_id == git_version
 
 
 class TestResume:

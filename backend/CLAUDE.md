@@ -154,18 +154,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `engine.begin()` runs outside the transaction and a read-then-write is last-write-wins
   across processes however it is locked in Python.
 
-  The warehouse adapters hold the same rule with the tools they have, and
-  `NetworkWarehouse.update` documents it: a write carries what the record held when the
-  call read it, and `VersionConflictError` (409 `version-conflict`) says another writer
-  got there first. The git adapter passes the expected old value to
-  `git update-ref --stdin`, then re-reads the ref to tell a lost update from git failing
-  for its own reasons — it does not parse git's message. The JSON adapters hold
-  `_paths.record_lock` across the read and the write: a `threading.RLock` (re-entrant,
-  because `atomic_write` takes it again) outside a `filelock.FileLock`, in that order,
-  because filelock is thread-local by default and an OS file lock is held per process,
-  so two threads of one process would each take it and neither would exclude the other.
-  The lock file is `<record>.lock`, which is why `_paths._LONGEST_SUFFIX` is
-  `.json.lock` rather than `.json.tmp`.
+  The git adapter holds this rule with the tools it has, and `NetworkWarehouse.update`
+  documents it: a write carries what the record held when the call read it, and
+  `VersionConflictError` (409 `version-conflict`) says another writer got there first.
+  The git adapter passes the expected old value to `git update-ref --stdin`, then
+  re-reads the ref to tell a lost update from git failing for its own reasons — it does
+  not parse git's message. The JSON adapters hold `_paths.record_lock` across the read
+  and the write: a `threading.RLock` (re-entrant, because `atomic_write` takes it again)
+  outside a `filelock.FileLock`, in that order, because filelock is thread-local by
+  default and an OS file lock is held per process, so two threads of one process would
+  each take it and neither would exclude the other. The lock file is `<record>.lock`,
+  which is why `_paths._LONGEST_SUFFIX` is `.json.lock` rather than `.json.tmp`.
 
   **A read of a JSON record takes that same record lock**, including the `exists` check
   in front of it, so a read excludes `atomic_write`'s rename. On Windows an open of a
@@ -208,10 +207,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
   The two adapters differ on a stale `parent_version_id`, and correctly. Git keeps every
   version, so a parent that is no longer the tip is a branch it supports; only the
-  current ref moving is a conflict. The JSON adapter keeps one version, so a parent that
-  is not the stored one can only be a read that has been superseded — it reports
-  `VersionConflictError`, not `UnknownVersionError`, which would tell a client the
-  version it just read does not exist.
+  current ref moving is a conflict, and that is `VersionConflictError`.
+  `JsonNetworkWarehouse` stores no version genealogy at all — there is always at most
+  one version, so `parent_version_id` is accepted (the Protocol requires it) and
+  ignored, and `update()` is last-write-wins. `record_lock` still makes one call's own
+  read-then-write atomic, but it guards nothing above that call: a caller's read taken
+  before `update()`, then raced by a concurrent writer, is silently overwritten rather
+  than refused.
 
   **A guard that fails says which failure it was, and the answer is the caller's, not
   the mechanism's.** A create guards on `_git.UNBORN`, so a ref that was absent and is
@@ -325,8 +327,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the current one. Reading it back off version history instead would report the last save
   on the default (`NON_VERSIONED`) backend, which keeps one version and overwrites it, and
   the network listing's documented newest-first order would follow whatever was edited
-  last. A record written before creation time was stored falls back to its version's
-  timestamp, which is the right answer for one never updated.
+  last. `created_at` is a required field of the stored JSON document (`_records.py`):
+  there is no version block left to fall back to for a record written before this field
+  existed, so a document missing it is `CorruptRecordError`. The `NON_VERSIONED` adapter
+  has no separate "version" timestamp at all — `current_version.created_at` is the same
+  carried-forward record timestamp, not a per-write stamp.
 
   In `NetworkWarehouse` and every implementer, a method annotated `list[...]` must sit
   above `def list`: after it, `list` in an annotation resolves to the method.
@@ -488,18 +493,32 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   directory into git, which is one-way, so it is opted into in config or not at all.
   It sits beside `kind` rather than extending it: a git warehouse is still a local
   root, and `jobs_url()` still puts the jobs database under it.
+- **A network's stored JSON file carries no version metadata at all** —
+  `_records.dump_network_record` writes only the `NetworkModel` and the record's
+  `created_at`, shared by `JsonNetworkWarehouse` (which reads and writes it) and the
+  git adapter's on-disk mirror (which only writes it), so the two shapes cannot drift.
+  Version genealogy — `title`, `description`, `version_number`, `parent_version_id` —
+  lives in git commit history alone: the commit message trailer and the commit graph
+  for the git adapter, nowhere at all for `JsonNetworkWarehouse`. Reading either file
+  back synthesizes a fixed `VersionInfo` (`version_number=1`, `title=""`,
+  `description=""`, `parent_version_id=None`); `version_id` is derived from the file's
+  own mtime, since nothing else distinguishes one write from the next once no
+  genealogy is stored.
 - **The git adapter's on-disk mirror:** every successful commit also writes the
-  current version as a `JsonNetworkWarehouse`/`JsonProjectWarehouse` record, at the
-  path that adapter would use (`_records.dump_network_record` is shared so the two
-  shapes cannot drift). That keeps a git-backed warehouse readable after a switch
-  back to `NON_VERSIONED`. It is one-way: git never reads the mirror, holds no older
-  version there, and a write made through the JSON adapter is invisible to git.
+  current network as a `JsonNetworkWarehouse` record, at the path that adapter would
+  use. That keeps a git-backed warehouse readable after a switch back to
+  `NON_VERSIONED` — with no version history, since the mirror never held any. It is
+  one-way: git never reads the mirror, holds no older version there, and a write made
+  through the JSON adapter is invisible to git.
 - **Migrating an existing warehouse into git:** `_migration` reads each record's
   names from its body, skips any record whose refs already exist, and writes the
   `refs/tz-ps-warehouse/meta/migrated` marker only once every record has succeeded —
   so an interrupted import resumes instead of being mistaken for a finished one. A
   file it cannot parse raises `CorruptRecordError`, matching what the JSON adapter
-  does with the same file, rather than being skipped past the marker.
+  does with the same file, rather than being skipped past the marker. The pre-migration
+  JSON file stores no title/description/version_number, so the commit a migration
+  produces always carries fixed values (`""`, `""`, `1`) rather than anything recovered
+  from the source file.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`), never a call each, so they are never

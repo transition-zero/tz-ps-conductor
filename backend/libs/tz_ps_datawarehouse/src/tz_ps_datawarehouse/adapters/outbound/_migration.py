@@ -19,7 +19,7 @@ import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tz_ps_models import NetworkModel, ProjectModel, VersionId, VersionInfo
+from tz_ps_models import NetworkModel, ProjectModel
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
@@ -71,15 +71,18 @@ def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path
     _mark_migrated(root, len(network_files), len(project_files))
 
 
+_MIGRATED_VERSION_NUMBER = 1
+
+
 def _migrate_network_file(root: Path, path: Path) -> None:
     stored = _read_record(path)
-    info, network = stored.version, stored.network
+    network = stored.network
     key = network.network_key
     project, name = project_segment(key.project), encode_segment(key.name)
     if _git.resolve_ref(root, _git.network_current_ref(project, name)) is not None:
         logger.debug("network %r (project %r) is already imported", key.name, key.project)
         return
-    commit_sha = _commit_network(root, name, info, network)
+    commit_sha = _commit_network(root, name, network, stored.created_at)
     _git.update_refs(
         root,
         [
@@ -89,7 +92,7 @@ def _migrate_network_file(root: Path, path: Path) -> None:
             _git.RefUpdate(_git.network_current_ref(project, name), commit_sha, _git.UNBORN),
         ],
     )
-    _rewrite_mirror(path, info, commit_sha, network, stored.created_at)
+    atomic_write(path, dump_network_record(network, stored.created_at))
     logger.info("imported network %r (project %r)", key.name, key.project)
 
 
@@ -102,30 +105,24 @@ def _read_record(path: Path) -> StoredNetwork:
         log_and_raise(logger, CorruptRecordError(path))
 
 
-def _commit_network(root: Path, name_segment: str, info: VersionInfo, network: NetworkModel) -> str:
+def _commit_network(
+    root: Path, name_segment: str, network: NetworkModel, created_at: datetime
+) -> str:
+    """The pre-migration JSON file stores no title/description/version_number -
+    there is no version block left to read them from - so the first commit a
+    migration produces always carries these fixed values."""
     content = network.model_dump_json(indent=2) + "\n"
     tree_sha = _write_tree(root, f"{name_segment}.json", content)
     return _git.commit_tree(
         root,
         tree_sha,
         None,
-        info.title,
-        info.description,
-        info.version_number,
+        "",
+        "",
+        _MIGRATED_VERSION_NUMBER,
         _git.resolve_commit_identity(root),
-        author_date=info.created_at,
+        author_date=created_at,
     )
-
-
-def _rewrite_mirror(
-    path: Path, info: VersionInfo, commit_sha: str, network: NetworkModel, created_at: datetime
-) -> None:
-    """Only the version identity changes: the commit now holds the version
-    the pre-migration id named, and it has no ancestor in git."""
-    migrated = info.model_copy(
-        update={"version_id": VersionId(commit_sha), "parent_version_id": None}
-    )
-    atomic_write(path, dump_network_record(migrated, network, created_at))
 
 
 def _migrate_project_file(root: Path, path: Path) -> None:

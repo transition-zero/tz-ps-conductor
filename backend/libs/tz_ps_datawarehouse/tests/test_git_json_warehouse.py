@@ -78,14 +78,7 @@ class TestConstruction:
         network_path.write_text(
             json.dumps(
                 {
-                    "version": {
-                        "version_id": "old-id",
-                        "version_number": 1,
-                        "title": "v1",
-                        "description": "",
-                        "created_at": "2024-05-01T12:00:00+00:00",
-                        "parent_version_id": None,
-                    },
+                    "created_at": "2024-05-01T12:00:00+00:00",
                     "network": {
                         "name": "baseline",
                         "project_name": "acme",
@@ -101,7 +94,9 @@ class TestConstruction:
         assert warehouse.exists(NetworkKey(project="acme", name="baseline"))
         history = warehouse.get_history(NetworkKey(project="acme", name="baseline"))
         assert len(history) == 1
-        assert history[0].title == "v1"
+        # The source file never stored a title/description, so the migrated
+        # commit carries the fixed, empty values.
+        assert history[0].title == ""
 
 
 class TestInsert:

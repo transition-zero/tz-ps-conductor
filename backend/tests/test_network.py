@@ -516,7 +516,7 @@ class TestSave:
         n = Network(name="baseline", framework="acme-fw")
         n.save(title="v1")
         info = n.save(title="v2")
-        assert info.version_number == 2
+        assert info.version_number == 1
 
     def test_first_save_creates_the_network(
         self,
@@ -536,7 +536,7 @@ class TestSave:
         n.project_name = "acme"
         n.save(title="v1")
         info = n.save(title="v2")
-        assert info.version_number == 2
+        assert info.version_number == 1
 
 
 class TestValidationOnSaveAndSolve:

@@ -5,10 +5,11 @@ where each segment is _paths' one-way encoding of the name).
 
 Git is the sole source of truth for content - every Protocol method reads
 via git plumbing, never the on-disk mirror file. The mirror is the
-JsonNetworkWarehouse record for the current version, at the path that
+JsonNetworkWarehouse record for the current network, at the path that
 adapter would use, so a warehouse written here stays readable if git goes
-away; it holds no older version, and a write made through that adapter is
-invisible here.
+away; it holds no older version and no version metadata at all (that lives
+in the commit message and commit graph, which the mirror cannot represent),
+and a write made through that adapter is invisible here.
 
 A new version can derive from any existing version, not just the current
 one (see update()'s parent_version_id) - the old, bypassed tip stays
@@ -103,7 +104,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         self._point_refs_at(key, commit_sha, save.expected_current_sha)
         info = _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
         created_at = _git.root_commit_date(self._root, commit_sha)
-        self._write_mirror(project, name, info, save.network, created_at)
+        self._write_mirror(project, name, save.network, created_at)
         return info
 
     def _point_refs_at(self, key: NetworkKey, commit_sha: str, expected_current: str) -> None:
@@ -162,13 +163,10 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         self,
         project: str,
         name: str,
-        info: VersionInfo,
         network: NetworkModel,
         created_at: datetime,
     ) -> None:
-        atomic_write(
-            self._mirror_path_for(project, name), dump_network_record(info, network, created_at)
-        )
+        atomic_write(self._mirror_path_for(project, name), dump_network_record(network, created_at))
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.

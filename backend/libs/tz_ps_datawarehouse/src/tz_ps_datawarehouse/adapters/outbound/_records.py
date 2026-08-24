@@ -1,5 +1,7 @@
-"""The document a network is stored as on disk: its current VersionInfo
-alongside the NetworkModel itself, plus the moment the record was created.
+"""The document a network is stored as on disk: the NetworkModel itself,
+plus the moment the record was created. No version metadata is stored here
+- that lives in git commit history for the git adapter, and is fixed/absent
+for the JSON adapter, which keeps no version genealogy at all.
 
 Shared by the JSON adapter, which reads and writes it, and the git
 adapter's mirror, which only writes it - a mirror in any other shape would
@@ -10,12 +12,12 @@ adapter.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from tz_ps_models import NetworkKey, NetworkModel, NetworkVersion, VersionInfo
+from tz_ps_models import NetworkKey, NetworkModel
 
-_VERSION_KEY = "version"
 _NETWORK_KEY = "network"
 _CREATED_KEY = "created_at"
 
@@ -25,13 +27,14 @@ class MalformedTimestampError(ValueError):
     pydantic's ValidationError, which is a ValueError too."""
 
 
-class StoredNetwork(NetworkVersion):
+@dataclass(frozen=True)
+class StoredNetwork:
+    network: NetworkModel
     created_at: datetime
 
 
-def dump_network_record(info: VersionInfo, network: NetworkModel, created_at: datetime) -> str:
+def dump_network_record(network: NetworkModel, created_at: datetime) -> str:
     payload = {
-        _VERSION_KEY: info.model_dump(mode="json"),
         _CREATED_KEY: created_at.isoformat(),
         _NETWORK_KEY: network.model_dump(mode="json"),
     }
@@ -41,24 +44,17 @@ def dump_network_record(info: VersionInfo, network: NetworkModel, created_at: da
 def parse_network_record(raw: Any) -> StoredNetwork:
     """Raises KeyError/TypeError/MalformedTimestampError when `raw` is not a
     record; the caller turns that into CorruptRecordError, which needs the path."""
-    info = VersionInfo.model_validate(raw[_VERSION_KEY])
     return StoredNetwork(
-        version=info,
-        created_at=_created_at_in(raw, info),
+        created_at=_parse_created_at(raw[_CREATED_KEY]),
         network=NetworkModel.model_validate(raw[_NETWORK_KEY]),
     )
 
 
-def _created_at_in(raw: Any, info: VersionInfo) -> datetime:
-    """A record written before creation time was stored has only its version's
-    timestamp to offer, which is the right answer for one never updated."""
-    stored = raw.get(_CREATED_KEY)
-    if stored is None:
-        return info.created_at
+def _parse_created_at(raw: Any) -> datetime:
     try:
-        return datetime.fromisoformat(stored)
-    except ValueError as exc:
-        raise MalformedTimestampError(stored) from exc
+        return datetime.fromisoformat(raw)
+    except (TypeError, ValueError) as exc:
+        raise MalformedTimestampError(raw) from exc
 
 
 def parse_network_key(raw: Any) -> NetworkKey:
