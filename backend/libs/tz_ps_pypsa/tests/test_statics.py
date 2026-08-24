@@ -732,3 +732,59 @@ class TestTheStandardCatalogueComesFromTheRegistry:
         from tz_ps_pypsa.registry import standard_type_table
 
         assert standard_type_table("Generator").empty
+
+
+class TestASpellingThatDiffersOnlyByCase:
+    """A file may hold `v_nom` and `V_nom` on the same component.
+
+    The registry says which spelling it declares, so the declared one becomes an
+    attribute and the other is carried in `unmapped`. Neither is dropped: the framework
+    keeps both as separate columns too, and nothing here can know the second is a
+    mis-spelling of the first rather than a quantity of its own. What it must not do is
+    stay quiet, because asking a component whether it holds `v_nom` does not look in
+    `unmapped`, so half the answer sits where the question does not reach.
+    """
+
+    @staticmethod
+    def _network() -> SimpleNamespace:
+        components = _mock_components(
+            "Bus",
+            defaults={"v_nom": 1.0},
+            rows={"b1": {"v_nom": 380.0}},
+            undeclared={"V_nom": {"b1": 999.0}},
+        )
+        return SimpleNamespace(name="n", components=[components], snapshots=None)
+
+    def test_the_declared_spelling_becomes_an_attribute(self) -> None:
+        model = _import(self._network())
+
+        assert model.components[0].metadata["v_nom"] == 380.0
+
+    def test_the_other_spelling_is_kept_rather_than_dropped(self) -> None:
+        model = _import(self._network())
+
+        assert model.components[0].unmapped["V_nom"] == 999.0
+
+    def test_the_clash_is_reported(self, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level("WARNING"):
+            _import(self._network())
+
+        reported = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert any("V_nom" in m and "v_nom" in m for m in reported), reported
+
+    def test_an_ordinary_undeclared_column_is_not_reported(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Undeclared columns are the normal case and already travel in `unmapped`.
+        # Warning about every one would bury the clash this exists to surface.
+        components = _mock_components(
+            "Bus",
+            defaults={"v_nom": 1.0},
+            rows={"b1": {"v_nom": 380.0}},
+            undeclared={"x_coord": {"b1": 12.0}},
+        )
+
+        with caplog.at_level("WARNING"):
+            _import(SimpleNamespace(name="n", components=[components], snapshots=None))
+
+        assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == []

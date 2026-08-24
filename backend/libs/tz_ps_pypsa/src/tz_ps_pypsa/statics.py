@@ -84,6 +84,32 @@ def _undeclared_columns(statics: pd.DataFrame, declared: frozenset[str]) -> tupl
     return tuple(column for column in statics.columns if column not in declared)
 
 
+def _report_case_clashes(
+    undeclared: tuple[str, ...], declared: frozenset[str], component_type: str
+) -> None:
+    """Say when an undeclared column differs from a declared one only by case.
+
+    Both are kept: the framework keeps them as separate columns too, and nothing here
+    can tell a mis-spelling of a declared attribute from a quantity of its own that
+    happens to collide. But `holds_a_value` and `attribute_spelled` do not look in
+    `unmapped`, so without this the split is invisible to the caller who most needs it.
+    """
+    by_tidied = {name.lower(): name for name in declared}
+    for column in undeclared:
+        declared_spelling = by_tidied.get(column.lower())
+        if declared_spelling is None:
+            continue
+        logger.warning(
+            "%s carries %r and %r, which differ only by case: %r is what the registry "
+            "declares and is stored as an attribute, and %r is kept in `unmapped`",
+            component_type,
+            declared_spelling,
+            column,
+            declared_spelling,
+            column,
+        )
+
+
 def _unmapped_values(
     statics: pd.DataFrame, component_name: Any, undeclared: tuple[str, ...], component_type: str
 ) -> dict[str, Any]:
@@ -248,6 +274,7 @@ def _add_statics(
     set for LineType/TransformerType (keep only the classified rows).
     """
     undeclared = _undeclared_columns(statics, declared)
+    _report_case_clashes(undeclared, declared, component_type)
     for component in statics.itertuples(index=True):
         component_name = component[0]
         ## Drop rows classify_types did not select.
