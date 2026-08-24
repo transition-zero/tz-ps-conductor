@@ -13,7 +13,7 @@ import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
@@ -31,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStor
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
+from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
 from tz_ps_runner import Runner, SolverRegistry
 
 from tz_ps_composer.durability import (
@@ -61,6 +62,37 @@ _warehouse: ComposerWarehouse | None = None
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
 _frameworks_discovered = False
+
+
+def get_file_loader(framework_name: str) -> FileLoader:
+    """The file reader a framework advertises, for reading a network file off disk.
+
+    Resolved by entry point rather than imported, for the same reason
+    ``discover_frameworks`` is: this package must work with whichever frameworks a
+    deployment installed, and naming one would break every deployment that installed
+    a different one. The `composer does not know about frameworks` import contract is
+    what holds that.
+
+    An extra that is not installed and a framework that has no reader look the same
+    from here - no entry point - so both are reported as a missing installation.
+    """
+    for entry_point in importlib.metadata.entry_points(group=FILE_LOADER_ENTRY_POINT_GROUP):
+        if entry_point.name == framework_name:
+            return _loaded(entry_point, framework_name)
+    raise ImportError(
+        f"no file importer is installed for framework {framework_name!r}; "
+        f"the '{framework_name}' extra installs it"
+    )
+
+
+def _loaded(entry_point: importlib.metadata.EntryPoint, framework_name: str) -> FileLoader:
+    try:
+        return cast(FileLoader, entry_point.load())
+    except ModuleNotFoundError as exc:
+        raise ImportError(
+            f"the file importer for framework {framework_name!r} is installed but the "
+            f"runtime it needs is not; the '{framework_name}' extra installs it"
+        ) from exc
 
 
 def discover_frameworks() -> None:
