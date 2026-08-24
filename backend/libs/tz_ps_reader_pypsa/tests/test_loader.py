@@ -322,3 +322,99 @@ class TestAnythingTheReaderWouldFetch:
 
         assert not _is_remote(str(tmp_path / "scenario:a.nc"))
         assert not _is_remote("net:2030.nc")
+
+
+@requires_pypsa
+def test_a_type_row_holding_only_defaults_survives_the_catalogue(tmp_path: Path) -> None:
+    """A file names a type but writes no columns for it when every value is default.
+
+    pandas calls a frame with rows and no columns empty, so testing the frame rather
+    than its index reads that file as carrying no type rows at all and replaces it with
+    the shipped catalogue. The row disappears and the line naming it is left pointing
+    at a component the network does not hold.
+    """
+    import pypsa
+    from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+    network = pypsa.Network()
+    network.add("Bus", ["a", "b"], v_nom=380.0)
+    network.add("LineType", "house-special")
+    network.add("Line", "ln", bus0="a", bus1="b", type="house-special", length=5.0)
+    path = tmp_path / "defaulted_type.nc"
+    network.export_to_netcdf(path)
+
+    group = next(g for g in load_pypsa_network(path).components if g.name == "LineType")
+
+    assert "house-special" in group.static.index
+
+
+class TestAGroupTheRegistryDoesNotName:
+    """A file may hold a component type the vendored registry has never heard of.
+
+    Reading the file's own variables is what lets such a group be seen at all, so
+    dropping it here would reproduce the loss this reader exists to remove. It is
+    carried instead, and the framework importer stores it as a generic component with
+    its values intact, which is what that importer already does for a registry gap.
+    """
+
+    @staticmethod
+    def _with_an_unknown_group(tmp_path: Path) -> Path:
+        import pypsa
+        import xarray as xr
+
+        network = pypsa.Network()
+        network.add("Bus", "b1", v_nom=380.0)
+        network.add("Generator", "g1", bus="b1", p_nom=100.0)
+        written = tmp_path / "known.nc"
+        network.export_to_netcdf(written)
+
+        # What a component type a newer framework added looks like from here.
+        dataset = xr.load_dataset(written)
+        renamed = {
+            str(v): str(v).replace("generators", "flywheels")
+            for v in list(dataset.variables) + list(dataset.dims)
+            if str(v).startswith("generators")
+        }
+        unknown = tmp_path / "unknown.nc"
+        dataset.rename(renamed).to_netcdf(unknown)
+        return unknown
+
+    @requires_pypsa
+    def test_the_group_is_carried_rather_than_dropped(self, tmp_path: Path) -> None:
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        network = load_pypsa_network(self._with_an_unknown_group(tmp_path))
+
+        carried = {group.name for group in network.components if not group.empty}
+        assert "flywheels" in carried
+
+    @requires_pypsa
+    def test_its_values_survive_the_import(self, tmp_path: Path) -> None:
+        from tz_ps_pypsa.statics import PyPSAMethods
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        path = self._with_an_unknown_group(tmp_path)
+        model = PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
+
+        unknown = [c for c in model.components if c.component_type == "flywheels"]
+        assert unknown, [c.component_type for c in model.components]
+        assert unknown[0].unmapped.get("p_nom") == 100.0
+
+    @requires_pypsa
+    def test_a_series_frame_index_is_not_read_as_a_component_group(self, tmp_path: Path) -> None:
+        # `generators_t_p_max_pu_i` ends the same way a component index does and is the
+        # column index of a per-timestep frame, not a collection of components.
+        import pypsa
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        network = pypsa.Network()
+        network.set_snapshots(range(3))
+        network.add("Bus", "b1", v_nom=380.0)
+        network.add("Generator", "g1", bus="b1", p_nom=100.0)
+        network.generators_t.p_max_pu["g1"] = [0.1, 0.2, 0.3]
+        path = tmp_path / "with_series.nc"
+        network.export_to_netcdf(path)
+
+        names = {group.name for group in load_pypsa_network(path).components}
+
+        assert not [n for n in names if "_t_" in n]

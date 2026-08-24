@@ -30,6 +30,11 @@ _SNAPSHOT_WEIGHTINGS = frozenset({"objective", "stores", "generators"})
 def project(dataset: xr.Dataset, registry: dict[str, Any]) -> SimpleNamespace:
     """Build a network-shaped object from `dataset`, described by `registry`."""
     by_list_name = {entry["list_name"]: name for name, entry in registry["components"].items()}
+    # A type the registry does not name is carried under the name the file gave it. The
+    # framework writes only the plural, so there is no singular to recover, and the
+    # importer stores such a group as a generic component with its values intact.
+    for list_name in _unregistered_groups(dataset, by_list_name):
+        by_list_name[list_name] = list_name
     owned = _owned_variables(dataset, sorted(by_list_name, key=len, reverse=True))
     snapshots = _snapshots(dataset)
 
@@ -127,16 +132,41 @@ def _over_the_shipped_catalogue(
 
     Returns the file's rows unchanged for every component type without a catalogue,
     which is all but two.
+
+    Tested by index, not by frame: a row whose every value is default writes no columns
+    at all, and pandas calls a frame with rows and no columns empty. Read as carrying
+    nothing, such a file loses its own type row and the line naming it is left pointing
+    at a component the network does not hold.
     """
     shipped = standard_type_table(component_type)
-    if shipped.empty or from_file.empty:
-        return from_file if shipped.empty else shipped
+    if shipped.index.empty or from_file.index.empty:
+        return from_file if shipped.index.empty else shipped
     combined = pd.concat([from_file, shipped])
     combined = combined[~combined.index.duplicated(keep="first")]
     for column in combined.columns:
         if column in defaults.index:
             combined[column] = combined[column].fillna(defaults.at[column, "default"])
     return combined
+
+
+def _unregistered_groups(dataset: xr.Dataset, known: dict[str, str]) -> list[str]:
+    """Component collections the file holds that the registry does not describe.
+
+    A collection is marked by its index dimension, `{list_name}_i`, rather than guessed
+    from a variable name. A per-timestep frame's columns are indexed the same way, so
+    `generators_t_p_max_pu_i` would otherwise read as a type called
+    `generators_t_p_max_pu`.
+    """
+    found = []
+    for dim in dataset.dims:
+        name = str(dim)
+        if not name.endswith("_i"):
+            continue
+        list_name = name[:-2]
+        if list_name in known or "_t_" in list_name:
+            continue
+        found.append(list_name)
+    return found
 
 
 def _component_names(dataset: xr.Dataset, list_name: str) -> pd.Index:
