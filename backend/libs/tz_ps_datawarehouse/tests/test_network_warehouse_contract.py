@@ -14,7 +14,7 @@ from tz_ps_datawarehouse import (
     UnknownNetworkError,
     UnknownVersionError,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_codec import MAX_INLINE_SERIES_LENGTH
+from tz_ps_datawarehouse.series_placement import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -135,7 +135,7 @@ class TestALongSeriesSurvives:
     def test_a_series_past_the_threshold_reads_back_whole(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        network, values = self._with_a_series(MAX_INLINE_SERIES_LENGTH + 1)
+        network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
         projects.create(ProjectModel(name=KEY.project))
         projects.add_network(network, title="create network")
 
@@ -148,7 +148,7 @@ class TestALongSeriesSurvives:
     def test_a_series_under_the_threshold_reads_back_whole(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        network, values = self._with_a_series(MAX_INLINE_SERIES_LENGTH)
+        network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH)
         projects.create(ProjectModel(name=KEY.project))
         projects.add_network(network, title="create network")
 
@@ -162,7 +162,7 @@ class TestALongSeriesSurvives:
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
         """The point of the threshold: the JSON stays readable and diffable."""
-        network, _ = self._with_a_series(MAX_INLINE_SERIES_LENGTH + 1)
+        network, _ = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
         projects.create(ProjectModel(name=KEY.project))
         projects.add_network(network, title="create network")
 
@@ -173,7 +173,7 @@ class TestALongSeriesSurvives:
     def test_a_second_version_still_reads_the_first(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        network, values = self._with_a_series(MAX_INLINE_SERIES_LENGTH + 1)
+        network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
         projects.create(ProjectModel(name=KEY.project))
         first = projects.add_network(network, title="create network")
         networks.update(network, title="again", parent_version_id=first.version_id)

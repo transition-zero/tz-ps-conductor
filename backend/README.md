@@ -49,6 +49,21 @@ and ignores the rest; a key no package claims is ignored.
 }
 ```
 
+### Where a time series is stored
+
+A series longer than `storage.max_inline_series_length` (512 by default) is written as
+parquet beside the network document; anything shorter stays inline, where it still
+diffs. Lower it to send more to parquet:
+
+```json
+{"storage": {"max_inline_series_length": 64}}
+```
+
+The setting is read when a network is saved, never when one is read, so changing it
+disturbs nothing already stored — each series takes the new form the next time its
+network is written. A different rule altogether is a `SeriesPlacement` implementation
+rather than a setting.
+
 ### Choosing a warehouse backend
 
 `storage.warehouse_kind` is `GIT` by default and keeps every version of each network.

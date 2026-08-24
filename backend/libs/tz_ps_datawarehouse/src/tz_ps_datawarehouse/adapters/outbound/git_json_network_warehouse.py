@@ -63,6 +63,7 @@ from tz_ps_datawarehouse.errors import (
     VersionConflictError,
     VersionHasDerivedVersionsError,
 )
+from tz_ps_datawarehouse.series_placement import SeriesPlacement
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse
 
 SERIES_DIRECTORY = "series"
@@ -108,11 +109,11 @@ def _to_version_info(commit_sha: str, meta: _git.CommitMetadata) -> VersionInfo:
 
 
 class GitJSONNetworkWarehouse(NetworkWarehouse):
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, placement: SeriesPlacement | None = None) -> None:
         _git.assert_git_installed()
         _git.ensure_repo(root)
         self._root = root
-        # ensure_repo converts an existing JSON warehouse into git.
+        self._placement = placement
 
     @classmethod
     def networks_ref(cls) -> str:
@@ -173,7 +174,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         log_and_raise(logger, VersionConflictError(key, VersionId(expected), VersionId(found)))
 
     def _commit_network(self, name_segment: str, save: _Save) -> str:
-        split = split_long_series(save.network.model_dump(mode="json"))
+        split = split_long_series(save.network.model_dump(mode="json"), self._placement)
         content = json.dumps(split.document, indent=2) + "\n"
         entries = {f"{name_segment}.json": _git.hash_object(self._root, content.encode("utf-8"))}
         for relative, payload in encode_partitions(split.rows).items():

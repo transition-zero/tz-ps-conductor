@@ -16,6 +16,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     split_long_series,
 )
 from tz_ps_datawarehouse.errors import CorruptRecordError
+from tz_ps_datawarehouse.series_placement import SeriesPlacement
 
 
 @dataclass(frozen=True)
@@ -32,8 +33,8 @@ class StoredNetwork:
     network: NetworkModel
     created_at: datetime
 
-    def dump(self) -> SplitRecord:
-        split = split_long_series(self.network.model_dump(mode="json"))
+    def dump(self, placement: SeriesPlacement | None = None) -> SplitRecord:
+        split = split_long_series(self.network.model_dump(mode="json"), placement)
         payload = {
             "created_at": self.created_at.isoformat(),
             "network": split.document,

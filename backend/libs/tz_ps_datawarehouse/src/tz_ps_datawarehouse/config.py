@@ -10,6 +10,11 @@ from typing import ClassVar, Literal
 
 from tz_ps_models import Config
 
+from tz_ps_datawarehouse.series_placement import (
+    DEFAULT_MAX_INLINE_SERIES_LENGTH,
+    LengthThreshold,
+)
+
 DEFAULT_ROOT_PATH = "~/tz_ps_composer"
 STATE_DIRECTORY = "state"
 JOBS_DATABASE = "jobs"
@@ -35,6 +40,15 @@ class StorageConfig(Config):
     disk - keeping every network at its current version and dropping the history."""
 
     root_path: str = DEFAULT_ROOT_PATH
+
+    max_inline_series_length: int = DEFAULT_MAX_INLINE_SERIES_LENGTH
+    """Longer than this and a series is stored as parquet beside the network document.
+
+    Read on the way in only, so lowering or raising it never disturbs what is already
+    stored: a series takes the new form the next time its network is saved."""
+
+    def series_placement(self) -> LengthThreshold:
+        return LengthThreshold(longer_than=self.max_inline_series_length)
 
     def resolved_root_path(self) -> Path:
         return Path(self.root_path).expanduser()
