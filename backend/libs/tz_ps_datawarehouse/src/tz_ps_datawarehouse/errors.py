@@ -150,6 +150,18 @@ class CorruptRecordError(RuntimeError):
         self.path = path
 
 
+class StorageUnwritableError(RuntimeError):
+    """Raised when a record's directory refuses the lock file every access opens.
+
+    A read raises it as readily as a write: the lock a read takes is a file the storage
+    has to admit.
+    """
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"cannot write to the directory holding {path}")
+        self.path = path
+
+
 class UnknownJobError(KeyError):
     def __init__(self, job_id: str) -> None:
         super().__init__(f"no job with id {job_id!r}")

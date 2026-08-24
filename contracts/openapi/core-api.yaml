@@ -328,6 +328,11 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks:
     parameters:
@@ -344,6 +349,11 @@ paths:
               schema: {$ref: '#/components/schemas/NetworkPage'}
         '404':
           description: Project not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -380,6 +390,11 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}:
     parameters:
@@ -397,6 +412,11 @@ paths:
               schema: {$ref: '#/components/schemas/Network'}
         '404':
           description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -426,6 +446,11 @@ paths:
             The `{type}` segment is not a component type of the network's
             framework, or that framework is not registered in this
             deployment.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -476,6 +501,11 @@ paths:
             different component type from the `{type}` path segment,
             an attribute is unknown for the component type, a value
             has the wrong type, or a required attribute is missing.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -539,6 +569,11 @@ paths:
           description: |
             The network is not runnable (e.g. no components), or the
             Idempotency-Key was blank.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

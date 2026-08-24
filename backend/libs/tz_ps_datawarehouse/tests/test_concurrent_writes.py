@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+import threading
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
@@ -99,7 +101,7 @@ class TestConcurrentWriters:
 
         # Not "at least one was refused": how many race is up to the scheduler. The
         # deterministic tests below are what prove a refusal happens at all.
-        assert all(isinstance(failure, VersionConflictError) for failure in failures)
+        assert all(isinstance(failure, VersionConflictError) for failure in failures), failures
 
 
 class TestATipThatMovesDuringTheWrite:
@@ -249,6 +251,166 @@ class TestAStaleParentOnTheNonVersionedAdapter:
         assert [component.name for component in stored.components] == ["zone_1"]
 
 
+_WRITES_IN_THE_RACE = 50
+
+_HELD_WRITE_SECONDS = 30.0
+"""Upper bound on how long a deliberately blocked writer stays inside write_text."""
+
+_BLOCKED_SECONDS = 0.5
+"""How long something blocked is given to prove it is blocked. Short on purpose: this
+one has to expire on every run, so a generous value would only slow the suite."""
+
+
+class _AGuardedRecord(NamedTuple):
+    """One record kind's write and read, so the same scenario runs against both
+    adapters rather than being copied per adapter."""
+
+    write: Callable[[Warehouses, str], None]
+    read: Callable[[Warehouses], str]
+
+
+def _write_a_network(warehouses: Warehouses, marker: str) -> None:
+    warehouses.networks.update(_network(marker), title=f"write {marker}")
+
+
+def _read_a_network(warehouses: Warehouses) -> str:
+    """The marker the last write left, or "" before the first of them."""
+    components = warehouses.networks.get_version(KEY).network.components
+    return components[0].name if components else ""
+
+
+def _write_a_project(warehouses: Warehouses, marker: str) -> None:
+    warehouses.projects.update(ProjectModel(name=PROJECT, description=marker))
+
+
+def _read_a_project(warehouses: Warehouses) -> str:
+    return warehouses.projects.get(PROJECT).description
+
+
+_THE_TWO_RECORDS = {
+    "network": _AGuardedRecord(_write_a_network, _read_a_network),
+    "project": _AGuardedRecord(_write_a_project, _read_a_project),
+}
+
+
+@pytest.fixture(params=list(_THE_TWO_RECORDS))
+def record(request: pytest.FixtureRequest) -> _AGuardedRecord:
+    return _THE_TWO_RECORDS[str(request.param)]
+
+
+class TestAReadDuringAWrite:
+    """The JSON adapter only. atomic_write renames a .tmp file over the record, and on
+    Windows an open of a delete-pending file fails while Path.exists answers False, so
+    an unguarded read raises an OSError or reports the record as absent. The git
+    adapter reads through git rather than the record file.
+
+    Only Windows breaks that way, so the racing test below cannot fail on Linux or
+    macOS; the first test asserts the exclusion itself and fails anywhere without it.
+
+    Do not skip the racing test off Windows. A deadlock or a lost update introduced by
+    the read lock fails it on any platform, and a skipif would drop that.
+    """
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        networks = JsonNetworkWarehouse(tmp_path)
+        return Warehouses(JsonProjectWarehouse(tmp_path, networks), networks)
+
+    def test_a_read_waits_for_the_write_it_meets(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, record: _AGuardedRecord
+    ) -> None:
+        _seeded(warehouses)
+
+        with _every_write_held(monkeypatch) as blocked, ThreadPoolExecutor(max_workers=2) as pool:
+            writing = pool.submit(record.write, warehouses, _THE_HELD_MARKER)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(writing)
+            reading = pool.submit(record.read, warehouses)
+            assert not wait([reading], timeout=_BLOCKED_SECONDS).done, "the read did not wait"
+            blocked.release.set()
+            assert reading.result(timeout=_HELD_WRITE_SECONDS) == _THE_HELD_MARKER
+
+    def test_a_read_racing_a_write_never_fails(
+        self, warehouses: Warehouses, record: _AGuardedRecord
+    ) -> None:
+        _seeded(warehouses)
+        race = _ARace(threading.Event(), threading.Event())
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            reading = pool.submit(_read_until_the_writer_is_done, record, warehouses, race)
+            writing = pool.submit(_rewrite_the_record, record, warehouses, race)
+
+        writing.result()
+        # The reader waves the writer off, so a slow pool cannot end the race first.
+        assert reading.result() > 0
+        assert record.read(warehouses) == _marker_of(_WRITES_IN_THE_RACE - 1)
+
+
+def _why(writing: Future[None]) -> str:
+    """A writer that failed before write_text reports its own error rather than the
+    "no writer arrived" the wait would otherwise time out into."""
+    return f"no writer arrived: {writing.exception(timeout=0) if writing.done() else 'still busy'}"
+
+
+class _ABlockedWrite(NamedTuple):
+    entered: threading.Event
+    release: threading.Event
+
+
+_THE_HELD_MARKER = "zone_1"
+
+
+@contextmanager
+def _every_write_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrite]:
+    """Stop a writer inside atomic_write, where it holds the record lock. Released on
+    the way out, so a failing assertion does not leave the writer waiting."""
+    blocked = _ABlockedWrite(threading.Event(), threading.Event())
+    real_write_text = Path.write_text
+
+    def blocking_write_text(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        blocked.entered.set()
+        blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
+        return real_write_text(self, data, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", blocking_write_text)
+    try:
+        yield blocked
+    finally:
+        blocked.release.set()
+
+
+def _marker_of(index: int) -> str:
+    return f"zone_{index}"
+
+
+class _ARace(NamedTuple):
+    """The writer starts only once the reader is in, so the reader cannot come away
+    with nothing on a runner that starts the two far apart."""
+
+    first_read: threading.Event
+    writer_done: threading.Event
+
+
+def _rewrite_the_record(record: _AGuardedRecord, warehouses: Warehouses, race: _ARace) -> None:
+    try:
+        assert race.first_read.wait(timeout=_HELD_WRITE_SECONDS), "no reader arrived"
+        for index in range(_WRITES_IN_THE_RACE):
+            record.write(warehouses, _marker_of(index))
+    finally:
+        # In a finally, or a write that fails leaves the reader looping for good.
+        race.writer_done.set()
+
+
+def _read_until_the_writer_is_done(
+    record: _AGuardedRecord, warehouses: Warehouses, race: _ARace
+) -> int:
+    reads = 0
+    while not race.writer_done.is_set():
+        record.read(warehouses)
+        reads += 1
+        race.first_read.set()
+    return reads
+
+
 _A_SECOND_PROCESS_HOLDING_THE_LOCK = """
 import sys, time
 from pathlib import Path
@@ -260,7 +422,6 @@ with record_lock(Path(sys.argv[1])):
 """
 
 _HELD_BY_THE_CHILD_SECONDS = 3.0
-_BLOCKED_SECONDS = 0.5
 
 
 class TestASecondProcess:

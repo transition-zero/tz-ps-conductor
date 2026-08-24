@@ -167,6 +167,45 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   The lock file is `<record>.lock`, which is why `_paths._LONGEST_SUFFIX` is
   `.json.lock` rather than `.json.tmp`.
 
+  **A read of a JSON record takes that same record lock**, including the `exists` check
+  in front of it, so a read excludes `atomic_write`'s rename. On Windows an open of a
+  delete-pending file fails and `Path.exists` answers `False`, so an unguarded read of a
+  network being written raises a raw `PermissionError` or reports the network as
+  unknown; on Linux and macOS the reader keeps the old file open and neither happens.
+  The lock is exclusive, so two readers of one record serialise: the pinned filelock
+  does offer a shared `ReadWriteLock`, and it counts its lock level per instance rather
+  than per thread, so a reader thread holding it makes a writer thread in the same
+  process raise `RuntimeError` instead of waiting. `JsonNetworkWarehouse._load` and
+  `JsonProjectWarehouse._read` are the single points every read passes through, which is
+  where the lock goes.
+
+  **A lookup of a record that was never stored takes no lock.** Acquiring the lock creates
+  the lock file and its parent directory, and puts a permanent entry in `_paths`'s two
+  lock caches. Record names come from the URL, so a lookup that did that would let a
+  caller fill the storage root with lock files for records nobody created.
+  `_paths.record_lock_if_present` is what every `exists` and every `_existing` guard goes
+  through: neither the record nor its `<record>.lock` file present means absent, and
+  nothing is taken. That keeps the Windows guarantee, because `atomic_write` takes the
+  same lock, so the lock file is there for the whole of the rename a read has to be
+  excluded from.
+
+  **The lock file is opened for writing, so a read needs a writable directory.** filelock
+  opens it `O_RDWR|O_TRUNC|O_CREAT`; a read-only mount raises `OSError` with errno EROFS,
+  which Python does not make a `PermissionError`. `_paths` reports that as
+  `StorageUnwritableError`, mapped to 503 `storage-unavailable`, rather than letting an
+  unexplained 500 reach the client. Only the acquire is guarded — an `OSError` out of the
+  read itself is the read's own failure.
+
+  **`atomic_write` waits out a rename Windows refuses.** Windows refuses a rename while
+  any handle is open on either file, and a virus scanner opens a file it has just seen
+  written, so `Path.replace` can raise `PermissionError` with no other writer of ours
+  involved. The record lock cannot exclude a process outside the application, so
+  `_replace_with_retries` retries for the same five seconds `_sqlite_engine`
+  gives the jobs database for the same class of refusal. A refusal that outlasts the
+  deadline is raised, so a real permission problem still reports itself. Only on Windows:
+  nowhere else does an open handle refuse a rename, so `_paths._IS_WINDOWS` is what stops
+  a permanent permission problem holding the record lock for five seconds.
+
   The two adapters differ on a stale `parent_version_id`, and correctly. Git keeps every
   version, so a parent that is no longer the tip is a branch it supports; only the
   current ref moving is a conflict. The JSON adapter keeps one version, so a parent that

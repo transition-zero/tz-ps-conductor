@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
+from filelock import FileLock
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
@@ -234,6 +236,20 @@ def _wrong_method(client: TestClient) -> Response:
     return delete(client, f"/projects/{PROJECT}/networks/{NETWORK}")
 
 
+def _storage_refusing_its_lock_file(client: TestClient) -> Response:
+    """Every record access opens a lock file, so a storage root the process cannot write
+    refuses a read as readily as a write. A read-only mount gives EROFS, which Python
+    leaves as a plain OSError rather than a PermissionError."""
+    create_project(client)
+
+    def refuse(self: FileLock, *args: object, **kwargs: object) -> None:
+        raise OSError(errno.EROFS, "Read-only file system")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(FileLock, "acquire", refuse)
+        return get(client, networks_url(PROJECT))
+
+
 def _unmapped(client: TestClient) -> Response:
     return get(client, networks_url())
 
@@ -262,6 +278,7 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a framework name of only spaces": _blank_framework,
     "a path with no route": _no_such_route,
     "a method the path does not serve": _wrong_method,
+    "storage that refuses its lock file": _storage_refusing_its_lock_file,
     _UNMAPPED: _unmapped,
 }
 

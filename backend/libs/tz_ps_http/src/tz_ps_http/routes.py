@@ -57,7 +57,7 @@ router = APIRouter()
     operation_id="create_project",
     status_code=status.HTTP_201_CREATED,
     response_model=schemas.Project,
-    responses=schemas.problem_responses(409, 422),
+    responses=schemas.problem_responses(409, 422, 503),
     tags=["projects"],
     description="Create a project. A network belongs to one, so this comes first.",
 )
@@ -74,7 +74,7 @@ def create_project(body: schemas.ProjectCreate, warehouse: WarehouseDep) -> sche
     operation_id="create_network",
     status_code=status.HTTP_201_CREATED,
     response_model=schemas.Network,
-    responses=schemas.problem_responses(404, 409, 422),
+    responses=schemas.problem_responses(404, 409, 422, 503),
     tags=["networks"],
     description="Create an empty network at version 1.",
 )
@@ -98,7 +98,7 @@ def create_network(
     "/projects/{project}/networks",
     operation_id="list_networks",
     response_model=schemas.NetworkPage,
-    responses=schemas.problem_responses(404),
+    responses=schemas.problem_responses(404, 503),
     tags=["networks"],
     description="List the project's networks, newest first.",
 )
@@ -112,7 +112,7 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     "/projects/{project}/networks/{name}",
     operation_id="get_network",
     response_model=schemas.Network,
-    responses=schemas.problem_responses(404),
+    responses=schemas.problem_responses(404, 503),
     tags=["networks"],
 )
 def get_network(project: str, name: str, warehouse: WarehouseDep) -> schemas.Network:
@@ -147,7 +147,7 @@ def _created_record(network: Network, info: VersionInfo) -> NetworkRecord:
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="create_component",
     status_code=status.HTTP_201_CREATED,
-    responses=schemas.problem_responses(404, 409, 422),
+    responses=schemas.problem_responses(404, 409, 422, 503),
     tags=["components"],
     description="Append one component to the network and save a new version.",
 )
@@ -176,7 +176,7 @@ def create_component(
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="list_components",
     response_model=schemas.ComponentPage,
-    responses=schemas.problem_responses(404, 422),
+    responses=schemas.problem_responses(404, 422, 503),
     tags=["components"],
 )
 def list_components(
@@ -239,7 +239,7 @@ def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schema
     operation_id="create_run",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=schemas.Run,
-    responses=schemas.problem_responses(404, 409, 422),
+    responses=schemas.problem_responses(404, 409, 422, 503),
     tags=["runs"],
     description="Submit a run for the stored network's latest version.",
 )

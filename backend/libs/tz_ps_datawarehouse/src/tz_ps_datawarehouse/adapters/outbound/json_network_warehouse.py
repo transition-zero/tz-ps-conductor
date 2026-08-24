@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -40,6 +42,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_name,
     project_segment,
     record_lock,
+    record_lock_if_present,
 )
 from tz_ps_datawarehouse.adapters.outbound._records import (
     MalformedTimestampError,
@@ -68,9 +71,25 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _path_for(self, key: NetworkKey) -> Path:
         return self._root / project_segment(key.project) / f"{encode_segment(key.name)}.json"
 
+    @contextmanager
+    def _existing(self, key: NetworkKey) -> Iterator[Path]:
+        """The record's path, with its absence already reported, and the record lock
+        held for the whole of the caller's body.
+        """
+        path = self._path_for(key)
+        with record_lock_if_present(path) as found:
+            if not found:
+                log_and_raise(logger, UnknownNetworkError(key))
+            yield path
+
     def _load(self, path: Path) -> Any:
+        """Every read of a record file passes through here, so a read takes the lock
+        here and no caller can forget it; one already holding it re-enters, as
+        atomic_write does inside update.
+        """
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            with record_lock(path):
+                return json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             raise CorruptRecordError(path) from exc
 
@@ -149,12 +168,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         parent_version_id: VersionId | None = None,
     ) -> VersionInfo:
         key = network.network_key
-        path = self._path_for(key)
-        # Held across the read and the write: without it two writers read one version,
-        # both pass the check below, and the second rename discards the first's write.
-        with record_lock(path):
-            if not path.exists():
-                log_and_raise(logger, UnknownNetworkError(key))
+        # The lock _existing holds covers the write as well as the read: without that,
+        # two writers read one version, both pass the check, and the second rename
+        # discards the first's write.
+        with self._existing(key) as path:
             stored = self._read(path)
             info = self._next_version_of(key, stored, title, description, parent_version_id)
             # The record's creation time is carried forward, not restamped.
@@ -190,10 +207,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkVersion:
-        path = self._path_for(key)
-        if not path.exists():
-            log_and_raise(logger, UnknownNetworkError(key))
-        stored = self._read(path)
+        with self._existing(key) as path:
+            stored = self._read(path)
         if version_id is not None and version_id != stored.version.version_id:
             log_and_raise(logger, UnknownVersionError(key, version_id))
         logger.debug(
@@ -232,39 +247,34 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def delete(self, key: NetworkKey) -> None:
-        path = self._path_for(key)
-        if not path.exists():
-            log_and_raise(logger, UnknownNetworkError(key))
-        path.unlink()
+        with self._existing(key) as path:
+            path.unlink()
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
-        path = self._path_for(key)
-        if not path.exists():
-            log_and_raise(logger, UnknownNetworkError(key))
-        if version_id != self._read(path).version.version_id:
-            log_and_raise(logger, UnknownVersionError(key, version_id))
+        with self._existing(key) as path:
+            if version_id != self._read(path).version.version_id:
+                log_and_raise(logger, UnknownVersionError(key, version_id))
         log_and_raise(logger, LastVersionError(key, version_id))
 
     def exists(self, key: NetworkKey) -> bool:
-        found = self._path_for(key).exists()
-        logger.debug("exists check for network %r (project %r): %s", key.name, key.project, found)
-        return found
+        with record_lock_if_present(self._path_for(key)) as found:
+            logger.debug(
+                "exists check for network %r (project %r): %s", key.name, key.project, found
+            )
+            return found
 
     def get_record(self, key: NetworkKey) -> NetworkRecord:
-        path = self._path_for(key)
-        if not path.exists():
-            log_and_raise(logger, UnknownNetworkError(key))
-        record = self._record_in(path)
+        with self._existing(key) as path:
+            record = self._record_in(path)
         logger.debug("read record for network %r (project %r)", key.name, key.project)
         return record
 
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
-        path = self._path_for(key)
-        if not path.exists():
-            log_and_raise(logger, UnknownNetworkError(key))
+        with self._existing(key) as path:
+            version = self._read(path).version
         logger.debug("read history for network %r (project %r): 1 version", key.name, key.project)
-        return [self._read(path).version]
+        return [version]
 
     def _files_in(self, name: str | None) -> list[Path]:
         if name is not None:

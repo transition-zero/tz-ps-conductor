@@ -12,13 +12,18 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 from filelock import FileLock
 from tz_ps_models import ProjectModel
+
+from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse.errors import StorageUnwritableError
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +55,20 @@ _MAX_SLUG_LENGTH = _NAME_MAX - len(_LONGEST_SUFFIX) - _HASH_LENGTH - 1
 _locks_guard = threading.Lock()
 _write_locks: dict[Path, threading.RLock] = {}
 _file_locks: dict[Path, FileLock] = {}
+
+_REPLACE_RETRY_SECONDS = 5.0
+"""How long a rename refused by Windows is waited out. The same window _sqlite_engine
+gives the jobs database for the same class of refusal.
+"""
+
+_REPLACE_POLL_SECONDS = 0.05
+"""How often a rename refused by Windows is retried inside that window."""
+
+_IS_WINDOWS = sys.platform == "win32"
+"""Only Windows refuses a rename while a handle is open on either file. Everywhere else
+a refused rename is a permanent permission problem, and waiting it out would hold the
+record lock against every other reader and writer of that record.
+"""
 
 _LOCK_SUFFIX = ".lock"
 """Appended to a record's path for its lock file. Distinct from ".tmp", which
@@ -122,6 +141,10 @@ def _lock_for(path: Path) -> threading.RLock:
         return lock
 
 
+def _lock_path(path: Path) -> Path:
+    return path.with_name(path.name + _LOCK_SUFFIX)
+
+
 def _file_lock_for(path: Path) -> FileLock:
     """The cross-process lock guarding ``path``, creating one on first use.
 
@@ -132,9 +155,28 @@ def _file_lock_for(path: Path) -> FileLock:
     with _locks_guard:
         lock = _file_locks.get(resolved)
         if lock is None:
-            lock = FileLock(str(resolved) + _LOCK_SUFFIX)
+            lock = FileLock(str(_lock_path(resolved)))
             _file_locks[resolved] = lock
         return lock
+
+
+@contextmanager
+def _file_lock_held(path: Path) -> Iterator[None]:
+    """filelock opens the lock file O_RDWR|O_TRUNC|O_CREAT, so a directory the process
+    cannot write refuses the acquire rather than the read it guards.
+
+    Only the acquire is guarded: an OSError out of the caller's body is the read's own
+    failure, not the storage refusing a write.
+    """
+    lock = _file_lock_for(path)
+    try:
+        lock.acquire()
+    except OSError as exc:
+        log_and_raise(logger, StorageUnwritableError(path), exc)
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 @contextmanager
@@ -143,7 +185,7 @@ def _held(path: Path) -> Iterator[None]:
     lock is held per process, so two threads of one process would each take it and
     neither would exclude the other; the in-process lock outside is what settles them.
     """
-    with _lock_for(path), _file_lock_for(path):
+    with _lock_for(path), _file_lock_held(path):
         yield
 
 
@@ -153,10 +195,36 @@ def record_lock(path: Path) -> Iterator[None]:
 
     A read-modify-write is last-write-wins without this, however each half is
     guarded on its own: two writers read the same version and one write is lost.
+
+    A plain read takes it too, including the ``exists`` check that precedes one.
+    ``atomic_write`` renames over the record, and on Windows an open of a
+    delete-pending file fails while ``Path.exists`` answers False, so a read
+    that does not exclude the rename fails or reports the record as absent.
+
+    Taking the lock creates the lock file and its parent directory, so a read needs
+    write access to the record's directory. A lookup of a record that was never
+    stored takes no lock at all - see ``record_lock_if_present``.
     """
     with _held(path):
         logger.debug("acquired record lock for %s", path)
         yield
+
+
+@contextmanager
+def record_lock_if_present(path: Path) -> Iterator[bool]:
+    """Whether ``path`` holds a record, with ``record_lock`` held for the caller's body
+    when it does.
+
+    Neither the record nor its lock file means absent, and nothing is taken: a writer
+    creates the lock file before it renames over the record, so there is nothing for a
+    lock to exclude. Taking it would create the lock file, its parent directory and a
+    permanent cache entry for a name nobody ever stored.
+    """
+    if not path.exists() and not _lock_path(path).exists():
+        yield False
+        return
+    with record_lock(path):
+        yield path.exists()
 
 
 def atomic_write(path: Path, text: str) -> None:
@@ -177,5 +245,38 @@ def atomic_write(path: Path, text: str) -> None:
         # newline="\n" or Windows would store CRLF, making the same warehouse
         # byte-different across platforms.
         tmp_path.write_text(text, encoding="utf-8", newline="\n")
-        tmp_path.replace(path)
+        _replace_with_retries(tmp_path, path)
         logger.debug("wrote %s (%d bytes)", path, len(text.encode("utf-8")))
+
+
+def _replace_with_retries(tmp_path: Path, path: Path) -> None:
+    """Windows refuses a rename while any handle is open on either file, and a virus
+    scanner opens a file it has just seen written, so a rename can be refused for a
+    moment with no other writer of ours involved. The record lock cannot exclude a
+    process outside the application, so the refusal is waited out instead. A refusal
+    that outlasts the deadline is raised, as a real permission problem must be.
+    """
+    deadline = time.monotonic() + _REPLACE_RETRY_SECONDS
+    while True:
+        try:
+            tmp_path.replace(path)
+            return
+        except PermissionError:
+            if not _is_worth_waiting_out(tmp_path, deadline):
+                raise
+            time.sleep(_REPLACE_POLL_SECONDS)
+
+
+def _is_worth_waiting_out(tmp_path: Path, deadline: float) -> bool:
+    """False for a refusal that will not clear on its own.
+
+    The refusal that outlasted the window says so at WARNING, which is what tells an
+    operator a real permission problem from a scanner holding the file for a moment.
+    """
+    if not _IS_WINDOWS:
+        return False
+    if time.monotonic() >= deadline:
+        logger.warning("rename of %s was refused for the whole retry window", tmp_path)
+        return False
+    logger.debug("rename of %s was refused; waiting", tmp_path)
+    return True
