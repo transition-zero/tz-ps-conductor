@@ -191,7 +191,7 @@ def _check_absence(
     """An attribute absent on the composer side is exclusion 3 when it equals the
     PyPSA default, which this check cannot decide. It records nothing rather than
     guessing - except where the value is one a default could never be, which is what
-    NCI-C3 exercises through a constructed pair."""
+     exercises through a constructed pair."""
     value = static.at[row_name, attribute]
     if pd.isna(value):
         return

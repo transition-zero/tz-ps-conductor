@@ -1,100 +1,44 @@
-"""Reading the file's own variables must produce what the framework's reader produced.
+"""What this package must be true of on its own, whatever it is pointed at.
 
-The framework builds its components from the definitions the installed version knows,
-so a group written by a newer one can vanish before anything here sees it. Reading the
-file directly removes that, but only if it agrees with the old path everywhere the old
-path was right, which is what these compare.
+The check that reading a file our way agrees with reading it through the framework
+lives in the app suite, not here: it compares two whole import paths, so it needs this
+package, tz_ps_pypsa and the pypsa runtime together, and this package declares none of
+the last two. See backend/tests/test_reads_the_file_itself.py.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
+import ast
+import importlib.util
+import inspect
 
-import pypsa
 import pytest
 
-FIXTURES = Path(__file__).resolve().parents[4] / "data" / "pypsa" / "networks"
-WORKING = FIXTURES / "solved_2030_base.nc"
-SCALE = FIXTURES / "base_s_30_elec_6h.nc"
-
-pytestmark = pytest.mark.skipif(
-    not WORKING.is_file(), reason=f"the import fixtures are not at {FIXTURES}"
+requires_pypsa = pytest.mark.skipif(
+    importlib.util.find_spec("pypsa") is None, reason="pypsa runtime required"
 )
 
 
-def _from_the_file(path: Path):  # type: ignore[no-untyped-def]
-    from tz_ps_pypsa.statics import PyPSAMethods
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
-
-    return PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
-
-
-def _through_the_framework(path: Path):  # type: ignore[no-untyped-def]
-    from tz_ps_pypsa.statics import PyPSAMethods
-
-    return PyPSAMethods.import_pypsa_network(pypsa.Network(str(path)))
-
-
-@pytest.mark.parametrize("path", [WORKING, SCALE], ids=["working", "scale"])
-def test_it_holds_the_same_components(path: Path) -> None:
-    ours = {(c.component_type, c.name) for c in _from_the_file(path).components}
-    theirs = {(c.component_type, c.name) for c in _through_the_framework(path).components}
-
-    assert ours == theirs
-
-
-@pytest.mark.parametrize("path", [WORKING, SCALE], ids=["working", "scale"])
-def test_every_component_holds_the_same_attributes(path: Path) -> None:
-    ours = {(c.component_type, c.name): c.metadata for c in _from_the_file(path).components}
-    theirs = {
-        (c.component_type, c.name): c.metadata for c in _through_the_framework(path).components
-    }
-
-    assert ours == theirs
-
-
-@pytest.mark.parametrize("path", [WORKING, SCALE], ids=["working", "scale"])
-def test_the_values_the_framework_does_not_declare_survive_too(path: Path) -> None:
-    ours = {(c.component_type, c.name): c.unmapped for c in _from_the_file(path).components}
-    theirs = {
-        (c.component_type, c.name): c.unmapped for c in _through_the_framework(path).components
-    }
-
-    assert ours == theirs
-
-
-@pytest.mark.parametrize("path", [WORKING, SCALE], ids=["working", "scale"])
-def test_the_timesteps_are_the_same(path: Path) -> None:
-    assert _from_the_file(path).timesteps == _through_the_framework(path).timesteps
-
-
-@pytest.mark.parametrize("path", [WORKING, SCALE], ids=["working", "scale"])
-def test_the_series_are_the_same(path: Path) -> None:
-    def series(model: Any) -> dict[tuple[str, str, str], tuple[float, ...]]:
-        return {
-            (c.component_type, c.name, p.attribute): p.values
-            for c in model.components
-            for p in c.parameters
-        }
-
-    assert series(_from_the_file(path)) == series(_through_the_framework(path))
-
-
-def test_the_reader_does_not_build_a_framework_network() -> None:
+@requires_pypsa
+def test_the_reader_does_not_build_a_framework_network(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
     """What the rewrite is for. The framework builds its components from the
     definitions the installed version knows, so a group a newer version wrote is
     dropped before anything here sees it. Reading the file's own variables cannot
     lose a group that way, and the proof is that no framework object is made."""
+    import pypsa
     from tz_ps_reader_pypsa.loader import load_pypsa_network
 
-    assert not isinstance(load_pypsa_network(WORKING), pypsa.Network)
+    path = tmp_path_factory.mktemp("reader") / "small.nc"
+    network = pypsa.Network()
+    network.add("Bus", "b1", v_nom=380.0)
+    network.export_to_netcdf(path)
+
+    assert not isinstance(load_pypsa_network(path), pypsa.Network)
 
 
 def test_the_reader_module_does_not_import_the_framework() -> None:
-    import ast
-    import inspect
-
     from tz_ps_reader_pypsa import loader
 
     tree = ast.parse(inspect.getsource(loader))

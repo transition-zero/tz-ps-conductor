@@ -13,16 +13,13 @@ import pytest
 
 from tests.import_measurement import measure_import
 
-WORKING_FIXTURE = Path(__file__).resolve().parents[2] / "data/pypsa/networks/solved_2030_base.nc"
 
-pytestmark = pytest.mark.skipif(
-    not WORKING_FIXTURE.is_file(), reason=f"the working import fixture is not at {WORKING_FIXTURE}"
-)
-
-
+# What it records is the same whatever it is pointed at, so this runs against a network
+# the suite writes rather than a download. A duration measured here is not a baseline:
+# a baseline needs a real network, which is what MEASUREMENT.md records separately.
 @pytest.fixture(scope="module")
-def measured():  # type: ignore[no-untyped-def]
-    return measure_import("pypsa", WORKING_FIXTURE, repetitions=2)
+def measured(generated_network_file_at_scale: Path):  # type: ignore[no-untyped-def]
+    return measure_import("pypsa", generated_network_file_at_scale, repetitions=2)
 
 
 class TestTheStagesAreMeasuredSeparately:
@@ -44,12 +41,14 @@ class TestTheStagesAreMeasuredSeparately:
 
 
 class TestTheRunIsReproducible:
-    def test_the_fixture_is_identified_by_digest(self, measured) -> None:  # type: ignore[no-untyped-def]
+    def test_the_fixture_is_identified_by_digest(  # type: ignore[no-untyped-def]
+        self, measured, generated_network_file_at_scale: Path
+    ) -> None:
         # A name alone would not say which file: the digest is what makes two runs
         # comparable, and what catches a fixture swapped underneath a baseline.
-        assert measured.fixture.name == WORKING_FIXTURE.name
+        assert measured.fixture.name == generated_network_file_at_scale.name
         assert len(measured.fixture.sha256) == 64
-        assert measured.fixture.size_bytes == WORKING_FIXTURE.stat().st_size
+        assert measured.fixture.size_bytes == generated_network_file_at_scale.stat().st_size
 
     def test_the_machine_is_recorded(self, measured) -> None:  # type: ignore[no-untyped-def]
         assert measured.machine.platform
@@ -65,9 +64,11 @@ class TestTheRunIsReproducible:
         assert measured.read.seconds == min(measured.read_samples)
         assert len(measured.read_samples) == measured.repetitions
 
-    def test_it_describes_itself_for_the_record(self, measured) -> None:  # type: ignore[no-untyped-def]
+    def test_it_describes_itself_for_the_record(  # type: ignore[no-untyped-def]
+        self, measured, generated_network_file_at_scale: Path
+    ) -> None:
         described = measured.describe()
-        assert WORKING_FIXTURE.name in described
+        assert generated_network_file_at_scale.name in described
         assert "read" in described and "translate" in described
 
 
@@ -78,9 +79,9 @@ class TestItImportsWhatItMeasures:
         assert measured.network.model.components
 
 
-def test_repetitions_must_be_at_least_one() -> None:
+def test_repetitions_must_be_at_least_one(generated_network_file_at_scale: Path) -> None:
     with pytest.raises(ValueError, match="repetitions"):
-        measure_import("pypsa", WORKING_FIXTURE, repetitions=0)
+        measure_import("pypsa", generated_network_file_at_scale, repetitions=0)
 
 
 def test_the_peak_is_what_the_block_allocated_not_what_was_already_held() -> None:
