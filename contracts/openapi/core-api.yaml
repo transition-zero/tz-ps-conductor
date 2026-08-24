@@ -216,6 +216,46 @@ components:
           type: array
           items: {$ref: '#/components/schemas/NetworkVersion'}
 
+    NetworkComponents:
+      type: object
+      required: [components]
+      properties:
+        version_id:
+          type: [string, 'null']
+          description: The version these components are from.
+        components:
+          type: object
+          description: >-
+            Url token to the components of that type, keyed the way a run's
+            outputs are. A type holding none is absent rather than empty.
+          additionalProperties:
+            type: array
+            items: {type: object}
+
+    NetworkResults:
+      type: object
+      required: [objective, snapshots, outputs]
+      properties:
+        version_id:
+          type: [string, 'null']
+          description: The version these results are from.
+        authoring_run_id:
+          type: [string, 'null']
+          description: The run that wrote them, or null where a person saved the version.
+        objective: {type: number}
+        snapshots:
+          type: array
+          items: {type: string}
+        outputs:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties:
+                type: array
+                items: {type: number}
+
     NetworkCreate:
       type: object
       required: [name, framework]
@@ -501,6 +541,65 @@ paths:
               schema: {$ref: '#/components/schemas/NetworkVersionPage'}
         '404':
           description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/components:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [components]
+      operationId: list_all_components
+      summary: Every component of the network, grouped by type.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+      responses:
+        '200':
+          description: The network's components.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkComponents'}
+        '404':
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_results
+      summary: What the solve that wrote this version produced.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: >-
+            Read this version rather than the latest. A version a run authored is
+            named by that run's output_version_id, and by the version history.
+      responses:
+        '200':
+          description: The version's results.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkResults'}
+        '404':
+          description: Project, network or version not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The version carries no results.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

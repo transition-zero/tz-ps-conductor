@@ -173,6 +173,30 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the listing names generator "gas"
 
+  Scenario: A whole network's components come back in one call
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When every component of network "baseline" of "acme" is listed
+    Then the API answers 200
+    And the components are grouped under "buses" and "generators" and "loads"
+
+  Scenario: A network that has not been solved reports no results
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the results of network "baseline" of "acme" are fetched
+    Then the API answers 409
+    And the problem is a "network-not-solved"
+
+  Scenario: A solved network reports its results without naming a run
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the results of network "baseline" of "acme" are fetched
+    Then the API answers 200
+    And the results name the run that wrote them
+    And the results report generator "gas" with a p of "7"
+
   Scenario: A version that does not exist is refused
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components

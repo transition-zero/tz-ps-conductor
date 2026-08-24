@@ -419,6 +419,43 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert listed == lifecycle_context.listed_names, listed
 
 
+@when(parsers.parse('every component of network "{network}" of "{project}" is listed'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}/components"
+    )
+
+
+@then(parsers.cfparse("the components are grouped under {tokens}"))
+def _(lifecycle_context: LifecycleContext, tokens: str) -> None:
+    expected = {each.strip().strip('"') for each in tokens.split(" and ")}
+    grouped = _body(lifecycle_context)["components"]
+    assert expected <= set(grouped), grouped
+
+
+@when(parsers.parse('the results of network "{network}" of "{project}" are fetched'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}/results"
+    )
+
+
+@then(parsers.parse('the problem is a "{slug}"'))
+def _(lifecycle_context: LifecycleContext, slug: str) -> None:
+    assert _body(lifecycle_context)["type"] == f"/problems/{slug}", _body(lifecycle_context)
+
+
+@then("the results name the run that wrote them")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["authoring_run_id"] == lifecycle_context.run_id
+
+
+@then(parsers.parse('the results report generator "{name}" with a p of "{value}"'))
+def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
+    outputs = _body(lifecycle_context)["outputs"]["generators"]["p"][name]
+    assert outputs == [float(value)] * len(outputs), outputs
+
+
 @when("the component types are listed")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), "/component-types")
