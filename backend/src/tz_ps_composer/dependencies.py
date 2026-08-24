@@ -75,9 +75,18 @@ def get_file_loader(framework_name: str) -> FileLoader:
 
     An extra that is not installed and a framework that has no reader look the same
     from here - no entry point - so both are reported as a missing installation.
+
+    The entry point is matched the way ``Framework.get`` matches a framework name, by
+    tidied spelling. A framework's own name and the key it advertises its reader under
+    are written by different hands - `PyPSA` against `pypsa` - and comparing them
+    exactly reports an installed reader as missing.
     """
+    # Tidied on both sides, the way Framework.get matches a framework name. A name that
+    # is blank once tidied matches no entry point and so reports as missing, which is the
+    # answer Framework.get gives rather than raising for a caller to handle.
+    wanted = framework_name.strip().lower()
     for entry_point in importlib.metadata.entry_points(group=FILE_LOADER_ENTRY_POINT_GROUP):
-        if entry_point.name == framework_name:
+        if entry_point.name.strip().lower() == wanted:
             return _loaded(entry_point, framework_name)
     raise ImportError(
         f"no file importer is installed for framework {framework_name!r}; "
