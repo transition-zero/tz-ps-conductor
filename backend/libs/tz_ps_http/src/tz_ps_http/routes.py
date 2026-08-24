@@ -5,6 +5,7 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
+from tz_ps_datawarehouse import UnknownVersionError
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -13,6 +14,7 @@ from tz_ps_models import (
     JobStatus,
     NetworkKey,
     NetworkRecord,
+    NetworkStatus,
     Outcome,
     Run,
     RunId,
@@ -20,11 +22,12 @@ from tz_ps_models import (
     VersionInfo,
 )
 from tz_ps_runner import Runner
+from tz_ps_runner.fold import results_of
 
 from tz_ps_composer import ComposerWarehouse, Network, Project, get_runner, get_warehouse
 from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
-from tz_ps_http.errors import ComponentTypeMismatchError
+from tz_ps_http.errors import ComponentTypeMismatchError, NetworkNotSolvedError
 from tz_ps_http.results import objective_of, outputs_of
 from tz_ps_http.vocabulary import Vocabulary, every_spelling
 
@@ -252,6 +255,84 @@ def list_components(
     vocabulary = Vocabulary.of(network.framework_name)
     components = network.of_type(vocabulary.component_type_for(component_type).name)
     return schemas.ComponentPage(items=[_component_body(each, vocabulary) for each in components])
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/components",
+    operation_id="list_all_components",
+    response_model=schemas.NetworkComponents,
+    responses=schemas.problem_responses(404),
+    tags=["components"],
+    description="Every component of the network, grouped by the type that addresses it.",
+)
+def list_all_components(
+    project: str, name: str, warehouse: WarehouseDep, version: str | None = None
+) -> schemas.NetworkComponents:
+    """One call rather than one per type. The network is loaded whole to serve any one
+    type, so grouping every type costs no extra read."""
+    network = _network_in(project, name, warehouse, version)
+    vocabulary = Vocabulary.of(network.framework_name)
+    grouped: schemas.ComponentsByType = {}
+    for component in network.model.components:
+        declared = vocabulary.declared_type_named(component.component_type)
+        if declared is None:
+            # A type this framework no longer declares: reported by neither spelling.
+            continue
+        grouped.setdefault(declared.list_name, []).append(_component_body(component, vocabulary))
+    return schemas.NetworkComponents(version_id=network.version, components=grouped)
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/results",
+    operation_id="get_network_results",
+    response_model=schemas.NetworkResults,
+    responses=schemas.problem_responses(404, 409),
+    tags=["networks"],
+    description="What the solve that wrote this version produced.",
+)
+def get_network_results(
+    project: str, name: str, warehouse: WarehouseDep, version: str | None = None
+) -> schemas.NetworkResults:
+    """Reached from the network rather than from the run.
+
+    With no ``version`` this reports the most recently solved one, not the latest. A
+    solve writes a version that deliberately does not become the latest, so the tip is
+    the input a person last edited and asking it for results would almost always answer
+    that there are none.
+    """
+    solved = _solved_version_of(project, name, warehouse, version)
+    network = _network_in(project, name, warehouse, solved.version_id)
+    if network.model.status is not NetworkStatus.SUCCEEDED:
+        raise NetworkNotSolvedError(project, name, network.model.status.value)
+    result = results_of(network.model)
+    return schemas.NetworkResults(
+        version_id=network.version,
+        authoring_run_id=solved.authoring_run_id,
+        objective=objective_of(result, name),
+        snapshots=list(result.timesteps),
+        outputs=outputs_of(result),
+    )
+
+
+def _solved_version_of(
+    project: str, name: str, warehouse: ComposerWarehouse, version: str | None
+) -> VersionInfo:
+    """The version asked for, or the most recently solved one."""
+    key = NetworkKey(project=Project.using(warehouse).get(project).name, name=name)
+    history = warehouse.networks.get_history(key)
+    if version is not None:
+        return _named_in(history, VersionId(version), key)
+    solved = [each for each in history if each.status is NetworkStatus.SUCCEEDED]
+    if not solved:
+        raise NetworkNotSolvedError(project, name, history[-1].status.value)
+    return solved[-1]
+
+
+def _named_in(history: list[VersionInfo], version: VersionId, key: NetworkKey) -> VersionInfo:
+    found = next((each for each in history if each.version_id == version), None)
+    if found is None:
+        raise UnknownVersionError(key, version)
+    return found
 
 
 @router.get(

@@ -41,6 +41,7 @@ from tz_ps_http.correlation import CorrelationIdMiddleware, correlation_id_of
 from tz_ps_http.errors import (
     AmbiguousComponentTypeError,
     ComponentTypeMismatchError,
+    NetworkNotSolvedError,
     UnreportableObjectiveError,
 )
 from tz_ps_http.routes import router
@@ -81,10 +82,12 @@ def _run_has_no_results(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has no results"
 
 
-def _results_did_not_survive(_exc: Exception) -> str:
-    # The ref names the emptied result store, not the run, so it would tell a client
-    # nothing it could act on.
-    return "the run succeeded, but its results were lost when the server restarted"
+def _network_has_no_results(exc: Exception) -> str:
+    return str(exc)
+
+
+def _results_are_absent(_exc: Exception) -> str:
+    return "the run succeeded, but the results it produced cannot be read"
 
 
 def _storage_is_not_writable(_exc: Exception) -> str:
@@ -170,10 +173,11 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
-    # Jobs are durable and results are not, so a restart leaves a job reading SUCCEEDED
-    # with nothing to serve. That is the normal restart path, not corruption.
     UnknownResultError: Problem(
-        409, "results-expired", "Run results are no longer available", _results_did_not_survive
+        409, "results-expired", "Run results are no longer available", _results_are_absent
+    ),
+    NetworkNotSolvedError: Problem(
+        409, "network-not-solved", "Network has no results", _network_has_no_results
     ),
     UnreportableObjectiveError: Problem(
         409, "objective-unreportable", "Run objective cannot be reported"

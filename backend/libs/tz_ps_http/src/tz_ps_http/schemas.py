@@ -129,6 +129,33 @@ class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
 
 
+ComponentsByType = dict[str, list[ComponentBody]]
+"""Url token to the components of that type, keyed as the outputs mapping is."""
+
+
+class NetworkComponents(BaseModel):
+    """Every component of one version, grouped so a client reads a whole network in one
+    call rather than once per type it has to discover first."""
+
+    version_id: str | None = None
+    components: ComponentsByType
+
+
+class NetworkResults(BaseModel):
+    """What a version reports as the results of the solve that wrote it.
+
+    The same numbers `/runs/{id}/results` carries, reached from the network rather than
+    from the run — a version names the run that authored it, and a run is not the only
+    way in.
+    """
+
+    version_id: str | None = None
+    authoring_run_id: str | None = None
+    objective: float
+    snapshots: list[str]
+    outputs: OutputsByType
+
+
 class ComponentCreate(BaseModel):
     """Deliberately not the generated discriminated union: import-linter forbids this
     package from importing a framework, so per-type validation happens at runtime
