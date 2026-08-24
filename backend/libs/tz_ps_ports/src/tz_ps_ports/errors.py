@@ -31,12 +31,21 @@ class NetworkLoadError(Exception):
     ``detail`` is a hint and never something to branch on - PyPSA does not
     reliably distinguish a file that is not a network from one whose schema it
     cannot read.
+
+    Both arguments are passed to ``Exception.__init__``, so ``args`` matches the
+    constructor. Python rebuilds an exception by calling its class with ``args``, and
+    passing only the formatted message rebuilds it with a string where the reason
+    belongs - which raises rather than returning the error, anywhere it crosses a
+    process. ``__str__`` is what keeps the message readable.
     """
 
     def __init__(self, reason: LoadFailureReason, detail: str | None = None) -> None:
-        super().__init__(detail or reason.value)
+        super().__init__(reason, detail)
         self.reason = reason
         self.detail = detail
+
+    def __str__(self) -> str:
+        return self.detail or self.reason.value
 
 
 class SolveFailure(Exception):

@@ -52,3 +52,37 @@ def test_a_load_failure_is_not_a_solve_failure() -> None:
     # Raised at different stages and caught by different callers, so catching one
     # must not catch the other.
     assert not issubclass(NetworkLoadError, SolveFailure)
+
+
+class TestItSurvivesLeavingTheProcess:
+    """An error raised behind an Executor may be rebuilt in another process.
+
+    Python rebuilds an exception by calling its class with the `args` it carries, so a
+    constructor taking a reason and a detail has to pass both to `Exception.__init__`.
+    Passing only the formatted message rebuilds the class with a string where the reason
+    belongs, and the rebuild raises instead of returning the error.
+    """
+
+    def test_it_can_be_rebuilt_from_its_args(self) -> None:
+        error = NetworkLoadError(LoadFailureReason.PERMISSION_DENIED, "EACCES")
+
+        rebuilt = NetworkLoadError(*error.args)
+
+        assert rebuilt.reason is LoadFailureReason.PERMISSION_DENIED
+        assert rebuilt.detail == "EACCES"
+
+    def test_it_survives_a_pickle_round_trip(self) -> None:
+        import pickle
+
+        error = NetworkLoadError(LoadFailureReason.INVALID_NETCDF, "truncated")
+
+        restored = pickle.loads(pickle.dumps(error))
+
+        assert restored.reason is LoadFailureReason.INVALID_NETCDF
+        assert restored.detail == "truncated"
+
+    def test_the_message_still_reads_as_the_detail(self) -> None:
+        assert str(NetworkLoadError(LoadFailureReason.NOT_A_FILE, "a directory")) == "a directory"
+
+    def test_a_reason_with_no_detail_still_reads_as_the_reason(self) -> None:
+        assert str(NetworkLoadError(LoadFailureReason.FILE_NOT_FOUND)) == "file_not_found"
