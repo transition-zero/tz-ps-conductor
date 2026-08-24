@@ -38,10 +38,13 @@ PINNED_FILE = PINNED / "solved_2030_base.nc"
 
 # The fixture each case reads, by the name it reports as. Named rather than positional
 # so a case that skips cannot shift which file the others run against.
-_BY_SESSION_FIXTURE = {"at_scale": "generated_network_file_at_scale"}
+_BY_SESSION_FIXTURE = {
+    "generated": "generated_network_file",
+    "at_scale": "generated_network_file_at_scale",
+}
 
 
-@pytest.fixture(params=["at_scale", "old_writer", "pinned"])
+@pytest.fixture(params=["generated", "at_scale", "old_writer", "pinned"])
 def network_file(request: pytest.FixtureRequest) -> Path:
     if request.param == "pinned":
         if not PINNED_FILE.is_file():

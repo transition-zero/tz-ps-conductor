@@ -90,10 +90,9 @@ def _group(
     snapshots: pd.Index | None,
 ) -> SimpleNamespace:
     names = _component_names(dataset, list_name)
-    if names.empty:
-        static = _shipped_catalogue(component_type)
-    else:
-        static = _static(dataset, owned.static, names)
+    from_file = pd.DataFrame() if names.empty else _static(dataset, owned.static, names)
+    defaults = _defaults(registry, component_type)
+    static = _over_the_shipped_catalogue(component_type, from_file, defaults)
     return SimpleNamespace(
         name=component_type,
         # Whether the file holds components of this type, not whether it holds any
@@ -101,21 +100,43 @@ def _group(
         # component every one of whose attributes is default has no column at all, and
         # pandas calls a frame with rows but no columns empty.
         empty=static.index.empty,
-        defaults=_defaults(registry, component_type),
+        defaults=defaults,
         static=static,
         dynamic=_dynamic(dataset, owned.dynamic, snapshots),
     )
 
 
-def _shipped_catalogue(component_type: str) -> pd.DataFrame:
-    """The types the framework ships, for a component type that has a catalogue.
+def _over_the_shipped_catalogue(
+    component_type: str, from_file: pd.DataFrame, defaults: pd.DataFrame
+) -> pd.DataFrame:
+    """The file's type rows laid over the catalogue the framework ships.
 
-    A file records only the type rows it changed, or none at all, because the framework
-    puts its whole catalogue into every network it builds. Without this a line would
-    name a type the model does not hold, and the importer would have no row to decide
-    about. It keeps only the referenced and the edited, exactly as before.
+    A file records only the type rows it changed, because the framework puts its whole
+    catalogue into every network it builds. The rows it leaves out are still in force
+    and a line may name one of them, so the two are combined rather than chosen
+    between: taking the file alone would lose the catalogue the moment the file carried
+    a single edited row, and a line naming a standard type would have no row for the
+    importer to decide about.
+
+    A name in both belongs to the file, which holds the edited version of it.
+
+    Combining widens the file's rows to the catalogue's columns, and a cell the file
+    never carried is filled with the attribute's declared default rather than left
+    missing - which is what the framework's own reader puts there, and what lets the
+    importer leave it out as a value equal to its default.
+
+    Returns the file's rows unchanged for every component type without a catalogue,
+    which is all but two.
     """
-    return standard_type_table(component_type)
+    shipped = standard_type_table(component_type)
+    if shipped.empty or from_file.empty:
+        return from_file if shipped.empty else shipped
+    combined = pd.concat([from_file, shipped])
+    combined = combined[~combined.index.duplicated(keep="first")]
+    for column in combined.columns:
+        if column in defaults.index:
+            combined[column] = combined[column].fillna(defaults.at[column, "default"])
+    return combined
 
 
 def _component_names(dataset: xr.Dataset, list_name: str) -> pd.Index:

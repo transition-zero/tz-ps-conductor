@@ -23,10 +23,13 @@ from tz_ps_composer.network import Network
 # Gitignored, so this is absent on a fresh clone and in CI.
 WORKING_FIXTURE = Path(__file__).resolve().parents[2] / "data/pypsa/networks/solved_2030_base.nc"
 
-_BY_SESSION_FIXTURE = {"at_scale": "generated_network_file_at_scale"}
+_BY_SESSION_FIXTURE = {
+    "generated": "generated_network_file",
+    "at_scale": "generated_network_file_at_scale",
+}
 
 
-@pytest.fixture(scope="module", params=["at_scale", "old_writer", "pinned"])
+@pytest.fixture(scope="module", params=["generated", "at_scale", "old_writer", "pinned"])
 def network_file(request: pytest.FixtureRequest) -> Path:
     if request.param == "pinned":
         if not WORKING_FIXTURE.is_file():
