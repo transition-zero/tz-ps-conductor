@@ -17,6 +17,7 @@ from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
+    StorageUnwritableError,
     UnknownJobError,
     UnknownResultError,
     VersionConflictError,
@@ -80,6 +81,12 @@ def _results_did_not_survive(_exc: Exception) -> str:
     # The ref names the emptied result store, not the run, so it would tell a client
     # nothing it could act on.
     return "the run succeeded, but its results were lost when the server restarted"
+
+
+def _storage_is_not_writable(_exc: Exception) -> str:
+    # The error names a path on the server's filesystem, which RFC 9457's security
+    # considerations keep off the wire.
+    return "the server cannot write to its storage"
 
 
 def _no_members(_exc: Exception) -> dict[str, Any]:
@@ -174,6 +181,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
     ComponentTypeMismatchError: Problem(
         422, "component-type-mismatch", "Component type does not match the path"
+    ),
+    StorageUnwritableError: Problem(
+        503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
     ),
 }
 

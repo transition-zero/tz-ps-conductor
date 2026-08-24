@@ -42,6 +42,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_name,
     project_segment,
     record_lock,
+    record_lock_if_present,
 )
 from tz_ps_datawarehouse.adapters.outbound._records import (
     MalformedTimestampError,
@@ -74,13 +75,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _existing(self, key: NetworkKey) -> Iterator[Path]:
         """The record's path, with its absence already reported, and the record lock
         held for the whole of the caller's body.
-
-        The check belongs inside the lock: Path.exists answers False for a file a
-        concurrent rename is replacing.
         """
         path = self._path_for(key)
-        with record_lock(path):
-            if not path.exists():
+        with record_lock_if_present(path) as found:
+            if not found:
                 log_and_raise(logger, UnknownNetworkError(key))
             yield path
 
@@ -88,11 +86,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         """Every read of a record file passes through here, so a read takes the lock
         here and no caller can forget it; one already holding it re-enters, as
         atomic_write does inside update.
-
-        Do not hoist the lock out to the callers and leave an unlocked read body
-        behind: that turns a guarantee the code makes into an obligation on every
-        caller that nothing checks. A re-entry costs one path.resolve() and two
-        counter increments.
         """
         try:
             with record_lock(path):
@@ -265,11 +258,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         log_and_raise(logger, LastVersionError(key, version_id))
 
     def exists(self, key: NetworkKey) -> bool:
-        path = self._path_for(key)
-        with record_lock(path):
-            found = path.exists()
-        logger.debug("exists check for network %r (project %r): %s", key.name, key.project, found)
-        return found
+        with record_lock_if_present(self._path_for(key)) as found:
+            logger.debug(
+                "exists check for network %r (project %r): %s", key.name, key.project, found
+            )
+            return found
 
     def get_record(self, key: NetworkKey) -> NetworkRecord:
         with self._existing(key) as path:

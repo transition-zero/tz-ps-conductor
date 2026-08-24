@@ -23,6 +23,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_name,
     project_segment,
     record_lock,
+    record_lock_if_present,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.errors import (
@@ -56,13 +57,10 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def _existing(self, name: str) -> Iterator[Path]:
         """The project's path, with its absence already reported, and the record lock
         held for the whole of the caller's body.
-
-        The check belongs inside the lock: Path.exists answers False for a file a
-        concurrent rename is replacing.
         """
         path = self._path_for(name)
-        with record_lock(path):
-            if not path.exists():
+        with record_lock_if_present(path) as found:
+            if not found:
                 log_and_raise(logger, UnknownProjectError(name))
             yield path
 
@@ -73,37 +71,36 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def get(self, name: str) -> ProjectModel:
         path = self._path_for(name)
-        with record_lock(path):
-            if path.exists():
+        with record_lock_if_present(path) as found:
+            if found:
                 logger.debug("read project %r", name)
                 return self._read(path)
             if name != "":
                 log_and_raise(logger, UnknownProjectError(name))
-            return self._materialize_unassigned(path)
+        return self._materialize_unassigned(path)
 
     def _materialize_unassigned(self, path: Path) -> ProjectModel:
         # The reserved "unassigned" project always exists, so a first read writes it
-        # rather than raising.
-        model = ProjectModel(name="")
-        atomic_write(path, model.model_dump_json(indent=2) + "\n")
+        # rather than raising. Looked up again under the lock, or a writer that got
+        # there first has its project overwritten with the blank default.
+        with record_lock(path):
+            if path.exists():
+                return self._read(path)
+            model = ProjectModel(name="")
+            atomic_write(path, model.model_dump_json(indent=2) + "\n")
         logger.info("materialized the reserved unassigned project")
         return model
 
     def _read(self, path: Path) -> ProjectModel:
         """Every read of a project file passes through here, so a read takes the lock
         here and no caller can forget it; one already holding it re-enters.
-
-        Do not hoist the lock out to the callers and leave an unlocked read body
-        behind: that turns a guarantee the code makes into an obligation on every
-        caller that nothing checks. A re-entry costs one path.resolve() and two
-        counter increments.
         """
         with record_lock(path):
             return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
 
     def delete(self, name: str) -> None:
-        # Takes a network record lock while holding this project's: nothing takes the
-        # two in the other order, and reversing it here would deadlock against that.
+        # The only place that nests a network record lock inside a project's; anything
+        # that ever nests the two must take the project lock first.
         with self._existing(name) as path:
             remaining = self._networks.list(name)
             if remaining:
@@ -116,11 +113,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
             # The reserved "unassigned" project always exists by definition,
             # whether or not it has been materialized on disk yet.
             return True
-        path = self._path_for(name)
-        with record_lock(path):
-            found = path.exists()
-        logger.debug("exists check for project %r: %s", name, found)
-        return found
+        with record_lock_if_present(self._path_for(name)) as found:
+            logger.debug("exists check for project %r: %s", name, found)
+            return found
 
     def add_network(
         self, network: NetworkModel, *, title: str, description: str = ""

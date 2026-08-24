@@ -39,6 +39,7 @@ Feature: Every API error is an RFC 9457 problem document
       | a framework name of only spaces         | 422    | validation-failed      |
       | a path with no route                    | 404    | not-found              |
       | a method the path does not serve        | 405    | method-not-allowed     |
+      | storage that refuses its lock file      | 503    | storage-unavailable    |
 
   # The git adapter is a second implementation behind the same routes, and its create
   # path answers from a ref guard rather than from an exists check. A duplicate has to
