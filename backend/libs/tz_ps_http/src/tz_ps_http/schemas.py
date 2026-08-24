@@ -4,7 +4,15 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
+from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import NetworkRef, require_addressable_name
 
 PROBLEM_JSON = "application/problem+json"
@@ -115,6 +123,33 @@ class ComponentCreate(BaseModel):
     # Not an AddressableName: a component is addressed by its collection, never by a
     # path segment of its own, so a "/" in one costs nothing.
     name: TrimmedName
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_unmapped(cls, value: Any) -> Any:
+        """``unmapped`` is filled by an import, from columns the framework declares
+        nothing about. Accepting it from a client would store unvalidated data under a
+        name nothing declares, which is what the 422 for an unknown attribute prevents
+        - reachable again by nesting it.
+
+        Raised with the field's own location rather than as a plain ValueError, which
+        would report the whole body and leave the client to read the name out of prose.
+        """
+        if isinstance(value, dict) and "unmapped" in value:
+            raise ValidationError.from_exception_data(
+                cls.__name__,
+                [
+                    InitErrorDetails(
+                        type=PydanticCustomError(
+                            "import_only",
+                            "unmapped is set when a network is imported and cannot be sent",
+                        ),
+                        loc=("unmapped",),
+                        input=value["unmapped"],
+                    )
+                ],
+            )
+        return value
 
     def attributes(self) -> dict[str, Any]:
         return dict(self.model_extra or {})
