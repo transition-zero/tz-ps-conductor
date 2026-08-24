@@ -72,3 +72,37 @@ def test_a_transient_failure_is_not_a_solve_failure() -> None:
 
 def test_retries_exhausted_is_a_failure_reason() -> None:
     assert FailureReason.RETRIES_EXHAUSTED.value == "retries_exhausted"
+
+
+class TestASolveFailureSurvivesLeavingTheProcess:
+    """The runner turns this into an Outcome rather than re-raising it, so it does not
+    cross a process today. `TransientSolveError` beside it does, which is why that one
+    carries a note about the constructor matching `args`. Holding the same shape here
+    means a later change that does re-raise it cannot be the thing that finds out.
+    """
+
+    def test_it_can_be_rebuilt_from_its_args(self) -> None:
+        error = SolveFailure(FailureReason.INFEASIBLE, "no feasible point")
+
+        rebuilt = SolveFailure(*error.args)
+
+        assert rebuilt.reason is FailureReason.INFEASIBLE
+        assert rebuilt.detail == "no feasible point"
+
+    def test_it_survives_a_pickle_round_trip(self) -> None:
+        import pickle
+
+        restored = pickle.loads(pickle.dumps(SolveFailure(FailureReason.TIMED_OUT, "60s")))
+
+        assert restored.reason is FailureReason.TIMED_OUT
+        assert restored.detail == "60s"
+
+    def test_the_message_still_reads_as_the_detail(self) -> None:
+        assert str(SolveFailure(FailureReason.TIMED_OUT, "60s")) == "60s"
+
+    def test_a_reason_with_no_detail_still_reads_as_the_reason(self) -> None:
+        assert str(SolveFailure(FailureReason.INFEASIBLE)) == FailureReason.INFEASIBLE.value
+
+    def test_an_unknown_reason_still_requires_a_detail(self) -> None:
+        with pytest.raises(ValueError, match="requires a custom detail"):
+            SolveFailure(FailureReason.UNKNOWN)

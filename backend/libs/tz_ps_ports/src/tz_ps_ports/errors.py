@@ -53,14 +53,23 @@ class SolveFailure(Exception):
 
     Carries a ``FailureReason`` the runner maps straight onto the outcome.
     ``UNKNOWN`` carries no meaning of its own, so it requires a custom detail.
+
+    Both arguments reach ``Exception.__init__`` so that ``args`` matches the
+    constructor, for the reason ``TransientSolveError`` gives below. The runner turns
+    this into an outcome rather than re-raising it, so it does not cross a process
+    today; holding the shape means a later change that does re-raise it is not the
+    thing that finds out.
     """
 
     def __init__(self, reason: FailureReason, detail: str | None = None) -> None:
         if reason is FailureReason.UNKNOWN and not detail:
             raise ValueError("FailureReason.UNKNOWN requires a custom detail message")
-        super().__init__(detail or reason.value)
+        super().__init__(reason, detail)
         self.reason = reason
         self.detail = detail
+
+    def __str__(self) -> str:
+        return self.detail or self.reason.value
 
 
 class TransientSolveError(Exception):
