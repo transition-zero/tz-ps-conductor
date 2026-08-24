@@ -24,6 +24,7 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
+    SeriesPlacement,
     StorageConfig,
     WarehouseKind,
 )
@@ -177,18 +178,19 @@ def build_warehouse() -> ComposerWarehouse:
     configure_logging(get_config(LoggingConfig))
     storage = get_config(StorageConfig)
     root = storage.resolved_root_path()
+    placement = storage.series_placement()
     if storage.warehouse_kind is WarehouseKind.GIT:
-        return _build_git_warehouse(root)
-    return _build_non_versioned_warehouse(root)
+        return _build_git_warehouse(root, placement)
+    return _build_non_versioned_warehouse(root, placement)
 
 
-def _build_git_warehouse(root: Path) -> ComposerWarehouse:
-    networks = GitJSONNetworkWarehouse(root)
+def _build_git_warehouse(root: Path, placement: SeriesPlacement) -> ComposerWarehouse:
+    networks = GitJSONNetworkWarehouse(root, placement)
     return ComposerWarehouse(networks=networks, projects=GitJSONProjectWarehouse(root, networks))
 
 
-def _build_non_versioned_warehouse(root: Path) -> ComposerWarehouse:
-    networks = JsonNetworkWarehouse(root)
+def _build_non_versioned_warehouse(root: Path, placement: SeriesPlacement) -> ComposerWarehouse:
+    networks = JsonNetworkWarehouse(root, placement)
     return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
 
 

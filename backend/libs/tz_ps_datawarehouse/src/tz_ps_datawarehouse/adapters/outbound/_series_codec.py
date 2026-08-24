@@ -20,14 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-MAX_INLINE_SERIES_LENGTH = 512
-"""Longer than this and a series becomes a parquet partition.
-
-Above a multi-year annual series, which is tens of values, and below a year of hourly
-values, which is 8760. The exact number is not load-bearing, but it is also where a
-version history stops being diffable: below it a changed number is a changed line, and
-above it the numbers are in a binary file.
-"""
+from tz_ps_datawarehouse.series_placement import HeldSeries, LengthThreshold, SeriesPlacement
 
 _INLINE = "inline"
 _PARQUET = "parquet"
@@ -60,18 +53,32 @@ class SplitDocument:
     """One row per single number, for every series that left the document."""
 
 
-def split_long_series(network: dict[str, Any]) -> SplitDocument:
-    """Tag every series with its form, and take the long ones out of the document."""
+def split_long_series(
+    network: dict[str, Any], placement: SeriesPlacement | None = None
+) -> SplitDocument:
+    """Tag every series with its form, and take the ones ``placement`` claims out.
+
+    Defaults to ``LengthThreshold()``, so a caller with no opinion keeps the behaviour
+    the warehouse shipped with.
+    """
+    deciding = placement or LengthThreshold()
     document = deepcopy(network)
     rows: list[Row] = []
     for parameter in document.get(_PARAMETERS, []):
-        _split_one(parameter, rows)
+        _split_one(parameter, rows, deciding, network)
     return SplitDocument(document, sorted(rows, key=_row_order))
 
 
-def _split_one(parameter: dict[str, Any], rows: list[Row]) -> None:
+def _split_one(
+    parameter: dict[str, Any],
+    rows: list[Row],
+    placement: SeriesPlacement,
+    network: dict[str, Any],
+) -> None:
     values = parameter.get(_VALUES) or []
-    if not _is_long(parameter, values):
+    if not _is_a_series(parameter) or not placement.belongs_in_parquet(
+        _held(parameter, values), network
+    ):
         parameter[_FORM] = _INLINE
         return
     parameter[_FORM] = _PARQUET
@@ -83,13 +90,22 @@ def _split_one(parameter: dict[str, Any], rows: list[Row]) -> None:
 _CONSTANT = "constant"
 
 
-def _is_long(parameter: dict[str, Any], values: Sequence[Any]) -> bool:
-    """A constant is one number whatever its length says, so it never leaves.
+def _is_a_series(parameter: dict[str, Any]) -> bool:
+    """A constant is one number whatever its length says, so no placement is asked.
 
     Absence means series: ``Parameter`` omits ``value_kind`` from the wire when it is
     the default, so comparing against "series" matches nothing a real network produces.
     """
-    return parameter.get("value_kind", "") != _CONSTANT and len(values) > MAX_INLINE_SERIES_LENGTH
+    return bool(parameter.get("value_kind", "") != _CONSTANT)
+
+
+def _held(parameter: dict[str, Any], values: Sequence[Any]) -> HeldSeries:
+    return HeldSeries(
+        attribute=str(parameter["attribute"]),
+        component_type=str(parameter.get("component_type", "")),
+        component_name=str(parameter.get("component_name", "")),
+        values=values,
+    )
 
 
 def _rows_of(parameter: dict[str, Any], values: Sequence[Any]) -> Iterable[Row]:

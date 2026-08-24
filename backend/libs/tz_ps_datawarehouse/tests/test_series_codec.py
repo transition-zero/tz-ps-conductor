@@ -6,12 +6,12 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    MAX_INLINE_SERIES_LENGTH,
     decode_partitions,
     encode_partitions,
     restore_long_series,
     split_long_series,
 )
+from tz_ps_datawarehouse.series_placement import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import ComponentModel, NetworkModel, Parameter
 
 
@@ -31,7 +31,7 @@ def _network(*parameters: dict[str, Any]) -> dict[str, Any]:
 
 
 def _long() -> tuple[float, ...]:
-    return tuple(float(each) for each in range(MAX_INLINE_SERIES_LENGTH + 1))
+    return tuple(float(each) for each in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
 
 
 def _short() -> tuple[float, ...]:
@@ -153,13 +153,15 @@ class TestPartitions:
         assert encode_partitions(split.rows) == {}
 
 
-@pytest.mark.parametrize("length", [MAX_INLINE_SERIES_LENGTH, MAX_INLINE_SERIES_LENGTH + 1])
+@pytest.mark.parametrize(
+    "length", [DEFAULT_MAX_INLINE_SERIES_LENGTH, DEFAULT_MAX_INLINE_SERIES_LENGTH + 1]
+)
 def test_the_threshold_is_where_the_form_changes(length: int) -> None:
     values = tuple(float(each) for each in range(length))
 
     split = split_long_series(_network(_parameter("p", values)))
 
-    expected = "inline" if length <= MAX_INLINE_SERIES_LENGTH else "parquet"
+    expected = "inline" if length <= DEFAULT_MAX_INLINE_SERIES_LENGTH else "parquet"
     assert split.document["parameters"][0]["form"] == expected
 
 

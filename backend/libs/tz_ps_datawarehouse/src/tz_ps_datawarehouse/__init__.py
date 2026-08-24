@@ -44,6 +44,11 @@ from tz_ps_datawarehouse.run_store import (
     RunStore,
     RunSubmission,
 )
+from tz_ps_datawarehouse.series_placement import (
+    HeldSeries,
+    LengthThreshold,
+    SeriesPlacement,
+)
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
 
 # The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
@@ -56,6 +61,9 @@ __all__ = [
     # config
     "StorageConfig",
     "WarehouseKind",
+    "HeldSeries",
+    "LengthThreshold",
+    "SeriesPlacement",
     # contracts
     "DurableRunStore",
     "NetworkWarehouse",

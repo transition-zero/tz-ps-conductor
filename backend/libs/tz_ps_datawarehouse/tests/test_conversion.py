@@ -15,8 +15,8 @@ from tz_ps_datawarehouse import (
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_codec import MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.conversion import convert_to_non_versioned
+from tz_ps_datawarehouse.series_placement import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -79,7 +79,7 @@ class TestWhatItCarriesOver:
     def test_a_long_series_comes_over(self, tmp_path: Path) -> None:
         """The numbers are in parquet, so the conversion has to move those too, not
         just the document naming them."""
-        values = tuple(float(index) for index in range(MAX_INLINE_SERIES_LENGTH + 1))
+        values = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
         network = _network()
         network.timesteps = tuple(f"t{index}" for index in range(len(values)))
         generator = ComponentModel(name=GAS.name, component_type=GAS.component_type)

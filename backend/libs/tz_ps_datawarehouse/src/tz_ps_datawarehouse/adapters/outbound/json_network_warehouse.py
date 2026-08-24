@@ -58,14 +58,16 @@ from tz_ps_datawarehouse.errors import (
     UnknownNetworkError,
     UnknownVersionError,
 )
+from tz_ps_datawarehouse.series_placement import SeriesPlacement
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse
 
 logger = logging.getLogger(__name__)
 
 
 class JsonNetworkWarehouse(NetworkWarehouse):
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, placement: SeriesPlacement | None = None) -> None:
         self._root = root
+        self._placement = placement
 
     def _path_for(self, key: NetworkKey) -> Path:
         return network_record(self._root, key.project, key.name)
@@ -126,7 +128,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _write(self, path: Path, network: NetworkModel, created_at: datetime) -> None:
-        record = StoredNetwork(network, created_at).dump()
+        record = StoredNetwork(network, created_at).dump(self._placement)
         atomic_write(path, record.text)
         write_partitions(path, record.partitions)
 
