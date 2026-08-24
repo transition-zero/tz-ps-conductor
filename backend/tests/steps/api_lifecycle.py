@@ -56,6 +56,7 @@ class LifecycleContext:
     run_id: str = ""
     created_at: str = ""
     version_id: str = ""
+    listed_names: list[str] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -405,6 +406,17 @@ def _(lifecycle_context: LifecycleContext, network: str, status: str) -> None:
     version the record already carries."""
     by_name = {each["name"]: each["status"] for each in _body(lifecycle_context)["items"]}
     assert by_name[network] == status, by_name
+
+
+@then("the listing order is remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.listed_names = [each["name"] for each in _body(lifecycle_context)["items"]]
+
+
+@then("the listing is in the order it was remembered in")
+def _(lifecycle_context: LifecycleContext) -> None:
+    listed = [each["name"] for each in _body(lifecycle_context)["items"]]
+    assert listed == lifecycle_context.listed_names, listed
 
 
 @when("the component types are listed")

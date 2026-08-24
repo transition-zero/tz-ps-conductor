@@ -159,15 +159,21 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the network reports the creation time it was created with
 
-  Scenario: Networks are listed newest-created first, not most-recently-saved first
+  # Asserted as "saving does not move a network" rather than by naming an order: git
+  # dates a commit to the second, so two networks created in one request pair tie on
+  # creation time and no order between them is meaningful.
+  Scenario: Saving a network does not move it up the listing
     Given a running API against an empty warehouse
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
     And network "revision" is created in "acme" on the "pypsa" framework
-    And the dispatch components are added to "acme"/"baseline"
     And the networks of "acme" are listed
     Then the API answers 200
-    And the listing names networks "revision" then "baseline"
+    And the listing order is remembered
+    When the dispatch components are added to "acme"/"baseline"
+    And the networks of "acme" are listed
+    Then the API answers 200
+    And the listing is in the order it was remembered in
 
   Scenario: The component-type vocabulary is the plural URI spelling
     Given a running API against an empty warehouse

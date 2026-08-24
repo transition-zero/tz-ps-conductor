@@ -12,6 +12,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     restore_long_series,
     split_long_series,
 )
+from tz_ps_models import ComponentModel, NetworkModel, Parameter
 
 
 def _parameter(attribute: str, values: tuple[float, ...], **identity: str) -> dict[str, Any]:
@@ -196,3 +197,39 @@ class TestTheRoundTripAnAdapterMakes:
         by_region = {each["coordinates"][0][1]: each["values"] for each in restored["parameters"]}
         assert by_region["north"] == list(_long())
         assert by_region["south"] == list(reversed(_long()))
+
+
+class TestAgainstWhatANetworkActuallySerialises:
+    """The hand-built dicts above are a convenience, and they hid a bug: a real
+    ``Parameter`` omits ``value_kind`` when it is the default, so a check comparing it
+    to "series" matched nothing the app ever wrote. These go through the serialiser."""
+
+    def _network_with(self, values: tuple[float, ...]) -> dict[str, Any]:
+        import tz_ps_pypsa  # noqa: F401  registers the framework the components need
+
+        network = NetworkModel(name="baseline", framework_name="pypsa")
+        network.timesteps = tuple(f"t{index}" for index in range(len(values)))
+        generator = ComponentModel(name="gas", component_type="Generator")
+        network.add_or_replace(generator)
+        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+        return network.model_dump(mode="json")
+
+    def test_a_real_long_series_is_split(self) -> None:
+        split = split_long_series(self._network_with(_long()))
+
+        assert split.document["parameters"][0]["form"] == "parquet"
+        assert split.rows
+
+    def test_a_real_short_series_stays_inline(self) -> None:
+        split = split_long_series(self._network_with(_short()))
+
+        assert split.document["parameters"][0]["form"] == "inline"
+        assert split.rows == []
+
+    def test_a_real_long_series_round_trips(self) -> None:
+        split = split_long_series(self._network_with(_long()))
+
+        rows = decode_partitions(encode_partitions(split.rows))
+        restored = restore_long_series(split.document, rows)
+
+        assert restored["parameters"][0]["values"] == list(_long())

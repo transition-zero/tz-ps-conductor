@@ -622,9 +622,18 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   restates the rule so the failure arrives as a 422 with a field entry rather than as an
   exception from inside a model the route has already called, and `routes._path_of`
   percent-encodes every `Location` header, because the rule still admits a space.
-- **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to
-  `NON_VERSIONED` and is never inferred from the machine. Selecting `GIT` imports the
-  directory into git, which is one-way, so it is opted into in config or not at all.
+- **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to `GIT`,
+  because a solve needs somewhere to put a version that is deliberately not the latest
+  and `NON_VERSIONED` has nowhere. It is never inferred from the machine: without git
+  installed, construction fails with `GitNotInstalledError` rather than quietly keeping
+  one version per network, and that error names both ways out.
+
+  **Switching is not one way.** A git warehouse writes each current version as a plain
+  record, and its partitions, at the paths `NON_VERSIONED` reads, so setting the config
+  back reads what is already on disk. That keeps every network at its current version
+  and drops the history, which only git holds — including a results version that is not
+  current. `test_json_git_interop.py` is what holds this.
+
   It sits beside `kind` rather than extending it: a git warehouse is still a local
   root, and `jobs_url()` still puts the runs and jobs database under it.
 - **A network's stored JSON file carries no version metadata at all** —

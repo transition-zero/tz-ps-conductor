@@ -107,7 +107,11 @@ def create_network(
 )
 def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     records = Project.using(warehouse).get(project).network_records()
-    newest_first = sorted(records, key=lambda record: record.created_at, reverse=True)
+    # By key first, so the newest-first sort below leaves ties in a defined order: git
+    # dates a commit to the second, and two networks created together would otherwise
+    # come back in whichever order the refs happened to be read.
+    by_key = sorted(records, key=lambda record: record.key)
+    newest_first = sorted(by_key, key=lambda record: record.created_at, reverse=True)
     return schemas.NetworkPage(items=[_network_resource(each) for each in newest_first])
 
 
