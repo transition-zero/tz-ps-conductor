@@ -8,6 +8,8 @@ actually advertises the reader.
 from __future__ import annotations
 
 import importlib.metadata
+from pathlib import Path
+from typing import Any
 
 import pytest
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
@@ -80,3 +82,36 @@ class TestTheFrameworkIsNamedTheWayTheRestOfTheComposerNamesIt:
     def test_a_framework_with_no_reader_still_reports_a_missing_installation(self) -> None:
         with pytest.raises(ImportError, match="no file importer is installed"):
             get_file_loader("not-a-framework")
+
+
+class TestTheFrameworkObjectIsTheOneUsed:
+    """`import_file` takes a `Framework` or a name, and `import_network` beside it uses
+    a supplied object as given. Reading the name off the object and passing that on
+    sends the call back through the registry, so a caller's own instance is replaced by
+    whichever one is registered under the same name.
+    """
+
+    @staticmethod
+    def _customised() -> Any:
+        import tz_ps_pypsa
+
+        class Customised(tz_ps_pypsa.PyPSAFramework):
+            def import_network(self, network: Any) -> Any:
+                model = super().import_network(network)
+                model.name = "from the supplied framework"
+                return model
+
+        return Customised()
+
+    def test_the_supplied_framework_does_the_import(self) -> None:
+        import tz_ps_solver_pypsa  # noqa: F401  (registers the stock framework)
+
+        from tz_ps_composer.dependencies import discover_frameworks
+        from tz_ps_composer.network import Network
+
+        discover_frameworks()
+        fixture = Path(__file__).parent / "fixtures" / "written_by_an_old_pypsa.nc"
+
+        network = Network.import_file(self._customised(), fixture)
+
+        assert network.model.name == "from the supplied framework"

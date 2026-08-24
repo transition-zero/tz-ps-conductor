@@ -84,9 +84,14 @@ class Network:
 
     @classmethod
     def import_file(cls, framework: Framework | str, path: Path | str) -> Network:
-        """Read a network file into an unsaved Network. Nothing is persisted."""
+        """Read a network file into an unsaved Network. Nothing is persisted.
+
+        The framework is passed on as given, so a caller's own instance does the
+        import. Its name is used only to find the reader, because that is resolved by
+        entry point rather than from the object.
+        """
         name = framework if isinstance(framework, str) else framework.name
-        return cls.import_network(name, get_file_loader(name)(path))
+        return cls.import_network(framework, get_file_loader(name)(path))
 
     @classmethod
     def load_model(cls, obj: Any) -> Network:
