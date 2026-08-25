@@ -35,6 +35,9 @@ QUEUE_NAME = "tz-ps-solve"
 # change: recovery replays by step position and deserializes the recorded arguments.
 APPLICATION_VERSION = "3"
 
+PUBLISH_STEP = "_publish"
+"""The step a re-publish forks from, found by name rather than by position."""
+
 _SUFFIX_LENGTH = 8
 
 

@@ -13,7 +13,16 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import ComponentKey, JobStatus, NetworkModel, NetworkRef, RunResult
+from tz_ps_durable_runner import republish_failed_stores
+from tz_ps_models import (
+    ComponentKey,
+    FailureReason,
+    JobStatus,
+    NetworkModel,
+    NetworkRef,
+    RunId,
+    RunResult,
+)
 from tz_ps_runner import Runner
 
 from tz_ps_composer.dependencies import (
@@ -30,6 +39,11 @@ from tz_ps_composer.project import Project
 _SOLVE_TIMEOUT_SECONDS = 30.0
 
 
+def _run_store(root: Path) -> SqliteRunStore:
+    """The durable store, which is what a re-publish reads job outcomes from."""
+    return SqliteRunStore(StorageConfig(root_path=str(root)).jobs_url())
+
+
 @pytest.fixture
 def durable_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Runner]:
     _configure_storage(monkeypatch, tmp_path)
@@ -41,7 +55,17 @@ def durable_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
 def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Config is read once and cached, so point the env var then drop the cache."""
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(tmp_path)}}))
+    monkeypatch.setenv(
+        ENV_VAR,
+        json.dumps(
+            {
+                "storage": {"root_path": str(tmp_path)},
+                # A publish that fails waits five seconds and then fifteen by default,
+                # which is right for a full disk and far too long for a test.
+                "durable": {"storage_backoff_seconds": 0.01, "storage_backoff_rate": 1.0},
+            }
+        ),
+    )
     reset_dependencies()
 
 
@@ -169,3 +193,81 @@ def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_pat
         assert isinstance(runner.executor, DbosExecutor)
     finally:
         stop_runner()
+
+
+class TestAFailedPublishCanBeRepublished:
+    """The parquet a solve wrote is a durable checkpoint: once the reason the storage
+    failed is fixed, the work is published rather than solved again."""
+
+    def _refusing_warehouse(self, runner: Runner) -> Callable[[], None]:
+        """Make every publish fail, and hand back the way to stop it failing."""
+        real = runner.networks
+
+        class _Refusing:
+            def __getattr__(self, name: str) -> object:
+                return getattr(real, name)
+
+            def add_run_version(self, solved: object) -> object:
+                raise OSError("no space left on device")
+
+        runner.worker._networks = _Refusing()  # type: ignore[assignment]
+        return lambda: setattr(runner.worker, "_networks", real)
+
+    def _failed_run(self, runner: Runner, network: NetworkRef) -> RunId:
+        stop_failing = self._refusing_warehouse(runner)
+        run_id = runner.solve(network, {})
+        _wait_until(lambda: runner.outcome(run_id) is not None)
+        stop_failing()
+        return run_id
+
+    def test_the_run_reports_a_storage_failure(
+        self, durable_runner: Runner, stored_dispatch: NetworkRef
+    ) -> None:
+        run_id = self._failed_run(durable_runner, stored_dispatch)
+
+        outcome = durable_runner.outcome(run_id)
+        assert outcome is not None
+        assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+
+    def test_the_handover_stays_on_disk(
+        self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
+    ) -> None:
+        """Deleting it here would leave nothing to publish but the solve itself."""
+        run_id = self._failed_run(durable_runner, stored_dispatch)
+
+        job_id = durable_runner.latest_attempt(run_id).job_id
+        assert list((tmp_path / "handover" / job_id).rglob("*.parquet"))
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="a re-published run cannot record its success: RunStore.record_outcome "
+        "refuses to replace the failure already on the job, and which way that should "
+        "go is not decided",
+    )
+    def test_republishing_stores_the_results_without_solving_again(
+        self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
+    ) -> None:
+        run_id = self._failed_run(durable_runner, stored_dispatch)
+
+        republished = republish_failed_stores(_run_store(tmp_path))
+
+        assert len(republished) == 1
+        _wait_until(lambda: durable_runner.get_run(run_id).output_version_id is not None)
+        assert durable_runner.status(run_id) is JobStatus.SUCCEEDED
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="a re-published run cannot record its success: RunStore.record_outcome "
+        "refuses to replace the failure already on the job, and which way that should "
+        "go is not decided",
+    )
+    def test_a_second_republish_asks_for_nothing(
+        self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
+    ) -> None:
+        """A fork makes a new workflow and the original keeps ERROR for ever, so the
+        store has to be the guard or every call would repeat the same runs."""
+        run_id = self._failed_run(durable_runner, stored_dispatch)
+        republish_failed_stores(_run_store(tmp_path))
+        _wait_until(lambda: durable_runner.get_run(run_id).output_version_id is not None)
+
+        assert republish_failed_stores(_run_store(tmp_path)) == []

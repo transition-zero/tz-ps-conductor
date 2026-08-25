@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from tz_ps_datawarehouse import DuckdbLimits
+from tz_ps_datawarehouse import DuckdbLimits, RunStore
 from tz_ps_models import JobId
 from tz_ps_ports import SeriesDestination
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,27 @@ class HandoverSpace:
         )
 
     def discard(self, job_id: JobId) -> None:
-        """Only ever called once the results are published, so nothing that could still
-        be published is deleted."""
+        """Only ever called once the results are published, or once a person gives up on
+        the run, so nothing that could still be published is deleted."""
         shutil.rmtree(self.root / str(job_id), ignore_errors=True)
+
+    def job_ids(self) -> list[JobId]:
+        """Every job holding a handover on disk."""
+        if not self.root.is_dir():
+            return []
+        return sorted(JobId(each.name) for each in self.root.iterdir() if each.is_dir())
+
+
+def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[JobId]:
+    """Delete the handovers of jobs the store no longer holds.
+
+    This collects garbage; it does not enforce a retention rule. Nothing is deleted for
+    being old, because a handover a fixed bug could still publish must not disappear on
+    a timer — only one whose job is gone entirely, as it is once its network is deleted.
+    """
+    orphans = [job_id for job_id in space.job_ids() if store.get_job(job_id) is None]
+    for job_id in orphans:
+        space.discard(job_id)
+    if orphans:
+        logger.info("deleted %d handover(s) whose job is gone", len(orphans))
+    return orphans

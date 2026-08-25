@@ -70,7 +70,12 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
     def _build(solvers: SolverRegistry) -> Runner:
         storage = StorageConfig(root_path=str(durable_state_path))
         runs = SqliteRunStore(storage.jobs_url())
-        config = DurableConfig(backoff_seconds=0.01, backoff_rate=1.0)
+        config = DurableConfig(
+            backoff_seconds=0.01,
+            backoff_rate=1.0,
+            storage_backoff_seconds=0.01,
+            storage_backoff_rate=1.0,
+        )
         runner = Runner(
             run_store=runs,
             networks=get_warehouse().networks,
