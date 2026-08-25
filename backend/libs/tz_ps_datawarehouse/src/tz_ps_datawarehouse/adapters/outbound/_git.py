@@ -36,7 +36,6 @@ from tz_ps_models import NetworkModel, ProjectModel
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
-    atomic_write,
     encode_segment,
     project_segment,
 )
@@ -407,7 +406,6 @@ def _migrate_network_file(root: Path, path: Path) -> None:
             RefUpdate(current_ref, commit_sha, UNBORN),
         ],
     )
-    atomic_write(path, StoredNetwork(network, stored.created_at).dump())
     logger.info("imported network %r (project %r)", key.name, key.project)
 
 
