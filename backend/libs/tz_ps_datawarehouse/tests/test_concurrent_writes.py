@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pytest
 from filelock import FileLock, Timeout
@@ -32,7 +32,14 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, VersionId
+from tz_ps_models import (
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    ProjectModel,
+    VersionId,
+    VersionInfo,
+)
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -349,7 +356,7 @@ class TestAReadDuringAWrite:
         assert record.read(warehouses) == _marker_of(_WRITES_IN_THE_RACE - 1)
 
 
-def _why(writing: Future[None]) -> str:
+def _why(writing: Future[Any]) -> str:
     """A writer that failed before write_text reports its own error rather than the
     "no writer arrived" the wait would otherwise time out into."""
     return f"no writer arrived: {writing.exception(timeout=0) if writing.done() else 'still busy'}"
@@ -376,6 +383,119 @@ def _every_write_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrit
         return real_write_text(self, data, *args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(Path, "write_text", blocking_write_text)
+    try:
+        yield blocked
+    finally:
+        blocked.release.set()
+
+
+class TestVersionIdMatchesTheModelItWasReadWith:
+    """The JSON adapter only. version_id comes from the record file's own mtime,
+    read separately from the model - a caller must not see one write's model
+    paired with the next write's version_id.
+    """
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        networks = JsonNetworkWarehouse(tmp_path)
+        return Warehouses(JsonProjectWarehouse(tmp_path, networks), networks)
+
+    def test_get_version_is_not_raced_by_a_write(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        held = _seeded(warehouses)
+        before = warehouses.networks.get_history(KEY)[0].version_id
+
+        with (
+            _every_version_info_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            reading = pool.submit(warehouses.networks.get_version, KEY)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
+            writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
+            # An unguarded writer needs no lock here, so this is enough time for it to
+            # land before the read's blocked stat resumes - reproducing the race this
+            # guards against. A guarded writer stays blocked past this window instead.
+            wait([writing], timeout=_BLOCKED_SECONDS)
+            blocked.release.set()
+            version = reading.result(timeout=_HELD_WRITE_SECONDS)
+            writing.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert version.version.version_id == before
+        assert version.network.components == ()
+
+    def test_get_history_is_not_raced_by_a_write(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        held = _seeded(warehouses)
+        before = warehouses.networks.get_history(KEY)[0].version_id
+
+        with (
+            _every_version_info_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            reading = pool.submit(warehouses.networks.get_history, KEY)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
+            writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
+            # An unguarded writer needs no lock here, so this is enough time for it to
+            # land before the read's blocked stat resumes - reproducing the race this
+            # guards against. A guarded writer stays blocked past this window instead.
+            wait([writing], timeout=_BLOCKED_SECONDS)
+            blocked.release.set()
+            history = reading.result(timeout=_HELD_WRITE_SECONDS)
+            writing.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert history[0].version_id == before
+
+    def test_list_records_is_not_raced_by_a_write(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        held = _seeded(warehouses)
+        before = warehouses.networks.get_history(KEY)[0].version_id
+
+        with (
+            _every_version_info_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            reading = pool.submit(warehouses.networks.list_records)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
+            writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
+            # An unguarded writer needs no lock here, so this is enough time for it to
+            # land before the read's blocked stat resumes - reproducing the race this
+            # guards against. A guarded writer stays blocked past this window instead.
+            wait([writing], timeout=_BLOCKED_SECONDS)
+            blocked.release.set()
+            records = reading.result(timeout=_HELD_WRITE_SECONDS)
+            writing.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert records[0].current_version.version_id == before
+
+
+@contextmanager
+def _every_version_info_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrite]:
+    """Stop the first reader inside _version_info, which derives a version_id from
+    the record's mtime - separately from the content read it must be paired with.
+    Only the first call blocks, so the racing writer's own reads and writes proceed
+    normally; released on the way out, so a failing assertion does not leave the
+    reader waiting.
+
+    Patches the method rather than Path.stat directly: Path.exists() (used by the
+    lock acquisition every read and write starts with) calls Path.stat() too, so
+    blocking there stops a caller before it ever takes the lock this is meant to
+    check the scope of.
+    """
+    blocked = _ABlockedWrite(threading.Event(), threading.Event())
+    real_version_info = JsonNetworkWarehouse._version_info
+
+    def blocking_version_info(
+        self: JsonNetworkWarehouse, path: Path, created_at: object
+    ) -> VersionInfo:
+        if not blocked.entered.is_set():
+            blocked.entered.set()
+            blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
+        return real_version_info(self, path, created_at)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(JsonNetworkWarehouse, "_version_info", blocking_version_info)
     try:
         yield blocked
     finally:

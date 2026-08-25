@@ -327,7 +327,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the current one. Reading it back off version history instead would report the last save
   on the default (`NON_VERSIONED`) backend, which keeps one version and overwrites it, and
   the network listing's documented newest-first order would follow whatever was edited
-  last. `created_at` is a required field of the stored JSON document (`_records.py`):
+  last. `created_at` is a required field of the stored JSON document (`stored_network.py`):
   there is no version block left to fall back to for a record written before this field
   existed, so a document missing it is `CorruptRecordError`. The `NON_VERSIONED` adapter
   has no separate "version" timestamp at all — `current_version.created_at` is the same
@@ -494,7 +494,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   It sits beside `kind` rather than extending it: a git warehouse is still a local
   root, and `jobs_url()` still puts the jobs database under it.
 - **A network's stored JSON file carries no version metadata at all** —
-  `_records.dump_network_record` writes only the `NetworkModel` and the record's
+  `stored_network.StoredNetwork.dump` writes only the `NetworkModel` and the record's
   `created_at`, shared by `JsonNetworkWarehouse` (which reads and writes it) and the
   git adapter's on-disk mirror (which only writes it), so the two shapes cannot drift.
   Version genealogy — `title`, `description`, `version_number`, `parent_version_id` —
@@ -510,7 +510,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `NON_VERSIONED` — with no version history, since the mirror never held any. It is
   one-way: git never reads the mirror, holds no older version there, and a write made
   through the JSON adapter is invisible to git.
-- **Migrating an existing warehouse into git:** `_migration` reads each record's
+- **Migrating an existing warehouse into git:** `_git._migrate_all` reads each record's
   names from its body, skips any record whose refs already exist, and writes the
   `refs/tz-ps-warehouse/meta/migrated` marker only once every record has succeeded —
   so an interrupted import resumes instead of being mistaken for a finished one. A

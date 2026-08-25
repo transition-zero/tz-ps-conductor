@@ -107,12 +107,17 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _record_in(self, path: Path) -> NetworkRecord:
-        stored = self._read(path)
+        # version_id is derived from path's own mtime, so it must be read under the
+        # same lock as the model - otherwise a write racing in between pairs this
+        # model with the next write's version_id.
+        with record_lock(path):
+            stored = self._read(path)
+            version = self._version_info(path, stored.created_at)
         return NetworkRecord(
             key=stored.network.network_key,
             framework_name=stored.network.framework_name,
             created_at=stored.created_at,
-            current_version=self._version_info(path, stored.created_at),
+            current_version=version,
         )
 
     def _write(self, path: Path, network: NetworkModel, created_at: datetime) -> None:
@@ -170,7 +175,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> NetworkVersion:
         with self._existing(key) as path:
             stored = self._read(path)
-        info = self._version_info(path, stored.created_at)
+            info = self._version_info(path, stored.created_at)
         if version_id is not None and version_id != info.version_id:
             log_and_raise(logger, UnknownVersionError(key, version_id))
         logger.debug(
@@ -213,8 +218,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         with self._existing(key) as path:
             created_at = self._read(path).created_at
+            info = self._version_info(path, created_at)
         logger.debug("read history for network %r (project %r): 1 version", key.name, key.project)
-        return [self._version_info(path, created_at)]
+        return [info]
 
     def _files_in(self, name: str | None) -> list[Path]:
         if name is not None:

@@ -73,7 +73,10 @@ def ensure_repo(root: Path) -> bool:
     rather than `git rev-parse --git-dir`, which would otherwise walk up
     to an ancestor repository if `root` happens to be nested inside one.
 
-    Will migrate any files as needed when creating the git repository.
+    Also migrates any pre-existing JSON warehouse files into git, if not already
+    done - checked on every call, not just when the repository is first created,
+    but a no-op past the first once the `refs/tz-ps-warehouse/meta/migrated`
+    marker is set.
     """
     root.mkdir(parents=True, exist_ok=True)
 
