@@ -11,6 +11,7 @@ from __future__ import annotations
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import PublishFailedError, SystemDatabaseMismatchError
 from tz_ps_durable_runner.executor import DbosExecutor
+from tz_ps_durable_runner.republish import Republished, republish_failed_stores
 from tz_ps_durable_runner.runtime import (
     APPLICATION_VERSION,
     DurableRuntime,
@@ -30,6 +31,8 @@ __all__ = [
     "JobCompletion",
     "RetryPolicy",
     "PublishFailedError",
+    "Republished",
+    "republish_failed_stores",
     "SystemDatabaseMismatchError",
     "launch",
     "fail_stranded_jobs",
