@@ -238,12 +238,6 @@ class TestAFailedPublishCanBeRepublished:
         job_id = durable_runner.latest_attempt(run_id).job_id
         assert list((tmp_path / "handover" / job_id).rglob("*.parquet"))
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="a re-published run cannot record its success: RunStore.record_outcome "
-        "refuses to replace the failure already on the job, and which way that should "
-        "go is not decided",
-    )
     def test_republishing_stores_the_results_without_solving_again(
         self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
     ) -> None:
@@ -255,12 +249,6 @@ class TestAFailedPublishCanBeRepublished:
         _wait_until(lambda: durable_runner.get_run(run_id).output_version_id is not None)
         assert durable_runner.status(run_id) is JobStatus.SUCCEEDED
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="a re-published run cannot record its success: RunStore.record_outcome "
-        "refuses to replace the failure already on the job, and which way that should "
-        "go is not decided",
-    )
     def test_a_second_republish_asks_for_nothing(
         self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
     ) -> None:
