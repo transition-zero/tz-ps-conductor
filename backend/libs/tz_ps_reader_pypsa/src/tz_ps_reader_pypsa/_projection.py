@@ -21,10 +21,9 @@ import xarray as xr
 from tz_ps_pypsa.registry import UNSET, interpret_default, standard_type_table
 
 _SNAPSHOTS = "snapshots"
-# The timesteps themselves, not the dimension, which is only their position.
-_SNAPSHOT_LABELS = "snapshots_snapshot"
-# Written alongside the timesteps and describing them, not naming them.
-_SNAPSHOT_WEIGHTINGS = frozenset({"objective", "stores", "generators"})
+# The timesteps themselves, not the dimension, which is only their position. A flat
+# index writes `snapshot`; a multi-period one writes `period` and `timestep` instead.
+_SNAPSHOT_LABELS = ("snapshot", "period", "timestep")
 
 
 def project(dataset: xr.Dataset, registry: dict[str, Any]) -> SimpleNamespace:
@@ -73,15 +72,18 @@ def _snapshots(dataset: xr.Dataset) -> pd.Index | None:
 def _snapshot_levels(dataset: xr.Dataset) -> list[str]:
     """The variables naming the timesteps, in file order.
 
-    A flat index writes one. A structured one writes a variable per level, named for
-    that level, so they are found by removing the weightings, which are the only other
-    thing written against this dimension.
+    Matched by name rather than by removing the weightings. Found by subtraction, any
+    other variable written against this dimension becomes an index level, so a version
+    writing a weighting this code does not know about turns a flat index into a
+    structured one and the whole file is refused for being structured when it is not.
+    An older PyPSA wrote one `snapshots_weightings` where the current one writes three
+    separate columns, which is that case exactly.
     """
     return [
         str(name)
         for name in dataset.data_vars
         if str(name).startswith(f"{_SNAPSHOTS}_")
-        and str(name)[len(_SNAPSHOTS) + 1 :] not in _SNAPSHOT_WEIGHTINGS
+        and str(name)[len(_SNAPSHOTS) + 1 :] in _SNAPSHOT_LABELS
         and dataset[name].dims == (_SNAPSHOTS,)
     ]
 

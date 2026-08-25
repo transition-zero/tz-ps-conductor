@@ -25,6 +25,18 @@ def _pypsa_installed() -> bool:
 
 requires_pypsa = pytest.mark.skipif(not _pypsa_installed(), reason="pypsa runtime required")
 
+
+def _with_snapshots(network: Any, index: Any) -> Any:
+    """Set a network's snapshots from a pandas index.
+
+    The index is passed whole. PyPSA types the parameter `Sequence[Any]`, which a
+    pandas Index is not, and `list(index)` is not a way round it: pandas cannot rebuild
+    a MultiIndex's level names from tuples, so a multi-period index is lost.
+    """
+    network.set_snapshots(index)
+    return network
+
+
 pytestmark = requires_pypsa
 
 
@@ -447,7 +459,7 @@ class TestAGroupTheRegistryDoesNotName:
         from tz_ps_reader_pypsa.loader import load_pypsa_network
 
         network = pypsa.Network()
-        network.set_snapshots(range(3))
+        _with_snapshots(network, range(3))
         network.add("Bus", "b1", v_nom=380.0)
         network.add("Generator", "g1", bus="b1", p_nom=100.0)
         network.generators_t.p_max_pu["g1"] = [0.1, 0.2, 0.3]
@@ -503,16 +515,97 @@ def _no_declared_defaults() -> Any:
 
 
 @requires_pypsa
-def test_the_snapshot_weightings_are_the_ones_the_framework_writes() -> None:
-    """The reader finds the timestep labels by removing the weighting columns.
+def test_the_timestep_label_names_are_the_ones_the_framework_uses() -> None:
+    """The labels are matched by name, so the names are a copy of a framework fact.
 
-    Anything left on the snapshots dimension counts as an index level, so a weighting
-    column this set does not name turns an ordinary flat index into a structured one
-    and every file is then refused for carrying structured timesteps. The set is a
-    copy of a framework declaration, so it is checked against the framework the way
-    the registry's other copied declarations are.
+    PyPSA names its snapshot index levels `snapshot` when flat, and `period` and
+    `timestep` when multi-period. A version renaming one, or adding a third kind of
+    level, would leave the reader finding no labels and falling back to positions,
+    which is a whole network's time axis quietly replaced by row numbers.
     """
+    import pandas as pd
     import pypsa
-    from tz_ps_reader_pypsa._projection import _SNAPSHOT_WEIGHTINGS
+    from tz_ps_reader_pypsa._projection import _SNAPSHOT_LABELS
 
-    assert set(_SNAPSHOT_WEIGHTINGS) == set(pypsa.Network().snapshot_weightings.columns)
+    flat = pypsa.Network()
+    _with_snapshots(flat, pd.date_range("2030-01-01", periods=2, freq="h"))
+    multi_period = pypsa.Network()
+    _with_snapshots(
+        multi_period,
+        pd.MultiIndex.from_product([[2030], pd.date_range("2030-01-01", periods=2)]),
+    )
+
+    used = set(flat.snapshots.names) | set(multi_period.snapshots.names)
+
+    assert used == set(_SNAPSHOT_LABELS)
+
+
+class TestWhichVariablesAreTheTimestepLabels:
+    """The labels are recognised by name, not by not being something else.
+
+    Finding them by removing the weighting columns makes every other variable on the
+    snapshots dimension an index level, so a version that writes a weighting this code
+    does not know about turns a flat index into a structured one. The models refuse a
+    structured index, so the whole file is then refused for a reason that is not true
+    of it. Older PyPSA wrote one `snapshots_weightings` where current PyPSA writes
+    three separate columns, which is exactly the cross-version case this reader is for.
+    """
+
+    @staticmethod
+    def _with_one_weightings_column(tmp_path: Path) -> Path:
+        import numpy as np
+        import pandas as pd
+        import pypsa
+        import xarray as xr
+
+        network = pypsa.Network()
+        _with_snapshots(network, pd.date_range("2030-01-01", periods=3, freq="h"))
+        network.add("Bus", "b1", v_nom=380.0)
+        written = tmp_path / "modern.nc"
+        network.export_to_netcdf(written)
+
+        dataset = xr.load_dataset(written)
+        for column in ("snapshots_objective", "snapshots_stores", "snapshots_generators"):
+            if column in dataset.variables:
+                dataset = dataset.drop_vars(column)
+        dataset["snapshots_weightings"] = ("snapshots", np.ones(dataset.sizes["snapshots"]))
+        older = tmp_path / "older.nc"
+        dataset.to_netcdf(older)
+        return older
+
+    @requires_pypsa
+    def test_an_unknown_weighting_does_not_become_an_index_level(self, tmp_path: Path) -> None:
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        snapshots = load_pypsa_network(self._with_one_weightings_column(tmp_path)).snapshots
+
+        assert getattr(snapshots, "nlevels", 1) == 1
+
+    @requires_pypsa
+    def test_the_timesteps_are_still_the_labels_the_file_holds(self, tmp_path: Path) -> None:
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        snapshots = load_pypsa_network(self._with_one_weightings_column(tmp_path)).snapshots
+
+        assert str(snapshots[0]).startswith("2030-01-01")
+
+    @requires_pypsa
+    def test_a_multi_period_index_is_still_read_as_structured(self, tmp_path: Path) -> None:
+        # Two label variables rather than one, and the models refuse it downstream: the
+        # point is that it is refused for being structured, which it is.
+        import pandas as pd
+        import pypsa
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        network = pypsa.Network()
+        _with_snapshots(
+            network,
+            pd.MultiIndex.from_product([[2030, 2040], pd.date_range("2030-01-01", periods=2)]),
+        )
+        network.add("Bus", "b1", v_nom=380.0)
+        path = tmp_path / "multi_period.nc"
+        network.export_to_netcdf(path)
+
+        snapshots = load_pypsa_network(path).snapshots
+
+        assert getattr(snapshots, "nlevels", 1) == 2
