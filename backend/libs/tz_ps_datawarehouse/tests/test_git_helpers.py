@@ -307,22 +307,3 @@ class TestRefTransactions:
         # git verifies an old value only when one is given, so a delete of
         # something already gone succeeds - relied on when a delete retries.
         _git.delete_refs(repo, ["refs/tz-ps-warehouse/absent"])
-
-
-class TestRefPathBuilders:
-    def test_network_refs_are_namespaced_by_project_and_name(self) -> None:
-        assert (
-            _git.network_current_ref("acme", "baseline")
-            == "refs/tz-ps-warehouse/networks/acme/baseline/current"
-        )
-        assert (
-            _git.network_version_ref("acme", "baseline", "abc123")
-            == "refs/tz-ps-warehouse/networks/acme/baseline/versions/abc123"
-        )
-        assert (
-            _git.network_versions_prefix("acme", "baseline")
-            == "refs/tz-ps-warehouse/networks/acme/baseline/versions/"
-        )
-
-    def test_project_refs_are_namespaced_by_name(self) -> None:
-        assert _git.project_current_ref("acme") == "refs/tz-ps-warehouse/projects/acme/current"

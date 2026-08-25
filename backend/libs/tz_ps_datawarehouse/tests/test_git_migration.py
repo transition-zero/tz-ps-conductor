@@ -27,8 +27,6 @@ PROJECT = "acme"
 NETWORK = "baseline"
 KEY = NetworkKey(project=PROJECT, name=NETWORK)
 
-MIGRATION_ROOT = f"{_git.REF_ROOT}/meta/migrated"
-
 
 @pytest.fixture(autouse=True)
 def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -132,14 +130,14 @@ class TestResume:
         with pytest.raises(RuntimeError):
             GitJSONNetworkWarehouse(tmp_path)
 
-        assert _git.resolve_ref(tmp_path, MIGRATION_ROOT) is None
+        assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is None
 
     def test_a_completed_run_records_a_marker(self, tmp_path: Path) -> None:
         _seed(tmp_path)
 
         GitJSONNetworkWarehouse(tmp_path)
 
-        assert _git.resolve_ref(tmp_path, MIGRATION_ROOT) is not None
+        assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is not None
 
     def test_a_completed_migration_is_not_run_again(self, tmp_path: Path) -> None:
         _seed(tmp_path)
@@ -151,7 +149,7 @@ class TestResume:
     def test_an_already_imported_record_is_not_imported_twice(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         GitJSONNetworkWarehouse(tmp_path)
-        _git.delete_ref(tmp_path, MIGRATION_ROOT)
+        _git.delete_ref(tmp_path, _git.ref_migrated())
 
         assert len(GitJSONNetworkWarehouse(tmp_path).get_history(KEY)) == 1
 
@@ -170,4 +168,4 @@ class TestNothingToDo:
 
         with pytest.raises(CorruptRecordError):
             GitJSONNetworkWarehouse(tmp_path)
-        assert _git.resolve_ref(tmp_path, MIGRATION_ROOT) is None
+        assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is None

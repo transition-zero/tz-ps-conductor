@@ -507,7 +507,7 @@ class TestProjectListing:
         project_warehouse.create(_project(name="acme"))
         tree_sha = _git.write_text(tmp_path, "stray.json", "{}")
         commit_sha = _git.commit_tree(tmp_path, tree_sha, None, "stray", "", 1)
-        stray_ref = f"{_git.REF_ROOT}/projects/stray/not-current"
+        stray_ref = f"{GitJSONProjectWarehouse.projects_ref()}stray/not-current"
         _git.update_ref(tmp_path, stray_ref, commit_sha)
 
         assert [p.name for p in project_warehouse.list()] == ["acme"]

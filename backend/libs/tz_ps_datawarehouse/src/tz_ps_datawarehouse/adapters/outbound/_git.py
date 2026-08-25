@@ -47,6 +47,11 @@ logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
 
+
+def ref_migrated() -> str:
+    return f"{REF_ROOT}/meta/migrated"
+
+
 _BOT_NAME = "TZ PS Composer"
 _BOT_EMAIL = "warehouse@transitionzero.org"
 
@@ -104,6 +109,15 @@ def write_text(root: Path, entry_name: str, content: str) -> str:
     )
     line = f"100644 blob {blob_sha}\t{entry_name}\n"
     return _run_git(["mktree"], cwd=root, input_bytes=line.encode("utf-8")).decode().strip()
+
+
+def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
+    """(ref, sha) pairs for every ref under `prefix`."""
+    output = _run_git(
+        ["for-each-ref", "--format=%(refname) %(objectname)", prefix], cwd=root
+    ).decode("utf-8")
+
+    return [_split_ref_sha(line) for line in output.splitlines() if line]
 
 
 def _run_git(
@@ -341,20 +355,6 @@ def resolve_ref(root: Path, ref: str) -> str | None:
     return result.stdout.decode("utf-8").strip()
 
 
-def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
-    """(ref, sha) pairs for every ref under `prefix`."""
-    output = _run_git(
-        ["for-each-ref", "--format=%(refname) %(objectname)", prefix], cwd=root
-    ).decode("utf-8")
-    refs = []
-    for line in output.splitlines():
-        if not line:
-            continue
-        ref, sha = line.split(" ", 1)
-        refs.append((ref, sha))
-    return refs
-
-
 def network_current_ref(project_segment: str, name_segment: str) -> str:
     return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/current"
 
@@ -367,12 +367,8 @@ def network_versions_prefix(project_segment: str, name_segment: str) -> str:
     return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/"
 
 
-def project_current_ref(name_segment: str) -> str:
-    return f"{REF_ROOT}/projects/{name_segment}/current"
-
-
 def _migrate_if_needed(root: Path) -> None:
-    if resolve_ref(root, f"{REF_ROOT}/meta/migrated") is not None:
+    if resolve_ref(root, ref_migrated()) is not None:
         logger.debug("warehouse migration already complete; skipping")
         return
 
@@ -444,11 +440,12 @@ def _commit_network(
 def _migrate_project_file(root: Path, path: Path) -> None:
     project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
     segment = project_segment(project.name)
-    if resolve_ref(root, project_current_ref(segment)) is not None:
+    ref = f"{REF_ROOT}/projects/{segment}/current"
+    if resolve_ref(root, ref) is not None:
         logger.debug("project %r is already imported", project.name)
         return
     commit_sha = _commit_project(root, segment, project, path.stat().st_mtime)
-    update_ref(root, project_current_ref(segment), commit_sha)
+    update_ref(root, ref, commit_sha)
     logger.info("imported project %r", project.name)
 
 
@@ -473,4 +470,9 @@ def _mark_migrated(root: Path, network_count: int, project_count: int) -> None:
         .decode()
         .strip()
     )
-    update_ref(root, f"{REF_ROOT}/meta/migrated", blob_sha)
+    update_ref(root, ref_migrated(), blob_sha)
+
+
+def _split_ref_sha(line: str) -> tuple[str, str]:
+    ref, sha = line.split(" ", 1)
+    return ref, sha
