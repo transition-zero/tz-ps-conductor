@@ -12,26 +12,30 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from dbos import DBOS, DBOSConfig, Queue
-from tz_ps_models import FailureReason, JobId, NetworkModel, Outcome, RecordResult
-from tz_ps_ports import TransientSolveError
+from tz_ps_models import FailureReason, JobId, NetworkRef, Outcome, RecordResult
+from tz_ps_ports import (
+    Published,
+    SolveAttempt,
+    SolveSteps,
+    SolveTask,
+    TransientSolveError,
+)
 
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
-from tz_ps_durable_runner.errors import DurableRuntimeNotLaunchedError, SystemDatabaseMismatchError
+from tz_ps_durable_runner.errors import (
+    DurableRuntimeNotLaunchedError,
+    PublishFailedError,
+    SystemDatabaseMismatchError,
+)
 
 APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 
 # Bump when a step is added, removed or reordered in run_solve, or when its parameters
 # change: recovery replays by step position and deserializes the recorded arguments.
-APPLICATION_VERSION = "2"
+APPLICATION_VERSION = "3"
 
 _SUFFIX_LENGTH = 8
-
-
-class SolveWork(Protocol):
-    """What the workflow body calls, satisfied structurally by ``LocalSolveWorker``."""
-
-    def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None: ...
 
 
 class JobCompletion(Protocol):
@@ -46,7 +50,7 @@ class JobCompletion(Protocol):
 @dataclass(frozen=True)
 class DurableRuntime:
     system_database_url: str
-    work: SolveWork
+    work: SolveSteps
     completion: JobCompletion
     config: DurableConfig
 
@@ -126,26 +130,67 @@ def _require_runtime() -> DurableRuntime:
 @DBOS.workflow()
 def run_solve(
     job_id: JobId,
-    model: NetworkModel,
+    network: NetworkRef,
     params: Mapping[str, object],
     retries: RetryPolicy,
+    storage_retries: RetryPolicy,
 ) -> None:
-    for attempt in range(1, retries.max_attempts + 1):
+    """Solve, publish, record — each one checkpointed, in that order.
+
+    Publishing before recording is what makes ``finished_at`` mean the results are
+    readable. A storage failure records its outcome and then raises, so the ERROR list
+    holds the runs another attempt can still help.
+    """
+    solved = _solve_until_it_answers(job_id, network, params, retries)
+    published = _publish_until_it_stores(job_id, solved, storage_retries)
+    _record(job_id, published)
+    if published.is_storage_failure:
+        raise PublishFailedError(job_id, published.outcome.detail or "")
+
+
+def _solve_until_it_answers(
+    job_id: JobId, network: NetworkRef, params: Mapping[str, object], retries: RetryPolicy
+) -> SolveAttempt:
+    attempt = 0
+    while True:
+        attempt += 1
         try:
-            _attempt_solve(job_id, model, params)
-            return
+            return _attempt_solve(SolveTask(job_id, network, params, attempt))
         except TransientSolveError as failure:
             _after_transient_failure(job_id, attempt, failure, retries)
 
 
+def _publish_until_it_stores(
+    job_id: JobId, solved: SolveAttempt, retries: RetryPolicy
+) -> Published:
+    attempt = 0
+    while True:
+        attempt += 1
+        published = _publish(job_id, solved)
+        if not published.is_storage_failure or retries.is_final_attempt(attempt):
+            return published
+        DBOS.sleep(retries.backoff_for(attempt))
+
+
 @DBOS.step()
-def _attempt_solve(job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+def _attempt_solve(task: SolveTask) -> SolveAttempt:
     """One attempt, checkpointed so a replay reads its result instead of re-running it.
 
     Step-level retries stay off: that count is in-process, so it would not survive a
-    restart and would multiply with the loop above.
+    restart and would multiply with the loop above. Exhausted step retries would also
+    raise DBOSMaxStepRetriesExceeded rather than the failure the body catches.
     """
-    _require_runtime().work.run(job_id, model, params)
+    return _require_runtime().work.compute(task)
+
+
+@DBOS.step()
+def _publish(job_id: JobId, solved: SolveAttempt) -> Published:
+    return _require_runtime().work.publish(job_id, solved)
+
+
+@DBOS.step()
+def _record(job_id: JobId, published: Published) -> None:
+    _require_runtime().work.record(job_id, published)
 
 
 @DBOS.step()

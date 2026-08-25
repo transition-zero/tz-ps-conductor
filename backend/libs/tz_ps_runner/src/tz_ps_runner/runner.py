@@ -23,7 +23,6 @@ from tz_ps_models import (
     JobId,
     JobStatus,
     NetworkKey,
-    NetworkModel,
     NetworkRef,
     Outcome,
     RecordResult,
@@ -66,17 +65,18 @@ class Runner:
 
     def solve(
         self,
-        model: NetworkModel,
+        network: NetworkRef,
         params: Mapping[str, JsonValue],
         *,
-        network: NetworkRef | None = None,
         idempotency_key: str | None = None,
     ) -> RunId:
         """Record the solve, hand a job for it to the executor, and return the run's id.
 
         A run is what a caller addresses: status/outcome/result on this runner all take
-        one, and the job attempting it stays inside. ``network`` records which stored
-        network the solve is for, and is None for a model that was never saved.
+        one, and the job attempting it stays inside. ``network`` names the stored
+        version to solve, and is required: the worker reads that version, and a model
+        that was never saved has nowhere for its results to go either.
+
         ``idempotency_key`` makes a retried submission return the first run instead of
         solving again; it raises IdempotencyConflictError if the key was used for
         another request. A key whose run already failed answers with that failed run
@@ -84,7 +84,7 @@ class Runner:
         request = RunRequest(network=network, solve_params=dict(params))
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
         if submission.is_new or self._awaits_dispatch(submission.job_id):
-            self._dispatch(submission.job_id, model, params)
+            self._dispatch(submission.job_id, network, params)
         return submission.run_id
 
     def _awaits_dispatch(self, job_id: JobId) -> bool:
@@ -94,10 +94,10 @@ class Runner:
         return attempt.status is JobStatus.SUBMITTED and attempt.workflow_id is None
 
     def _dispatch(
-        self, job_id: JobId, model: NetworkModel, params: Mapping[str, JsonValue]
+        self, job_id: JobId, network: NetworkRef, params: Mapping[str, JsonValue]
     ) -> None:
         try:
-            self.executor.solve(job_id, model, params)
+            self.executor.solve(job_id, network, params)
         except Exception as exc:
             # The executor couldn't even accept the work; record it and move on.
             logger.exception("executor failed to accept job %r", job_id)
