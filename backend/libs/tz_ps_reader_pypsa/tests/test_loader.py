@@ -609,3 +609,85 @@ class TestWhichVariablesAreTheTimestepLabels:
         snapshots = load_pypsa_network(path).snapshots
 
         assert getattr(snapshots, "nlevels", 1) == 2
+
+
+class TestIdentifiersWrittenAsCharacterArrays:
+    """A NetCDF file may hold text as fixed-width characters rather than as strings.
+
+    A writer that is not xarray does this routinely, and the values come back as bytes.
+    The attribute values were already decoded; the names were not, so a bus called `bus`
+    imported as `b'bus'` while a generator's `bus` attribute still said `bus`. The
+    reference then pointed at a component the network did not hold, with nothing raised
+    and nothing logged.
+    """
+
+    @staticmethod
+    def _file_with_character_identifiers(tmp_path: Path) -> Path:
+        import netCDF4
+        import numpy as np
+
+        def characters(names: list[str], width: int = 16) -> Any:
+            block = np.zeros((len(names), width), dtype="S1")
+            for row, name in enumerate(names):
+                block[row, : len(name)] = [letter.encode() for letter in name]
+            return block
+
+        path = tmp_path / "character_arrays.nc"
+        with netCDF4.Dataset(path, "w") as dataset:
+            dataset.createDimension("nchar", 16)
+            dataset.createDimension("buses_i", 1)
+            dataset.createDimension("generators_i", 1)
+            dataset.createVariable("buses_i", "S1", ("buses_i", "nchar"))[:] = characters(["bus"])
+            dataset.createVariable("generators_i", "S1", ("generators_i", "nchar"))[:] = characters(
+                ["gen"]
+            )
+            dataset.createVariable("generators_bus", "S1", ("generators_i", "nchar"))[:] = (
+                characters(["bus"])
+            )
+            dataset.createVariable("generators_p_nom", "f8", ("generators_i",))[:] = [100.0]
+            dataset.network_pypsa_version = "1.2.4"
+            dataset.network_name = "character arrays"
+        return path
+
+    @requires_pypsa
+    def test_a_name_is_the_text_not_its_repr(self, tmp_path: Path) -> None:
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        path = self._file_with_character_identifiers(tmp_path)
+
+        names = {
+            group.name: list(group.static.index)
+            for group in load_pypsa_network(path).components
+            if not group.static.index.empty
+        }
+
+        assert names["Bus"] == ["bus"], names
+        assert names["Generator"] == ["gen"], names
+
+    @requires_pypsa
+    def test_a_reference_still_finds_the_component_it_names(self, tmp_path: Path) -> None:
+        from tz_ps_pypsa.statics import PyPSAMethods
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        path = self._file_with_character_identifiers(tmp_path)
+        model = PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
+
+        buses = {component.name for component in model.of_type("Bus")}
+        generator = model.of_type("Generator")[0]
+
+        assert generator.metadata["bus"] in buses, (generator.metadata["bus"], buses)
+
+    @requires_pypsa
+    def test_it_reads_the_same_as_the_framework_does(self, tmp_path: Path) -> None:
+        import pypsa
+        from tz_ps_pypsa.statics import PyPSAMethods
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+        path = self._file_with_character_identifiers(tmp_path)
+
+        ours = PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
+        theirs = PyPSAMethods.import_pypsa_network(pypsa.Network(str(path)))
+
+        assert {(c.component_type, c.name) for c in ours.components} == {
+            (c.component_type, c.name) for c in theirs.components
+        }

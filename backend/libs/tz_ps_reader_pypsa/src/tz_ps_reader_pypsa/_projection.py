@@ -176,7 +176,7 @@ def _component_names(dataset: xr.Dataset, list_name: str) -> pd.Index:
     dim = f"{list_name}_i"
     if dim not in dataset.dims:
         return pd.Index([], dtype=object)
-    return pd.Index([str(v) for v in dataset[dim].values])
+    return pd.Index([_text(v) for v in dataset[dim].values])
 
 
 class _Owned(NamedTuple):
@@ -230,7 +230,7 @@ def _dynamic(
         columns = [dim for dim in array.dims if dim != _SNAPSHOTS]
         if not columns:
             continue
-        held = [str(v) for v in dataset[columns[0]].values]
+        held = [_text(v) for v in dataset[columns[0]].values]
         frames[attribute] = pd.DataFrame(array.values, index=snapshots, columns=held)
     return frames
 
@@ -272,6 +272,18 @@ def _default(row: dict[str, str]) -> Any:
     if interpreted is UNSET or interpreted == "NaN":
         return unset
     return interpreted
+
+
+def _text(value: Any) -> str:
+    """A name out of the file, as text.
+
+    Decoded rather than printed. A file holding its text as fixed-width characters -
+    which any writer that is not xarray may do - gives bytes back, and `str(b"bus")` is
+    `"b\'bus\'"`. Attribute values already went through `_scalar`, so without this a bus
+    named `bus` arrived as `b\'bus\'` while a generator still referenced `bus`, leaving a
+    reference to a component the network does not hold.
+    """
+    return str(_scalar(value))
 
 
 def _scalar(value: Any) -> Any:
