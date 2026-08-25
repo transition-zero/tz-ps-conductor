@@ -17,6 +17,7 @@ from typing import TypeVar
 
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
+    DuckdbLimits,
     DurableRunStore,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
@@ -177,21 +178,35 @@ def build_run_store(storage: StorageConfig) -> DurableRunStore:
 def build_warehouse() -> ComposerWarehouse:
     configure_logging(get_config(LoggingConfig))
     storage = get_config(StorageConfig)
-    root = storage.resolved_root_path()
-    placement = storage.series_placement()
+    request = WarehouseRequest(
+        root=storage.resolved_root_path(),
+        placement=storage.series_placement(),
+        limits=storage.duckdb_limits(),
+    )
     if storage.warehouse_kind is WarehouseKind.GIT:
-        return _build_git_warehouse(root, placement)
-    return _build_non_versioned_warehouse(root, placement)
+        return _build_git_warehouse(request)
+    return _build_non_versioned_warehouse(request)
 
 
-def _build_git_warehouse(root: Path, placement: SeriesPlacement) -> ComposerWarehouse:
-    networks = GitJSONNetworkWarehouse(root, placement)
-    return ComposerWarehouse(networks=networks, projects=GitJSONProjectWarehouse(root, networks))
+@dataclass(frozen=True)
+class WarehouseRequest:
+    root: Path
+    placement: SeriesPlacement
+    limits: DuckdbLimits
 
 
-def _build_non_versioned_warehouse(root: Path, placement: SeriesPlacement) -> ComposerWarehouse:
-    networks = JsonNetworkWarehouse(root, placement)
-    return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+def _build_git_warehouse(request: WarehouseRequest) -> ComposerWarehouse:
+    networks = GitJSONNetworkWarehouse(request.root, request.placement, request.limits)
+    return ComposerWarehouse(
+        networks=networks, projects=GitJSONProjectWarehouse(request.root, networks)
+    )
+
+
+def _build_non_versioned_warehouse(request: WarehouseRequest) -> ComposerWarehouse:
+    networks = JsonNetworkWarehouse(request.root, request.placement, request.limits)
+    return ComposerWarehouse(
+        networks=networks, projects=JsonProjectWarehouse(request.root, networks)
+    )
 
 
 @dataclass(frozen=True)

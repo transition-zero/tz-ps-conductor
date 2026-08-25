@@ -17,6 +17,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
@@ -61,6 +62,7 @@ __all__ = [
     # config
     "StorageConfig",
     "WarehouseKind",
+    "DuckdbLimits",
     "HeldSeries",
     "LengthThreshold",
     "SeriesPlacement",

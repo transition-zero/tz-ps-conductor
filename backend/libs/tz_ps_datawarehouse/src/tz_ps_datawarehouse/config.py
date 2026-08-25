@@ -10,6 +10,11 @@ from typing import ClassVar, Literal
 
 from tz_ps_models import Config
 
+from tz_ps_datawarehouse.duckdb_limits import (
+    DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES,
+    DUCKDB_TEMP_DIRECTORY,
+    DuckdbLimits,
+)
 from tz_ps_datawarehouse.series_placement import (
     DEFAULT_MAX_INLINE_SERIES_LENGTH,
     LengthThreshold,
@@ -47,14 +52,28 @@ class StorageConfig(Config):
     Read on the way in only, so lowering or raising it never disturbs what is already
     stored: a series takes the new form the next time its network is saved."""
 
+    duckdb_memory_limit_bytes: int = DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES
+    """How much memory a query over a version's parquet may use before it writes to
+    disk instead.
+
+    A property of the machine this deployment runs on, which is why it sits beside
+    ``kind``. Lower it on a small machine; a query then takes longer rather than
+    failing."""
+
     def series_placement(self) -> LengthThreshold:
         return LengthThreshold(longer_than=self.max_inline_series_length)
+
+    def duckdb_limits(self) -> DuckdbLimits:
+        return DuckdbLimits(self.duckdb_memory_limit_bytes, self.duckdb_temp_path())
 
     def resolved_root_path(self) -> Path:
         return Path(self.root_path).expanduser()
 
     def state_path(self) -> Path:
         return self.resolved_root_path() / STATE_DIRECTORY
+
+    def duckdb_temp_path(self) -> Path:
+        return self.resolved_root_path() / DUCKDB_TEMP_DIRECTORY
 
     def jobs_url(self) -> str:
         return self.url_for(JOBS_DATABASE)

@@ -207,9 +207,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   crash-recovery test writes job records from a second process, the unique idempotency
   column is what settles two concurrent claims, and DBOS keeps its own checkpoints in a
   second SQLite database. The records are also what has a Postgres future, per the
-  comment on `StorageConfig.kind`. DuckDB is still an extra of the storage package but
-  nothing imports it: the results warehouse that did is gone, and the codec that stores a
-  long series as a parquet file is what claims it next.
+  comment on `StorageConfig.kind`. DuckDB is a separate extra (`parquet`) of the same
+  package, claimed by the codec that stores a long series as a parquet file. It is
+  imported inside the functions that open a connection, never at module level, so a
+  deployment reading a warehouse of short series alone does not need it installed.
 - **A run's network names the version it solved.** `NetworkRef.version_id` is optional,
   so a solve against "latest" would record no version and its results could never be
   tied back to the input they answer for; `RunStore.submit` refuses one. Because the
@@ -260,7 +261,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   could reach it; `NetworkModel.metadata` — the network-level values a solve produces,
   such as the objective — goes through the same door, and refuses a series for the reason
   a component does.
-- **Both stored formats are written deterministically, because git compresses a version
+- **The JSON document is written deterministically, because git compresses a version
   history only if a small change makes a small textual change.** A network's components
   serialize in key order and a component's extra fields in name order; neither followed
   insertion order, so two identical models used to differ. `indent=2` and a trailing
@@ -268,6 +269,20 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   **Two things must never be sorted:** `timesteps`, which is the model's time axis, and a
   series' values, which are positional against it. Sorting either silently re-indexes
   every series, and both are what someone tidying up the ordering would reach for.
+
+  **The parquet is not deterministic, and no version shares a partition with another.**
+  DuckDB's parquet writer runs in parallel, and three identical writes of 1.05 million
+  numbers gave three different digests. A single-threaded write would make it stable and
+  would cost the whole speed of the write, so each version holds its own partitions
+  instead. Do not add an `ORDER BY` or a sort of the rows to get the old claim back:
+  it never held at any size DuckDB parallelised, which is every size that matters.
+- **DuckDB gets a memory cap, and `StorageConfig` owns it.** Left alone, DuckDB's
+  `memory_limit` is about 80% of the machine's memory, so a query over a year of hourly
+  results grows until the operating system kills the process. `duckdb_memory_limit_bytes`
+  and the temp directory travel together as `DuckdbLimits`, because a cap with nowhere to
+  spill fails the query rather than slowing it. The composition root reads the config and
+  hands the limits to each adapter; nothing deeper reads config itself. Bytes, not
+  DuckDB's `"1GB"` spelling, so only the code that opens a connection knows that format.
 - **Schema changes are migrations.** The runs and jobs tables are only ever created or
   changed by the alembic revisions in
   `tz_ps_datawarehouse/adapters/outbound/_migrations`, which the SQLite stores run to

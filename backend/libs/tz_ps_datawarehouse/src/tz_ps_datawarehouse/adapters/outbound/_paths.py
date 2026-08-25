@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import shutil
 import sys
 import threading
 import time
@@ -129,34 +128,9 @@ def network_records(root: Path, project: str | None = None) -> list[Path]:
     )
 
 
-def write_partitions(record: Path, partitions: dict[str, bytes]) -> None:
-    """Replace whatever the record's series directory held. A version's partitions are
-    written together, so a stale one left behind would be read as part of this version."""
-    directory = record.parent / SERIES_DIRECTORY
-    if directory.exists():
-        shutil.rmtree(directory)
-    for relative, payload in partitions.items():
-        written = directory / relative
-        written.parent.mkdir(parents=True, exist_ok=True)
-        written.write_bytes(payload)
-
-
-def read_partitions(record: Path) -> dict[str, bytes]:
-    """Empty for a record whose series are all inline, which is every record written
-    before long ones went to parquet."""
-    directory = record.parent / SERIES_DIRECTORY
-    if not directory.is_dir():
-        return {}
-    return {
-        str(each.relative_to(directory).as_posix()): each.read_bytes()
-        for each in sorted(directory.rglob("*.parquet"))
-    }
-
-
-def remove_partitions(record: Path) -> None:
-    directory = record.parent / SERIES_DIRECTORY
-    if directory.exists():
-        shutil.rmtree(directory)
+def series_directory(record: Path) -> Path:
+    """Where a record's long series sit: a directory beside the document itself."""
+    return record.parent / SERIES_DIRECTORY
 
 
 _LOCK_SUFFIX = ".lock"
