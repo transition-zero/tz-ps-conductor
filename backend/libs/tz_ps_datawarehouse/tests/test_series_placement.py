@@ -15,6 +15,7 @@ def _series(values: tuple[float, ...], attribute: str = "p") -> HeldSeries:
         attribute=attribute,
         component_type="Generator",
         component_name="gas",
+        length=len(values),
         values=values,
     )
 

@@ -33,7 +33,7 @@ from tz_ps_models.parameter import Parameter, ParameterType, ValueType
 from tz_ps_models.project import ProjectModel
 from tz_ps_models.run import NetworkRef, Run
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
-from tz_ps_models.solved_series import SERIES_COLUMNS
+from tz_ps_models.solved_series import SERIES_COLUMNS, SolvedSeriesSet
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
@@ -80,6 +80,7 @@ __all__ = [
     "RunAttribute",
     "RunResult",
     "SERIES_COLUMNS",
+    "SolvedSeriesSet",
     "Outcome",
     "Job",
     "Run",

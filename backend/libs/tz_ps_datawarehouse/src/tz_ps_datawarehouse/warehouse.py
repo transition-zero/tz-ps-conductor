@@ -28,6 +28,7 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunId,
+    SolvedSeriesSet,
     VersionId,
     VersionInfo,
 )
@@ -54,6 +55,12 @@ class SolveOutput:
     would attach the results to an edit made while the solve ran."""
 
     description: str = ""
+
+    series: SolvedSeriesSet | None = None
+    """Where the solve wrote its bulk series, or None for a solver that writes none.
+
+    The location crosses this port, not the numbers: an implementer reads the parquet
+    itself and never asks the caller to materialise it."""
 
 
 class ProjectWarehouse(Protocol):

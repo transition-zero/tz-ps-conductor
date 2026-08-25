@@ -48,7 +48,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock_if_present,
     series_directory,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesDataset
+from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesDataset, SolvedHandover
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -136,10 +136,21 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             current_version=version,
         )
 
-    def _write(self, path: Path, network: NetworkModel, created_at: datetime) -> None:
-        record = StoredNetwork(network, created_at).dump(self._placement)
+    def _write(
+        self,
+        path: Path,
+        network: NetworkModel,
+        created_at: datetime,
+        handover: SolvedHandover | None = None,
+    ) -> None:
+        record = StoredNetwork(network, created_at).dump(self._placement, handover)
         atomic_write(path, record.text)
-        self._series_of(path).write(record.rows)
+        self._series_of(path).write(record.rows, record.handover)
+
+    def _handover_of(self, solved: SolveOutput) -> SolvedHandover | None:
+        if solved.series is None:
+            return None
+        return SolvedHandover(solved.series.location, self._limits, self._placement)
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
@@ -190,7 +201,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with self._existing(key) as path:
             # The record's creation time is carried forward, not restamped.
             created_at = self._read(path).created_at
-            self._write(path, solved.network, created_at)
+            self._write(path, solved.network, created_at, self._handover_of(solved))
             info = self._version_info(path, StoredNetwork(solved.network, created_at))
         logger.info(
             "run %s authored network %r (project %r), replacing the stored version",

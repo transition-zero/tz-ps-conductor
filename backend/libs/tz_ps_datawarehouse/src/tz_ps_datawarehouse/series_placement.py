@@ -23,7 +23,12 @@ class HeldSeries:
     attribute: str
     component_type: str
     component_name: str
-    values: Sequence[Any]
+    length: int
+
+    values: Sequence[Any] | None = None
+    """The numbers, when the caller already holds them. None for a series a solve wrote
+    to a file: its length is known without reading it, and whether to read it at all is
+    what the placement decides."""
 
 
 class SeriesPlacement(Protocol):
@@ -33,7 +38,9 @@ class SeriesPlacement(Protocol):
     one series against the whole model rather than only against itself. It is the
     document as it stands, already in memory, so reading it costs nothing.
 
-    A constant is never offered: one number is not a series.
+    A constant is never offered: one number is not a series. ``series.values`` is None
+    when a solve wrote the numbers to a file, so an implementer that needs them must say
+    what it does without them.
     """
 
     def belongs_in_parquet(self, series: HeldSeries, network: Mapping[str, Any]) -> bool: ...
@@ -50,4 +57,4 @@ class LengthThreshold:
     longer_than: int = DEFAULT_MAX_INLINE_SERIES_LENGTH
 
     def belongs_in_parquet(self, series: HeldSeries, network: Mapping[str, Any]) -> bool:
-        return len(series.values) > self.longer_than
+        return series.length > self.longer_than

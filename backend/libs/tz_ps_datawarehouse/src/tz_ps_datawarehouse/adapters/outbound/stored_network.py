@@ -10,8 +10,11 @@ from tz_ps_models import NetworkModel
 
 from tz_ps_datawarehouse.adapters.outbound._paths import record_lock
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    HandoverSelection,
     Row,
     SeriesDataset,
+    SolvedHandover,
+    add_solved_series,
     holds_a_partition,
     restore_long_series,
     split_long_series,
@@ -28,19 +31,28 @@ class SplitRecord:
     text: str
     rows: list[Row]
 
+    handover: HandoverSelection | None = None
+    """What a solve wrote, which this version copies from parquet to parquet."""
+
 
 @dataclass(frozen=True)
 class StoredNetwork:
     network: NetworkModel
     created_at: datetime
 
-    def dump(self, placement: SeriesPlacement | None = None) -> SplitRecord:
-        split = split_long_series(self.network.model_dump(mode="json"), placement)
+    def dump(
+        self,
+        placement: SeriesPlacement | None = None,
+        handover: SolvedHandover | None = None,
+    ) -> SplitRecord:
+        split = add_solved_series(
+            split_long_series(self.network.model_dump(mode="json"), placement), handover
+        )
         payload = {
             "created_at": self.created_at.isoformat(),
             "network": split.document,
         }
-        return SplitRecord(json.dumps(payload, indent=2) + "\n", split.rows)
+        return SplitRecord(json.dumps(payload, indent=2) + "\n", split.rows, split.handover)
 
     @classmethod
     def load(cls, path: Path, series: SeriesDataset | None = None) -> StoredNetwork:

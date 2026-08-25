@@ -47,8 +47,10 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    Row,
     SeriesDataset,
+    SolvedHandover,
+    SplitDocument,
+    add_solved_series,
     holds_a_partition,
     restore_long_series,
     split_long_series,
@@ -90,6 +92,9 @@ class _Save:
     moves_the_current_version: bool = True
     """False for a version a run authored: it is written off the version the run
     read, and the latest version stays whatever a person last saved."""
+
+    handover: SolvedHandover | None = None
+    """The parquet a solve wrote, which this version copies into its own layout."""
 
 
 def _segments_for(key: NetworkKey) -> tuple[str, str]:
@@ -211,18 +216,21 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
 
     def _tree_for(self, name_segment: str, save: _Save) -> str:
-        split = split_long_series(save.network.model_dump(mode="json"), self._placement)
+        split = add_solved_series(
+            split_long_series(save.network.model_dump(mode="json"), self._placement),
+            save.handover,
+        )
         content = json.dumps(split.document, indent=2) + "\n"
         entries = {f"{name_segment}.json": _git.hash_object(self._root, content.encode("utf-8"))}
         with tempfile.TemporaryDirectory() as scratch:
-            entries.update(self._blobs_for(split.rows, Path(scratch)))
+            entries.update(self._blobs_for(split, Path(scratch)))
             return _git.write_tree(self._root, entries)
 
-    def _blobs_for(self, rows: list[Row], scratch: Path) -> dict[str, str]:
+    def _blobs_for(self, split: SplitDocument, scratch: Path) -> dict[str, str]:
         """Each partition as a blob git reads off a file, so no partition's bytes are
         ever held in this process."""
         dataset = SeriesDataset(scratch / SERIES_DIRECTORY, self._limits)
-        dataset.write(rows)
+        dataset.write(split.rows, split.handover)
         return {
             f"{SERIES_DIRECTORY}/{dataset.relative_name_of(file)}": _git.hash_file(self._root, file)
             for file in dataset.files()
@@ -297,6 +305,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 expected_current_sha=current_sha,
                 authoring_run_id=str(solved.run_id),
                 moves_the_current_version=False,
+                handover=self._handover_of(solved),
             ),
         )
         logger.info(
@@ -307,6 +316,11 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             key.project,
         )
         return info
+
+    def _handover_of(self, solved: SolveOutput) -> SolvedHandover | None:
+        if solved.series is None:
+            return None
+        return SolvedHandover(solved.series.location, self._limits, self._placement)
 
     def _version_this_run_wrote(self, run_id: RunId) -> VersionInfo | None:
         """One ref lookup rather than a scan of every version, which is what makes a
