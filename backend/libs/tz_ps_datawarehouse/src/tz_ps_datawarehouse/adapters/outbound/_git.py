@@ -128,6 +128,21 @@ def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
     return [_split_ref_sha(line) for line in output.splitlines() if line]
 
 
+def resolve_ref(root: Path, ref: str) -> str | None:
+    """The SHA `ref` points at, or None if it doesn't exist - a missing
+    ref is a normal outcome, so this bypasses run_git()'s
+    raise-on-nonzero-exit behaviour, like _config_value(). Still logs at
+    DEBUG around the subprocess call like every other git invocation in
+    this module."""
+    args = ["rev-parse", "--verify", "--quiet", ref]
+    logger.debug("running git %s (cwd=%s)", " ".join(args), root)
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True)
+    logger.debug("git %s exited %d", args[0], result.returncode)
+    if result.returncode != 0:
+        return None
+    return result.stdout.decode("utf-8").strip()
+
+
 def _run_git(
     args: list[str],
     *,
@@ -344,29 +359,6 @@ def _run_ref_transaction(root: Path, commands: list[str]) -> None:
     _run_git(["update-ref", "--stdin"], cwd=root, input_bytes=stdin.encode("utf-8"))
 
 
-def resolve_ref(root: Path, ref: str) -> str | None:
-    """The SHA `ref` points at, or None if it doesn't exist - a missing
-    ref is a normal outcome, so this bypasses run_git()'s
-    raise-on-nonzero-exit behaviour, like _config_value(). Still logs at
-    DEBUG around the subprocess call like every other git invocation in
-    this module."""
-    args = ["rev-parse", "--verify", "--quiet", ref]
-    logger.debug("running git %s (cwd=%s)", " ".join(args), root)
-    result = subprocess.run(["git", *args], cwd=root, capture_output=True)
-    logger.debug("git %s exited %d", args[0], result.returncode)
-    if result.returncode != 0:
-        return None
-    return result.stdout.decode("utf-8").strip()
-
-
-def network_version_ref(project_segment: str, name_segment: str, version_id: str) -> str:
-    return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/{version_id}"
-
-
-def network_versions_prefix(project_segment: str, name_segment: str) -> str:
-    return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/"
-
-
 def _migrate_if_needed(root: Path) -> None:
     if resolve_ref(root, ref_migrated()) is not None:
         logger.debug("warehouse migration already complete; skipping")
@@ -408,10 +400,11 @@ def _migrate_network_file(root: Path, path: Path) -> None:
         logger.debug("network %r (project %r) is already imported", key.name, key.project)
         return
     commit_sha = _commit_network(root, name, network, stored.created_at)
+    version_ref = f"{REF_ROOT}/networks/{project}/{name}/versions/{commit_sha}"
     update_refs(
         root,
         [
-            RefUpdate(network_version_ref(project, name, commit_sha), commit_sha, UNBORN),
+            RefUpdate(version_ref, commit_sha, UNBORN),
             RefUpdate(current_ref, commit_sha, UNBORN),
         ],
     )

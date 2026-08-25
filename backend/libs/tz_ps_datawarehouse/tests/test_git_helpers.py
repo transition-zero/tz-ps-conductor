@@ -207,10 +207,11 @@ class TestRefs:
     def test_list_refs_returns_matching_refs_and_shas(self, repo: Path) -> None:
         tree_sha = _git.write_text(repo, "x.json", "{}")
         commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
-        ref = _git.network_version_ref("acme", "baseline", commit_sha)
+        ref = GitJSONNetworkWarehouse.network_version_ref("acme", "baseline", commit_sha)
         _git.update_ref(repo, ref, commit_sha)
 
-        refs = _git.list_refs(repo, _git.network_versions_prefix("acme", "baseline"))
+        version_prefix = GitJSONNetworkWarehouse.network_versions_prefix("acme", "baseline")
+        refs = _git.list_refs(repo, version_prefix)
         assert refs == [(ref, commit_sha)]
 
 
