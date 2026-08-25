@@ -38,6 +38,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     encode_segment,
@@ -182,30 +183,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
 
     def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
         stored = self.get_version(network.network_key, version_id=version_id).network
-        old_components = {c.component_key: c for c in stored.components}
-        new_components = {c.component_key: c for c in network.components}
-        added = tuple(c for key, c in new_components.items() if key not in old_components)
-        removed = tuple(c for key, c in old_components.items() if key not in new_components)
-        changed = tuple(
-            (old_components[key], new_components[key])
-            for key in old_components
-            if key in new_components and old_components[key] != new_components[key]
-        )
-        logger.debug(
-            "diffed network %r (project %r): %d added, %d removed, %d changed",
-            network.network_key.name,
-            network.network_key.project,
-            len(added),
-            len(removed),
-            len(changed),
-        )
-        return NetworkDiff(
-            framework_name_changed=stored.framework_name != network.framework_name,
-            timesteps_changed=stored.timesteps != network.timesteps,
-            added_components=added,
-            removed_components=removed,
-            changed_components=changed,
-        )
+        return diff_networks(stored, network, log=logger)
 
     def delete(self, key: NetworkKey) -> None:
         with self._existing(key) as path:

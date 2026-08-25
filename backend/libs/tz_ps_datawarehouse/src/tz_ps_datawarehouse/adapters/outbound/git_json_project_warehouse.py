@@ -20,8 +20,11 @@ from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
-    project_name,
     project_segment,
+)
+from tz_ps_datawarehouse.adapters.outbound._project_networks import (
+    add_network_to,
+    require_existing_project,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJSONNetworkWarehouse,
@@ -152,27 +155,21 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     def add_network(
         self, network: NetworkModel, *, title: str, description: str = ""
     ) -> VersionInfo:
-        if not self.exists(network.project_name):
-            log_and_raise(logger, UnknownProjectError(network.project_name))
-        return self._networks._insert(network, title=title, description=description)
+        return add_network_to(
+            self.exists, self._networks, network, title=title, description=description, log=logger
+        )
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
-        name = self._require_existing(project)
+        name = require_existing_project(self.exists, project, log=logger)
         keys = self._networks.list(name)
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
-        name = self._require_existing(project)
+        name = require_existing_project(self.exists, project, log=logger)
         records = self._networks.list_records(name)
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
-
-    def _require_existing(self, project: str | ProjectModel) -> str:
-        name = project_name(project)
-        if not self.exists(name):
-            log_and_raise(logger, UnknownProjectError(name))
-        return name
 
     def list(self) -> list[ProjectModel]:
         refs = _git.list_refs(self._root, GitJSONProjectWarehouse.projects_ref())
