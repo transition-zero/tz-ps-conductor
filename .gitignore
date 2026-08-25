@@ -323,6 +323,8 @@ coverage/
 # Generated reports
 maintainability_report.md
 
+# Superpowers scratch artifacts, mainly implementation plans. Design documents
+# are exempt: they go to docs/specs/ and are committed. See CLAUDE.md "Specs".
 /docs/superpowers
 
 # Durable runner state: the DBOS system database and the domain's job records,
