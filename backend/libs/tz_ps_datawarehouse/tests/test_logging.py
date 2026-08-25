@@ -14,13 +14,13 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
     LastVersionError,
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectNotFoundError,
     RunStore,
     UnknownJobError,
-    UnknownNetworkError,
-    UnknownProjectError,
-    UnknownVersionError,
+    VersionNotFoundError,
 )
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import UnusableSqliteUrlError
@@ -175,7 +175,7 @@ class TestNetworkErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownNetworkError),
+            pytest.raises(NetworkNotFoundError),
         ):
             network_warehouse.update(_network(), title="v2")
         _assert_warning_logged(caplog)
@@ -185,7 +185,7 @@ class TestNetworkErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownNetworkError),
+            pytest.raises(NetworkNotFoundError),
         ):
             network_warehouse.get_version(_network().network_key)
         _assert_warning_logged(caplog)
@@ -196,7 +196,7 @@ class TestNetworkErrorLogging:
         network_warehouse._insert(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownVersionError),
+            pytest.raises(VersionNotFoundError),
         ):
             network_warehouse.get_version(_network().network_key, version_id=VersionId("nope"))
         _assert_warning_logged(caplog)
@@ -206,7 +206,7 @@ class TestNetworkErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownNetworkError),
+            pytest.raises(NetworkNotFoundError),
         ):
             network_warehouse.delete(_network().network_key)
         _assert_warning_logged(caplog)
@@ -216,7 +216,7 @@ class TestNetworkErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownNetworkError),
+            pytest.raises(NetworkNotFoundError),
         ):
             network_warehouse.delete_version(_network().network_key, VersionId("nope"))
         _assert_warning_logged(caplog)
@@ -227,7 +227,7 @@ class TestNetworkErrorLogging:
         network_warehouse._insert(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownVersionError),
+            pytest.raises(VersionNotFoundError),
         ):
             network_warehouse.delete_version(_network().network_key, VersionId("nope"))
         _assert_warning_logged(caplog)
@@ -248,7 +248,7 @@ class TestNetworkErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownNetworkError),
+            pytest.raises(NetworkNotFoundError),
         ):
             network_warehouse.get_history(_network().network_key)
         _assert_warning_logged(caplog)
@@ -361,7 +361,7 @@ class TestProjectErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
-            pytest.raises(UnknownProjectError),
+            pytest.raises(ProjectNotFoundError),
         ):
             project_warehouse.update(_project())
         _assert_warning_logged(caplog)
@@ -371,7 +371,7 @@ class TestProjectErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
-            pytest.raises(UnknownProjectError),
+            pytest.raises(ProjectNotFoundError),
         ):
             project_warehouse.delete("acme")
         _assert_warning_logged(caplog)
@@ -381,7 +381,7 @@ class TestProjectErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
-            pytest.raises(UnknownProjectError),
+            pytest.raises(ProjectNotFoundError),
         ):
             project_warehouse.get("ghost")
         _assert_warning_logged(caplog)
@@ -406,7 +406,7 @@ class TestProjectErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
-            pytest.raises(UnknownProjectError),
+            pytest.raises(ProjectNotFoundError),
         ):
             project_warehouse.add_network(_network(project="ghost"), title="v1")
         _assert_warning_logged(caplog)
@@ -416,7 +416,7 @@ class TestProjectErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
-            pytest.raises(UnknownProjectError),
+            pytest.raises(ProjectNotFoundError),
         ):
             project_warehouse.list_networks("ghost")
         _assert_warning_logged(caplog)

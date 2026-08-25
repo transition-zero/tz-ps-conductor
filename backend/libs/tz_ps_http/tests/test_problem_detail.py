@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from tz_ps_http.app import _detail_of
 
-from tz_ps_composer import ProjectMismatchError, UnknownProjectError
+from tz_ps_composer import ProjectMismatchError, ProjectNotFoundError
 
 
 def test_a_key_error_is_not_quoted_twice() -> None:
-    assert _detail_of(UnknownProjectError("ghost")) == "no project 'ghost'"
+    assert _detail_of(ProjectNotFoundError("ghost")) == "no project 'ghost'"
 
 
 def test_a_value_error_reads_as_written() -> None:

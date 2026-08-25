@@ -6,29 +6,29 @@ from tz_ps_datawarehouse import (
     GitNotInstalledError,
     IdempotencyConflictError,
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    UnknownNetworkError,
-    UnknownProjectError,
-    UnknownVersionError,
+    ProjectNotFoundError,
+    VersionNotFoundError,
 )
 from tz_ps_models import NetworkKey, VersionId
 
 _KEY = NetworkKey(project="acme", name="baseline")
 
 
-class TestUnknownNetworkError:
+class TestNetworkNotFoundError:
     def test_message_names_the_key(self) -> None:
-        err = UnknownNetworkError(_KEY)
+        err = NetworkNotFoundError(_KEY)
         assert "acme" in str(err)
         assert "baseline" in str(err)
 
     def test_stashes_key(self) -> None:
-        err = UnknownNetworkError(_KEY)
+        err = NetworkNotFoundError(_KEY)
         assert err.key == _KEY
 
     def test_is_a_key_error(self) -> None:
-        assert isinstance(UnknownNetworkError(_KEY), KeyError)
+        assert isinstance(NetworkNotFoundError(_KEY), KeyError)
 
 
 class TestNetworkAlreadyExistsError:
@@ -45,33 +45,33 @@ class TestNetworkAlreadyExistsError:
         assert isinstance(NetworkAlreadyExistsError(_KEY), KeyError)
 
 
-class TestUnknownVersionError:
+class TestVersionNotFoundError:
     def test_message_names_the_key_and_version(self) -> None:
-        err = UnknownVersionError(_KEY, VersionId("v9"))
+        err = VersionNotFoundError(_KEY, VersionId("v9"))
         assert "acme" in str(err)
         assert "baseline" in str(err)
         assert "v9" in str(err)
 
     def test_stashes_key_and_version(self) -> None:
-        err = UnknownVersionError(_KEY, VersionId("v9"))
+        err = VersionNotFoundError(_KEY, VersionId("v9"))
         assert err.key == _KEY
         assert err.version_id == VersionId("v9")
 
     def test_is_a_key_error(self) -> None:
-        assert isinstance(UnknownVersionError(_KEY, VersionId("v9")), KeyError)
+        assert isinstance(VersionNotFoundError(_KEY, VersionId("v9")), KeyError)
 
 
-class TestUnknownProjectError:
+class TestProjectNotFoundError:
     def test_message_names_the_project(self) -> None:
-        err = UnknownProjectError("acme")
+        err = ProjectNotFoundError("acme")
         assert "acme" in str(err)
 
     def test_stashes_name(self) -> None:
-        err = UnknownProjectError("acme")
+        err = ProjectNotFoundError("acme")
         assert err.name == "acme"
 
     def test_is_a_key_error(self) -> None:
-        assert isinstance(UnknownProjectError("acme"), KeyError)
+        assert isinstance(ProjectNotFoundError("acme"), KeyError)
 
 
 class TestProjectAlreadyExistsError:

@@ -20,12 +20,12 @@ from tz_ps_datawarehouse import (
     GitNotInstalledError,
     LastVersionError,
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    UnknownNetworkError,
-    UnknownProjectError,
-    UnknownVersionError,
+    ProjectNotFoundError,
     VersionHasDerivedVersionsError,
+    VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import (
     git_json_network_warehouse,
@@ -106,7 +106,7 @@ class TestNetworkErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownNetworkError),
+            pytest.raises(NetworkNotFoundError),
         ):
             network_warehouse.get_version(_network().network_key)
         _assert_warning_logged(caplog)
@@ -117,7 +117,7 @@ class TestNetworkErrorLogging:
         network_warehouse._insert(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
-            pytest.raises(UnknownVersionError),
+            pytest.raises(VersionNotFoundError),
         ):
             network_warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
         _assert_warning_logged(caplog)
@@ -186,7 +186,7 @@ class TestProjectErrorLogging:
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
-            pytest.raises(UnknownProjectError),
+            pytest.raises(ProjectNotFoundError),
         ):
             project_warehouse.delete("acme")
         _assert_warning_logged(caplog)

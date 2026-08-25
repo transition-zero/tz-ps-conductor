@@ -5,9 +5,7 @@ from pathlib import Path
 from tz_ps_models import NetworkKey, VersionId
 
 
-class UnknownNetworkError(KeyError):
-    """Raised when a NetworkKey is not present in the warehouse."""
-
+class NetworkNotFoundError(KeyError):
     def __init__(self, key: NetworkKey) -> None:
         super().__init__(f"no network for project {key.project!r}, name {key.name!r}")
         self.key = key
@@ -21,9 +19,7 @@ class NetworkAlreadyExistsError(KeyError):
         self.key = key
 
 
-class UnknownVersionError(KeyError):
-    """Raised when a VersionId does not exist for a known NetworkKey."""
-
+class VersionNotFoundError(KeyError):
     def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
         super().__init__(
             f"no version {version_id!r} for project {key.project!r}, name {key.name!r}"
@@ -36,7 +32,7 @@ class VersionConflictError(RuntimeError):
     """Raised when a network moved on between the read a write derived from and the
     write itself, so committing it would discard the version in between.
 
-    Deliberately not a KeyError, unlike UnknownVersionError: both versions exist and
+    Deliberately not a KeyError, unlike VersionNotFoundError: both versions exist and
     are known - the write is refused by a state precondition, not by a missing key.
     """
 
@@ -50,9 +46,7 @@ class VersionConflictError(RuntimeError):
         self.found = found
 
 
-class UnknownProjectError(KeyError):
-    """Raised when a project name is not present in the warehouse."""
-
+class ProjectNotFoundError(KeyError):
     def __init__(self, name: str) -> None:
         super().__init__(f"no project {name!r}")
         self.name = name
@@ -140,7 +134,7 @@ class CorruptRecordError(RuntimeError):
     """Raised when a stored file's body cannot be parsed or is missing an
     expected key.
 
-    Deliberately not a KeyError: UnknownNetworkError and UnknownProjectError
+    Deliberately not a KeyError: NetworkNotFoundError and ProjectNotFoundError
     subclass KeyError, so a transport mapping KeyError to 404 would otherwise
     report a corrupted file as "not found" instead of surfacing the problem.
     """
@@ -168,7 +162,7 @@ class UnknownJobError(KeyError):
         self.job_id = job_id
 
 
-class UnknownRunError(KeyError):
+class RunNotFoundError(KeyError):
     def __init__(self, run_id: str) -> None:
         super().__init__(f"no run with id {run_id!r}")
         self.run_id = run_id
@@ -215,7 +209,7 @@ class GitNotInstalledError(RuntimeError):
 class GitCommandError(RuntimeError):
     """Raised when a git subprocess invocation exits non-zero unexpectedly -
     i.e. not one of the specific, anticipated failure modes that map to a
-    domain error (UnknownNetworkError, etc.) instead."""
+    domain error (NetworkNotFoundError, etc.) instead."""
 
     def __init__(self, args_: list[str], returncode: int, stderr: str) -> None:
         super().__init__(f"git command {args_!r} exited {returncode}: {stderr}")

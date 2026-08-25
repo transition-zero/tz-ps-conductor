@@ -55,8 +55,8 @@ from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     LastVersionError,
     NetworkAlreadyExistsError,
-    UnknownNetworkError,
-    UnknownVersionError,
+    NetworkNotFoundError,
+    VersionNotFoundError,
 )
 from tz_ps_datawarehouse.series_placement import SeriesPlacement
 from tz_ps_datawarehouse.warehouse import NetworkWarehouse
@@ -80,7 +80,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         path = self._path_for(key)
         with record_lock_if_present(path) as found:
             if not found:
-                log_and_raise(logger, UnknownNetworkError(key))
+                log_and_raise(logger, NetworkNotFoundError(key))
             yield path
 
     def _read(self, path: Path) -> StoredNetwork:
@@ -213,7 +213,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             stored = self._read(path)
             info = self._version_info(path, stored)
         if version_id is not None and version_id != info.version_id:
-            log_and_raise(logger, UnknownVersionError(key, version_id))
+            log_and_raise(logger, VersionNotFoundError(key, version_id))
         logger.debug(
             "read network %r (project %r) version %d",
             key.name,
@@ -235,7 +235,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with self._existing(key) as path:
             current = self._version_info(path, self._read(path))
             if version_id != current.version_id:
-                log_and_raise(logger, UnknownVersionError(key, version_id))
+                log_and_raise(logger, VersionNotFoundError(key, version_id))
         log_and_raise(logger, LastVersionError(key, version_id))
 
     def exists(self, key: NetworkKey) -> bool:

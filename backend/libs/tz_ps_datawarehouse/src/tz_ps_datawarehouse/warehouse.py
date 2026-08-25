@@ -46,21 +46,21 @@ class ProjectWarehouse(Protocol):
         Only ``description`` changes; ``name`` is the record's identity, so
         renaming is out of scope (create a new project instead).
 
-        Raises UnknownProjectError if ``project.name`` does not exist.
+        Raises ProjectNotFoundError if ``project.name`` does not exist.
         """
         ...
 
     def get(self, name: str) -> ProjectModel:
         """Load a project record by name.
 
-        Raises UnknownProjectError if absent.
+        Raises ProjectNotFoundError if absent.
         """
         ...
 
     def delete(self, name: str) -> None:
         """Delete a project record.
 
-        Raises UnknownProjectError if absent. Raises ProjectHasNetworksError
+        Raises ProjectNotFoundError if absent. Raises ProjectHasNetworksError
         if any networks still exist under this project — a concrete adapter
         is responsible for making that check itself; this Protocol makes no
         assumption about how it accesses NetworkWarehouse state.
@@ -76,7 +76,7 @@ class ProjectWarehouse(Protocol):
     ) -> VersionInfo:
         """Create the first version of a network filed under ``network.project``.
 
-        Raises UnknownProjectError if ``network.project`` does not exist as a
+        Raises ProjectNotFoundError if ``network.project`` does not exist as a
         Project record (an empty ``network.project`` will never satisfy this,
         since "" is never a valid, created project name). Raises
         NetworkAlreadyExistsError if ``network.network_key`` already exists.
@@ -86,7 +86,7 @@ class ProjectWarehouse(Protocol):
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         """All network keys filed under this project (by name or ProjectModel).
 
-        Raises UnknownProjectError if the project does not exist. A concrete
+        Raises ProjectNotFoundError if the project does not exist. A concrete
         adapter is responsible for accessing NetworkWarehouse state itself,
         as with the ``delete()`` precondition check above. Raises TypeError
         if ``project`` is not a str or ProjectModel.
@@ -145,10 +145,13 @@ class NetworkWarehouse(Protocol):
         accepts ``parent_version_id`` — the Protocol requires it — but does not
         validate it: there is nothing stored to compare it against, so the
         write proceeds regardless and is last-write-wins for that backend, with
-        neither UnknownVersionError nor VersionConflictError raised from it.
+        neither VersionNotFoundError nor VersionConflictError raised from it.
 
-        Raises UnknownNetworkError if ``network.network_key`` does not exist,
-        on every adapter.
+        Raises NetworkNotFoundError if ``network.network_key`` does not exist,
+        on every adapter. A versioned adapter also raises VersionNotFoundError
+        when ``parent_version_id`` names no version of this network, and
+        VersionConflictError when the record moved on while the write was
+        being prepared.
         """
         ...
 
@@ -176,8 +179,8 @@ class NetworkWarehouse(Protocol):
         decides whether the tip moves is exactly the boolean flag argument the
         coding rules refuse.
 
-        Raises UnknownNetworkError if ``network.network_key`` does not exist, and
-        UnknownVersionError if ``parent_version_id`` does not exist for it.
+        Raises NetworkNotFoundError if ``network.network_key`` does not exist, and
+        VersionNotFoundError if ``parent_version_id`` does not exist for it.
         """
         ...
 
@@ -190,7 +193,7 @@ class NetworkWarehouse(Protocol):
         One pass over the stored record: a caller that has to know which version it
         loaded must not have to follow up with ``get_history``.
 
-        Raises UnknownNetworkError if key is absent, or UnknownVersionError if
+        Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
         version_id does not exist for a known key.
         """
         ...
@@ -199,8 +202,8 @@ class NetworkWarehouse(Protocol):
         """Diff ``network`` against a stored version of the same network_key:
         the latest by default, or a specific version_id.
 
-        Raises UnknownNetworkError if ``network.network_key`` does not exist,
-        or UnknownVersionError if version_id does not exist for a known key.
+        Raises NetworkNotFoundError if ``network.network_key`` does not exist,
+        or VersionNotFoundError if version_id does not exist for a known key.
         """
         ...
 
@@ -210,28 +213,28 @@ class NetworkWarehouse(Protocol):
         ``created_at`` is when the record was first written and never moves, whether or
         not the adapter keeps version history.
 
-        Raises UnknownNetworkError if absent.
+        Raises NetworkNotFoundError if absent.
         """
         ...
 
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         """All versions for a network, oldest first.
 
-        Raises UnknownNetworkError if absent.
+        Raises NetworkNotFoundError if absent.
         """
         ...
 
     def delete(self, key: NetworkKey) -> None:
         """Delete a network record and all its version history.
 
-        Raises UnknownNetworkError if absent.
+        Raises NetworkNotFoundError if absent.
         """
         ...
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         """Delete a single version from a network's history.
 
-        Raises UnknownNetworkError if key is absent. Raises UnknownVersionError
+        Raises NetworkNotFoundError if key is absent. Raises VersionNotFoundError
         if version_id does not exist for this network. Raises
         VersionHasDerivedVersionsError if any other version's
         parent_version_id references this version_id — deleting it would

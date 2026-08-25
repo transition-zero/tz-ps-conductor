@@ -30,7 +30,7 @@ from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNet
 from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    UnknownProjectError,
+    ProjectNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 
@@ -62,7 +62,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         path = self._path_for(name)
         with record_lock_if_present(path) as found:
             if not found:
-                log_and_raise(logger, UnknownProjectError(name))
+                log_and_raise(logger, ProjectNotFoundError(name))
             yield path
 
     def update(self, project: ProjectModel) -> None:
@@ -77,7 +77,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 logger.debug("read project %r", name)
                 return self._read(path)
             if name != "":
-                log_and_raise(logger, UnknownProjectError(name))
+                log_and_raise(logger, ProjectNotFoundError(name))
         return self._materialize_unassigned(path)
 
     def _materialize_unassigned(self, path: Path) -> ProjectModel:

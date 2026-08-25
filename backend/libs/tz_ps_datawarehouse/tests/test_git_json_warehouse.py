@@ -20,12 +20,12 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
     LastVersionError,
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    UnknownNetworkError,
-    UnknownProjectError,
-    UnknownVersionError,
+    ProjectNotFoundError,
     VersionHasDerivedVersionsError,
+    VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import network_record, project_record
@@ -128,14 +128,14 @@ class TestUpdate:
         assert second.parent_version_id == first.version_id
 
     def test_update_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.update(_network(), title="v1")
 
     def test_update_with_unknown_parent_version_raises(
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         warehouse._insert(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
+        with pytest.raises(VersionNotFoundError):
             warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
 
     def test_update_can_branch_from_a_non_tip_version(
@@ -164,12 +164,12 @@ class TestGetVersion:
         assert (stored.network, stored.version) == (_network(), v1)
 
     def test_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.get_version(_network().network_key)
 
     def test_unknown_version_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
         warehouse._insert(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
+        with pytest.raises(VersionNotFoundError):
             warehouse.get_version(_network().network_key, version_id=VersionId("nope"))
 
 
@@ -203,7 +203,7 @@ class TestGetHistory:
         assert history_ids == {v1.version_id, v2.version_id, v3.version_id}
 
     def test_get_history_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.get_history(_network().network_key)
 
 
@@ -241,11 +241,11 @@ class TestDeleteVersion:
 
     def test_unknown_version_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
         warehouse._insert(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
+        with pytest.raises(VersionNotFoundError):
             warehouse.delete_version(_network().network_key, VersionId("nope"))
 
     def test_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.delete_version(_network().network_key, VersionId("nope"))
 
 
@@ -259,7 +259,7 @@ class TestDelete:
         assert not JsonNetworkWarehouse(tmp_path).exists(_network().network_key)
 
     def test_delete_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.delete(_network().network_key)
 
 
@@ -323,7 +323,7 @@ class TestRecords:
         assert warehouse.get_record(_network().network_key).created_at == v1.created_at
 
     def test_get_record_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.get_record(_network().network_key)
 
     def test_list_records_covers_the_same_networks_as_list(
@@ -393,13 +393,13 @@ class TestProjectUpdate:
     def test_update_unknown_project_raises(
         self, project_warehouse: GitJSONProjectWarehouse
     ) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.update(_project())
 
 
 class TestProjectGet:
     def test_get_unknown_project_raises(self, project_warehouse: GitJSONProjectWarehouse) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.get("acme")
 
     def test_get_materializes_the_unassigned_project(
@@ -420,7 +420,7 @@ class TestProjectDelete:
     def test_delete_unknown_project_raises(
         self, project_warehouse: GitJSONProjectWarehouse
     ) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.delete("acme")
 
     def test_delete_with_networks_raises(
@@ -461,7 +461,7 @@ class TestProjectAddNetwork:
     def test_add_network_unknown_project_raises(
         self, project_warehouse: GitJSONProjectWarehouse
     ) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.add_network(_network(project="ghost"), title="v1")
 
 
@@ -474,7 +474,7 @@ class TestProjectListNetworks:
     def test_list_networks_unknown_project_raises(
         self, project_warehouse: GitJSONProjectWarehouse
     ) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.list_networks("ghost")
 
 
