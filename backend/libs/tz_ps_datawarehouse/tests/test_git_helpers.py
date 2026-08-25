@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import GitJSONNetworkWarehouse
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 
 
@@ -196,7 +197,7 @@ class TestRefs:
         tree_sha = _git.write_text(repo, "x.json", "{}")
         commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
 
-        ref = _git.network_current_ref("acme", "baseline")
+        ref = GitJSONNetworkWarehouse.network_current_ref("acme", "baseline")
         assert _git.resolve_ref(repo, ref) is None
         _git.update_ref(repo, ref, commit_sha)
         assert _git.resolve_ref(repo, ref) == commit_sha

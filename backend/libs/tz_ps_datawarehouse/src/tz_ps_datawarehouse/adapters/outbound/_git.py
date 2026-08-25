@@ -176,9 +176,9 @@ def _resolve_commit_identity(root: Path) -> tuple[str, str]:
 
     logger.debug("falling back to bot commit identity")
 
-    bot_name = "TZ PS Composer"
-    bot_email = "warehouse@transitionzero.org"
-    return bot_name, bot_email
+    _BOT_NAME = "TZ PS Composer"
+    _BOT_EMAIL = "warehouse@transitionzero.org"
+    return _BOT_NAME, _BOT_EMAIL
 
 
 def _config_value(root: Path, key: str) -> str | None:
@@ -359,10 +359,6 @@ def resolve_ref(root: Path, ref: str) -> str | None:
     return result.stdout.decode("utf-8").strip()
 
 
-def network_current_ref(project_segment: str, name_segment: str) -> str:
-    return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/current"
-
-
 def network_version_ref(project_segment: str, name_segment: str, version_id: str) -> str:
     return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/{version_id}"
 
@@ -407,7 +403,8 @@ def _migrate_network_file(root: Path, path: Path) -> None:
     network = stored.network
     key = network.network_key
     project, name = project_segment(key.project), encode_segment(key.name)
-    if resolve_ref(root, network_current_ref(project, name)) is not None:
+    current_ref = f"{REF_ROOT}/networks/{project}/{name}/current"
+    if resolve_ref(root, current_ref) is not None:
         logger.debug("network %r (project %r) is already imported", key.name, key.project)
         return
     commit_sha = _commit_network(root, name, network, stored.created_at)
@@ -415,7 +412,7 @@ def _migrate_network_file(root: Path, path: Path) -> None:
         root,
         [
             RefUpdate(network_version_ref(project, name, commit_sha), commit_sha, UNBORN),
-            RefUpdate(network_current_ref(project, name), commit_sha, UNBORN),
+            RefUpdate(current_ref, commit_sha, UNBORN),
         ],
     )
     atomic_write(path, StoredNetwork(network, stored.created_at).dump())

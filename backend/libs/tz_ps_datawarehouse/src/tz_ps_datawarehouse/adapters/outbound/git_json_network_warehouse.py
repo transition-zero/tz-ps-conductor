@@ -94,8 +94,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         self._mirror_root = root / "networks"
 
     @classmethod
-    def ref_prefix(cls) -> str:
+    def networks_ref(cls) -> str:
         return f"{_git.REF_ROOT}/networks/"
+
+    @classmethod
+    def network_current_ref(cls, project_segment: str, name_segment: str) -> str:
+        return f"{cls.networks_ref()}/{project_segment}/{name_segment}/current"
 
     def _mirror_path_for(self, project: str, name: str) -> Path:
         return self._mirror_root / project / f"{name}.json"
@@ -111,7 +115,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def _point_refs_at(self, key: NetworkKey, commit_sha: str, expected_current: str) -> None:
         project, name = _segments_for(key)
-        current_ref = _git.network_current_ref(project, name)
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
         try:
             _git.update_refs(
                 self._root,
@@ -179,7 +183,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         """
         key = network.network_key
         project, name = _segments_for(key)
-        if _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is not None:
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+        if _git.resolve_ref(self._root, current_ref) is not None:
             log_and_raise(logger, NetworkAlreadyExistsError(key))
         info = self._write_version(
             key,
@@ -200,7 +205,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     ) -> VersionInfo:
         key = network.network_key
         project, name = _segments_for(key)
-        current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+        current_sha = _git.resolve_ref(self._root, current_ref)
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
         if parent_version_id is None:
@@ -234,7 +240,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def _commit_for(self, key: NetworkKey, version_id: VersionId | None) -> str:
         project, name = _segments_for(key)
-        current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+        current_sha = _git.resolve_ref(self._root, current_ref)
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
         if version_id is None:
@@ -279,7 +286,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def get_record(self, key: NetworkKey) -> NetworkRecord:
         project, name = _segments_for(key)
-        current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+        current_sha = _git.resolve_ref(self._root, current_ref)
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
         record = self._record_at(name, current_sha)
@@ -304,7 +312,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         project, name = _segments_for(key)
-        if _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is None:
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+        if _git.resolve_ref(self._root, current_ref) is None:
             log_and_raise(logger, UnknownNetworkError(key))
         refs = _git.list_refs(self._root, _git.network_versions_prefix(project, name))
         infos = [
@@ -321,7 +330,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         project, name = _segments_for(key)
-        current_sha = _git.resolve_ref(self._root, _git.network_current_ref(project, name))
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+        current_sha = _git.resolve_ref(self._root, current_ref)
         if current_sha is None:
             log_and_raise(logger, UnknownNetworkError(key))
         target_sha = str(version_id)
@@ -350,7 +360,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def delete(self, key: NetworkKey) -> None:
         project, name = _segments_for(key)
-        current_ref = _git.network_current_ref(project, name)
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
         if _git.resolve_ref(self._root, current_ref) is None:
             log_and_raise(logger, UnknownNetworkError(key))
         version_refs = _git.list_refs(self._root, _git.network_versions_prefix(project, name))
@@ -360,15 +370,16 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def exists(self, key: NetworkKey) -> bool:
         project, name = _segments_for(key)
-        found = _git.resolve_ref(self._root, _git.network_current_ref(project, name)) is not None
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+        found = _git.resolve_ref(self._root, current_ref) is not None
         logger.debug("exists check for network %r (project %r): %s", key.name, key.project, found)
         return found
 
     def _current_tips_under(self, name: str | None) -> list[tuple[str, str]]:
         prefix = (
-            GitJSONNetworkWarehouse.ref_prefix()
+            GitJSONNetworkWarehouse.networks_ref()
             if name is None
-            else f"{GitJSONNetworkWarehouse.ref_prefix()}{project_name(name)}/"
+            else f"{GitJSONNetworkWarehouse.networks_ref()}{project_name(name)}/"
         )
         refs = _git.list_refs(self._root, prefix)
         return [(ref.split("/")[-2], sha) for ref, sha in refs if ref.endswith("/current")]
