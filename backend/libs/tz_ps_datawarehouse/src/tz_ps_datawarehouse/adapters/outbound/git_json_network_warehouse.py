@@ -21,9 +21,9 @@ from __future__ import annotations
 
 import json
 import logging
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from tz_ps_models import (
     NetworkDiff,
@@ -47,12 +47,13 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    decode_partitions,
-    encode_partitions,
+    Row,
+    SeriesDataset,
     holds_a_partition,
     restore_long_series,
     split_long_series,
 )
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
     GitCommandError,
@@ -109,11 +110,17 @@ def _to_version_info(commit_sha: str, meta: _git.CommitMetadata) -> VersionInfo:
 
 
 class GitJSONNetworkWarehouse(NetworkWarehouse):
-    def __init__(self, root: Path, placement: SeriesPlacement | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        placement: SeriesPlacement | None = None,
+        limits: DuckdbLimits | None = None,
+    ) -> None:
         _git.assert_git_installed()
         _git.ensure_repo(root)
         self._root = root
         self._placement = placement
+        self._limits = limits or DuckdbLimits.under(root)
 
     @classmethod
     def networks_ref(cls) -> str:
@@ -174,26 +181,39 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         log_and_raise(logger, VersionConflictError(key, VersionId(expected), VersionId(found)))
 
     def _commit_network(self, name_segment: str, save: _Save) -> str:
-        split = split_long_series(save.network.model_dump(mode="json"), self._placement)
-        content = json.dumps(split.document, indent=2) + "\n"
-        entries = {f"{name_segment}.json": _git.hash_object(self._root, content.encode("utf-8"))}
-        for relative, payload in encode_partitions(split.rows).items():
-            entries[f"{SERIES_DIRECTORY}/{relative}"] = _git.hash_object(self._root, payload)
-        tree_sha = _git.write_tree(self._root, entries)
-        version_number = 1
-        if save.parent_sha is not None:
-            meta = _git.read_commit_metadata(self._root, save.parent_sha)
-            version_number = meta.version_number + 1
         return _git.commit_tree(
             self._root,
-            tree_sha,
+            self._tree_for(name_segment, save),
             save.parent_sha,
             save.title,
             save.description,
-            version_number,
+            self._version_number_after(save.parent_sha),
             authoring_run_id=save.authoring_run_id,
             status=save.network.status.value,
         )
+
+    def _tree_for(self, name_segment: str, save: _Save) -> str:
+        split = split_long_series(save.network.model_dump(mode="json"), self._placement)
+        content = json.dumps(split.document, indent=2) + "\n"
+        entries = {f"{name_segment}.json": _git.hash_object(self._root, content.encode("utf-8"))}
+        with tempfile.TemporaryDirectory() as scratch:
+            entries.update(self._blobs_for(split.rows, Path(scratch)))
+            return _git.write_tree(self._root, entries)
+
+    def _blobs_for(self, rows: list[Row], scratch: Path) -> dict[str, str]:
+        """Each partition as a blob git reads off a file, so no partition's bytes are
+        ever held in this process."""
+        dataset = SeriesDataset(scratch / SERIES_DIRECTORY, self._limits)
+        dataset.write(rows)
+        return {
+            f"{SERIES_DIRECTORY}/{dataset.relative_name_of(file)}": _git.hash_file(self._root, file)
+            for file in dataset.files()
+        }
+
+    def _version_number_after(self, parent_sha: str | None) -> int:
+        if parent_sha is None:
+            return 1
+        return _git.read_commit_metadata(self._root, parent_sha).version_number + 1
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
@@ -342,23 +362,25 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         """The segments in a ref are one-way, so names come from the stored network."""
         content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
         stored = json.loads(content)
-        document = restore_long_series(
-            stored, decode_partitions(self._partitions_at(commit_sha, stored))
-        )
-        return NetworkModel.model_validate(document)
+        # The document is asked first, so a version whose series are all inline — which
+        # is every version written before parquet, and most since — costs no git call.
+        if not holds_a_partition(stored):
+            return NetworkModel.model_validate(restore_long_series(stored, ()))
+        with tempfile.TemporaryDirectory() as scratch:
+            dataset = self._series_extracted_to(commit_sha, Path(scratch))
+            return NetworkModel.model_validate(restore_long_series(stored, dataset.read()))
 
-    def _partitions_at(self, commit_sha: str, document: dict[str, Any]) -> dict[str, bytes]:
-        """Whatever this commit holds under the series directory.
+    def _series_extracted_to(self, commit_sha: str, scratch: Path) -> SeriesDataset:
+        """Whatever this commit holds under the series directory, as files.
 
-        The document is asked first, so a version whose series are all inline — which is
-        every version written before parquet, and most since — costs no extra git call.
+        git writes each blob straight to disk, so one partition never has to be held in
+        memory, let alone all of them.
         """
-        if not holds_a_partition(document):
-            return {}
-        return {
-            path[len(SERIES_DIRECTORY) + 1 :]: _git.read_blob_at_path(self._root, commit_sha, path)
-            for path in _git.list_paths_under(self._root, commit_sha, SERIES_DIRECTORY)
-        }
+        dataset = SeriesDataset(scratch / SERIES_DIRECTORY, self._limits)
+        for path in _git.list_paths_under(self._root, commit_sha, SERIES_DIRECTORY):
+            relative = path[len(SERIES_DIRECTORY) + 1 :]
+            _git.extract_blob_to(self._root, commit_sha, path, dataset.path_for(relative))
+        return dataset
 
     def _record_at(self, name_segment: str, commit_sha: str) -> NetworkRecord:
         network = self._network_at(name_segment, commit_sha)

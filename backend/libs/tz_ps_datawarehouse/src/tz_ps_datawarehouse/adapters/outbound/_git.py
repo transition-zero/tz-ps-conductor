@@ -202,16 +202,31 @@ def _run_git(
     result = subprocess.run(
         ["git", *args], cwd=cwd, input=input_bytes, capture_output=True, env=full_env
     )
-    logger.debug("git %s exited %d", args[0], result.returncode)
-
-    if result.returncode != 0:
-        if not on_error_raise:
-            return b""
-
-        stderr = result.stderr.decode("utf-8", errors="replace").strip()
-        log_and_raise(logger, GitCommandError(args, result.returncode, stderr))
-
+    if result.returncode != 0 and not on_error_raise:
+        logger.debug("git %s exited %d", args[0], result.returncode)
+        return b""
+    _raise_when_git_failed(args, result.returncode, result.stderr)
     return result.stdout
+
+
+def run_git_into(args: list[str], *, cwd: Path, destination: Path) -> None:
+    """Run `git <args>` in `cwd`, sending stdout straight to `destination`.
+
+    Nothing git writes becomes a Python object, which is what a partition holding a
+    year of hourly values needs.
+    """
+    logger.debug("running git %s into %s (cwd=%s)", " ".join(args), destination, cwd)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open("wb") as sink:
+        result = subprocess.run(["git", *args], cwd=cwd, stdout=sink, stderr=subprocess.PIPE)
+    _raise_when_git_failed(args, result.returncode, result.stderr)
+
+
+def _raise_when_git_failed(args: list[str], returncode: int, stderr: bytes) -> None:
+    logger.debug("git %s exited %d", args[0], returncode)
+    if returncode != 0:
+        message = stderr.decode("utf-8", errors="replace").strip()
+        log_and_raise(logger, GitCommandError(args, returncode, message))
 
 
 def _resolve_commit_identity(root: Path) -> tuple[str, str]:
@@ -246,6 +261,15 @@ def _config_value(root: Path, key: str) -> str | None:
 
 def hash_object(root: Path, data: bytes) -> str:
     return _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
+
+
+def hash_file(root: Path, path: Path) -> str:
+    """The blob id of a file's contents, written into the object database.
+
+    Beside hash_object, which takes bytes: git reads the file itself, so a partition
+    never passes through this process.
+    """
+    return _run_git(["hash-object", "-w", "--", str(path)], cwd=root).decode().strip()
 
 
 def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
@@ -430,6 +454,12 @@ def _parse_author_timestamp(author_line: str) -> datetime:
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
     return _run_git(["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root)
+
+
+def extract_blob_to(root: Path, commit_sha: str, entry_name: str, destination: Path) -> None:
+    run_git_into(
+        ["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root, destination=destination
+    )
 
 
 UNBORN = "0" * 40

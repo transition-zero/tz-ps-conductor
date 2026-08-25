@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    decode_partitions,
-    encode_partitions,
+    _READ_CHUNK_ROWS,
+    Row,
+    SeriesDataset,
     restore_long_series,
     split_long_series,
 )
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.series_placement import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import ComponentModel, NetworkModel, Parameter
+
+
+@pytest.fixture
+def dataset(tmp_path: Path) -> SeriesDataset:
+    return SeriesDataset(tmp_path / "series", DuckdbLimits.under(tmp_path))
+
+
+def _written(dataset: SeriesDataset, rows: list[Row]) -> list[Row]:
+    dataset.write(rows)
+    return list(dataset.read())
 
 
 def _parameter(attribute: str, values: tuple[float, ...], **identity: str) -> dict[str, Any]:
@@ -113,44 +126,51 @@ class TestRestoring:
 
 
 class TestPartitions:
-    def test_a_partition_is_named_for_its_component_type_and_attribute(self) -> None:
+    def test_a_partition_is_named_for_its_component_type_and_attribute(
+        self, dataset: SeriesDataset
+    ) -> None:
         split = split_long_series(_network(_parameter("p", _long())))
 
-        paths = encode_partitions(split.rows)
+        dataset.write(split.rows)
 
-        assert list(paths) == ["component_type=Generator/attribute=p/data_0.parquet"]
+        assert [dataset.relative_name_of(each) for each in dataset.files()] == [
+            "component_type=Generator/attribute=p/data_0.parquet"
+        ]
 
-    def test_each_attribute_gets_its_own_partition(self) -> None:
+    def test_each_attribute_gets_its_own_partition(self, dataset: SeriesDataset) -> None:
         split = split_long_series(
             _network(_parameter("p", _long()), _parameter("p_max_pu", _long()))
         )
 
-        paths = encode_partitions(split.rows)
+        dataset.write(split.rows)
 
-        assert sorted(paths) == [
+        assert sorted(dataset.relative_name_of(each) for each in dataset.files()) == [
             "component_type=Generator/attribute=p/data_0.parquet",
             "component_type=Generator/attribute=p_max_pu/data_0.parquet",
         ]
 
-    def test_the_same_rows_give_the_same_bytes(self) -> None:
-        """Load-bearing: git only shares a partition between two versions when the
-        bytes match, and nothing fails loudly if they stop matching."""
-        split = split_long_series(_network(_parameter("p", _long())))
+    def test_a_second_write_replaces_what_the_first_left(self, dataset: SeriesDataset) -> None:
+        """A version's partitions are written together, so one left over from the write
+        before would be read as part of this version."""
+        dataset.write(split_long_series(_network(_parameter("p", _long()))).rows)
 
-        assert encode_partitions(split.rows) == encode_partitions(split.rows)
+        dataset.write(split_long_series(_network(_parameter("p_max_pu", _long()))).rows)
 
-    def test_an_untouched_partition_is_byte_identical_across_two_versions(self) -> None:
-        inputs = _parameter("p_max_pu", _long())
-        first = split_long_series(_network(inputs))
-        second = split_long_series(_network(inputs, _parameter("p", _long())))
+        assert [dataset.relative_name_of(each) for each in dataset.files()] == [
+            "component_type=Generator/attribute=p_max_pu/data_0.parquet"
+        ]
 
-        shared = "component_type=Generator/attribute=p_max_pu/data_0.parquet"
-        assert encode_partitions(first.rows)[shared] == encode_partitions(second.rows)[shared]
-
-    def test_no_partitions_when_nothing_is_long(self) -> None:
+    def test_no_partitions_when_nothing_is_long(self, dataset: SeriesDataset) -> None:
         split = split_long_series(_network(_parameter("p_max_pu", _short())))
 
-        assert encode_partitions(split.rows) == {}
+        dataset.write(split.rows)
+
+        assert dataset.files() == []
+
+    def test_reading_a_location_nothing_was_written_to_gives_no_rows(
+        self, dataset: SeriesDataset
+    ) -> None:
+        assert list(dataset.read()) == []
 
 
 @pytest.mark.parametrize(
@@ -166,39 +186,50 @@ def test_the_threshold_is_where_the_form_changes(length: int) -> None:
 
 
 class TestTheRoundTripAnAdapterMakes:
-    def test_a_long_series_survives_the_parquet_it_was_written_to(self) -> None:
+    def test_a_long_series_survives_the_parquet_it_was_written_to(
+        self, dataset: SeriesDataset
+    ) -> None:
         split = split_long_series(_network(_parameter("p", _long())))
 
-        rows = decode_partitions(encode_partitions(split.rows))
-        restored = restore_long_series(split.document, rows)
+        restored = restore_long_series(split.document, _written(dataset, split.rows))
 
         assert restored["parameters"][0]["values"] == list(_long())
 
-    def test_a_document_holding_both_forms_comes_back_whole(self) -> None:
+    def test_a_document_holding_both_forms_comes_back_whole(self, dataset: SeriesDataset) -> None:
         split = split_long_series(
             _network(_parameter("p", _long()), _parameter("p_max_pu", _short()))
         )
 
-        rows = decode_partitions(encode_partitions(split.rows))
-        restored = restore_long_series(split.document, rows)
+        restored = restore_long_series(split.document, _written(dataset, split.rows))
 
         by_attribute = {each["attribute"]: each["values"] for each in restored["parameters"]}
         assert by_attribute["p"] == list(_long())
         assert by_attribute["p_max_pu"] == [0.1, 0.2, 0.3]
 
-    def test_a_series_held_at_coordinates_keeps_its_own_numbers(self) -> None:
+    def test_a_series_held_at_coordinates_keeps_its_own_numbers(
+        self, dataset: SeriesDataset
+    ) -> None:
         first = _parameter("CapacityFactor", _long())
         first["coordinates"] = [["region", "north"]]
         second = _parameter("CapacityFactor", tuple(reversed(_long())))
         second["coordinates"] = [["region", "south"]]
         split = split_long_series(_network(first, second))
 
-        rows = decode_partitions(encode_partitions(split.rows))
-        restored = restore_long_series(split.document, rows)
+        restored = restore_long_series(split.document, _written(dataset, split.rows))
 
         by_region = {each["coordinates"][0][1]: each["values"] for each in restored["parameters"]}
         assert by_region["north"] == list(_long())
         assert by_region["south"] == list(reversed(_long()))
+
+    def test_a_read_longer_than_one_chunk_comes_back_whole(self, dataset: SeriesDataset) -> None:
+        """The read fetches a chunk at a time rather than the whole result, so nothing
+        may depend on one fetch holding every row."""
+        values = tuple(float(each) for each in range(_READ_CHUNK_ROWS + 1))
+        split = split_long_series(_network(_parameter("p", values)))
+
+        restored = restore_long_series(split.document, _written(dataset, split.rows))
+
+        assert restored["parameters"][0]["values"] == list(values)
 
 
 class TestAgainstWhatANetworkActuallySerialises:
@@ -228,10 +259,9 @@ class TestAgainstWhatANetworkActuallySerialises:
         assert split.document["parameters"][0]["form"] == "inline"
         assert split.rows == []
 
-    def test_a_real_long_series_round_trips(self) -> None:
+    def test_a_real_long_series_round_trips(self, dataset: SeriesDataset) -> None:
         split = split_long_series(self._network_with(_long()))
 
-        rows = decode_partitions(encode_partitions(split.rows))
-        restored = restore_long_series(split.document, rows)
+        restored = restore_long_series(split.document, _written(dataset, split.rows))
 
         assert restored["parameters"][0]["values"] == list(_long())

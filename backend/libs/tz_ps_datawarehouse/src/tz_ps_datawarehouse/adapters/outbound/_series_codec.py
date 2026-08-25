@@ -7,20 +7,26 @@ JSON from carrying a year of hourly values per component.
 The rule lives here rather than in the model: nothing above a storage adapter learns
 which form was used, and changing the threshold changes no caller.
 
-Storage-neutral on purpose. This produces the document and the partition bytes; each
-adapter persists them its own way, as a file tree or as blobs in a commit.
+Storage-neutral on purpose. This produces the document and the rows; a ``SeriesDataset``
+puts the rows on disk, and each adapter decides where that disk is.
 """
 
 from __future__ import annotations
 
-import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from shutil import rmtree
+from typing import TYPE_CHECKING, Any
 
+from tz_ps_models import SERIES_COLUMNS
+
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.series_placement import HeldSeries, LengthThreshold, SeriesPlacement
+
+if TYPE_CHECKING:
+    import duckdb
 
 _INLINE = "inline"
 _PARQUET = "parquet"
@@ -30,16 +36,20 @@ _LENGTH = "length"
 _VALUES = "values"
 _PARAMETERS = "parameters"
 
-_COLUMNS = (
-    "component_type VARCHAR",
-    "component_name VARCHAR",
-    "attribute VARCHAR",
-    "coordinates VARCHAR",
-    "timestep_index INTEGER",
-    "value DOUBLE",
-)
+_COLUMN_TYPES = {
+    "component_type": "VARCHAR",
+    "component_name": "VARCHAR",
+    "attribute": "VARCHAR",
+    "coordinates": "VARCHAR",
+    "timestep_index": "INTEGER",
+    "value": "DOUBLE",
+}
 
 _PARTITION_BY = ("component_type", "attribute")
+
+_READ_CHUNK_ROWS = 100_000
+"""Rows per fetch. Whole-result fetchall built about four times the memory of the
+values it produced, and nothing needs the rows at once."""
 
 Row = tuple[str, str, str, str, int, float]
 
@@ -66,7 +76,7 @@ def split_long_series(
     rows: list[Row] = []
     for parameter in document.get(_PARAMETERS, []):
         _split_one(parameter, rows, deciding, network)
-    return SplitDocument(document, sorted(rows, key=_row_order))
+    return SplitDocument(document, rows)
 
 
 def _split_one(
@@ -126,13 +136,6 @@ def _coordinates_key(coordinates: Any) -> str:
     return ";".join(f"{name}={value}" for name, value in coordinates)
 
 
-def _row_order(row: Row) -> tuple[str, str, str, str, int]:
-    """Attribute first, so a partition's rows are in one order however the document
-    listed them - which is what makes two writes of the same data the same bytes."""
-    component_type, component_name, attribute, coordinates, index, _ = row
-    return (attribute, component_type, component_name, coordinates, index)
-
-
 def holds_a_partition(document: dict[str, Any]) -> bool:
     """Whether anything in this document was written to parquet.
 
@@ -165,69 +168,82 @@ def _values_by_identity(rows: Iterable[Row]) -> dict[tuple[str, str, str, str], 
     return {identity: [value for _, value in sorted(indexed)] for identity, indexed in held.items()}
 
 
-def encode_partitions(rows: Sequence[Row]) -> dict[str, bytes]:
-    """Each partition's parquet bytes, keyed by its path inside the version's series
-    directory. Two calls with the same rows give the same bytes, which is what lets a
-    version share an unchanged partition with the one before it."""
-    if not rows:
-        return {}
-    with tempfile.TemporaryDirectory() as scratch:
-        written = Path(scratch) / "series"
-        _write_dataset(rows, written)
-        return {
-            str(each.relative_to(written).as_posix()): each.read_bytes()
-            for each in sorted(written.rglob("*.parquet"))
-        }
+@dataclass(frozen=True)
+class SeriesDataset:
+    """One version's long series as parquet: a directory partitioned by component type
+    and attribute.
 
+    Each version holds its own partitions. Two writes of the same rows do not give the
+    same bytes, because DuckDB's parquet writer is not deterministic once it writes in
+    parallel, so nothing may assume a partition is shared with the version before it.
+    """
 
-def _write_dataset(rows: Sequence[Row], destination: Path) -> None:
-    import duckdb
+    location: Path
+    limits: DuckdbLimits
 
-    connection = duckdb.connect()
-    try:
-        connection.execute(f"CREATE TABLE series ({', '.join(_COLUMNS)})")
-        connection.executemany(
-            f"INSERT INTO series VALUES ({', '.join('?' * len(_COLUMNS))})", list(rows)
-        )
-        connection.execute(
-            f"COPY (SELECT * FROM series ORDER BY {', '.join(_order_columns())}) "
-            f"TO '{destination.as_posix()}' "
-            f"(FORMAT PARQUET, PARTITION_BY ({', '.join(_PARTITION_BY)}), OVERWRITE_OR_IGNORE)"
-        )
-    finally:
-        connection.close()
+    def write(self, rows: Sequence[Row]) -> None:
+        """Replace whatever the location held. A version's partitions are written
+        together, so a stale one left behind would be read as part of this version."""
+        self.remove()
+        if not rows:
+            return
+        with self._connected() as connection:
+            connection.execute(f"CREATE TABLE series ({self._column_declarations()})")
+            connection.executemany(
+                f"INSERT INTO series VALUES ({', '.join('?' * len(SERIES_COLUMNS))})", list(rows)
+            )
+            connection.execute(
+                f"COPY (SELECT * FROM series) TO '{self.location.as_posix()}' "
+                f"(FORMAT PARQUET, PARTITION_BY ({', '.join(_PARTITION_BY)}), "
+                "OVERWRITE_OR_IGNORE)"
+            )
 
+    def read(self) -> Iterator[Row]:
+        """Nothing at all for a version whose series are all inline, which is every
+        version written before parquet, and most since."""
+        if not self.location.is_dir():
+            return
+        with self._connected() as connection:
+            found = connection.execute(
+                f"SELECT {', '.join(SERIES_COLUMNS)} FROM read_parquet(?, hive_partitioning=true)",
+                [f"{self.location.as_posix()}/**/*.parquet"],
+            )
+            while chunk := found.fetchmany(_READ_CHUNK_ROWS):
+                for component_type, name, attribute, coordinates, index, value in chunk:
+                    yield (
+                        str(component_type),
+                        str(name),
+                        str(attribute),
+                        str(coordinates),
+                        int(index),
+                        float(value),
+                    )
 
-def _order_columns() -> tuple[str, ...]:
-    return ("attribute", "component_type", "component_name", "coordinates", "timestep_index")
+    def files(self) -> list[Path]:
+        """Every parquet file, in a fixed order, for an adapter that stores them one by
+        one rather than as a directory."""
+        if not self.location.is_dir():
+            return []
+        return sorted(self.location.rglob("*.parquet"))
 
+    def relative_name_of(self, file: Path) -> str:
+        return file.relative_to(self.location).as_posix()
 
-def decode_partitions(partitions: dict[str, bytes]) -> list[Row]:
-    """The rows a version's partitions hold, whatever order they are given in."""
-    if not partitions:
-        return []
-    with tempfile.TemporaryDirectory() as scratch:
-        root = Path(scratch) / "series"
-        for relative, payload in partitions.items():
-            written = root / relative
-            written.parent.mkdir(parents=True, exist_ok=True)
-            written.write_bytes(payload)
-        return _read_dataset(root)
+    def path_for(self, relative: str) -> Path:
+        return self.location / relative
 
+    def remove(self) -> None:
+        if self.location.exists():
+            rmtree(self.location)
 
-def _read_dataset(root: Path) -> list[Row]:
-    import duckdb
+    def _column_declarations(self) -> str:
+        return ", ".join(f"{name} {_COLUMN_TYPES[name]}" for name in SERIES_COLUMNS)
 
-    connection = duckdb.connect()
-    try:
-        found = connection.execute(
-            "SELECT component_type, component_name, attribute, coordinates, "
-            "timestep_index, value FROM read_parquet(?, hive_partitioning=true)",
-            [f"{root.as_posix()}/**/*.parquet"],
-        ).fetchall()
-    finally:
-        connection.close()
-    return [
-        (str(a), str(b), str(c), str(d), int(index), float(value))
-        for a, b, c, d, index, value in found
-    ]
+    def _connected(self) -> duckdb.DuckDBPyConnection:
+        import duckdb
+
+        self.limits.temp_directory.mkdir(parents=True, exist_ok=True)
+        connection = duckdb.connect()
+        for setting, value in self.limits.settings():
+            connection.execute(f"SET {setting}='{value}'")
+        return connection

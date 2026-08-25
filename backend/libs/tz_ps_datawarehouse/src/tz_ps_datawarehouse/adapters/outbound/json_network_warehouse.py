@@ -45,12 +45,13 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     network_record,
     network_records,
     project_name,
-    read_partitions,
     record_lock,
     record_lock_if_present,
-    write_partitions,
+    series_directory,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesDataset
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     LastVersionError,
@@ -65,9 +66,15 @@ logger = logging.getLogger(__name__)
 
 
 class JsonNetworkWarehouse(NetworkWarehouse):
-    def __init__(self, root: Path, placement: SeriesPlacement | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        placement: SeriesPlacement | None = None,
+        limits: DuckdbLimits | None = None,
+    ) -> None:
         self._root = root
         self._placement = placement
+        self._limits = limits or DuckdbLimits.under(root)
 
     def _path_for(self, key: NetworkKey) -> Path:
         return network_record(self._root, key.project, key.name)
@@ -83,8 +90,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 log_and_raise(logger, NetworkNotFoundError(key))
             yield path
 
+    def _series_of(self, record: Path) -> SeriesDataset:
+        return SeriesDataset(series_directory(record), self._limits)
+
     def _read(self, path: Path) -> StoredNetwork:
-        return StoredNetwork.load(path, read_partitions(path))
+        return StoredNetwork.load(path, self._series_of(path))
 
     def _key_in(self, path: Path) -> NetworkKey:
         try:
@@ -130,7 +140,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _write(self, path: Path, network: NetworkModel, created_at: datetime) -> None:
         record = StoredNetwork(network, created_at).dump(self._placement)
         atomic_write(path, record.text)
-        write_partitions(path, record.partitions)
+        self._series_of(path).write(record.rows)
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
@@ -229,6 +239,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def delete(self, key: NetworkKey) -> None:
         with self._existing(key) as path:
             path.unlink()
+            self._series_of(path).remove()
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
