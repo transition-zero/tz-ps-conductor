@@ -44,7 +44,6 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         self._root = root
         self._mirror_root = root / "projects"
         self._networks = networks
-        _git.migrate_if_needed(root)
 
     def _mirror_path_for(self, name: str) -> Path:
         return self._mirror_root / f"{project_segment(name)}.json"

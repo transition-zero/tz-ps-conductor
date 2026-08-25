@@ -92,7 +92,10 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         _git.ensure_repo(root)
         self._root = root
         self._mirror_root = root / "networks"
-        _git.migrate_if_needed(root)
+
+    @classmethod
+    def ref_prefix(cls) -> str:
+        return f"{_git.REF_ROOT}/networks/"
 
     def _mirror_path_for(self, project: str, name: str) -> Path:
         return self._mirror_root / project / f"{name}.json"
@@ -362,9 +365,11 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         return found
 
     def _current_tips_under(self, name: str | None) -> list[tuple[str, str]]:
-        prefix = _git.network_ref_glob_prefix()
-        if name is not None:
-            prefix = f"{prefix}{project_segment(name)}/"
+        prefix = (
+            GitJSONNetworkWarehouse.ref_prefix()
+            if name is None
+            else f"{GitJSONNetworkWarehouse.ref_prefix()}{project_name(name)}/"
+        )
         refs = _git.list_refs(self._root, prefix)
         return [(ref.split("/")[-2], sha) for ref, sha in refs if ref.endswith("/current")]
 

@@ -1,4 +1,4 @@
-"""Tests for migrate_if_needed(): importing an existing JSON-warehouse
+"""Tests for _migrate_if_needed(): importing an existing JSON-warehouse
 directory into git the first time a GIT-configured warehouse is pointed
 at it.
 
@@ -159,7 +159,6 @@ class TestResume:
 class TestNothingToDo:
     def test_does_nothing_for_an_empty_new_repo(self, tmp_path: Path) -> None:
         _git.ensure_repo(tmp_path)
-        _git.migrate_if_needed(tmp_path)
         assert _git.list_refs(tmp_path, "refs/tz-ps-warehouse/") == []
 
     def test_a_file_that_is_not_a_record_stops_the_import(self, tmp_path: Path) -> None:

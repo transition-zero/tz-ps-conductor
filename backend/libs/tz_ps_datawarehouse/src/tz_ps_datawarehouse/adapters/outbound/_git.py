@@ -46,8 +46,10 @@ from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
+
 _BOT_NAME = "TZ PS Composer"
 _BOT_EMAIL = "warehouse@transitionzero.org"
+
 _VERSION_NUMBER_TRAILER = "Version-Number"
 
 _MIGRATED_VERSION_NUMBER = 1
@@ -68,6 +70,8 @@ def ensure_repo(root: Path) -> bool:
     if it was already a git repository. Checked directly via `.git`
     rather than `git rev-parse --git-dir`, which would otherwise walk up
     to an ancestor repository if `root` happens to be nested inside one.
+
+    Will migrate any files as needed when creating the git repository.
     """
     root.mkdir(parents=True, exist_ok=True)
 
@@ -82,24 +86,10 @@ def ensure_repo(root: Path) -> bool:
     passes Windows' 260-character limit on names well short of the length
     the models allow; git enforces that limit itself unless told not to."""
     _run_git(["config", "core.longpaths", "true"], cwd=root)
+
+    _migrate_if_needed(root)
+
     return not git_existed
-
-
-def migrate_if_needed(root: Path) -> None:
-    if resolve_ref(root, f"{REF_ROOT}/meta/migrated") is not None:
-        logger.debug("warehouse migration already complete; skipping")
-        return
-
-    def record_files(directory: Path, pattern: str) -> list[Path]:
-        return sorted(directory.glob(pattern)) if directory.is_dir() else []
-
-    network_files = record_files(root / "networks", "*/*.json")
-    project_files = record_files(root / "projects", "*.json")
-    if not network_files and not project_files:
-        logger.debug("no pre-existing warehouse files to migrate")
-        return
-
-    _migrate_all(root, network_files, project_files)
 
 
 def write_text(root: Path, entry_name: str, content: str) -> str:
@@ -377,12 +367,25 @@ def network_versions_prefix(project_segment: str, name_segment: str) -> str:
     return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/"
 
 
-def network_ref_glob_prefix() -> str:
-    return f"{REF_ROOT}/networks/"
-
-
 def project_current_ref(name_segment: str) -> str:
     return f"{REF_ROOT}/projects/{name_segment}/current"
+
+
+def _migrate_if_needed(root: Path) -> None:
+    if resolve_ref(root, f"{REF_ROOT}/meta/migrated") is not None:
+        logger.debug("warehouse migration already complete; skipping")
+        return
+
+    def record_files(directory: Path, pattern: str) -> list[Path]:
+        return sorted(directory.glob(pattern)) if directory.is_dir() else []
+
+    network_files = record_files(root / "networks", "*/*.json")
+    project_files = record_files(root / "projects", "*.json")
+    if not network_files and not project_files:
+        logger.debug("no pre-existing warehouse files to migrate")
+        return
+
+    _migrate_all(root, network_files, project_files)
 
 
 def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path]) -> None:

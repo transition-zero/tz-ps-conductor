@@ -8,6 +8,7 @@ from typing import Any
 
 from tz_ps_models import NetworkModel
 
+from tz_ps_datawarehouse.adapters.outbound._paths import record_lock
 from tz_ps_datawarehouse.errors import CorruptRecordError
 
 
@@ -26,7 +27,9 @@ class StoredNetwork:
     @classmethod
     def load(cls, path: Path) -> StoredNetwork:
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = None
+            with record_lock(path):
+                raw = json.loads(path.read_text(encoding="utf-8"))
             return StoredNetwork.from_json(raw)
         except (json.JSONDecodeError, KeyError, TypeError, MalformedTimestampError) as exc:
             raise CorruptRecordError(path) from exc

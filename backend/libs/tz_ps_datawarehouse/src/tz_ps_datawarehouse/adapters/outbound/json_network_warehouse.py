@@ -25,7 +25,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from tz_ps_models import (
     NetworkDiff,
@@ -78,27 +77,17 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 log_and_raise(logger, UnknownNetworkError(key))
             yield path
 
-    def _load(self, path: Path) -> Any:
-        """Every read of a record file passes through here, so a read takes the lock
-        here and no caller can forget it; one already holding it re-enters, as
-        atomic_write does inside update.
-        """
-        try:
-            with record_lock(path):
-                return json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            raise CorruptRecordError(path) from exc
-
     def _read(self, path: Path) -> StoredNetwork:
-        with record_lock(path):
-            return StoredNetwork.load(path)
+        return StoredNetwork.load(path)
 
     def _key_in(self, path: Path) -> NetworkKey:
-        raw = self._load(path)
         try:
+            raw = None
+            with record_lock(path):
+                raw = json.loads(path.read_text(encoding="utf-8"))
             network = raw["network"]
             return NetworkKey(project=network["project_name"], name=network["name"])
-        except (KeyError, TypeError) as exc:
+        except (json.JSONDecodeError, KeyError, TypeError) as exc:
             raise CorruptRecordError(path) from exc
 
     def _version_info(self, path: Path, created_at: datetime) -> VersionInfo:

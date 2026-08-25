@@ -120,7 +120,7 @@ class TestRefWritesAreAtomic:
             warehouse._insert(_network(), title="v1")
 
         monkeypatch.undo()
-        assert _git.list_refs(tmp_path, _git.network_ref_glob_prefix()) == []
+        assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.ref_prefix()) == []
 
 
 class TestUpdate:
