@@ -1,8 +1,8 @@
-"""Contract tests for JsonNetworkWarehouse / JsonProjectWarehouse: the
-real (filesystem-backed) adapters, mirroring test_fake_warehouse.py where
-behaviour agrees, and diverging where the "no version history yet" design
-means the Protocol's version-history surface no longer has multiple
-versions to operate over (see json_network_warehouse.py's module docstring).
+"""Contract tests for JsonNetworkWarehouse / JsonProjectWarehouse.
+
+This adapter keeps one version, so the Protocol's version-history surface has
+no second version to operate over; json_network_warehouse.py's module docstring
+says what each of those methods does under that constraint.
 """
 
 from __future__ import annotations
