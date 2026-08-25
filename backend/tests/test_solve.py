@@ -8,8 +8,10 @@ from pathlib import Path
 import tz_ps_pypsa
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunResult
+from tz_ps_ports import SolveRequest
 from tz_ps_runner import (
     FailureReason,
+    HandoverSpace,
     JobId,
     JobStatus,
     Runner,
@@ -34,7 +36,8 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         return RunResult(
@@ -107,6 +110,7 @@ def test_dispatch_failure_records_a_failed_job(run_store: SqliteRunStore, tmp_pa
         run_store=run_store,
         networks=get_warehouse().networks,
         executor=_RaisingExecutor(),
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
 
     job = _network().solve(runner=runner)

@@ -26,9 +26,10 @@ from tz_ps_models import (
     RunResult,
     VersionInfo,
 )
-from tz_ps_ports import Executor, TransientSolveError
+from tz_ps_ports import Executor, SolveRequest, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
+    HandoverSpace,
     JobId,
     JobStatus,
     LocalSolveWorker,
@@ -48,7 +49,8 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return self._behaviour != "unprovisioned"
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "boom":
@@ -153,7 +155,7 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
         def is_provisioned(self) -> bool:
             return True
 
-        def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+        def solve(self, request: SolveRequest) -> RunResult:
             raise malformed
 
     runner.solvers.register(_Malformed())
@@ -180,7 +182,12 @@ def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
     first = JsonProjectWarehouse(tmp_path / "warehouse", networks)
     first.create(ProjectModel(name="acme"))
     version = first.add_network(_stored_model(), title="create network")
-    runner = Runner(run_store=run_store, networks=unwritable, executor=runner_executor)
+    runner = Runner(
+        run_store=run_store,
+        networks=unwritable,
+        executor=runner_executor,
+        handover=HandoverSpace.under(tmp_path / "handover"),
+    )
     reference = NetworkRef(project="acme", name="baseline", version_id=version.version_id)
 
     outcome, _ = _run(runner, run_store.submit(RunRequest(network=reference)).run_id, "ok")
@@ -191,12 +198,16 @@ def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
 
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(
-    networks: NetworkWarehouse, unreachable_run_store: RunStore, runner_executor: Executor
+    networks: NetworkWarehouse,
+    unreachable_run_store: RunStore,
+    runner_executor: Executor,
+    tmp_path: Path,
 ) -> None:
     runner = Runner(
         run_store=unreachable_run_store,
         networks=networks,
         executor=runner_executor,
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
     run_id = unreachable_run_store.submit(RunRequest()).run_id
     runner.solvers.register(_Solver("ok"))
@@ -220,7 +231,8 @@ class _EmptySolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         return RunResult(
             framework_name="pypsa",
             timesteps=model.timesteps,
@@ -228,7 +240,9 @@ class _EmptySolver:
         )
 
 
-def _solving_runner(run_store: DurableRunStore, networks: NetworkWarehouse) -> Runner:
+def _solving_runner(
+    run_store: DurableRunStore, networks: NetworkWarehouse, tmp_path: Path
+) -> Runner:
     solvers = SolverRegistry()
     solvers.register(_EmptySolver())
     executor = _InlineExecutor()
@@ -237,6 +251,7 @@ def _solving_runner(run_store: DurableRunStore, networks: NetworkWarehouse) -> R
         networks=networks,
         solvers=solvers,
         executor=executor,
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
     executor.bind(runner.worker)
     return runner
@@ -270,7 +285,7 @@ class TestTheRunAuthorsAVersion:
         self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
     ) -> None:
         first = self._stored_network(networks, tmp_path / "warehouse")
-        runner = _solving_runner(run_store, networks)
+        runner = _solving_runner(run_store, networks, tmp_path)
         reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
 
         run_id = runner.solve(_stored_model(), {}, network=reference)
@@ -283,7 +298,7 @@ class TestTheRunAuthorsAVersion:
         self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
     ) -> None:
         first = self._stored_network(networks, tmp_path / "warehouse")
-        runner = _solving_runner(run_store, networks)
+        runner = _solving_runner(run_store, networks, tmp_path)
         reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
 
         run_id = runner.solve(_stored_model(), {}, network=reference)
@@ -294,9 +309,9 @@ class TestTheRunAuthorsAVersion:
         assert solved.status is NetworkStatus.SUCCEEDED
 
     def test_a_solve_of_a_model_never_saved_authors_nothing(
-        self, run_store: DurableRunStore, networks: NetworkWarehouse
+        self, run_store: DurableRunStore, networks: NetworkWarehouse, tmp_path: Path
     ) -> None:
-        runner = _solving_runner(run_store, networks)
+        runner = _solving_runner(run_store, networks, tmp_path)
 
         run_id = runner.solve(_stored_model(), {})
 

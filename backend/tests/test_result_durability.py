@@ -33,7 +33,8 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.parameter import ValueType
-from tz_ps_runner import LocalSolveWorker, Runner, SolverRegistry
+from tz_ps_ports import SolveRequest
+from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 
 from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.project import Project
@@ -93,7 +94,7 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
         return RunResult(
             framework_name=_FRAMEWORK,
             timesteps=("now", "later"),
@@ -131,6 +132,10 @@ def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
         networks=get_warehouse().networks,
         solvers=solvers,
         executor=executor,
+        handover=HandoverSpace(
+            StorageConfig(root_path=str(root)).handover_path(),
+            StorageConfig(root_path=str(root)).duckdb_limits(),
+        ),
     )
     executor.bind(runner.worker)
     return runner

@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import mkdtemp
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -15,7 +17,7 @@ from tz_ps_datawarehouse import (
     RunStore,
 )
 from tz_ps_models import NetworkModel, NetworkRef, RecordResult, RunId, VersionId
-from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, Runner
+from tz_ps_runner import Executor, FailureReason, HandoverSpace, JobId, JobStatus, Outcome, Runner
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 MODEL = NetworkModel(name="n", framework_name="pypsa")
@@ -46,6 +48,8 @@ def _runner_dispatching_to(
         run_store=run_store,
         networks=networks,
         executor=executor,
+        # Nothing here solves, so no handover is ever written into it.
+        handover=HandoverSpace.under(Path(mkdtemp())),
     )
 
 

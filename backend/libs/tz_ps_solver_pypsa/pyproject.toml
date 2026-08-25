@@ -6,7 +6,11 @@ requires-python = ">=3.11,<3.14"
 # contract from tz-ps-ports (the shared plug-in contracts), not the runner.
 # This solver is the only component that runs pypsa, so it declares the runtime here;
 # tz-ps-pypsa itself stays pypsa-free (its converters are duck-typed).
-dependencies = ["tz-ps-models", "tz-ps-ports", "tz-ps-pypsa", "pypsa==1.2.4"]
+# duckdb writes the solved series to parquet. It is declared here rather than reached
+# through tz-ps-datawarehouse's `parquet` extra: the two are siblings in the layers
+# contract, so neither may import the other, and one version resolves across the
+# workspace.
+dependencies = ["tz-ps-models", "tz-ps-ports", "tz-ps-pypsa", "pypsa==1.2.4", "duckdb>=1.1"]
 
 # Enables this solver by mere installation: the runner's registry discovers this
 # entry point, instantiates the class, and registers it under its `framework`. A

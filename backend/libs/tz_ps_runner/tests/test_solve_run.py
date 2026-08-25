@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Mapping
+from pathlib import Path
 
 from tz_ps_datawarehouse import NetworkWarehouse, RunStore
 from tz_ps_models import (
@@ -17,7 +18,8 @@ from tz_ps_models import (
     RunAttribute,
     RunResult,
 )
-from tz_ps_runner import Runner, SolveRun
+from tz_ps_ports import SolveRequest
+from tz_ps_runner import HandoverSpace, Runner, SolveRun
 from tz_ps_runner.worker import LocalSolveWorker
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
@@ -36,7 +38,8 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         return _solved(model.name)
 
 
@@ -69,13 +72,14 @@ async def _awaited(run: SolveRun) -> SolveRun:
 
 
 def test_await_wakes_on_the_completion_event_without_polling(
-    run_store: RunStore, networks: NetworkWarehouse
+    run_store: RunStore, networks: NetworkWarehouse, tmp_path: Path
 ) -> None:
     executor = _ThreadedExecutor()
     runner = Runner(
         run_store=run_store,
         networks=networks,
         executor=executor,
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
     executor.worker = runner.worker
     runner.solvers.register(_Solver())
@@ -92,7 +96,7 @@ def test_await_wakes_on_the_completion_event_without_polling(
 
 
 def test_await_survives_the_completion_landing_on_another_replica(
-    run_store: RunStore, networks: NetworkWarehouse
+    run_store: RunStore, networks: NetworkWarehouse, tmp_path: Path
 ) -> None:
     # Two runners on one pair of stores stand in for two copies of the service
     # sharing a database. One copy submits the solve and awaits it; the "job done"
@@ -102,11 +106,13 @@ def test_await_survives_the_completion_landing_on_another_replica(
         run_store=run_store,
         networks=networks,
         executor=_RemoteQueueExecutor(),
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
     notified = Runner(
         run_store=run_store,
         networks=networks,
         executor=_RemoteQueueExecutor(),
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
 
     async def await_while_the_other_replica_is_notified() -> SolveRun:
