@@ -35,7 +35,11 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
         run_store=request.runs,
         networks=request.networks,
         solvers=request.solvers,
-        executor=DbosExecutor(request.runs, request.config.retry_policy()),
+        executor=DbosExecutor(
+            request.runs,
+            request.config.retry_policy(),
+            request.config.storage_retry_policy(),
+        ),
         handover=HandoverSpace(request.storage.handover_path(), request.storage.duckdb_limits()),
     )
     launch(

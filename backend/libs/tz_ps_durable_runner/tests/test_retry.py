@@ -5,14 +5,13 @@ needs a real process kill and lives in the composer's acceptance suite.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Any
 
 import pytest
 from tz_ps_durable_runner import DurableConfig, RetryPolicy, launch, shutdown
 from tz_ps_durable_runner.runtime import run_solve
-from tz_ps_models import FailureReason, JobId, NetworkModel, Outcome, RecordResult
-from tz_ps_ports import TransientSolveError
+from tz_ps_models import FailureReason, JobId, NetworkRef, Outcome, RecordResult
+from tz_ps_ports import Published, SolveAttempt, SolveTask, TransientSolveError
 
 _JOB_ID = JobId("job-1")
 
@@ -24,10 +23,17 @@ class FlakyWork:
         self._failures = failures
         self.calls = 0
 
-    def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def compute(self, task: SolveTask) -> SolveAttempt:
         self.calls += 1
         if self.calls <= self._failures:
             raise TransientSolveError(f"attempt {self.calls} failed")
+        return SolveAttempt(Outcome.success(), None)
+
+    def publish(self, job_id: JobId, attempt: SolveAttempt) -> Published:
+        return Published(attempt.outcome, None)
+
+    def record(self, job_id: JobId, published: Published) -> None:
+        return None
 
 
 class RecordingCompletion:
@@ -55,14 +61,14 @@ def _launch(runtime_for: Any, work: FlakyWork, completion: RecordingCompletion) 
 
 def test_a_transient_failure_is_retried_until_it_succeeds(
     runtime_for: Any,
-    network: NetworkModel,
+    network: NetworkRef,
     completion: RecordingCompletion,
     quick_retries: RetryPolicy,
 ) -> None:
     work = FlakyWork(failures=2)
     _launch(runtime_for, work, completion)
     try:
-        run_solve(_JOB_ID, network, {}, quick_retries)
+        run_solve(_JOB_ID, network, {}, quick_retries, quick_retries)
     finally:
         shutdown()
 
@@ -71,7 +77,7 @@ def test_a_transient_failure_is_retried_until_it_succeeds(
 
 def test_a_successful_solve_records_nothing_through_the_completion_seam(
     runtime_for: Any,
-    network: NetworkModel,
+    network: NetworkRef,
     completion: RecordingCompletion,
     quick_retries: RetryPolicy,
 ) -> None:
@@ -79,7 +85,7 @@ def test_a_successful_solve_records_nothing_through_the_completion_seam(
     work = FlakyWork(failures=0)
     _launch(runtime_for, work, completion)
     try:
-        run_solve(_JOB_ID, network, {}, quick_retries)
+        run_solve(_JOB_ID, network, {}, quick_retries, quick_retries)
     finally:
         shutdown()
 
@@ -88,7 +94,7 @@ def test_a_successful_solve_records_nothing_through_the_completion_seam(
 
 def test_a_solve_that_keeps_failing_stops_at_the_policy_attempts(
     runtime_for: Any,
-    network: NetworkModel,
+    network: NetworkRef,
     completion: RecordingCompletion,
     quick_retries: RetryPolicy,
 ) -> None:
@@ -96,7 +102,7 @@ def test_a_solve_that_keeps_failing_stops_at_the_policy_attempts(
     _launch(runtime_for, work, completion)
     try:
         with pytest.raises(TransientSolveError):
-            run_solve(_JOB_ID, network, {}, quick_retries)
+            run_solve(_JOB_ID, network, {}, quick_retries, quick_retries)
     finally:
         shutdown()
 
@@ -105,7 +111,7 @@ def test_a_solve_that_keeps_failing_stops_at_the_policy_attempts(
 
 def test_exhausting_the_attempts_records_retries_exhausted(
     runtime_for: Any,
-    network: NetworkModel,
+    network: NetworkRef,
     completion: RecordingCompletion,
     quick_retries: RetryPolicy,
 ) -> None:
@@ -113,7 +119,7 @@ def test_exhausting_the_attempts_records_retries_exhausted(
     _launch(runtime_for, work, completion)
     try:
         with pytest.raises(TransientSolveError):
-            run_solve(_JOB_ID, network, {}, quick_retries)
+            run_solve(_JOB_ID, network, {}, quick_retries, quick_retries)
     finally:
         shutdown()
 
@@ -123,13 +129,13 @@ def test_exhausting_the_attempts_records_retries_exhausted(
 
 
 def test_one_attempt_in_the_policy_means_no_retry(
-    runtime_for: Any, network: NetworkModel, completion: RecordingCompletion
+    runtime_for: Any, network: NetworkRef, completion: RecordingCompletion
 ) -> None:
     work = FlakyWork(failures=99)
     _launch(runtime_for, work, completion)
     try:
         with pytest.raises(TransientSolveError):
-            run_solve(_JOB_ID, network, {}, RetryPolicy(1, 0.01, 1.0))
+            run_solve(_JOB_ID, network, {}, RetryPolicy(1, 0.01, 1.0), RetryPolicy(1, 0.01, 1.0))
     finally:
         shutdown()
 
@@ -137,13 +143,13 @@ def test_one_attempt_in_the_policy_means_no_retry(
 
 
 def test_the_policy_is_the_one_passed_in_not_the_running_config(
-    runtime_for: Any, network: NetworkModel, completion: RecordingCompletion
+    runtime_for: Any, network: NetworkRef, completion: RecordingCompletion
 ) -> None:
     work = FlakyWork(failures=99)
     launch(runtime_for(work, completion=completion, config=DurableConfig(max_attempts=1)))
     try:
         with pytest.raises(TransientSolveError):
-            run_solve(_JOB_ID, network, {}, RetryPolicy(3, 0.01, 1.0))
+            run_solve(_JOB_ID, network, {}, RetryPolicy(3, 0.01, 1.0), RetryPolicy(1, 0.01, 1.0))
     finally:
         shutdown()
 

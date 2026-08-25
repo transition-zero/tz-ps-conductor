@@ -12,7 +12,7 @@ from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
     JobId,
-    NetworkModel,
+    NetworkRef,
     RunAttribute,
     RunId,
     RunResult,
@@ -61,7 +61,7 @@ class _StubSolver:
 
 
 class _NoopExecutor:
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
         return None
 
 

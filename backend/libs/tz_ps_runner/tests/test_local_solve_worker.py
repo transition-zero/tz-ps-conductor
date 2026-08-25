@@ -24,9 +24,10 @@ from tz_ps_models import (
     RunAttribute,
     RunId,
     RunResult,
+    VersionId,
     VersionInfo,
 )
-from tz_ps_ports import Executor, SolveRequest, TransientSolveError
+from tz_ps_ports import Executor, SolveRequest, SolveTask, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
     HandoverSpace,
@@ -63,75 +64,101 @@ class _Solver:
         )
 
 
-def _run(runner: Runner, run_id: RunId, behaviour: str) -> tuple[Outcome, JobId]:
+def _drive(runner: Runner, job_id: JobId, network: NetworkRef) -> None:
+    """The three steps in the order a workflow drives them."""
+    attempt = runner.worker.compute(SolveTask(job_id, network, {}, 1))
+    published = runner.worker.publish(job_id, attempt)
+    runner.worker.record(job_id, published)
+
+
+def _run(
+    runner: Runner, run_id: RunId, behaviour: str, network: NetworkRef
+) -> tuple[Outcome, JobId]:
     runner.solvers.register(_Solver(behaviour))
     job_id = runner.runs.create_job(run_id)
-    runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
+    _drive(runner, job_id, network)
     job = runner.runs.get_job(job_id)
     assert job.outcome is not None
     return job.outcome, job_id
 
 
-def test_a_solve_of_an_unstored_network_still_succeeds(runner: Runner, run_id: RunId) -> None:
-    """This run names no stored network, so there is no version to author. The solve
-    still succeeds: having nowhere to write is a fact about the warehouse, not a fault
-    in the model."""
-    outcome, _ = _run(runner, run_id, "ok")
+def test_a_run_whose_network_was_deleted_fails_rather_than_solves(
+    runner: Runner, run_id: RunId, stored_network: NetworkRef
+) -> None:
+    """Deleted between the submission and the solve. There is nothing to read and
+    nowhere to write, which is a fact about the warehouse, not a fault in the model."""
+    runner.networks.delete(NetworkKey(project="acme", name="baseline"))
 
-    assert outcome.is_success is True
-    assert runner.runs.get(run_id).output_version_id is None
+    outcome, _ = _run(runner, run_id, "ok", stored_network)
+
+    assert outcome.is_success is False
+    assert "no longer stored" in (outcome.detail or "")
 
 
-def test_a_redelivered_success_is_recorded(runner: Runner, run_id: RunId) -> None:
+def test_a_redelivered_success_is_recorded(
+    runner: Runner, run_id: RunId, stored_network: NetworkRef
+) -> None:
     """A completion that wrote its version and then failed to record it arrives again;
     the redelivery must finish the run rather than read as already done."""
-    outcome, _ = _run(runner, run_id, "ok")
+    outcome, _ = _run(runner, run_id, "ok", stored_network)
 
     assert outcome.is_success is True
     assert runner.runs.get(run_id).finished_at is not None
 
 
-def test_solve_failure_maps_its_reason(runner: Runner, run_id: RunId) -> None:
-    outcome, _ = _run(runner, run_id, "infeasible")
+def test_solve_failure_maps_its_reason(
+    runner: Runner, run_id: RunId, stored_network: NetworkRef
+) -> None:
+    outcome, _ = _run(runner, run_id, "infeasible", stored_network)
     assert outcome.failure_reason is FailureReason.INFEASIBLE
     assert outcome.detail == "no feasible dispatch"
 
 
-def test_unexpected_exception_is_recorded_as_solver_error(runner: Runner, run_id: RunId) -> None:
-    outcome, _ = _run(runner, run_id, "boom")
+def test_unexpected_exception_is_recorded_as_solver_error(
+    runner: Runner, run_id: RunId, stored_network: NetworkRef
+) -> None:
+    outcome, _ = _run(runner, run_id, "boom", stored_network)
     assert outcome.failure_reason is FailureReason.SOLVER_ERROR
     assert "RuntimeError" in (outcome.detail or "")
 
 
-def test_unprovisioned_solver_fails_cleanly(runner: Runner, run_id: RunId) -> None:
-    outcome, _ = _run(runner, run_id, "unprovisioned")
+def test_unprovisioned_solver_fails_cleanly(
+    runner: Runner, run_id: RunId, stored_network: NetworkRef
+) -> None:
+    outcome, _ = _run(runner, run_id, "unprovisioned", stored_network)
     assert outcome.failure_reason is FailureReason.SOLVER_NOT_PROVISIONED
 
 
-def test_no_solver_for_framework_is_no_solver_found(runner: Runner, run_id: RunId) -> None:
+def test_no_solver_for_framework_is_no_solver_found(
+    runner: Runner, run_id: RunId, stored_network: NetworkRef
+) -> None:
     job_id = runner.runs.create_job(run_id)
-    runner.worker.run(job_id, NetworkModel(name="n", framework_name="unregistered"), {})
+    _drive(runner, job_id, stored_network)
     job = runner.runs.get_job(job_id)
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
 
-def test_a_transient_failure_escapes_the_worker(runner: Runner, run_id: RunId) -> None:
+def test_a_transient_failure_escapes_the_worker(
+    runner: Runner, run_id: RunId, stored_network: NetworkRef
+) -> None:
     runner.solvers.register(_Solver("transient"))
     job_id = runner.runs.create_job(run_id)
 
     with pytest.raises(TransientSolveError):
-        runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
+        _drive(runner, job_id, stored_network)
 
 
-def test_a_transient_failure_records_no_outcome(runner: Runner, run_id: RunId) -> None:
+def test_a_transient_failure_records_no_outcome(
+    runner: Runner, run_id: RunId, stored_network: NetworkRef
+) -> None:
     # Recording here would make the job terminal and there would be nothing left to
     # retry.
     runner.solvers.register(_Solver("transient"))
     job_id = runner.runs.create_job(run_id)
 
     with pytest.raises(TransientSolveError):
-        runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
+        _drive(runner, job_id, stored_network)
 
     job = runner.runs.get_job(job_id)
     assert job.outcome is None
@@ -139,9 +166,9 @@ def test_a_transient_failure_records_no_outcome(runner: Runner, run_id: RunId) -
 
 
 def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
-    runner: Runner, run_id: RunId
+    runner: Runner, run_id: RunId, stored_network: NetworkRef
 ) -> None:
-    # worker.run raises only TransientSolveError; every other escape would leave the
+    # compute raises only TransientSolveError; every other escape would leave the
     # job in RUNNING for good. A SolveFailure carrying UNKNOWN with no detail is
     # rejected at construction now, so fake the shape a non-conforming solver could
     # still produce and check the guarantee holds on its own.
@@ -161,7 +188,7 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
     runner.solvers.register(_Malformed())
     job_id = runner.runs.create_job(run_id)
 
-    runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
+    _drive(runner, job_id, stored_network)
 
     job = runner.runs.get_job(job_id)
     assert job.status is JobStatus.FAILED
@@ -181,7 +208,10 @@ def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
     unwritable = _UnwritableWarehouse(tmp_path / "warehouse")
     first = JsonProjectWarehouse(tmp_path / "warehouse", networks)
     first.create(ProjectModel(name="acme"))
-    version = first.add_network(_stored_model(), title="create network")
+    version = first.add_network(
+        NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+        title="create network",
+    )
     runner = Runner(
         run_store=run_store,
         networks=unwritable,
@@ -190,7 +220,9 @@ def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
     )
     reference = NetworkRef(project="acme", name="baseline", version_id=version.version_id)
 
-    outcome, _ = _run(runner, run_store.submit(RunRequest(network=reference)).run_id, "ok")
+    outcome, _ = _run(
+        runner, run_store.submit(RunRequest(network=reference)).run_id, "ok", reference
+    )
 
     assert outcome.failure_reason is FailureReason.STORAGE_ERROR
     assert outcome.detail is not None
@@ -201,6 +233,7 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
     networks: NetworkWarehouse,
     unreachable_run_store: RunStore,
     runner_executor: Executor,
+    stored_network: NetworkRef,
     tmp_path: Path,
 ) -> None:
     runner = Runner(
@@ -209,11 +242,11 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
         executor=runner_executor,
         handover=HandoverSpace.under(tmp_path / "handover"),
     )
-    run_id = unreachable_run_store.submit(RunRequest()).run_id
+    run_id = unreachable_run_store.submit(RunRequest(network=stored_network)).run_id
     runner.solvers.register(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
 
-    runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})  # must not raise
+    _drive(runner, job_id, stored_network)  # must not raise
 
 
 _KEY = NetworkKey(project="acme", name="baseline")
@@ -264,9 +297,11 @@ class _InlineExecutor:
     def bind(self, worker: LocalSolveWorker) -> None:
         self._worker = worker
 
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None
-        self._worker.run(job_id, model, params)
+        attempt = self._worker.compute(SolveTask(job_id, network, params, 1))
+        published = self._worker.publish(job_id, attempt)
+        self._worker.record(job_id, published)
 
 
 class TestTheRunAuthorsAVersion:
@@ -288,7 +323,7 @@ class TestTheRunAuthorsAVersion:
         runner = _solving_runner(run_store, networks, tmp_path)
         reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
 
-        run_id = runner.solve(_stored_model(), {}, network=reference)
+        run_id = runner.solve(reference, {})
 
         authored = runner.get_run(run_id).output_version_id
         assert authored is not None
@@ -301,18 +336,21 @@ class TestTheRunAuthorsAVersion:
         runner = _solving_runner(run_store, networks, tmp_path)
         reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
 
-        run_id = runner.solve(_stored_model(), {}, network=reference)
+        run_id = runner.solve(reference, {})
 
         authored = runner.get_run(run_id).output_version_id
         assert authored is not None
         solved = networks.get_version(_KEY, version_id=authored).network
         assert solved.status is NetworkStatus.SUCCEEDED
 
-    def test_a_solve_of_a_model_never_saved_authors_nothing(
-        self, run_store: DurableRunStore, networks: NetworkWarehouse, tmp_path: Path
+    def test_a_run_whose_network_went_missing_authors_nothing(
+        self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
     ) -> None:
+        """The reference is well formed but nothing answers it, so there is nothing to
+        read and nowhere to write."""
         runner = _solving_runner(run_store, networks, tmp_path)
+        reference = NetworkRef(project="acme", name="ghost", version_id=VersionId("v1"))
 
-        run_id = runner.solve(_stored_model(), {})
+        run_id = runner.solve(reference, {})
 
         assert runner.get_run(run_id).output_version_id is None

@@ -423,12 +423,7 @@ class Network:
         if self._version is None:
             self._store_before_solving()
         resolved = runner or get_runner()
-        run_id = resolved.solve(
-            self._model,
-            params or {},
-            network=self._network_ref(),
-            idempotency_key=idempotency_key,
-        )
+        run_id = resolved.solve(self._network_ref(), params or {}, idempotency_key=idempotency_key)
         return SolveRun(run_id, resolved)
 
     def _store_before_solving(self) -> None:
@@ -446,7 +441,8 @@ class Network:
         project = factory.get(name) if warehouse.projects.exists(name) else factory.create(name)
         project.save_network(self, title="save before solving")
 
-    def _network_ref(self) -> NetworkRef | None:
-        if self._version is None:
-            return None
+    def _network_ref(self) -> NetworkRef:
+        """``_store_before_solving`` runs first, so a solve always has a version to
+        name."""
+        assert self._version is not None
         return NetworkRef(project=self.project_name, name=self.name, version_id=self._version)

@@ -16,11 +16,10 @@ from tz_ps_datawarehouse import (
     RunRequest,
     RunStore,
 )
-from tz_ps_models import NetworkModel, NetworkRef, RecordResult, RunId, VersionId
+from tz_ps_models import NetworkRef, RecordResult, RunId, VersionId
 from tz_ps_runner import Executor, FailureReason, HandoverSpace, JobId, JobStatus, Outcome, Runner
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
-MODEL = NetworkModel(name="n", framework_name="pypsa")
 
 _CONCURRENT_REPLAYS = 8
 
@@ -34,7 +33,7 @@ class _RecordingExecutor:
         self._store = store
         self._lock = threading.Lock()
 
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
         if self._store.record_dispatch(job_id, f"workflow-{job_id}") is not RecordResult.APPLIED:
             return
         with self._lock:
@@ -59,7 +58,7 @@ def test_solve_creates_a_job_and_delegates_to_the_executor(
     executor = _RecordingExecutor(run_store)
     runner = _runner_dispatching_to(run_store, executor, networks)
 
-    run_id = runner.solve(MODEL, {})
+    run_id = runner.solve(BASELINE, {})
 
     assert executor.calls == [runner.latest_attempt(run_id).job_id]
 
@@ -69,7 +68,7 @@ def test_solve_records_the_run_the_job_attempts(
 ) -> None:
     runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store), networks)
 
-    run_id = runner.solve(MODEL, {"solver": "highs"}, network=BASELINE)
+    run_id = runner.solve(BASELINE, {"solver": "highs"})
 
     run = run_store.get(run_id)
     assert run.network == BASELINE
@@ -81,8 +80,8 @@ def test_a_replayed_idempotency_key_returns_the_first_job(
 ) -> None:
     runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store), networks)
 
-    first = runner.solve(MODEL, {}, idempotency_key="retry-me")
-    second = runner.solve(MODEL, {}, idempotency_key="retry-me")
+    first = runner.solve(BASELINE, {}, idempotency_key="retry-me")
+    second = runner.solve(BASELINE, {}, idempotency_key="retry-me")
 
     assert second == first
 
@@ -93,8 +92,8 @@ def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
     executor = _RecordingExecutor(run_store)
     runner = _runner_dispatching_to(run_store, executor, networks)
 
-    run_id = runner.solve(MODEL, {}, idempotency_key="retry-me")
-    runner.solve(MODEL, {}, idempotency_key="retry-me")
+    run_id = runner.solve(BASELINE, {}, idempotency_key="retry-me")
+    runner.solve(BASELINE, {}, idempotency_key="retry-me")
 
     assert executor.calls == [runner.latest_attempt(run_id).job_id]
 
@@ -106,9 +105,9 @@ def test_a_replayed_submission_dispatches_a_job_nothing_ran(
     executor ever saw; the client's retry is what repairs it."""
     executor = _RecordingExecutor(run_store)
     runner = _runner_dispatching_to(run_store, executor, networks)
-    stranded = run_store.submit(RunRequest(), idempotency_key="retry-me")
+    stranded = run_store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
 
-    runner.solve(MODEL, {}, idempotency_key="retry-me")
+    runner.solve(BASELINE, {}, idempotency_key="retry-me")
 
     assert executor.calls == [stranded.job_id]
 
@@ -124,7 +123,7 @@ def test_concurrent_replays_of_one_submission_start_one_workflow(
 
     def replay() -> RunId:
         barrier.wait()
-        return runner.solve(MODEL, {}, network=BASELINE, idempotency_key="retry-me")
+        return runner.solve(BASELINE, {}, idempotency_key="retry-me")
 
     with ThreadPoolExecutor(max_workers=_CONCURRENT_REPLAYS) as pool:
         replayed = [pool.submit(replay) for _ in range(_CONCURRENT_REPLAYS)]
