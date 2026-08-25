@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
+from filelock import FileLock
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
@@ -125,12 +127,12 @@ def _undeclared_component_type(client: TestClient) -> Response:
 
 def _mismatched_discriminator(client: TestClient) -> Response:
     store_dispatch_network(client)
-    return post(client, components_url("buses"), {"component_type": "generators", "name": "zone_2"})
+    return post(client, components_url("buses"), {"component_type": "Generator", "name": "zone_2"})
 
 
 def _add_generator(client: TestClient, **attributes: Any) -> Response:
     store_dispatch_network(client)
-    body = {"component_type": "generators", "name": "coal", **attributes}
+    body = {"component_type": "Generator", "name": "coal", **attributes}
     return post(client, components_url("generators"), body)
 
 
@@ -151,7 +153,7 @@ def _a_component_write(client: TestClient) -> Response:
     # write reaches the warehouse method the superseding scenario refuses.
     create_project(client)
     create_network(client)
-    return post(client, components_url("buses"), {"component_type": "buses", "name": "zone_1"})
+    return post(client, components_url("buses"), {"component_type": "Bus", "name": "zone_1"})
 
 
 def _two_undeclared_port_attributes(client: TestClient) -> Response:
@@ -162,7 +164,7 @@ def _two_undeclared_port_attributes(client: TestClient) -> Response:
         client,
         components_url("links"),
         {
-            "component_type": "links",
+            "component_type": "Link",
             "name": "electrolyser",
             "bus0": "zone_1",
             "bus1": "zone_1",
@@ -174,7 +176,7 @@ def _two_undeclared_port_attributes(client: TestClient) -> Response:
 
 def _duplicate_component(client: TestClient) -> Response:
     store_dispatch_network(client)
-    return post(client, components_url("buses"), {"component_type": "buses", "name": "zone_1"})
+    return post(client, components_url("buses"), {"component_type": "Bus", "name": "zone_1"})
 
 
 def _duplicate_network(client: TestClient) -> Response:
@@ -234,6 +236,20 @@ def _wrong_method(client: TestClient) -> Response:
     return delete(client, f"/projects/{PROJECT}/networks/{NETWORK}")
 
 
+def _storage_refusing_its_lock_file(client: TestClient) -> Response:
+    """Every record access opens a lock file, so a storage root the process cannot write
+    refuses a read as readily as a write. A read-only mount gives EROFS, which Python
+    leaves as a plain OSError rather than a PermissionError."""
+    create_project(client)
+
+    def refuse(self: FileLock, *args: object, **kwargs: object) -> None:
+        raise OSError(errno.EROFS, "Read-only file system")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(FileLock, "acquire", refuse)
+        return get(client, networks_url(PROJECT))
+
+
 def _unmapped(client: TestClient) -> Response:
     return get(client, networks_url())
 
@@ -262,6 +278,7 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a framework name of only spaces": _blank_framework,
     "a path with no route": _no_such_route,
     "a method the path does not serve": _wrong_method,
+    "storage that refuses its lock file": _storage_refusing_its_lock_file,
     _UNMAPPED: _unmapped,
 }
 

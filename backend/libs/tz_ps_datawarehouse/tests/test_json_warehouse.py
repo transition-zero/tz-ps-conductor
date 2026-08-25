@@ -1,8 +1,8 @@
-"""Contract tests for JsonNetworkWarehouse / JsonProjectWarehouse: the
-real (filesystem-backed) adapters, mirroring test_fake_warehouse.py where
-behaviour agrees, and diverging where the "no version history yet" design
-means the Protocol's version-history surface no longer has multiple
-versions to operate over (see json_network_warehouse.py's module docstring).
+"""Contract tests for JsonNetworkWarehouse / JsonProjectWarehouse.
+
+This adapter keeps one version, so the Protocol's version-history surface has
+no second version to operate over; json_network_warehouse.py's module docstring
+says what each of those methods does under that constraint.
 """
 
 from __future__ import annotations
@@ -204,6 +204,18 @@ class TestProjectGet:
         project_warehouse.get("")
         assert project_warehouse.get("").name == ""
 
+    def test_a_create_that_lands_first_is_not_overwritten_by_the_read_that_missed_it(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # get() finds "" absent before it takes the lock, so the materialize behind it
+        # is what a create landing in between has to survive. Driven directly, because
+        # the two cannot be interleaved from outside.
+        project_warehouse.create(_project(name="", description="catch-all"))
+
+        materialized = project_warehouse._materialize_unassigned(project_warehouse._path_for(""))
+
+        assert materialized.description == "catch-all"
+
 
 class TestProjectDelete:
     def test_delete_removes_the_record(self, project_warehouse: JsonProjectWarehouse) -> None:
@@ -253,6 +265,47 @@ class TestProjectExists:
         # "" always exists by definition, regardless of whether it has been
         # materialized on disk yet.
         assert project_warehouse.exists("")
+
+
+class TestALookupOfARecordThatWasNeverStored:
+    """A read takes the record lock, and taking it creates the lock file and its parent
+    directory. The names come from a URL, so a lookup that wrote one would let a caller
+    fill the storage root with lock files for records nobody ever created.
+    """
+
+    def test_asking_whether_a_project_exists_writes_nothing(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        for index in range(20):
+            assert not project_warehouse.exists(f"unknown_{index}")
+
+        assert not (tmp_path / "projects").exists()
+
+    def test_asking_whether_a_network_exists_writes_nothing(
+        self, tmp_path: Path, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        for index in range(20):
+            assert not network_warehouse.exists(NetworkKey(project="acme", name=f"n_{index}"))
+
+        assert not (tmp_path / "networks").exists()
+
+    def test_reading_a_project_that_is_not_there_writes_nothing(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        for index in range(20):
+            with pytest.raises(UnknownProjectError):
+                project_warehouse.get(f"unknown_{index}")
+
+        assert not (tmp_path / "projects").exists()
+
+    def test_reading_a_network_that_is_not_there_writes_nothing(
+        self, tmp_path: Path, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        for index in range(20):
+            with pytest.raises(UnknownNetworkError):
+                network_warehouse.get_version(NetworkKey(project="acme", name=f"n_{index}"))
+
+        assert not (tmp_path / "networks").exists()
 
 
 class TestProjectListing:

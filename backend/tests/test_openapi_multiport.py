@@ -37,21 +37,30 @@ def _valid(schemas: dict[str, Any], name: str, payload: dict[str, Any]) -> bool:
     return accepted
 
 
-# The two projections spell the discriminator differently - the schema uses the
-# list_name, the Pydantic model the stem - so each payload is built for its own.
 _ELECTROLYSER = {
     "name": "electrolyser",
-    "component_type": "links",
+    "component_type": "Link",
     "bus0": "elec",
     "bus1": "h2",
     "bus2": "heat",
     "efficiency2": 0.2,
 }
-_TYPO = {"name": "x", "component_type": "links", "bus0": "a", "bus1": "b", "p_nomm": 5}
+_TYPO = {"name": "x", "component_type": "Link", "bus0": "a", "bus1": "b", "p_nomm": 5}
 
 
 def test_the_generated_schema_admits_the_declared_family(schemas: dict[str, Any]) -> None:
     assert _valid(schemas, "LinkInput", _ELECTROLYSER)
+
+
+def test_a_body_is_refused_for_the_undeclared_field_not_the_discriminator(
+    schemas: dict[str, Any],
+) -> None:
+    # _TYPO differs from a good body in two ways at once - the field AND, before
+    # this change, the discriminator. A control differing only by the field is
+    # what proves additionalProperties is still doing the work.
+    good = {"name": "x", "component_type": "Link", "bus0": "a", "bus1": "b"}
+    assert _valid(schemas, "LinkInput", good)
+    assert not _valid(schemas, "LinkInput", {**good, "p_nomm": 5})
 
 
 def test_the_generated_schema_no_longer_accepts_anything_at_all(
@@ -63,7 +72,7 @@ def test_the_generated_schema_no_longer_accepts_anything_at_all(
 def test_the_process_schema_admits_its_own_family(schemas: dict[str, Any]) -> None:
     payload = {
         "name": "chp",
-        "component_type": "processes",
+        "component_type": "Process",
         "bus0": "gas",
         "bus1": "elec",
         "bus2": "heat",
@@ -113,7 +122,7 @@ def test_every_declared_family_is_admitted_by_both_projections(
     # Each family carries its own base's schema. Sharing one schema across the
     # whole family types bus2 as a number and delay2 as a string, and rejects any
     # value that fits more than one of them.
-    payload = {"name": "x", "component_type": "links", "bus0": "a", "bus1": "b", **extra}
+    payload = {"name": "x", "component_type": "Link", "bus0": "a", "bus1": "b", **extra}
     assert _valid(schemas, "LinkInput", payload)
 
     Link(name="x", bus0="a", bus1="b", **extra)

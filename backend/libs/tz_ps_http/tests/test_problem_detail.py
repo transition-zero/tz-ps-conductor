@@ -13,3 +13,17 @@ def test_a_value_error_reads_as_written() -> None:
     assert _detail_of(ProjectMismatchError("network belongs to 'acme'")) == (
         "network belongs to 'acme'"
     )
+
+
+def test_an_ambiguous_component_type_is_reported_rather_than_swallowed() -> None:
+    """The guard exists to make a misconfiguration legible, so reporting it as the
+    generic internal error would defeat it: the operator would see a crash rather than
+    the two frameworks that disagree."""
+    from tz_ps_http.app import _PROBLEM_BY_ERROR
+    from tz_ps_http.errors import AmbiguousComponentTypeError
+
+    problem = _PROBLEM_BY_ERROR[AmbiguousComponentTypeError]
+
+    # 500, because the deployment is misconfigured and nothing the client sent is wrong.
+    assert problem.status == 500
+    assert problem.slug == "ambiguous-component-type"

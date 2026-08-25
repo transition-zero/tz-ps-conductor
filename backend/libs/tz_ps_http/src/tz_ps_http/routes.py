@@ -7,6 +7,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
 from tz_ps_models import (
     ComponentModel,
+    ComponentType,
     Framework,
     Job,
     JobId,
@@ -22,7 +23,7 @@ from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
 from tz_ps_http.errors import ComponentTypeMismatchError
 from tz_ps_http.results import outputs_of
-from tz_ps_http.vocabulary import Vocabulary, every_segment
+from tz_ps_http.vocabulary import Vocabulary, every_spelling
 
 
 def runner_dependency() -> Runner:
@@ -56,7 +57,7 @@ router = APIRouter()
     operation_id="create_project",
     status_code=status.HTTP_201_CREATED,
     response_model=schemas.Project,
-    responses=schemas.problem_responses(409, 422),
+    responses=schemas.problem_responses(409, 422, 503),
     tags=["projects"],
     description="Create a project. A network belongs to one, so this comes first.",
 )
@@ -73,7 +74,7 @@ def create_project(body: schemas.ProjectCreate, warehouse: WarehouseDep) -> sche
     operation_id="create_network",
     status_code=status.HTTP_201_CREATED,
     response_model=schemas.Network,
-    responses=schemas.problem_responses(404, 409, 422),
+    responses=schemas.problem_responses(404, 409, 422, 503),
     tags=["networks"],
     description="Create an empty network at version 1.",
 )
@@ -97,7 +98,7 @@ def create_network(
     "/projects/{project}/networks",
     operation_id="list_networks",
     response_model=schemas.NetworkPage,
-    responses=schemas.problem_responses(404),
+    responses=schemas.problem_responses(404, 503),
     tags=["networks"],
     description="List the project's networks, newest first.",
 )
@@ -111,7 +112,7 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     "/projects/{project}/networks/{name}",
     operation_id="get_network",
     response_model=schemas.Network,
-    responses=schemas.problem_responses(404),
+    responses=schemas.problem_responses(404, 503),
     tags=["networks"],
 )
 def get_network(project: str, name: str, warehouse: WarehouseDep) -> schemas.Network:
@@ -146,7 +147,7 @@ def _created_record(network: Network, info: VersionInfo) -> NetworkRecord:
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="create_component",
     status_code=status.HTTP_201_CREATED,
-    responses=schemas.problem_responses(404, 409, 422),
+    responses=schemas.problem_responses(404, 409, 422, 503),
     tags=["components"],
     description="Append one component to the network and save a new version.",
 )
@@ -159,10 +160,10 @@ def create_component(
     response: Response,
     warehouse: WarehouseDep,
 ) -> schemas.ComponentBody:
-    _require_matching_type(component_type, body.component_type)
     network = _network_in(project, name, warehouse)
     vocabulary = Vocabulary.of(network.framework_name)
     declared = vocabulary.component_type_for(component_type)
+    _require_matching_type(declared, body.component_type)
     component = network.add(declared.name, body.name, **body.attributes())
     network.save(title=f"add {component_type} {body.name}", description=_note_of(request))
     response.headers["Location"] = _path_of(
@@ -175,7 +176,7 @@ def create_component(
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="list_components",
     response_model=schemas.ComponentPage,
-    responses=schemas.problem_responses(404, 422),
+    responses=schemas.problem_responses(404, 422, 503),
     tags=["components"],
 )
 def list_components(
@@ -195,27 +196,39 @@ def list_components(
     description="The component types this deployment accepts. Cache on registry_revision.",
 )
 def list_component_types() -> schemas.ComponentTypesResponse:
-    segments = every_segment()
+    spellings = every_spelling()
     return schemas.ComponentTypesResponse(
-        registry_revision=_revision_of(segments), component_types=segments
+        registry_revision=_revision_of(spellings),
+        component_types=[
+            schemas.ComponentTypeSpelling(url_token=token, component_type=name)
+            for token, name in spellings
+        ],
     )
 
 
-def _revision_of(segments: list[str]) -> str:
+def _revision_of(spellings: list[tuple[str, str]]) -> str:
     """Changes only when the component-type catalogue does, so it is a cache key."""
-    return "sha256:" + hashlib.sha256("\n".join(segments).encode("utf-8")).hexdigest()
+    catalogue = "\n".join(f"{token}={name}" for token, name in spellings)
+    return "sha256:" + hashlib.sha256(catalogue.encode("utf-8")).hexdigest()
 
 
-def _require_matching_type(segment: str, discriminator: str) -> None:
-    if segment != discriminator:
+def _require_matching_type(declared: ComponentType, discriminator: str) -> None:
+    """``declared`` is the type the path segment already resolved to, so the body's
+    discriminator is compared against its singular name exactly - a body spelling the
+    plural, or a different casing, is a mismatch."""
+    if discriminator != declared.name:
         raise ComponentTypeMismatchError(
-            f"component_type {discriminator!r} does not match the path segment {segment!r}"
+            f"component_type {discriminator!r} is not the type the path segment "
+            f"{declared.list_name!r} addresses, which is {declared.name!r}"
         )
 
 
 def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schemas.ComponentBody:
-    segment = vocabulary.segment_for(component.component_type)
-    return {**component.to_wire(), "component_type": segment}
+    """A component stored under a different casing (`bus`) still goes out under the
+    declared spelling (`Bus`), so a body that is read back can be written back
+    unchanged - the write path compares the discriminator exactly."""
+    declared = vocabulary.declared_type_for(component.component_type)
+    return {**component.to_wire(), "component_type": declared.name}
 
 
 # -- runs --------------------------------------------------------------------
@@ -226,7 +239,7 @@ def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schema
     operation_id="create_run",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=schemas.Run,
-    responses=schemas.problem_responses(404, 409, 422),
+    responses=schemas.problem_responses(404, 409, 422, 503),
     tags=["runs"],
     description="Submit a run for the stored network's latest version.",
 )

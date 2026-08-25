@@ -7,10 +7,11 @@ Projects the registry artefact (``pypsa.gen.json``, produced by
     registry status with **no** default (``Attribute.is_required_input`` --
     fields with defaults are filled by the framework, so writes may omit them)
   - ``<Type>Update`` -- same properties, no required (JSON Merge Patch bodies)
-  - ``ComponentTypeName`` / ``ComponentInput`` / ``ComponentUpdate`` -- the
-    generic component route family: every registry component with at least
-    one input field. Components with none (e.g. SubNetwork -- wholly derived
-    by PyPSA, every attribute is Output) are omitted entirely.
+  - ``ComponentTypeUrlSegment`` / ``ComponentTypeDiscriminator`` /
+    ``ComponentInput`` / ``ComponentUpdate`` -- the generic component route
+    family: every registry component with at least one input field.
+    Components with none (e.g. SubNetwork -- wholly derived by PyPSA, every
+    attribute is Output) are omitted entirely.
 
 The registry is a verbatim snapshot of upstream (typos and all); its
 interpretation -- vocabulary enums, typed row parsing, default handling --
@@ -144,21 +145,25 @@ def prop_schema(attr: Attribute) -> dict[str, Any]:
     return schema
 
 
-def _discriminator(list_name: str) -> dict[str, str]:
+def _discriminator(stem: str) -> dict[str, str]:
     """The component_type discriminator property.
+
+    The const must equal the ``Literal`` on the generated Pydantic model
+    (``Link``, not ``links``), or the two projections describe different
+    payloads for the same request.
 
     NB: it cannot be named `type` -- PyPSA components have a real `type`
     attribute (on Line/Transformer it references the standard type catalogues).
     """
     return {
         "type": "string",
-        "const": list_name,
-        "description": f"Component-type discriminator; always `{list_name}`.",
+        "const": stem,
+        "description": f"Component-type discriminator; always `{stem}`.",
     }
 
 
 def component_properties(
-    list_name: str, attributes: list[Attribute]
+    stem: str, attributes: list[Attribute]
 ) -> tuple[dict[str, Any], list[str]]:
     """Return (properties, required) for one component's input fields."""
     properties: dict[str, Any] = {}
@@ -168,11 +173,11 @@ def component_properties(
             continue
         properties[attr.name] = prop_schema(attr)
         if attr.name == "name":  # discriminator sits right after name
-            properties["component_type"] = _discriminator(list_name)
+            properties["component_type"] = _discriminator(stem)
         if attr.is_required_input:
             required.append(attr.name)
     if "component_type" not in properties:
-        properties["component_type"] = _discriminator(list_name)
+        properties["component_type"] = _discriminator(stem)
     required.insert(required.index("name") + 1 if "name" in required else 0, "component_type")
     return properties, required
 
@@ -217,12 +222,11 @@ def _port_properties(
 
 def component_schemas(
     stem: str,
-    list_name: str,
     attributes: list[Attribute],
     expansion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the Input and Update schemas for one component type."""
-    properties, required = component_properties(list_name, attributes)
+    properties, required = component_properties(stem, attributes)
     ports = _port_properties(expansion, properties)
     closed = {"additionalProperties": False}
     return {
@@ -252,25 +256,40 @@ def component_schemas(
 
 
 def generic_schemas(list_names: dict[str, str]) -> dict[str, Any]:
-    """Build ComponentTypeName / ComponentInput / ComponentUpdate across all components."""
+    """Build the schemas shared across component types, not tied to one of them."""
     stems = list(list_names)
     schemas: dict[str, Any] = {
-        "ComponentTypeName": {
+        # Named for where each value goes. `Name`/`Token` said the opposite of
+        # what they held: the plural was described as a token, the singular as
+        # a name, and a client could not tell which belonged in a URL.
+        "ComponentTypeUrlSegment": {
             "type": "string",
             "enum": [list_names[stem] for stem in stems],
             "description": (
-                "Registry-derived component-type tokens -- used as URI segments "
-                "and as the `component_type` discriminator value."
+                "The plural `{type}` path segment, which addresses the collection "
+                "of components of one type, e.g. `links`. A request body names its "
+                "type differently -- see ComponentTypeDiscriminator."
             ),
-        }
+        },
+        "ComponentTypeDiscriminator": {
+            "type": "string",
+            "enum": list(stems),
+            "description": (
+                "The singular value a component body carries in its `component_type` "
+                "field, e.g. `Link`. Nothing references this enum directly - each "
+                "component schema states its own value as a const - so it stands as "
+                "the published list of them. The plural path form is "
+                "ComponentTypeUrlSegment."
+            ),
+        },
     }
     bodies = (
         (
             "ComponentInput",
             "Input",
             "A component write body for the generic component routes; the "
-            "`component_type` discriminator selects the variant and must match "
-            "the component-type path parameter.",
+            "`component_type` discriminator selects the variant and must name "
+            "the same component type as the path parameter.",
         ),
         (
             "ComponentUpdate",
@@ -284,7 +303,8 @@ def generic_schemas(list_names: dict[str, str]) -> dict[str, Any]:
             "oneOf": [{"$ref": f"#/{stem}{suffix}"} for stem in stems],
             "discriminator": {
                 "propertyName": "component_type",
-                "mapping": {list_names[stem]: f"#/{stem}{suffix}" for stem in stems},
+                # Must key on the same value as each variant's const.
+                "mapping": {stem: f"#/{stem}{suffix}" for stem in stems},
             },
         }
     return schemas
@@ -309,10 +329,10 @@ def build(registry: dict[str, Any]) -> dict[str, Any]:
         if list_name in list_names.values():
             raise ValueError(
                 f"{stem}: duplicate list_name {list_name!r} in registry -- would corrupt "
-                "the ComponentTypeName enum and discriminator mapping."
+                "the ComponentTypeUrlSegment enum."
             )
         list_names[stem] = list_name
-        spec.update(component_schemas(stem, list_name, attributes, component.get("port_expansion")))
+        spec.update(component_schemas(stem, attributes, component.get("port_expansion")))
     spec.update(generic_schemas(list_names))
     spec["x-content-hash"] = content_hash(spec)
     return spec

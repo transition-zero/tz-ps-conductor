@@ -91,7 +91,29 @@ Feature: Driving a solve over the HTTP API
     And project "acme" holds network "baseline" with the dispatch components
     When the "generators" of "acme"/"baseline" are listed
     Then the API answers 200
-    And the listing names "gas" with component_type "generators"
+    And the listing names "gas" with component_type "Generator"
+
+  Scenario: The catalogue gives both spellings of every component type
+    Given a running API against an empty warehouse
+    When the component types are listed
+    Then the API answers 200
+    And every entry carries a url_token and a component_type
+    And the entry for "buses" names its component type "Bus"
+
+  Scenario: A body naming its type in the singular is accepted
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When a bus named "zone_9" is posted naming component_type "Bus"
+    Then the API answers 201
+    And the created body names its type "Bus"
+
+  Scenario: A body naming a different type is refused, naming the type the path meant
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When a bus named "zone_9" is posted naming component_type "Generator"
+    Then the API answers 422
+    And the refusal is a component type mismatch
+    And the refusal names "Bus" as the type the path addresses
 
   Scenario: A network is listed and fetched by project and name
     Given a running API against an empty warehouse

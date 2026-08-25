@@ -124,9 +124,17 @@ class ComponentPage(BaseModel):
     items: list[ComponentBody]
 
 
+class ComponentTypeSpelling(BaseModel):
+    url_token: str
+    """The plural `{type}` path segment, e.g. `buses`."""
+
+    component_type: str
+    """The singular name a component body carries, e.g. `Bus`."""
+
+
 class ComponentTypesResponse(BaseModel):
     registry_revision: str
-    component_types: list[str]
+    component_types: list[ComponentTypeSpelling]
 
 
 class Run(BaseModel):

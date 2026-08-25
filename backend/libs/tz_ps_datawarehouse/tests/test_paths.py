@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import threading
+import time
 from pathlib import Path
 
 import pytest
+from filelock import FileLock
 from tz_ps_datawarehouse.adapters.outbound import _paths
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     encode_segment,
     project_segment,
 )
+from tz_ps_datawarehouse.errors import StorageUnwritableError
 
 _HELD_WRITE_SECONDS = 30.0
 """Upper bound on how long a deliberately blocked writer stays inside write_text."""
@@ -138,6 +142,78 @@ class TestEncodeSegment:
         assert (tmp_path / f"{longest}.json").read_text() == "{}"
 
 
+class TestRecordLockIfPresent:
+    def test_a_record_never_stored_is_absent(self, tmp_path: Path) -> None:
+        with _paths.record_lock_if_present(tmp_path / "networks" / "acme" / "baseline.json") as (
+            found
+        ):
+            assert not found
+
+    def test_a_record_never_stored_leaves_nothing_behind(self, tmp_path: Path) -> None:
+        # The names come from a URL, so a lock file per lookup grows without bound.
+        root = tmp_path / "warehouse"
+        for index in range(20):
+            with _paths.record_lock_if_present(root / "acme" / f"unknown_{index}.json"):
+                pass
+
+        assert not root.exists()
+
+    def test_a_record_never_stored_is_not_remembered(self, tmp_path: Path) -> None:
+        path = tmp_path / "networks" / "acme" / "baseline.json"
+        with _paths.record_lock_if_present(path):
+            pass
+
+        assert path.resolve() not in _paths._write_locks
+        assert path.resolve() not in _paths._file_locks
+
+    def test_a_stored_record_is_present(self, tmp_path: Path) -> None:
+        path = tmp_path / "target.json"
+        atomic_write(path, "hello")
+
+        with _paths.record_lock_if_present(path) as found:
+            assert found
+
+    def test_a_record_whose_lock_file_is_all_that_is_left_is_answered_under_the_lock(
+        self, tmp_path: Path
+    ) -> None:
+        # A writer creates the lock file before it renames over the record, so a lock
+        # file with no record is a create that may be in flight.
+        path = tmp_path / "target.json"
+        (tmp_path / "target.json.lock").touch()
+
+        with _paths.record_lock_if_present(path) as found:
+            assert not found
+
+
+class TestAStorageDirectoryThatRefusesTheLockFile:
+    def test_the_refusal_is_reported_as_unwritable_storage(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # A read-only mount gives EROFS, which Python leaves as a plain OSError, so an
+        # unmapped one would reach a client as an unexplained 500.
+        def refuse(self: FileLock, *args: object, **kwargs: object) -> None:
+            raise OSError(errno.EROFS, "Read-only file system")
+
+        monkeypatch.setattr(FileLock, "acquire", refuse)
+
+        with pytest.raises(StorageUnwritableError):
+            atomic_write(tmp_path / "target.json", "hello")
+
+    def test_a_failure_of_the_read_itself_is_not_reported_as_unwritable_storage(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "target.json"
+
+        def fail(self: Path, *args: object, **kwargs: object) -> str:
+            raise OSError(errno.EIO, "Input/output error")
+
+        monkeypatch.setattr(Path, "read_text", fail)
+
+        with pytest.raises(OSError) as raised, _paths.record_lock(path):
+            path.read_text()
+        assert not isinstance(raised.value, StorageUnwritableError)
+
+
 class TestAtomicWrite:
     def test_serializes_writers_to_the_same_path(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -208,6 +284,114 @@ class TestAtomicWrite:
         writer_a.join(timeout=_HELD_WRITE_SECONDS)
         assert not writer_a.is_alive()
         assert path_a.read_text() == "A"
+
+
+_SHORT_RETRY_SECONDS = 0.05
+"""The retry window for the test that has to give up. The real one is seconds long,
+and this test has to reach the raise on every run."""
+
+_EVERY_ATTEMPT = 1_000_000
+"""More refusals than any retry window allows, so the rename never lands."""
+
+
+class TestAReplaceWindowsRefuses:
+    """Windows refuses a rename while any handle is open on either file, and a virus
+    scanner opens a file it has just seen written."""
+
+    def test_a_refusal_that_clears_is_waited_out(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "target.json"
+        _pretend_to_run_on_windows(monkeypatch)
+        attempts = _refuse_the_next_replaces(monkeypatch, 1)
+
+        atomic_write(path, "hello")
+
+        assert path.read_text() == "hello"
+        assert attempts == [2]
+
+    def test_a_refusal_that_outlasts_the_deadline_is_raised(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _pretend_to_run_on_windows(monkeypatch)
+        monkeypatch.setattr(_paths, "_REPLACE_RETRY_SECONDS", _SHORT_RETRY_SECONDS)
+        _run_the_clock_off_the_sleeps(monkeypatch)
+        attempts = _refuse_the_next_replaces(monkeypatch, _EVERY_ATTEMPT)
+
+        with pytest.raises(PermissionError):
+            atomic_write(tmp_path / "target.json", "hello")
+
+        # A raise alone passes with the retry loop deleted, so count the attempts.
+        assert attempts[0] > 1
+
+    def test_a_refusal_that_outlasts_the_deadline_says_so_at_warning(
+        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # The retries are DEBUG, so without this an operator sees nothing to tell a real
+        # permission problem from a scanner holding the file for a moment.
+        path = tmp_path / "target.json"
+        _pretend_to_run_on_windows(monkeypatch)
+        monkeypatch.setattr(_paths, "_REPLACE_RETRY_SECONDS", _SHORT_RETRY_SECONDS)
+        _run_the_clock_off_the_sleeps(monkeypatch)
+        _refuse_the_next_replaces(monkeypatch, _EVERY_ATTEMPT)
+
+        with (
+            caplog.at_level(logging.WARNING, logger=_paths.logger.name),
+            pytest.raises(PermissionError),
+        ):
+            atomic_write(path, "hello")
+
+        assert _warnings_in(caplog) == [
+            f"rename of {path}.tmp was refused for the whole retry window"
+        ]
+
+    def test_a_refusal_anywhere_else_is_raised_at_once(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(_paths, "_IS_WINDOWS", False)
+        attempts = _refuse_the_next_replaces(monkeypatch, 1)
+
+        with pytest.raises(PermissionError):
+            atomic_write(tmp_path / "target.json", "hello")
+
+        assert attempts == [1]
+
+
+def _warnings_in(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+
+
+def _pretend_to_run_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_paths, "_IS_WINDOWS", True)
+
+
+def _run_the_clock_off_the_sleeps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Advance the retry clock only when the loop sleeps, so the attempt count is the
+    same on a loaded runner as on an idle one."""
+    now = [0.0]
+
+    def advance(seconds: float) -> None:
+        now[0] += seconds
+
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "sleep", advance)
+
+
+def _refuse_the_next_replaces(monkeypatch: pytest.MonkeyPatch, count: int) -> list[int]:
+    """Refuse the first ``count`` renames the way Windows does, then let one through.
+    The returned single-element list counts every attempt.
+    """
+    attempts = [0]
+    real_replace = Path.replace
+
+    def refusing_replace(self: Path, target: Path) -> Path:
+        attempts[0] += 1
+        if attempts[0] <= count:
+            raise PermissionError(13, "Access is denied")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", refusing_replace)
+    return attempts
 
 
 class TestAtomicWriteLogging:

@@ -27,8 +27,9 @@ _NON_FINITE_SENTINELS = frozenset(("Infinity", "-Infinity", "NaN"))
 class SolvedSeries:
     """One output field of one component, one value per snapshot."""
 
-    component_type: str
-    """The public plural name, e.g. ``generators``."""
+    url_token: str
+    """The plural that addresses the collection, e.g. ``generators`` - this is what keys
+    the outputs mapping, not the singular ``component_type`` a component body carries."""
 
     field_name: str
     component_name: str
@@ -117,6 +118,6 @@ def _number_of(value: object) -> float | None:
 def _nested(series: Sequence[SolvedSeries]) -> OutputsByType:
     outputs: OutputsByType = {}
     for each in series:
-        by_field = outputs.setdefault(each.component_type, {})
+        by_field = outputs.setdefault(each.url_token, {})
         by_field.setdefault(each.field_name, {})[each.component_name] = each.values
     return outputs
