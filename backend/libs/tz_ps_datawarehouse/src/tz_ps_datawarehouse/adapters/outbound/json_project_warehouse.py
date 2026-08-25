@@ -2,10 +2,7 @@
 ``<root>/projects/<name-slug>.json``.
 
 Shares its ``root`` with a JsonNetworkWarehouse passed in at construction
-(``<root>/networks/...`` - see that module) - mirrors FakeProjectWarehouse's
-``networks`` wiring, but via constructor injection rather than a
-post-construction attribute, since real usage has no test-only
-construction-order problem to route around.
+(``<root>/networks/...`` - see that module).
 """
 
 from __future__ import annotations
