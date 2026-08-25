@@ -14,6 +14,7 @@ from tz_ps_datawarehouse import (
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
+    NetworkSave,
 )
 from tz_ps_datawarehouse.conversion import convert_to_non_versioned
 from tz_ps_datawarehouse.series_placement import DEFAULT_MAX_INLINE_SERIES_LENGTH
@@ -127,7 +128,7 @@ class TestWhatItReports:
         it. Saying how many is what stops that being a surprise."""
         networks = _stored_on_git(tmp_path, _network())
         first = networks.get_record(KEY).current_version
-        networks.update(_network(), title="again", parent_version_id=first.version_id)
+        networks.update(NetworkSave(_network(), "again", parent_version_id=first.version_id))
 
         report = convert_to_non_versioned(tmp_path)
 
@@ -139,9 +140,11 @@ class TestWhatItReports:
         writing git's number here would claim versions this warehouse does not hold."""
         networks = _stored_on_git(tmp_path, _network())
         networks.update(
-            _network(),
-            title="again",
-            parent_version_id=networks.get_record(KEY).current_version.version_id,
+            NetworkSave(
+                _network(),
+                "again",
+                parent_version_id=networks.get_record(KEY).current_version.version_id,
+            )
         )
 
         convert_to_non_versioned(tmp_path)
@@ -194,9 +197,11 @@ class TestConvertingTwice:
         changed = _network()
         changed.status = NetworkStatus.SUCCEEDED
         networks.update(
-            changed,
-            title="again",
-            parent_version_id=networks.get_record(KEY).current_version.version_id,
+            NetworkSave(
+                changed,
+                "again",
+                parent_version_id=networks.get_record(KEY).current_version.version_id,
+            )
         )
 
         convert_to_non_versioned(tmp_path)

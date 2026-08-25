@@ -17,6 +17,7 @@ stored body, which is where listing reads it from.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
 from tz_ps_models import (
@@ -30,6 +31,29 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
+
+
+@dataclass(frozen=True)
+class NetworkSave:
+    network: NetworkModel
+    title: str
+    description: str = ""
+
+    parent_version_id: VersionId | None = None
+    """Which existing version this save branches from, or the current one when None."""
+
+
+@dataclass(frozen=True)
+class SolveOutput:
+    network: NetworkModel
+    title: str
+    run_id: RunId
+
+    parent_version_id: VersionId
+    """The version the run read. Required, never defaulted: defaulting it to the tip
+    would attach the results to an edit made while the solve ran."""
+
+    description: str = ""
 
 
 class ProjectWarehouse(Protocol):
@@ -113,57 +137,35 @@ class NetworkWarehouse(Protocol):
     Protocol's — a network cannot exist without a project, so that's where
     the project-existence check naturally lives."""
 
-    def update(
-        self,
-        network: NetworkModel,
-        *,
-        title: str,
-        description: str = "",
-        parent_version_id: VersionId | None = None,
-    ) -> VersionInfo:
+    def update(self, save: NetworkSave) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``parent_version_id`` selects which existing version this save
-        branches from. If omitted (the default), it attaches to the current
-        latest version for ``network.network_key`` — i.e. today's linear
-        "append to the tip" behaviour is unchanged unless a caller opts into
+        ``save.parent_version_id`` selects which existing version this save
+        branches from. If omitted, it attaches to the current latest version, so
+        the linear "append to the tip" behaviour holds unless a caller opts into
         branching by passing an explicit parent.
 
         For an adapter that keeps version genealogy (the git-backed one), the
         write is guarded on what the record held when this call read it, so a
-        caller never overwrites a version another writer committed in between:
-        an implementer must make the guard and the write one step, since
-        checking the version and then writing it is last-write-wins however
-        each half is locked. Raises UnknownVersionError there if
-        ``parent_version_id`` is given but does not exist for this network, or
-        VersionConflictError if the record moved on while the write was being
-        prepared — an adapter keeping one version reports a stale
-        ``parent_version_id`` this way too, since for it the two are the same
-        fact.
+        caller never overwrites a version another writer committed in between.
+        An implementer must make the guard and the write one step: checking the
+        version and then writing it is last-write-wins however each half is
+        locked.
 
         An adapter with no version genealogy at all (``NON_VERSIONED``) still
-        accepts ``parent_version_id`` — the Protocol requires it — but does not
-        validate it: there is nothing stored to compare it against, so the
-        write proceeds regardless and is last-write-wins for that backend, with
-        neither VersionNotFoundError nor VersionConflictError raised from it.
+        accepts ``save.parent_version_id`` — the Protocol requires it — but does
+        not validate it: there is nothing stored to compare it against, so the
+        write proceeds regardless and is last-write-wins for that backend.
 
-        Raises NetworkNotFoundError if ``network.network_key`` does not exist,
-        on every adapter. A versioned adapter also raises VersionNotFoundError
-        when ``parent_version_id`` names no version of this network, and
-        VersionConflictError when the record moved on while the write was
-        being prepared.
+        Raises NetworkNotFoundError if the network key does not exist, on every
+        adapter. A versioned adapter also raises VersionNotFoundError when
+        ``save.parent_version_id`` names no version of this network, and
+        VersionConflictError when the record moved on while the write was being
+        prepared.
         """
         ...
 
-    def add_authored_version(
-        self,
-        network: NetworkModel,
-        *,
-        title: str,
-        description: str = "",
-        run_id: RunId,
-        parent_version_id: VersionId,
-    ) -> VersionInfo:
+    def add_run_version(self, solved: SolveOutput) -> VersionInfo:
         """Append a version a run produced, and do not move the current version.
 
         That last part is the whole point: a solve reads one version and writes
@@ -171,16 +173,12 @@ class NetworkWarehouse(Protocol):
         latest version. An implementer that keeps only one version has nowhere
         to put the distinction and replaces its one version instead.
 
-        ``parent_version_id`` is required, not defaulted: a solve always knows
-        the version it read, and defaulting it to the tip would attach the
-        results to whatever was saved in the meantime.
-
         A separate method rather than a flag on ``update`` — an argument that
         decides whether the tip moves is exactly the boolean flag argument the
         coding rules refuse.
 
-        Raises NetworkNotFoundError if ``network.network_key`` does not exist, and
-        VersionNotFoundError if ``parent_version_id`` does not exist for it.
+        Raises NetworkNotFoundError if the network key does not exist, and
+        VersionNotFoundError if ``solved.parent_version_id`` does not exist for it.
         """
         ...
 

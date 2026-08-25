@@ -50,7 +50,12 @@ from tz_ps_datawarehouse.series_placement import (
     LengthThreshold,
     SeriesPlacement,
 )
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
+from tz_ps_datawarehouse.warehouse import (
+    NetworkSave,
+    NetworkWarehouse,
+    ProjectWarehouse,
+    SolveOutput,
+)
 
 # The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
 # importing it here would put sqlalchemy in every consumer of a contract. Reach it at
@@ -69,7 +74,9 @@ __all__ = [
     # contracts
     "DurableRunStore",
     "NetworkWarehouse",
+    "NetworkSave",
     "ProjectWarehouse",
+    "SolveOutput",
     "RunRequest",
     "RunStore",
     "RunSubmission",

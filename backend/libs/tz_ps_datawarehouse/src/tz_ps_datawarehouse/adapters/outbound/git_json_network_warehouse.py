@@ -65,7 +65,7 @@ from tz_ps_datawarehouse.errors import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.series_placement import SeriesPlacement
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse
+from tz_ps_datawarehouse.warehouse import NetworkSave, NetworkWarehouse, SolveOutput
 
 SERIES_DIRECTORY = "series"
 """Where a version's parquet partitions sit inside its commit tree."""
@@ -237,29 +237,22 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-    def update(
-        self,
-        network: NetworkModel,
-        *,
-        title: str,
-        description: str = "",
-        parent_version_id: VersionId | None = None,
-    ) -> VersionInfo:
-        key = network.network_key
-        project, name = _segments_for(key)
-        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
-        current_sha = _git.resolve_ref(self._root, current_ref)
-        if current_sha is None:
-            log_and_raise(logger, NetworkNotFoundError(key))
-        if parent_version_id is None:
+    def update(self, save: NetworkSave) -> VersionInfo:
+        key = save.network.network_key
+        current_sha = self._current_sha_of(key)
+        if save.parent_version_id is None:
             parent_sha = current_sha
         else:
-            parent_sha = str(parent_version_id)
-            version_ref = GitJSONNetworkWarehouse.network_version_ref(project, name, parent_sha)
-            if _git.resolve_ref(self._root, version_ref) is None:
-                log_and_raise(logger, VersionNotFoundError(key, parent_version_id))
+            parent_sha = self._version_sha_of(key, save.parent_version_id)
         info = self._write_version(
-            key, _Save(network, title, description, parent_sha, expected_current_sha=current_sha)
+            key,
+            _Save(
+                save.network,
+                save.title,
+                save.description,
+                parent_sha,
+                expected_current_sha=current_sha,
+            ),
         )
         logger.info(
             "updated network %r (project %r) to version %d",
@@ -269,50 +262,43 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-    def add_authored_version(
-        self,
-        network: NetworkModel,
-        *,
-        title: str,
-        description: str = "",
-        run_id: RunId,
-        parent_version_id: VersionId,
-    ) -> VersionInfo:
-        key = network.network_key
-        project, name = _segments_for(key)
-        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
-        current_sha = _git.resolve_ref(self._root, current_ref)
-        if current_sha is None:
-            log_and_raise(logger, NetworkNotFoundError(key))
-        parent_sha = str(parent_version_id)
-        if (
-            _git.resolve_ref(
-                self._root,
-                GitJSONNetworkWarehouse.network_version_ref(project, name, parent_sha),
-            )
-            is None
-        ):
-            log_and_raise(logger, VersionNotFoundError(key, parent_version_id))
+    def add_run_version(self, solved: SolveOutput) -> VersionInfo:
+        key = solved.network.network_key
+        current_sha = self._current_sha_of(key)
         info = self._write_version(
             key,
             _Save(
-                network,
-                title,
-                description,
-                parent_sha,
+                solved.network,
+                solved.title,
+                solved.description,
+                self._version_sha_of(key, solved.parent_version_id),
                 expected_current_sha=current_sha,
-                authoring_run_id=str(run_id),
+                authoring_run_id=str(solved.run_id),
                 moves_the_current_version=False,
             ),
         )
         logger.info(
             "run %s authored version %d of network %r (project %r); current version unchanged",
-            run_id,
+            solved.run_id,
             info.version_number,
             key.name,
             key.project,
         )
         return info
+
+    def _current_sha_of(self, key: NetworkKey) -> str:
+        project, name = _segments_for(key)
+        current_sha = _git.resolve_ref(self._root, GitJSONNetworkWarehouse.network_current_ref(project, name))
+        if current_sha is None:
+            log_and_raise(logger, NetworkNotFoundError(key))
+        return current_sha
+
+    def _version_sha_of(self, key: NetworkKey, version_id: VersionId) -> str:
+        project, name = _segments_for(key)
+        sha = str(version_id)
+        if _git.resolve_ref(self._root, GitJSONNetworkWarehouse.network_version_ref(project, name, sha)) is None:
+            log_and_raise(logger, VersionNotFoundError(key, version_id))
+        return sha
 
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None

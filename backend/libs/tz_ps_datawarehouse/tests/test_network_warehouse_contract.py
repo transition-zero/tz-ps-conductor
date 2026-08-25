@@ -10,8 +10,10 @@ from __future__ import annotations
 import pytest
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
+    NetworkSave,
     NetworkWarehouse,
     ProjectWarehouse,
+    SolveOutput,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.series_placement import DEFAULT_MAX_INLINE_SERIES_LENGTH
@@ -58,20 +60,20 @@ class TestAddAuthoredVersion:
     def test_the_version_records_the_run_that_wrote_it(self, stored: NetworkWarehouse) -> None:
         parent = stored.get_version(KEY).version
 
-        info = stored.add_authored_version(
-            _network(), title="results", run_id=RUN, parent_version_id=parent.version_id
+        info = stored.add_run_version(
+            SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
         )
 
         assert info.authoring_run_id == RUN
 
     def test_a_version_a_person_saved_names_no_run(self, stored: NetworkWarehouse) -> None:
-        assert stored.update(_network(), title="add wind").authoring_run_id is None
+        assert stored.update(NetworkSave(_network(), "add wind")).authoring_run_id is None
 
     def test_the_version_hangs_off_the_parent_it_was_given(self, stored: NetworkWarehouse) -> None:
         parent = stored.get_version(KEY).version
 
-        info = stored.add_authored_version(
-            _network(), title="results", run_id=RUN, parent_version_id=parent.version_id
+        info = stored.add_run_version(
+            SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
         )
 
         assert info.parent_version_id == parent.version_id
@@ -81,8 +83,8 @@ class TestAddAuthoredVersion:
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
 
-        info = stored.add_authored_version(
-            solved, title="results", run_id=RUN, parent_version_id=parent.version_id
+        info = stored.add_run_version(
+            SolveOutput(solved, "results", run_id=RUN, parent_version_id=parent.version_id)
         )
 
         read = stored.get_version(KEY, version_id=info.version_id)
@@ -91,15 +93,15 @@ class TestAddAuthoredVersion:
 
     def test_an_unknown_parent_is_refused(self, stored: NetworkWarehouse) -> None:
         with pytest.raises(VersionNotFoundError):
-            stored.add_authored_version(
-                _network(), title="results", run_id=RUN, parent_version_id=VersionId("nope")
+            stored.add_run_version(
+                SolveOutput(_network(), "results", run_id=RUN, parent_version_id=VersionId("nope"))
             )
 
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         parent = VersionId("whatever")
         with pytest.raises(NetworkNotFoundError):
-            networks.add_authored_version(
-                _network(), title="results", run_id=RUN, parent_version_id=parent
+            networks.add_run_version(
+                SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent)
             )
 
 
@@ -114,7 +116,7 @@ class TestStatusIsStored:
         solved = _network()
         solved.status = status
 
-        stored.update(solved, title=f"set {status.value}")
+        stored.update(NetworkSave(solved, f"set {status.value}"))
 
         assert stored.get_version(KEY).network.status is status
 
@@ -176,7 +178,7 @@ class TestALongSeriesSurvives:
         network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
         projects.create(ProjectModel(name=KEY.project))
         first = projects.add_network(network, title="create network")
-        networks.update(network, title="again", parent_version_id=first.version_id)
+        networks.update(NetworkSave(network, "again", parent_version_id=first.version_id))
 
         read = networks.get_version(KEY).network
 
@@ -224,8 +226,8 @@ class TestTheVersionCarriesTheStatus:
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
 
-        authored = networks.add_authored_version(
-            solved, title="results", run_id=RUN, parent_version_id=parent
+        authored = networks.add_run_version(
+            SolveOutput(solved, "results", run_id=RUN, parent_version_id=parent)
         )
 
         assert authored.status is NetworkStatus.SUCCEEDED

@@ -13,7 +13,12 @@ import logging
 from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
-from tz_ps_datawarehouse import NetworkNotFoundError, NetworkWarehouse, VersionNotFoundError
+from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
+    NetworkWarehouse,
+    SolveOutput,
+    VersionNotFoundError,
+)
 from tz_ps_models import (
     FailureReason,
     JobId,
@@ -137,11 +142,13 @@ class LocalSolveWorker:
         solved.name = run.network.name
         solved.status = status_of(computed.outcome)
         try:
-            info = self._networks.add_authored_version(
-                solved,
-                title=f"results of run {run.run_id}",
-                run_id=run.run_id,
-                parent_version_id=run.network.version_id,
+            info = self._networks.add_run_version(
+                SolveOutput(
+                    network=solved,
+                    title=f"results of run {run.run_id}",
+                    run_id=run.run_id,
+                    parent_version_id=run.network.version_id,
+                )
             )
         except (NetworkNotFoundError, VersionNotFoundError):
             # The network or the version the run read is gone, so there is nothing to
