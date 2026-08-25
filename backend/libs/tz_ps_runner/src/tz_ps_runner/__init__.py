@@ -14,6 +14,7 @@ from tz_ps_models import (
 from tz_ps_ports import Executor, SolveFailure, Solver
 
 from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
+from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.runner import Runner
 from tz_ps_runner.solve_run import SolveRun
@@ -32,6 +33,7 @@ __all__ = [
     "UnknownSolverError",
     "Solver",
     "Executor",
+    "HandoverSpace",
     "LocalSolveWorker",
     "Runner",
     "SolveRun",

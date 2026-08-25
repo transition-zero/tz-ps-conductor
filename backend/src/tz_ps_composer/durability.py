@@ -16,7 +16,7 @@ from tz_ps_durable_runner import (
     shutdown,
     workflows_url,
 )
-from tz_ps_runner import Runner, SolverRegistry
+from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,7 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
         networks=request.networks,
         solvers=request.solvers,
         executor=DbosExecutor(request.runs, request.config.retry_policy()),
+        handover=HandoverSpace(request.storage.handover_path(), request.storage.duckdb_limits()),
     )
     launch(
         DurableRuntime(

@@ -3397,6 +3397,7 @@ name = "tz-ps-solver-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_solver_pypsa" }
 dependencies = [
+    { name = "duckdb" },
     { name = "pypsa" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
@@ -3405,6 +3406,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "duckdb", specifier = ">=1.1" },
     { name = "pypsa", specifier = "==1.2.4" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },

@@ -8,7 +8,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -22,8 +22,9 @@ from tz_ps_durable_runner import (
     shutdown,
     workflows_url,
 )
-from tz_ps_models import JobStatus, NetworkModel, RunId, RunResult
-from tz_ps_runner import Runner, SolverRegistry
+from tz_ps_models import JobStatus, RunId, RunResult
+from tz_ps_ports import SolveRequest
+from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
 from tests.support.durable_child import ATTEMPTS, FRAMEWORK, RUN_ID, SENTINEL
 from tz_ps_composer.dependencies import get_warehouse
@@ -45,7 +46,8 @@ class CompletingSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("recovered\n")
         return RunResult(framework_name=model.framework_name)
@@ -66,6 +68,7 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
             networks=get_warehouse().networks,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy()),
+            handover=HandoverSpace(storage.handover_path(), storage.duckdb_limits()),
         )
         launch(
             DurableRuntime(

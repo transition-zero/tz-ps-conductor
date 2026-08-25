@@ -28,12 +28,14 @@ from tz_ps_models import (
     RecordResult,
     Run,
     RunId,
+    SolvedSeriesSet,
     VersionId,
 )
-from tz_ps_ports import SolveFailure, Solver, TransientSolveError
+from tz_ps_ports import SolveFailure, Solver, SolveRequest, TransientSolveError
 
 from tz_ps_runner.errors import UnknownSolverError
 from tz_ps_runner.fold import apply_results, status_of
+from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 
 logger = logging.getLogger(__name__)
@@ -65,7 +67,11 @@ class JobLifecycle(Protocol):
 class _Computed(NamedTuple):
     outcome: Outcome
     solved: NetworkModel | None
-    """The network carrying what the solve produced, or None when it produced nothing."""
+    """The network carrying the solve's scalars and statics, or None when it produced
+    nothing. The per-timestep values are not here: they are in ``series``."""
+
+    series: SolvedSeriesSet | None = None
+    """Where the solve wrote its bulk series, or None for a solver that writes none."""
 
 
 class _Authored(NamedTuple):
@@ -75,11 +81,16 @@ class _Authored(NamedTuple):
 
 class LocalSolveWorker:
     def __init__(
-        self, solvers: SolverRegistry, networks: NetworkWarehouse, lifecycle: JobLifecycle
+        self,
+        solvers: SolverRegistry,
+        networks: NetworkWarehouse,
+        lifecycle: JobLifecycle,
+        handover: HandoverSpace,
     ) -> None:
         self._solvers = solvers
         self._networks = networks
         self._lifecycle = lifecycle
+        self._handover = handover
 
     def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
         """Compute the solve and report its outcome.
@@ -106,6 +117,10 @@ class LocalSolveWorker:
             )
         except Exception:
             logger.exception("could not record the outcome for job %r", job_id)
+        if authored.output_version_id is not None:
+            # Only once the version is written: a handover the warehouse never took is
+            # what lets a fixed bug publish this work instead of solving it again.
+            self._handover.discard(job_id)
 
     def _compute(
         self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]
@@ -114,8 +129,10 @@ class LocalSolveWorker:
         try:
             solver = self._get_solver(model.framework_name)
             self._lifecycle.mark_running(job_id)
-            results = solver.solve(model, params)
-            return _Computed(Outcome.success(), apply_results(model, results))
+            results = solver.solve(
+                SolveRequest(model, params, self._handover.destination_for(job_id))
+            )
+            return _Computed(Outcome.success(), apply_results(model, results), results.series)
         except TransientSolveError:
             raise
         except SolveFailure as failure:
@@ -148,6 +165,7 @@ class LocalSolveWorker:
                     title=f"results of run {run.run_id}",
                     run_id=run.run_id,
                     parent_version_id=run.network.version_id,
+                    series=computed.series,
                 )
             )
         except (NetworkNotFoundError, VersionNotFoundError):

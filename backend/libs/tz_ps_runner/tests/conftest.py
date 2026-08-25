@@ -18,7 +18,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult, RunId, VersionId
 from tz_ps_ports import Executor
-from tz_ps_runner import Runner
+from tz_ps_runner import HandoverSpace, Runner
 
 
 class NullExecutor:
@@ -59,9 +59,15 @@ def networks(tmp_path: Path) -> JsonNetworkWarehouse:
 
 
 @pytest.fixture
-def runner(run_store: RunStore, runner_executor: Executor, networks: NetworkWarehouse) -> Runner:
+def runner(
+    run_store: RunStore,
+    runner_executor: Executor,
+    networks: NetworkWarehouse,
+    tmp_path: Path,
+) -> Runner:
     return Runner(
         run_store=run_store,
         networks=networks,
         executor=runner_executor,
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )

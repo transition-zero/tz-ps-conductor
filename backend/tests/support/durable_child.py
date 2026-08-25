@@ -12,14 +12,14 @@ from __future__ import annotations
 
 import sys
 import time
-from collections.abc import Mapping
 from pathlib import Path
 
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
 from tz_ps_models import NetworkModel, RunResult
-from tz_ps_runner import Runner, SolverRegistry
+from tz_ps_ports import SolveRequest
+from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
 from tz_ps_composer.dependencies import get_warehouse
 
@@ -39,7 +39,8 @@ class BlockingSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("child\n")
         (self._state_dir / SENTINEL).write_text("solving")
@@ -58,6 +59,7 @@ def main(state_dir: Path) -> None:
         networks=get_warehouse().networks,
         solvers=solvers,
         executor=DbosExecutor(runs, config.retry_policy()),
+        handover=HandoverSpace(storage.handover_path(), storage.duckdb_limits()),
     )
     launch(
         DurableRuntime(

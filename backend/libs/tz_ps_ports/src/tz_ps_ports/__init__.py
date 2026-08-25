@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from tz_ps_ports.errors import SolveFailure, TransientSolveError
 from tz_ps_ports.executor import Executor
-from tz_ps_ports.solver import Solver
+from tz_ps_ports.solver import SeriesDestination, Solver, SolveRequest
 
 __all__ = [
     "Solver",
+    "SolveRequest",
+    "SeriesDestination",
     "Executor",
     "SolveFailure",
     "TransientSolveError",

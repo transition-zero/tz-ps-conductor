@@ -36,6 +36,7 @@ from tz_ps_ports import Executor
 
 from tz_ps_runner.errors import RunNotFinishedError
 from tz_ps_runner.fold import results_of
+from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.worker import LocalSolveWorker
 
@@ -49,6 +50,7 @@ class Runner:
         run_store: RunStore,
         networks: NetworkWarehouse,
         executor: Executor,
+        handover: HandoverSpace,
         solvers: SolverRegistry | None = None,
     ) -> None:
         self.runs = run_store
@@ -59,7 +61,7 @@ class Runner:
         # Public because the durable runtime takes it as the workflow's SolveWork.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
-        self.worker = LocalSolveWorker(self.solvers, self.networks, self)
+        self.worker = LocalSolveWorker(self.solvers, self.networks, self, handover)
         self.executor = executor
 
     def solve(

@@ -17,8 +17,8 @@ from tz_ps_models import (
     RunId,
     RunResult,
 )
-from tz_ps_ports import SolveFailure
-from tz_ps_runner import Runner, SolverRegistry
+from tz_ps_ports import SolveFailure, SolveRequest
+from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_testing.fixtures import BuildDurableRunner
 
 from tz_ps_composer import ComposerWarehouse, Network, Project
@@ -41,7 +41,8 @@ class _StubSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "infeasible without a detail":
@@ -92,6 +93,7 @@ def noop_runner(run_store: SqliteRunStore, tmp_path: Path) -> Runner:
         run_store=run_store,
         networks=JsonNetworkWarehouse(tmp_path / "warehouse"),
         executor=_NoopExecutor(),
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
 
 

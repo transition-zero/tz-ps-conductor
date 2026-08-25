@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_http.routes import runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
@@ -21,7 +22,8 @@ from tz_ps_models import (
     RunAttribute,
     RunResult,
 )
-from tz_ps_runner import LocalSolveWorker, Runner, SolverRegistry
+from tz_ps_ports import SolveRequest
+from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 
 from tests.steps.api_client import (
     COUPLED_COMPONENTS,
@@ -44,7 +46,7 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.dependencies import get_config, get_warehouse
 
 
 @dataclass
@@ -90,7 +92,8 @@ class _StubSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         return self._solved(model)
 
 
@@ -115,6 +118,7 @@ def _stub_runner(run_store: SqliteRunStore, solved: SolvedResult) -> Runner:
     solvers = SolverRegistry()
     solvers.register(_StubSolver(solved))
     executor = _InlineExecutor()
+    storage = get_config(StorageConfig)
     runner = Runner(
         run_store=run_store,
         # The same warehouse the app reads, so the version the solve authors is one a
@@ -122,6 +126,7 @@ def _stub_runner(run_store: SqliteRunStore, solved: SolvedResult) -> Runner:
         networks=get_warehouse().networks,
         solvers=solvers,
         executor=executor,
+        handover=HandoverSpace(storage.handover_path(), storage.duckdb_limits()),
     )
     executor.bind(runner.worker)
     return runner

@@ -63,7 +63,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
         shutdown,
         workflows_url,
     )
-    from tz_ps_runner import Runner
+    from tz_ps_runner import HandoverSpace, Runner
 
     from tz_ps_composer.dependencies import get_warehouse
 
@@ -76,6 +76,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
             networks=get_warehouse().networks,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy()),
+            handover=HandoverSpace(storage.handover_path(), storage.duckdb_limits()),
         )
         launch(
             DurableRuntime(

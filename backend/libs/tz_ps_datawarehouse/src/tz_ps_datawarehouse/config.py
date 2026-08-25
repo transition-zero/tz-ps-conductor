@@ -22,6 +22,7 @@ from tz_ps_datawarehouse.series_placement import (
 
 DEFAULT_ROOT_PATH = "~/tz_ps_composer"
 STATE_DIRECTORY = "state"
+HANDOVER_DIRECTORY = "handover"
 JOBS_DATABASE = "jobs"
 
 
@@ -74,6 +75,16 @@ class StorageConfig(Config):
 
     def duckdb_temp_path(self) -> Path:
         return self.resolved_root_path() / DUCKDB_TEMP_DIRECTORY
+
+    def handover_path(self) -> Path:
+        """Where a solve writes its bulk series before the warehouse takes them.
+
+        Derived from ``root_path`` and configured by nobody: a path an operator has to
+        set is a way to get a deployment wrong, and no remote solver needs one yet.
+        This is durable state, not a temporary directory - a publish that failed leaves
+        its handover here so the work can be published again without solving again.
+        """
+        return self.resolved_root_path() / HANDOVER_DIRECTORY
 
     def jobs_url(self) -> str:
         return self.url_for(JOBS_DATABASE)
