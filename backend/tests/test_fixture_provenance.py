@@ -124,7 +124,7 @@ class TestSnapshotIndex:
         assert pypsa.Network(str(path)).snapshots.nlevels == 1
 
     def test_the_manifest_records_that_the_source_is_not_multi_period(self, tmp_path: Path) -> None:
-        # Exclusion 8 refuses MultiIndex snapshots outright, so a multi-period source
+        # Structured (MultiIndex) snapshots are refused outright, so a multi-period source
         # would make every scale scenario unrunnable. It is a selection requirement,
         # not something the fidelity work is meant to discover.
         path = _write_fixture(tmp_path / "pinned.nc")

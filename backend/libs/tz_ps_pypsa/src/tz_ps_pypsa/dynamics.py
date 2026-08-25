@@ -199,9 +199,11 @@ def _attach_series(
                 f"no component {str(component_name)!r} of type {component_type!r} "
                 "to attach a series to"
             )
-        # Capability was already resolved framework-first (the attribute is in the
-        # type's ``capable`` set), so the component need not re-check it locally -
-        # which would fail for a generic component of a case-variant type.
+        # The capability question is already settled by the time a series gets here,
+        # and not always by the attribute being declared series-capable: an undeclared
+        # column is carried deliberately, so it is not in any ``capable`` set. Letting
+        # the component check again would reject exactly those, and would also fail for
+        # a generic component of a case-variant type.
         component.set_parameter(
             Parameter(attribute=attribute, values=values), check_capability=False
         )

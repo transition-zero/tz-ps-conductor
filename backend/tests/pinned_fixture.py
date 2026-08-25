@@ -71,7 +71,7 @@ class Manifest:
         if missing:
             raise ValueError(f"manifest is missing {', '.join(missing)}")
         if body["multi_period"]:
-            # Exclusion 8 refuses MultiIndex snapshots outright, so a multi-period
+            # Structured (MultiIndex) snapshots are refused outright, so a multi-period
             # source makes every scale scenario unrunnable. Refused at the manifest
             # rather than discovered when the scale tests fail.
             raise ValueError("a multi-period source cannot be the pinned import fixture")
