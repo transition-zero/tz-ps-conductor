@@ -37,8 +37,8 @@ from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, RUNS
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
+    RunNotFoundError,
     UnknownJobError,
-    UnknownRunError,
 )
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunRequest, RunSubmission
 
@@ -199,7 +199,7 @@ class SqliteRunStore(DurableRunStore):
     def _require(self, connection: Connection, run_id: RunId) -> Run:
         row = connection.execute(select(RUNS).where(RUNS.c.run_id == run_id)).one_or_none()
         if row is None:
-            log_and_raise(logger, UnknownRunError(run_id))
+            log_and_raise(logger, RunNotFoundError(run_id))
         return _to_run(row)
 
     def _require_job(self, connection: Connection, job_id: JobId) -> Job:

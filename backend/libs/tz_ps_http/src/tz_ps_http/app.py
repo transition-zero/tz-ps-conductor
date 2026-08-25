@@ -17,22 +17,22 @@ from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
+    RunNotFoundError,
     StorageUnwritableError,
     UnknownResultError,
-    UnknownRunError,
     VersionConflictError,
 )
 from tz_ps_models import UnknownComponentTypeError, UnknownFrameworkError
 from tz_ps_runner import RunNotFinishedError
 
 from tz_ps_composer import (
+    ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
+    NetworkNotFoundError,
     ProjectMismatchError,
-    UnknownComponentError,
-    UnknownNetworkError,
-    UnknownProjectError,
-    UnknownVersionError,
+    ProjectNotFoundError,
+    VersionNotFoundError,
     get_runner,
     get_warehouse,
     stop_runner,
@@ -66,7 +66,7 @@ class _CarriesRunId(Protocol):
     """The shape of the two errors that know which run they are about.
 
     An exception handler is only ever handed a plain ``Exception``, so the two functions
-    below cannot read ``run_id`` off it without help. Both ``UnknownRunError`` and
+    below cannot read ``run_id`` off it without help. Both ``RunNotFoundError`` and
     ``RunNotFinishedError`` set ``run_id`` in their ``__init__`` and are the only errors
     routed to those functions, so the cast below is always safe.
     """
@@ -161,11 +161,11 @@ class Problem:
 
 
 _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
-    UnknownNetworkError: Problem(404, "network-not-found", "Network not found"),
-    UnknownProjectError: Problem(404, "project-not-found", "Project not found"),
-    UnknownVersionError: Problem(404, "version-not-found", "Version not found"),
-    UnknownComponentError: Problem(404, "component-not-found", "Component not found"),
-    UnknownRunError: Problem(404, "run-not-found", "Run not found", _no_such_run),
+    NetworkNotFoundError: Problem(404, "network-not-found", "Network not found"),
+    ProjectNotFoundError: Problem(404, "project-not-found", "Project not found"),
+    VersionNotFoundError: Problem(404, "version-not-found", "Version not found"),
+    ComponentNotFoundError: Problem(404, "component-not-found", "Component not found"),
+    RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     DuplicateComponentError: Problem(409, "component-exists", "Component already exists"),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),

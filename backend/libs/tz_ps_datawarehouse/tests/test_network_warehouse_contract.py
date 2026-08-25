@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
     NetworkWarehouse,
     ProjectWarehouse,
-    UnknownNetworkError,
-    UnknownVersionError,
+    VersionNotFoundError,
 )
 from tz_ps_datawarehouse.series_placement import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
@@ -90,14 +90,14 @@ class TestAddAuthoredVersion:
         assert read.version.authoring_run_id == RUN
 
     def test_an_unknown_parent_is_refused(self, stored: NetworkWarehouse) -> None:
-        with pytest.raises(UnknownVersionError):
+        with pytest.raises(VersionNotFoundError):
             stored.add_authored_version(
                 _network(), title="results", run_id=RUN, parent_version_id=VersionId("nope")
             )
 
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         parent = VersionId("whatever")
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             networks.add_authored_version(
                 _network(), title="results", run_id=RUN, parent_version_id=parent
             )

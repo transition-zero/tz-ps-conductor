@@ -12,10 +12,10 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from tz_ps_datawarehouse import (
     IdempotencyConflictError,
+    RunNotFoundError,
     RunRequest,
     RunStore,
     UnknownJobError,
-    UnknownRunError,
 )
 from tz_ps_models import (
     FailureReason,
@@ -69,7 +69,7 @@ def test_a_network_at_no_version_is_refused(run_store: RunStore) -> None:
 
 
 def test_get_raises_for_an_unknown_run(run_store: RunStore) -> None:
-    with pytest.raises(UnknownRunError):
+    with pytest.raises(RunNotFoundError):
         run_store.get(RunId("nope"))
 
 

@@ -5,7 +5,7 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
-from tz_ps_datawarehouse import UnknownVersionError
+from tz_ps_datawarehouse import VersionNotFoundError
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -331,7 +331,7 @@ def _solved_version_of(
 def _named_in(history: list[VersionInfo], version: VersionId, key: NetworkKey) -> VersionInfo:
     found = next((each for each in history if each.version_id == version), None)
     if found is None:
-        raise UnknownVersionError(key, version)
+        raise VersionNotFoundError(key, version)
     return found
 
 

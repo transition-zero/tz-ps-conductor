@@ -16,14 +16,14 @@ import pytest
 from tz_ps_datawarehouse import (
     LastVersionError,
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectNotFoundError,
     ProjectWarehouse,
-    UnknownNetworkError,
-    UnknownProjectError,
-    UnknownVersionError,
     VersionHasDerivedVersionsError,
+    VersionNotFoundError,
 )
 from tz_ps_models import (
     ComponentModel,
@@ -65,18 +65,18 @@ class FakeProjectWarehouse(ProjectWarehouse):
 
     def update(self, project: ProjectModel) -> None:
         if project.name not in self._records:
-            raise UnknownProjectError(project.name)
+            raise ProjectNotFoundError(project.name)
         self._records[project.name] = project
 
     def get(self, name: str) -> ProjectModel:
         try:
             return self._records[name]
         except KeyError:
-            raise UnknownProjectError(name) from None
+            raise ProjectNotFoundError(name) from None
 
     def delete(self, name: str) -> None:
         if name not in self._records:
-            raise UnknownProjectError(name)
+            raise ProjectNotFoundError(name)
         if self.networks is not None:
             remaining = self.networks.list(name)
             if remaining:
@@ -90,21 +90,21 @@ class FakeProjectWarehouse(ProjectWarehouse):
         self, network: NetworkModel, *, title: str, description: str = ""
     ) -> VersionInfo:
         if not self.exists(network.project_name):
-            raise UnknownProjectError(network.project_name)
+            raise ProjectNotFoundError(network.project_name)
         assert self.networks is not None
         return self.networks._insert(network, title=title, description=description)
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         name = _project_name(project)
         if name not in self._records:
-            raise UnknownProjectError(name)
+            raise ProjectNotFoundError(name)
         assert self.networks is not None
         return self.networks.list(name)
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         name = _project_name(project)
         if name not in self._records:
-            raise UnknownProjectError(name)
+            raise ProjectNotFoundError(name)
         assert self.networks is not None
         return self.networks.list_records(name)
 
@@ -145,9 +145,9 @@ class FakeNetworkWarehouse(NetworkWarehouse):
         key = network.network_key
         versions = self._records.get(key)
         if versions is None:
-            raise UnknownNetworkError(key)
+            raise NetworkNotFoundError(key)
         if not any(info.version_id == parent_version_id for info, _ in versions):
-            raise UnknownVersionError(key, parent_version_id)
+            raise VersionNotFoundError(key, parent_version_id)
         parent_number = next(
             info.version_number for info, _ in versions if info.version_id == parent_version_id
         )
@@ -172,11 +172,11 @@ class FakeNetworkWarehouse(NetworkWarehouse):
         key = network.network_key
         versions = self._records.get(key)
         if versions is None:
-            raise UnknownNetworkError(key)
+            raise NetworkNotFoundError(key)
         if parent_version_id is None:
             parent_version_id = versions[-1][0].version_id
         elif not any(info.version_id == parent_version_id for info, _ in versions):
-            raise UnknownVersionError(key, parent_version_id)
+            raise VersionNotFoundError(key, parent_version_id)
         info = self._version_info(
             len(versions) + 1, title, description, parent_version_id=parent_version_id
         )
@@ -188,13 +188,13 @@ class FakeNetworkWarehouse(NetworkWarehouse):
     ) -> NetworkVersion:
         versions = self._records.get(key)
         if versions is None:
-            raise UnknownNetworkError(key)
+            raise NetworkNotFoundError(key)
         if version_id is None:
             return NetworkVersion(network=versions[-1][1], version=versions[-1][0])
         for info, network in versions:
             if info.version_id == version_id:
                 return NetworkVersion(network=network, version=info)
-        raise UnknownVersionError(key, version_id)
+        raise VersionNotFoundError(key, version_id)
 
     def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
         stored = self.get_version(network.network_key, version_id=version_id).network
@@ -217,15 +217,15 @@ class FakeNetworkWarehouse(NetworkWarehouse):
 
     def delete(self, key: NetworkKey) -> None:
         if key not in self._records:
-            raise UnknownNetworkError(key)
+            raise NetworkNotFoundError(key)
         del self._records[key]
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         versions = self._records.get(key)
         if versions is None:
-            raise UnknownNetworkError(key)
+            raise NetworkNotFoundError(key)
         if not any(info.version_id == version_id for info, _ in versions):
-            raise UnknownVersionError(key, version_id)
+            raise VersionNotFoundError(key, version_id)
         derived = [info for info, _ in versions if info.parent_version_id == version_id]
         if derived:
             raise VersionHasDerivedVersionsError(key, version_id, len(derived))
@@ -241,7 +241,7 @@ class FakeNetworkWarehouse(NetworkWarehouse):
     def get_record(self, key: NetworkKey) -> NetworkRecord:
         versions = self._records.get(key)
         if versions is None:
-            raise UnknownNetworkError(key)
+            raise NetworkNotFoundError(key)
         return self._record_of(key, versions)
 
     def _record_of(
@@ -257,7 +257,7 @@ class FakeNetworkWarehouse(NetworkWarehouse):
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         versions = self._records.get(key)
         if versions is None:
-            raise UnknownNetworkError(key)
+            raise NetworkNotFoundError(key)
         return [info for info, _ in versions]
 
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
@@ -323,7 +323,7 @@ class TestUpdate:
         assert info.title == "Adds a solar plant"
 
     def test_update_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.update(_network(), title="No such record")
 
     def test_update_defaults_parent_to_current_latest(
@@ -348,7 +348,7 @@ class TestUpdate:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
+        with pytest.raises(VersionNotFoundError):
             warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
 
 
@@ -372,7 +372,7 @@ class TestGetVersion:
         assert stored.version == first
 
     def test_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.get_version(NetworkKey(project="acme", name="missing"))
 
     def test_unknown_version_raises(
@@ -380,7 +380,7 @@ class TestGetVersion:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
+        with pytest.raises(VersionNotFoundError):
             warehouse.get_version(_network().network_key, version_id=VersionId("nope"))
 
 
@@ -466,7 +466,7 @@ class TestDiff:
         assert result.removed_components == ()
 
     def test_diff_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.diff(_network())
 
     def test_diff_unknown_version_raises(
@@ -474,7 +474,7 @@ class TestDiff:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
+        with pytest.raises(VersionNotFoundError):
             warehouse.diff(_network(), version_id=VersionId("nope"))
 
 
@@ -488,7 +488,7 @@ class TestDelete:
         assert not warehouse.exists(_network().network_key)
 
     def test_delete_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.delete(_network().network_key)
 
 
@@ -533,7 +533,7 @@ class TestDeleteVersion:
             warehouse.delete_version(_network().network_key, first.version_id)
 
     def test_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.delete_version(_network().network_key, VersionId("v1"))
 
     def test_unknown_version_raises(
@@ -541,7 +541,7 @@ class TestDeleteVersion:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        with pytest.raises(UnknownVersionError):
+        with pytest.raises(VersionNotFoundError):
             warehouse.delete_version(_network().network_key, VersionId("nope"))
 
 
@@ -608,7 +608,7 @@ class TestListing:
         assert [v.version_number for v in versions] == [1, 2, 3]
 
     def test_list_versions_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
-        with pytest.raises(UnknownNetworkError):
+        with pytest.raises(NetworkNotFoundError):
             warehouse.get_history(_network().network_key)
 
 
@@ -632,7 +632,7 @@ class TestProjectUpdate:
         assert project_warehouse.get("acme").description == "Updated"
 
     def test_update_unknown_project_raises(self, project_warehouse: FakeProjectWarehouse) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.update(_project())
 
 
@@ -642,7 +642,7 @@ class TestProjectGet:
         assert project_warehouse.get("acme") == _project(description="Acme's networks")
 
     def test_get_unknown_project_raises(self, project_warehouse: FakeProjectWarehouse) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.get("acme")
 
 
@@ -653,7 +653,7 @@ class TestProjectDelete:
         assert not project_warehouse.exists("acme")
 
     def test_delete_unknown_project_raises(self, project_warehouse: FakeProjectWarehouse) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.delete("acme")
 
     def test_delete_refuses_when_networks_exist(
@@ -705,7 +705,7 @@ class TestProjectAddNetwork:
         assert info.title == "Initial version"
 
     def test_rejects_unknown_project(self, project_warehouse: FakeProjectWarehouse) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.add_network(_network(project="nonexistent"), title="Initial version")
 
     def test_twice_raises_already_exists(
@@ -741,7 +741,7 @@ class TestProjectListNetworks:
         assert project_warehouse.list_networks(project) == [NetworkKey(project="acme", name="a")]
 
     def test_unknown_project_raises(self, project_warehouse: FakeProjectWarehouse) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.list_networks("ghost")
 
     def test_rejects_invalid_project_type(self, project_warehouse: FakeProjectWarehouse) -> None:
@@ -753,7 +753,7 @@ class TestReferentialIntegrity:
     def test_network_create_requires_existing_project(
         self, project_warehouse: FakeProjectWarehouse
     ) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             project_warehouse.add_network(_network(project="ghost"), title="v1")
 
     def test_network_create_succeeds_once_project_exists(

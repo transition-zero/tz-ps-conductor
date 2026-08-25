@@ -227,7 +227,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   The git adapter writes the version ref only, and leaves the on-disk mirror pointing at
   the current version — the mirror is what a switch back to `NON_VERSIONED` reads, and a
   version that is not current must not overwrite it. The JSON adapter keeps one version,
-  so it replaces it, and refuses with `UnknownVersionError` once an edit has moved that
+  so it replaces it, and refuses with `VersionNotFoundError` once an edit has moved that
   version on. That asymmetry is deliberate: a result can be computed again, an edit
   cannot, so the default backend loses the results rather than the edit. A solve that
   raced an edit therefore stores nothing there and the network still reads `NOT_RUN`.
@@ -404,6 +404,33 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   library that raises it. `tz_ps_models` errors live in
   `libs/tz_ps_models/src/tz_ps_models/errors.py` and subclass `ValueError` via
   `ModelsError`.
+- **An error name must read one way only, and it must match its published slug.** Two
+  rules, and the second is what catches the first.
+
+  **Say what happened, never what an infrastructure word could also mean.** Several
+  domain words here are also software words: *network*, *connection*, *link*, *node*,
+  *bus*, *load*, *store*. Put one in front of a vague noun and the name parses twice.
+  `UnknownNetworkError` read either as an energy network nobody can find, or as a
+  network error of an unknown kind, and the second reading won because it is the
+  stronger idiom. `NetworkNotFoundError` reads one way. So do not name an error
+  `<DomainWord><VagueNoun>Error`; name it for the thing that happened, and let the domain
+  word qualify that. `NetworkNotSolvedError` (`tz_ps_http/errors.py`) is already in the
+  right shape.
+
+  **`Unknown` and `NotFound` are different, and the difference decides the name.**
+  `Unknown` means a name is not in a vocabulary, so nothing was searched for:
+  `UnknownFrameworkError`, `UnknownSolverError`, `UnknownComponentTypeError`,
+  `UnknownAttributeError`, `UnknownParameterError`. `NotFound` means a lookup ran and
+  found nothing, which is every storage read: `NetworkNotFoundError`,
+  `ProjectNotFoundError`, `VersionNotFoundError`, `ComponentNotFoundError`,
+  `RunNotFoundError`.
+
+  **The slug is the check.** An exception in `_PROBLEM_BY_ERROR` and the slug it maps to
+  must use the same word, because two words for one concept is what the
+  one-word-per-concept rule forbids. A class named `Unknown...` that publishes
+  `...-not-found` is the drift to look for. Do not fix it by changing the slug: the slug
+  is the identifier a client matches on, so renaming it breaks callers, and the class
+  name is the free half.
 - **Error responses are RFC 9457 problem documents**, served as
   `application/problem+json`. `Problem` in `tz_ps_http/app.py` is the one place that
   builds one, and `_PROBLEM_BY_ERROR` is where an exception type earns a status code.
@@ -718,7 +745,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   concrete class. They match on `isinstance`, so a component stored as a plain
   `ComponentModel` is invisible to them; the string form still returns it. The write
   path follows the same rule: `remove_component` and `remove_component_if_present`
-  treat such a component as absent, so the first raises `UnknownComponentError` and the
+  treat such a component as absent, so the first raises `ComponentNotFoundError` and the
   second returns `None`. The class is validated against the network's framework, so an
   undeclared component type raises `ValueError` instead of answering `None` / `[]`.
   Every variant names its first

@@ -9,13 +9,13 @@ from concurrent.futures import Future
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
     NetworkWarehouse,
+    RunNotFoundError,
     RunRequest,
     RunStore,
-    UnknownNetworkError,
     UnknownResultError,
-    UnknownRunError,
-    UnknownVersionError,
+    VersionNotFoundError,
 )
 from tz_ps_models import (
     FailureReason,
@@ -109,12 +109,12 @@ class Runner:
     def latest_attempt(self, run_id: RunId) -> Job:
         """The job whose state is the run's; a retry makes a later one authoritative.
 
-        Raises UnknownRunError if there is no such run.
+        Raises RunNotFoundError if there is no such run.
         """
         attempts = self.runs.list_jobs(run_id)
         if not attempts:
             # submit creates a run and its first job together, so no attempt means no run.
-            raise UnknownRunError(run_id)
+            raise RunNotFoundError(run_id)
         return attempts[-1]
 
     def get_run(self, run_id: RunId) -> Run:
@@ -160,7 +160,7 @@ class Runner:
         key = NetworkKey(project=run.network.project, name=run.network.name)
         try:
             authored = self.networks.get_version(key, version_id=run.output_version_id)
-        except (UnknownNetworkError, UnknownVersionError) as gone:
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
             # The run succeeded and the version it wrote has since been deleted, which
             # is what "results expired" means now that results are that version.
             raise UnknownResultError(run_id) from gone

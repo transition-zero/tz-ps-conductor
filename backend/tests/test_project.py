@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_datawarehouse import NetworkAlreadyExistsError, UnknownProjectError
+from tz_ps_datawarehouse import NetworkAlreadyExistsError, ProjectNotFoundError
 from tz_ps_models import NetworkKey
 
 from tz_ps_composer.errors import ProjectMismatchError
@@ -29,7 +29,7 @@ class TestCreate:
 
 class TestGet:
     def test_get_unknown_raises(self) -> None:
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             Project.get("ghost")
 
 

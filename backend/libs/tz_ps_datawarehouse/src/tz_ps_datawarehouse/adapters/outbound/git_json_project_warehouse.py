@@ -32,7 +32,7 @@ from tz_ps_datawarehouse.errors import (
     GitCommandError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    UnknownProjectError,
+    ProjectNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 
@@ -106,7 +106,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     def update(self, project: ProjectModel) -> None:
         ref = GitJSONProjectWarehouse.project_current_ref(project_segment(project.name))
         if _git.resolve_ref(self._root, ref) is None:
-            log_and_raise(logger, UnknownProjectError(project.name))
+            log_and_raise(logger, ProjectNotFoundError(project.name))
         self._commit_project(project, title="Update project", expected=None)
         logger.info("updated project %r", project.name)
 
@@ -123,7 +123,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
                 self._commit_project(model, title="Materialize unassigned project", expected=None)
                 logger.info("materialized the reserved unassigned project")
                 return model
-            log_and_raise(logger, UnknownProjectError(name))
+            log_and_raise(logger, ProjectNotFoundError(name))
         content = _git.read_blob_at_path(self._root, current_sha, f"{segment}.json")
         logger.debug("read project %r", name)
         return ProjectModel.model_validate_json(content)
@@ -131,7 +131,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     def delete(self, name: str) -> None:
         ref = GitJSONProjectWarehouse.project_current_ref(project_segment(name))
         if _git.resolve_ref(self._root, ref) is None:
-            log_and_raise(logger, UnknownProjectError(name))
+            log_and_raise(logger, ProjectNotFoundError(name))
         remaining = self._networks.list(name)
         if remaining:
             log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))

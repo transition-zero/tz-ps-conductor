@@ -13,7 +13,7 @@ import logging
 from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
-from tz_ps_datawarehouse import NetworkWarehouse, UnknownNetworkError, UnknownVersionError
+from tz_ps_datawarehouse import NetworkNotFoundError, NetworkWarehouse, VersionNotFoundError
 from tz_ps_models import (
     FailureReason,
     JobId,
@@ -143,7 +143,7 @@ class LocalSolveWorker:
                 run_id=run.run_id,
                 parent_version_id=run.network.version_id,
             )
-        except (UnknownNetworkError, UnknownVersionError):
+        except (NetworkNotFoundError, VersionNotFoundError):
             # The network or the version the run read is gone, so there is nothing to
             # author against. That is a fact about the warehouse, not a fault in this
             # solve, and reporting it as one would blame the model.
