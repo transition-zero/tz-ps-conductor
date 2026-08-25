@@ -15,9 +15,7 @@ something the others cannot:
   installed PyPSA cannot produce
 
 A solved TransitionZero network is added to every check when a local copy exists. It is
-the only one nobody constructed, so it is the only one that can still surprise us. Not
-the network `pinned_fixture.py` describes, which is a different file for a different
-purpose: that one is checked for provenance, this one is read.
+the only one nobody constructed, so it is the only one that can still surprise us.
 """
 
 from __future__ import annotations
