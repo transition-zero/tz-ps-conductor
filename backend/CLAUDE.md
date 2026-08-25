@@ -552,16 +552,28 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `Vocabulary` on a framework name: tests register stub frameworks against the same
   registry.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
-  `RunResult`'s result parameters into `SolvedSeries` values — component type, field,
+  `RunResult`'s result parameters into `SolvedSeries` values — url token, field,
   component, one number per snapshot — and nests them into the wire mapping once, at
   the boundary. A parameter whose kind is `CONSTANT` covers the whole horizon and is
-  repeated to the snapshot count. Only fields that are both `is_output_field` and
-  `supports_series` are reported, because the contract shapes outputs as series and a
-  scalar-only result has no snapshot axis. A non-finite value arrives as its sentinel
-  string and its field is left out rather than widening the contract's numeric series.
-  The component types are read through the framework the `RunResult` names, so a
-  deployment that no longer registers it still reports the objective and the snapshots
-  rather than failing the read.
+  repeated to the snapshot count. Every output is reported whether or not it
+  `supports_series`: a capacity-expansion solve chooses `p_nom_opt`, a scalar, and
+  filtering on `supports_series` dropped it. The PyPSA solver therefore reads the solved
+  static frame as well as the per-snapshot ones, and emits the static values as
+  constants. A parameter held at coordinates is left out, because the body keys a series
+  by component alone. A non-finite value is left out rather than widening the contract's
+  numeric series, and is checked with `math.isfinite` as well as by its sentinel string,
+  because that sentinel is another package's guarantee. The component types are read
+  through the framework the `RunResult` names, so a deployment that no longer registers
+  it still reports the objective and the snapshots rather than failing the read. The
+  outputs mapping is keyed by the url token, which is why `SolvedSeries` names that
+  field rather than `component_type`.
+- **What counts as an output is asked of the `ComponentType`, in one place.**
+  `names_an_output` is a declared `is_output_field`, or a name matching
+  `expanded_output_pattern` — the multi-port half, which is how a three-port link's `p2`
+  is reported when no parameter type names it. Both the PyPSA solver, reading pypsa's
+  frames, and `results.py`, reading a stored `RunResult`, ask that one question, so
+  neither holds a second copy of the rule. It takes an attribute name rather than a
+  component, because a stored result has no component object to read names off.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start
@@ -628,13 +640,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   **A port's solved flow is an output no parameter type can name.** The write models
   carry the *input* families; `ComponentType.expanded_output_pattern` is the other half
   of the same declaration, generated from the families marked `input: false`, and
-  `expanded_output_fields` reads the matching names off a component. `results.py` adds
-  those to the outputs it takes from `parameter_types`, so a three-port link reports
-  `p2` and a four-port one `p3`. Without it the solver computes the flow and the API
-  drops it. The set is per instance, so it is read off the component, not the type; and
-  it is asked of the `ComponentType` rather than of the component class, because a
-  solved network's components are plain `ComponentModel`s that `extract_solution` built,
-  not the generated multi-port class.
+  `names_an_expanded_output` matches a name against it. `names_an_output` adds those to
+  the outputs `parameter_types` declares, so a three-port link reports `p2` and a
+  four-port one `p3`. Without it the solver computes the flow and the API drops it. The
+  question is asked of the `ComponentType` rather than of the component class, because a
+  result read back from storage has no component object at all.
 
   **A refused port attribute reports under its own name.** A model validator's own
   raise reports the model rather than the field, so the generated `_refuse` helper

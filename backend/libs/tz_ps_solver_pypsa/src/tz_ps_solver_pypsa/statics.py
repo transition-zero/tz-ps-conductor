@@ -7,7 +7,7 @@ duck-typed importer in tz_ps_pypsa.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from pypsa.components import Components
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    ComponentType,
     ExtendedFloat,
     Framework,
     NetworkModel,
@@ -217,11 +218,19 @@ def _connected(destination: SeriesDestination) -> Any:
     return connection
 
 
-def _to_value(value: Any) -> ExtendedFloat:
-    """Coerce a numpy scalar to a native float; non-finite floats become sentinels."""
-    scalar = float(value.item() if hasattr(value, "item") else value)
-    if math.isnan(scalar):
+def _as_number(value: Any) -> ExtendedFloat | None:
+    """Coerce a numpy scalar to a native float; non-finite floats become sentinels.
+
+    None where the solved value is not a number at all: pypsa's static frame marks
+    ``control`` an output and holds the word ``Slack`` in it, and a result parameter
+    carries numbers.
+    """
+    scalar = value.item() if hasattr(value, "item") else value
+    if isinstance(scalar, bool) or not isinstance(scalar, (int, float)):
+        return None
+    number = float(scalar)
+    if math.isnan(number):
         return "NaN"
-    if math.isinf(scalar):
-        return "Infinity" if scalar > 0 else "-Infinity"
-    return scalar
+    if math.isinf(number):
+        return "Infinity" if number > 0 else "-Infinity"
+    return number
