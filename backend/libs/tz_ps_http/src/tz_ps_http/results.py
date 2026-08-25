@@ -12,14 +12,7 @@ import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from tz_ps_models import (
-    OBJECTIVE,
-    ComponentKey,
-    ComponentType,
-    Parameter,
-    RunResult,
-    UnknownAttributeError,
-)
+from tz_ps_models import OBJECTIVE, ComponentKey, Parameter, RunResult, UnknownAttributeError
 from tz_ps_models.parameter import ValueKind
 
 from tz_ps_http.errors import UnreportableObjectiveError
@@ -84,26 +77,32 @@ def _series_of(
     component_type = vocabulary.declared_type_named(key.component_type)
     if component_type is None:
         return
-    reportable = _reportable_fields(component_type)
     for parameter in parameters:
+        if parameter.has_coordinates or not component_type.names_an_output(parameter.attribute):
+            continue
         values = _aligned(parameter, snapshot_count)
-        if parameter.attribute in reportable and not parameter.has_coordinates and values:
-            yield SolvedSeries(
-                component_type=component_type.list_name,
-                field_name=parameter.attribute,
-                component_name=key.name,
-                values=values,
-            )
+        if not values:
+            _log_non_finite(parameter, component_type.list_name, key.name)
+            continue
+        yield SolvedSeries(component_type.list_name, parameter.attribute, key.name, values)
 
 
-def _reportable_fields(component_type: ComponentType) -> frozenset[str]:
-    """Only the fields that can carry a time series: the contract shapes outputs as
-    series, and a scalar-only result has no snapshot axis to repeat along."""
-    return frozenset(
-        each.name
-        for each in component_type.parameter_types
-        if each.is_output_field and each.supports_series
-    )
+def _log_non_finite(parameter: Parameter, component_type: str, component_name: str) -> None:
+    """A string-valued output is absent by design; only a number that is not finite is a
+    solved result the body cannot carry."""
+    if any(_is_non_finite(each) for each in parameter.values):
+        logger.info(
+            "dropped non-finite output %s.%s of component %r",
+            component_type,
+            parameter.attribute,
+            component_name,
+        )
+
+
+def _is_non_finite(value: object) -> bool:
+    if isinstance(value, str):
+        return value in _NON_FINITE_SENTINELS
+    return isinstance(value, float) and not math.isfinite(value)
 
 
 def _aligned(parameter: Parameter, snapshot_count: int) -> list[float] | None:

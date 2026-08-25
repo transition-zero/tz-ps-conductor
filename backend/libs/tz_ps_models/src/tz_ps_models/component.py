@@ -666,15 +666,19 @@ class ComponentType(NamedModel):
     ``p3``, and no fixed list of parameter types reaches either.
     """
 
-    def expanded_output_fields(self, component: ComponentModel) -> list[str]:
-        """The solved outputs ``component`` holds that ``parameter_types`` cannot name.
+    def names_an_output(self, attribute: str) -> bool:
+        """Whether a solve reporting ``attribute`` is reporting an output of this type."""
+        declared = any(
+            each.name == attribute and each.is_output_field for each in self.parameter_types
+        )
+        return declared or self.names_an_expanded_output(attribute)
 
-        Read off the component because the set is per instance, not per type.
-        """
+    def names_an_expanded_output(self, attribute: str) -> bool:
+        """Whether ``attribute`` is a solved output this type grows per component
+        instance, which ``parameter_types`` cannot name."""
         if self.expanded_output_pattern is None:
-            return []
-        matches = re.compile(self.expanded_output_pattern).match
-        return [name for name in component.to_wire() if matches(name)]
+            return False
+        return re.compile(self.expanded_output_pattern).match(attribute) is not None
 
     @property
     def series_fields(self) -> frozenset[str]:
