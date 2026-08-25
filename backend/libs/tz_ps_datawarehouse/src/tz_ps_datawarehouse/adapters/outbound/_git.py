@@ -52,9 +52,6 @@ def ref_migrated() -> str:
     return f"{REF_ROOT}/meta/migrated"
 
 
-_BOT_NAME = "TZ PS Composer"
-_BOT_EMAIL = "warehouse@transitionzero.org"
-
 _VERSION_NUMBER_TRAILER = "Version-Number"
 
 _MIGRATED_VERSION_NUMBER = 1
@@ -178,7 +175,10 @@ def _resolve_commit_identity(root: Path) -> tuple[str, str]:
         return name, email
 
     logger.debug("falling back to bot commit identity")
-    return _BOT_NAME, _BOT_EMAIL
+
+    bot_name = "TZ PS Composer"
+    bot_email = "warehouse@transitionzero.org"
+    return bot_name, bot_email
 
 
 def _config_value(root: Path, key: str) -> str | None:
