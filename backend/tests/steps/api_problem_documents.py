@@ -16,6 +16,8 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
+    JsonNetworkWarehouse,
+    JsonProjectWarehouse,
     NetworkSave,
     NetworkWarehouse,
     VersionConflictError,
@@ -335,6 +337,18 @@ def _(problem_context: ProblemContext) -> None:
     warehouse = ComposerWarehouse(
         networks=networks, projects=GitJSONProjectWarehouse(root, networks)
     )
+    problem_context.client = build_client(
+        problem_context.stack, {warehouse_dependency: lambda: warehouse}
+    )
+
+
+@given("an API whose warehouse is file-backed")
+def _(problem_context: ProblemContext) -> None:
+    """The record lock lives in this adapter, so the lock-file refusal is provoked
+    against it rather than against the git-backed default."""
+    root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
+    networks = JsonNetworkWarehouse(root)
+    warehouse = ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
     problem_context.client = build_client(
         problem_context.stack, {warehouse_dependency: lambda: warehouse}
     )
