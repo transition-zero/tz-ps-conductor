@@ -20,7 +20,7 @@ from tests.generated_networks import OLD_WRITER
 from tests.projection_check import check_projection
 from tz_ps_composer.network import Network
 
-# Gitignored, so this is absent on a fresh clone and in CI.
+# Not in the repository, so this is absent on a fresh clone and in CI.
 WORKING_FIXTURE = Path(__file__).resolve().parents[2] / "data/pypsa/networks/solved_2030_base.nc"
 
 _BY_SESSION_FIXTURE = {

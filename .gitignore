@@ -331,9 +331,3 @@ maintainability_report.md
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
-
-# Large PyPSA network files used by the opt-in import fixtures. Third-party derived
-# data (PyPSA-Eur, CC-BY-4.0), reproducible from backend/tests/pinned_fixture_manifest.json,
-# and 45 MB that would sit in history forever. The suite generates its own fixtures
-# instead; these only deepen the checks when present locally.
-/data/
