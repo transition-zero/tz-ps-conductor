@@ -54,9 +54,7 @@ class TestEnsureRepo:
 
     def test_sets_long_paths_on_a_repository_it_did_not_create(self, tmp_path: Path) -> None:
         subprocess.run(["git", "init", "--quiet"], cwd=tmp_path)
-
         _git.ensure_repo(tmp_path)
-
         assert _git._config_value(tmp_path, "core.longpaths") == "true"
 
 
@@ -100,9 +98,9 @@ class TestResolveCommitIdentity:
     def test_uses_configured_name_and_email_when_both_set(self, repo: Path) -> None:
         subprocess.run(["git", "config", "user.name", "Ada Lovelace"], cwd=repo)
         subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
-        identity = _git._resolve_commit_identity(repo)
-        assert identity.name == "Ada Lovelace"
-        assert identity.email == "ada@example.com"
+        name, email = _git._resolve_commit_identity(repo)
+        assert name == "Ada Lovelace"
+        assert email == "ada@example.com"
 
     def test_falls_back_to_bot_identity_when_name_is_unset(
         self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
@@ -113,9 +111,9 @@ class TestResolveCommitIdentity:
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
 
         subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
-        identity = _git._resolve_commit_identity(repo)
-        assert identity.name == "TZ PS Composer"
-        assert identity.email == "warehouse@transitionzero.org"
+        name, email = _git._resolve_commit_identity(repo)
+        assert name == "TZ PS Composer"
+        assert email == "warehouse@transitionzero.org"
 
     def test_falls_back_to_bot_identity_when_both_are_unset(
         self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
@@ -125,9 +123,9 @@ class TestResolveCommitIdentity:
         empty_config.write_text("")
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
 
-        identity = _git._resolve_commit_identity(repo)
-        assert identity.name == "TZ PS Composer"
-        assert identity.email == "warehouse@transitionzero.org"
+        name, email = _git._resolve_commit_identity(repo)
+        assert name == "TZ PS Composer"
+        assert email == "warehouse@transitionzero.org"
 
     def test_uses_global_config_when_no_local_config(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -144,27 +142,27 @@ class TestResolveCommitIdentity:
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
 
         # Verify that resolve_commit_identity picks up the global values
-        identity = _git._resolve_commit_identity(repo)
-        assert identity.name == "Global User"
-        assert identity.email == "global@example.com"
+        name, email = _git._resolve_commit_identity(repo)
+        assert name == "Global User"
+        assert email == "global@example.com"
 
 
 class TestTreeAndCommitPlumbing:
-    def test_round_trips_content_through_a_commit(self, repo: Path) -> None:
-        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+    def test_round_trips_content_through_a_commit(
+        self, monkeypatch: pytest.MonkeyPatch, repo: Path
+    ) -> None:
         tree_sha = _git.write_text(repo, "baseline.json", '{"name": "baseline"}')
-        commit_sha = _git.commit_tree(
-            repo, tree_sha, None, "v1", "first version", 1, identity=identity
-        )
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
+        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "first version", 1)
+        monkeypatch.undo()
         assert _git.read_blob_at_path(repo, commit_sha, "baseline.json") == b'{"name": "baseline"}'
 
-    def test_commit_metadata_round_trips(self, repo: Path) -> None:
-        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+    def test_commit_metadata_round_trips(self, monkeypatch: pytest.MonkeyPatch, repo: Path) -> None:
         tree_sha = _git.write_text(repo, "x.json", "{}")
-        parent_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity=identity)
-        child_sha = _git.commit_tree(
-            repo, tree_sha, parent_sha, "v2", "second", 2, identity=identity
-        )
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
+        parent_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
+        child_sha = _git.commit_tree(repo, tree_sha, parent_sha, "v2", "second", 2)
+        monkeypatch.undo()
 
         parent_meta = _git.read_commit_metadata(repo, parent_sha)
         assert parent_meta.title == "v1"
@@ -178,13 +176,14 @@ class TestTreeAndCommitPlumbing:
         assert child_meta.version_number == 2
         assert child_meta.parent_sha == parent_sha
 
-    def test_author_date_is_honoured_when_given(self, repo: Path) -> None:
-        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+    def test_author_date_is_honoured_when_given(
+        self, monkeypatch: pytest.MonkeyPatch, repo: Path
+    ) -> None:
         tree_sha = _git.write_text(repo, "x.json", "{}")
         stamp = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
-        commit_sha = _git.commit_tree(
-            repo, tree_sha, None, "v1", "", 1, identity=identity, author_date=stamp
-        )
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
+        commit_sha = _git._commit_tree(repo, tree_sha, None, "v1", "", 1, author_date=stamp)
+        monkeypatch.undo()
         meta = _git.read_commit_metadata(repo, commit_sha)
         assert meta.created_at == stamp
 
@@ -203,10 +202,13 @@ class TestParseMessage:
 
 
 class TestRefs:
-    def test_update_resolve_and_delete_ref(self, repo: Path) -> None:
-        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+    def test_update_resolve_and_delete_ref(
+        self, monkeypatch: pytest.MonkeyPatch, repo: Path
+    ) -> None:
         tree_sha = _git.write_text(repo, "x.json", "{}")
-        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity=identity)
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
+        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
+        monkeypatch.undo()
 
         ref = _git.network_current_ref("acme", "baseline")
         assert _git.resolve_ref(repo, ref) is None
@@ -215,10 +217,13 @@ class TestRefs:
         _git.delete_ref(repo, ref)
         assert _git.resolve_ref(repo, ref) is None
 
-    def test_list_refs_returns_matching_refs_and_shas(self, repo: Path) -> None:
-        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
+    def test_list_refs_returns_matching_refs_and_shas(
+        self, monkeypatch: pytest.MonkeyPatch, repo: Path
+    ) -> None:
         tree_sha = _git.write_text(repo, "x.json", "{}")
-        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity=identity)
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
+        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
+        monkeypatch.undo()
         ref = _git.network_version_ref("acme", "baseline", commit_sha)
         _git.update_ref(repo, ref, commit_sha)
 
@@ -228,22 +233,29 @@ class TestRefs:
 
 class TestRefTransactions:
     def _commit(self, repo: Path) -> str:
-        identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
         tree_sha = _git.write_text(repo, "x.json", "{}")
-        return _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity=identity)
+        return _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
 
-    def test_update_refs_writes_every_ref(self, repo: Path) -> None:
+    def test_update_refs_writes_every_ref(
+        self, monkeypatch: pytest.MonkeyPatch, repo: Path
+    ) -> None:
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
         commit_sha = self._commit(repo)
-        refs = ["refs/tz-ps-warehouse/a", "refs/tz-ps-warehouse/b"]
+        monkeypatch.undo()
 
+        refs = ["refs/tz-ps-warehouse/a", "refs/tz-ps-warehouse/b"]
         _git.update_refs(repo, [_git.RefUpdate(ref, commit_sha, _git.UNBORN) for ref in refs])
 
         assert [_git.resolve_ref(repo, ref) for ref in refs] == [commit_sha, commit_sha]
 
-    def test_update_refs_writes_nothing_when_one_ref_is_rejected(self, repo: Path) -> None:
+    def test_update_refs_writes_nothing_when_one_ref_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch, repo: Path
+    ) -> None:
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
         commit_sha = self._commit(repo)
-        good = "refs/tz-ps-warehouse/good"
+        monkeypatch.undo()
 
+        good = "refs/tz-ps-warehouse/good"
         with pytest.raises(GitCommandError):
             _git.update_refs(
                 repo,
@@ -255,16 +267,24 @@ class TestRefTransactions:
 
         assert _git.resolve_ref(repo, good) is None
 
-    def test_update_refs_refuses_a_ref_that_already_exists(self, repo: Path) -> None:
+    def test_update_refs_refuses_a_ref_that_already_exists(
+        self, monkeypatch: pytest.MonkeyPatch, repo: Path
+    ) -> None:
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
         commit_sha = self._commit(repo)
+        monkeypatch.undo()
+
         ref = "refs/tz-ps-warehouse/taken"
         _git.update_refs(repo, [_git.RefUpdate(ref, commit_sha, _git.UNBORN)])
 
         with pytest.raises(GitCommandError):
             _git.update_refs(repo, [_git.RefUpdate(ref, commit_sha, _git.UNBORN)])
 
-    def test_update_refs_refuses_a_ref_that_moved(self, repo: Path) -> None:
+    def test_update_refs_refuses_a_ref_that_moved(
+        self, monkeypatch: pytest.MonkeyPatch, repo: Path
+    ) -> None:
         # The old-value guard: without it, the second write silently discards the first.
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
         first = self._commit(repo)
         ref = "refs/tz-ps-warehouse/tip"
         _git.update_refs(repo, [_git.RefUpdate(ref, first, _git.UNBORN)])
@@ -275,17 +295,22 @@ class TestRefTransactions:
             "v2",
             "",
             2,
-            identity=_git.CommitIdentity(name="Test Bot", email="bot@example.com"),
         )
         _git.update_refs(repo, [_git.RefUpdate(ref, moved, first)])
+        monkeypatch.undo()
 
         with pytest.raises(GitCommandError):
             _git.update_refs(repo, [_git.RefUpdate(ref, first, first)])
 
         assert _git.resolve_ref(repo, ref) == moved
 
-    def test_delete_refs_removes_every_ref(self, repo: Path) -> None:
+    def test_delete_refs_removes_every_ref(
+        self, monkeypatch: pytest.MonkeyPatch, repo: Path
+    ) -> None:
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
         commit_sha = self._commit(repo)
+        monkeypatch.undo()
+
         refs = ["refs/tz-ps-warehouse/a", "refs/tz-ps-warehouse/b"]
         _git.update_refs(repo, [_git.RefUpdate(ref, commit_sha, _git.UNBORN) for ref in refs])
 
@@ -293,8 +318,13 @@ class TestRefTransactions:
 
         assert [_git.resolve_ref(repo, ref) for ref in refs] == [None, None]
 
-    def test_delete_refs_removes_nothing_when_one_ref_is_rejected(self, repo: Path) -> None:
+    def test_delete_refs_removes_nothing_when_one_ref_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch, repo: Path
+    ) -> None:
+        monkeypatch.setattr(_git, "_resolve_commit_identity", lambda _: ("TestBot", "bot@xmpl.com"))
         commit_sha = self._commit(repo)
+        monkeypatch.undo()
+
         present = "refs/tz-ps-warehouse/present"
         _git.update_refs(repo, [_git.RefUpdate(present, commit_sha, _git.UNBORN)])
 

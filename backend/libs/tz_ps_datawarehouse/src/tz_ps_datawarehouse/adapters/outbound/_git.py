@@ -111,6 +111,17 @@ def write_text(root: Path, entry_name: str, content: str) -> str:
     return _run_git(["mktree"], cwd=root, input_bytes=line.encode("utf-8")).decode().strip()
 
 
+def commit_tree(
+    root: Path,
+    tree_sha: str,
+    parent_sha: str | None,
+    title: str,
+    description: str,
+    version_number: int,
+) -> str:
+    return _commit_tree(root, tree_sha, parent_sha, title, description, version_number)
+
+
 def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
     """(ref, sha) pairs for every ref under `prefix`."""
     output = _run_git(
@@ -153,13 +164,7 @@ def _run_git(
     return result.stdout
 
 
-@dataclass(frozen=True)
-class CommitIdentity:
-    name: str
-    email: str
-
-
-def _resolve_commit_identity(root: Path) -> CommitIdentity:
+def _resolve_commit_identity(root: Path) -> tuple[str, str]:
     """The identity to author/commit as: the machine's configured git
     user.name/user.email if both are set, else a fixed bot identity.
 
@@ -170,9 +175,10 @@ def _resolve_commit_identity(root: Path) -> CommitIdentity:
     email = _config_value(root, "user.email")
     if name and email:
         logger.debug("using configured git identity %s <%s>", name, email)
-        return CommitIdentity(name=name, email=email)
+        return name, email
+
     logger.debug("falling back to bot commit identity")
-    return CommitIdentity(name=_BOT_NAME, email=_BOT_EMAIL)
+    return _BOT_NAME, _BOT_EMAIL
 
 
 def _config_value(root: Path, key: str) -> str | None:
@@ -195,31 +201,29 @@ def _build_message(title: str, description: str, version_number: int) -> str:
     return "\n".join(parts) + "\n"
 
 
-def commit_tree(
+def _commit_tree(
     root: Path,
     tree_sha: str,
     parent_sha: str | None,
     title: str,
     description: str,
     version_number: int,
-    *,
-    identity: CommitIdentity | None = None,
     author_date: datetime | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
     version's original created_at instead of stamping "now"); omitted,
     git stamps the current time as usual."""
-    identity = identity or _resolve_commit_identity(root)
+    name, email = _resolve_commit_identity(root)
     message = _build_message(title, description, version_number)
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
         args += ["-p", parent_sha]
     env = {
-        "GIT_AUTHOR_NAME": identity.name,
-        "GIT_AUTHOR_EMAIL": identity.email,
-        "GIT_COMMITTER_NAME": identity.name,
-        "GIT_COMMITTER_EMAIL": identity.email,
+        "GIT_AUTHOR_NAME": name,
+        "GIT_AUTHOR_EMAIL": email,
+        "GIT_COMMITTER_NAME": name,
+        "GIT_COMMITTER_EMAIL": email,
     }
     if author_date is not None:
         stamp = f"{int(author_date.timestamp())} +0000"
@@ -426,7 +430,7 @@ def _commit_network(
     migration produces always carries these fixed values."""
     content = network.model_dump_json(indent=2) + "\n"
     tree_sha = write_text(root, f"{name_segment}.json", content)
-    return commit_tree(
+    return _commit_tree(
         root,
         tree_sha,
         None,
@@ -452,7 +456,7 @@ def _migrate_project_file(root: Path, path: Path) -> None:
 def _commit_project(root: Path, segment: str, project: ProjectModel, mtime: float) -> str:
     content = project.model_dump_json(indent=2) + "\n"
     tree_sha = write_text(root, f"{segment}.json", content)
-    return commit_tree(
+    return _commit_tree(
         root,
         tree_sha,
         None,
