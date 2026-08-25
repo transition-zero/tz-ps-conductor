@@ -199,16 +199,16 @@ class TestRefs:
 
         ref = GitJSONNetworkWarehouse.network_current_ref("acme", "baseline")
         assert _git.resolve_ref(repo, ref) is None
-        _git.update_ref(repo, ref, commit_sha)
+        _git.update_refs(repo, [_git.RefUpdate(ref, commit_sha)])
         assert _git.resolve_ref(repo, ref) == commit_sha
-        _git.delete_ref(repo, ref)
+        _git.delete_refs(repo, [ref])
         assert _git.resolve_ref(repo, ref) is None
 
     def test_list_refs_returns_matching_refs_and_shas(self, repo: Path) -> None:
         tree_sha = _git.write_text(repo, "x.json", "{}")
         commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
         ref = GitJSONNetworkWarehouse.network_version_ref("acme", "baseline", commit_sha)
-        _git.update_ref(repo, ref, commit_sha)
+        _git.update_refs(repo, [_git.RefUpdate(ref, commit_sha)])
 
         version_prefix = GitJSONNetworkWarehouse.network_versions_prefix("acme", "baseline")
         refs = _git.list_refs(repo, version_prefix)

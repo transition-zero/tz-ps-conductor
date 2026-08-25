@@ -99,7 +99,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     @classmethod
     def network_project_ref(cls, project_segment: str, name_segment: str) -> str:
-        return f"{cls.networks_ref()}/{project_segment}/{name_segment}"
+        return f"{cls.networks_ref()}{project_segment}/{name_segment}"
 
     @classmethod
     def network_current_ref(cls, project_segment: str, name_segment: str) -> str:
@@ -370,7 +370,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         if derived_count:
             log_and_raise(logger, VersionHasDerivedVersionsError(key, version_id, derived_count))
 
-        _git.delete_ref(self._root, version_ref)
+        _git.delete_refs(self._root, [version_ref])
         logger.info(
             "deleted version %s of network %r (project %r)", target_sha, key.name, key.project
         )
@@ -398,7 +398,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         prefix = (
             GitJSONNetworkWarehouse.networks_ref()
             if name is None
-            else f"{GitJSONNetworkWarehouse.networks_ref()}{project_name(name)}/"
+            else f"{GitJSONNetworkWarehouse.networks_ref()}{project_segment(name)}/"
         )
         refs = _git.list_refs(self._root, prefix)
         return [(ref.split("/")[-2], sha) for ref, sha in refs if ref.endswith("/current")]

@@ -149,7 +149,7 @@ class TestResume:
     def test_an_already_imported_record_is_not_imported_twice(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         GitJSONNetworkWarehouse(tmp_path)
-        _git.delete_ref(tmp_path, _git.ref_migrated())
+        _git.delete_refs(tmp_path, [_git.ref_migrated()])
 
         assert len(GitJSONNetworkWarehouse(tmp_path).get_history(KEY)) == 1
 

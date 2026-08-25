@@ -51,7 +51,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
 
     @classmethod
     def project_current_ref(cls, name_segment: str) -> str:
-        return f"{cls.projects_ref()}/{name_segment}/current"
+        return f"{cls.projects_ref()}{name_segment}/current"
 
     def _mirror_path_for(self, name: str) -> Path:
         return self._mirror_root / f"{project_segment(name)}.json"
@@ -69,10 +69,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         tree_sha = _git.write_text(self._root, f"{segment}.json", content)
         ref = GitJSONProjectWarehouse.project_current_ref(segment)
         commit_sha = self._commit_onto(ref, tree_sha, title)
-        if expected is None:
-            _git.update_ref(self._root, ref, commit_sha)
-        else:
-            self._point_ref_at(project, ref, commit_sha, expected)
+        self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")
         atomic_write(self._mirror_path_for(project.name), content)
 
     def _commit_onto(self, ref: str, tree_sha: str, title: str) -> str:
@@ -140,7 +137,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         remaining = self._networks.list(name)
         if remaining:
             log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
-        _git.delete_ref(self._root, ref)
+        _git.delete_refs(self._root, [ref])
         self._mirror_path_for(name).unlink(missing_ok=True)
         logger.info("deleted project %r", name)
 

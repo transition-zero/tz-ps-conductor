@@ -143,6 +143,37 @@ def resolve_ref(root: Path, ref: str) -> str | None:
     return result.stdout.decode("utf-8").strip()
 
 
+class RefUpdate(NamedTuple):
+    ref: str
+    sha: str
+    expected: str = ""
+    """The sha the ref must already hold, or UNBORN for one that must not exist."""
+
+
+def update_refs(root: Path, updates: list[RefUpdate]) -> None:
+    """Point every ref at its sha, or none of them.
+
+    Refs that only mean something together - a version and the current
+    pointer naming it - must not be observable apart, so they go through
+    one `update-ref --stdin` transaction rather than a call each.
+
+    Every update carries the value the ref must already hold, so a ref another
+    writer moved in between fails the transaction instead of overwriting it.
+    """
+    _run_ref_transaction(
+        root,
+        [
+            f"update {each.ref} {each.sha}{'' if not each.expected else f' {each.expected}'}"
+            for each in updates
+        ],
+    )
+
+
+def delete_refs(root: Path, refs: list[str]) -> None:
+    """Delete every ref, or none of them. See update_refs()."""
+    _run_ref_transaction(root, [f"delete {ref}" for ref in refs])
+
+
 def _run_git(
     args: list[str],
     *,
@@ -317,41 +348,6 @@ UNBORN = "0" * 40
 """The object id `update-ref` reads as "this ref must not exist yet"."""
 
 
-class RefUpdate(NamedTuple):
-    ref: str
-    sha: str
-    expected: str
-    """The sha the ref must already hold, or UNBORN for one that must not exist."""
-
-
-def update_ref(root: Path, ref: str, sha: str) -> None:
-    _run_git(["update-ref", ref, sha], cwd=root)
-
-
-def delete_ref(root: Path, ref: str) -> None:
-    _run_git(["update-ref", "-d", ref], cwd=root)
-
-
-def update_refs(root: Path, updates: list[RefUpdate]) -> None:
-    """Point every ref at its sha, or none of them.
-
-    Refs that only mean something together - a version and the current
-    pointer naming it - must not be observable apart, so they go through
-    one `update-ref --stdin` transaction rather than a call each.
-
-    Every update carries the value the ref must already hold, so a ref another
-    writer moved in between fails the transaction instead of overwriting it.
-    """
-    _run_ref_transaction(
-        root, [f"update {each.ref} {each.sha} {each.expected}" for each in updates]
-    )
-
-
-def delete_refs(root: Path, refs: list[str]) -> None:
-    """Delete every ref, or none of them. See update_refs()."""
-    _run_ref_transaction(root, [f"delete {ref}" for ref in refs])
-
-
 def _run_ref_transaction(root: Path, commands: list[str]) -> None:
     if not commands:
         return
@@ -439,7 +435,7 @@ def _migrate_project_file(root: Path, path: Path) -> None:
         logger.debug("project %r is already imported", project.name)
         return
     commit_sha = _commit_project(root, segment, project, path.stat().st_mtime)
-    update_ref(root, ref, commit_sha)
+    update_refs(root, [RefUpdate(ref, commit_sha)])
     logger.info("imported project %r", project.name)
 
 
@@ -464,7 +460,7 @@ def _mark_migrated(root: Path, network_count: int, project_count: int) -> None:
         .decode()
         .strip()
     )
-    update_ref(root, ref_migrated(), blob_sha)
+    update_refs(root, [RefUpdate(ref_migrated(), blob_sha)])
 
 
 def _split_ref_sha(line: str) -> tuple[str, str]:
