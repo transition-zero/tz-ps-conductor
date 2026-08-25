@@ -568,3 +568,46 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
 
         history = {info.version_id for info in warehouse.get_history(_network().network_key)}
         assert {edit.version_id, results.version_id} <= history
+
+
+class TestTheRunRefGoesWithTheVersion:
+    """A run ref is what answers a replayed publish. Left behind, it would answer with
+    a version id no read can resolve."""
+
+    def _authored(self, root: Path, run: str = "R1") -> GitJSONNetworkWarehouse:
+        warehouse = GitJSONNetworkWarehouse(root)
+        projects = GitJSONProjectWarehouse(root, warehouse)
+        projects.create(ProjectModel(name="acme"))
+        first = projects.add_network(_network(), title="create network")
+        warehouse.add_run_version(
+            SolveOutput(
+                _network(), "results", run_id=RunId(run), parent_version_id=first.version_id
+            )
+        )
+        return warehouse
+
+    def _run_refs(self, root: Path) -> list[tuple[str, str]]:
+        return _git.list_refs(root, GitJSONNetworkWarehouse.run_refs_prefix())
+
+    def test_a_publish_writes_one(self, tmp_path: Path) -> None:
+        self._authored(tmp_path)
+
+        assert len(self._run_refs(tmp_path)) == 1
+
+    def test_deleting_the_network_takes_it(self, tmp_path: Path) -> None:
+        warehouse = self._authored(tmp_path)
+
+        warehouse.delete(_network().network_key)
+
+        assert self._run_refs(tmp_path) == []
+
+    def test_deleting_the_version_takes_it(self, tmp_path: Path) -> None:
+        warehouse = self._authored(tmp_path)
+        key = _network().network_key
+        results = next(
+            info for info in warehouse.get_history(key) if info.authoring_run_id == RunId("R1")
+        )
+
+        warehouse.delete_version(key, results.version_id)
+
+        assert self._run_refs(tmp_path) == []

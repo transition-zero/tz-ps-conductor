@@ -138,6 +138,11 @@ class FakeNetworkWarehouse(NetworkWarehouse):
         which is what this fake treats as current — where it is."""
         key = solved.network.network_key
         versions = self._versions_of(key)
+        written = next(
+            (info for info, _ in versions if info.authoring_run_id == solved.run_id), None
+        )
+        if written is not None:
+            return written
         if not any(info.version_id == solved.parent_version_id for info, _ in versions):
             raise VersionNotFoundError(key, solved.parent_version_id)
         parent_number = next(

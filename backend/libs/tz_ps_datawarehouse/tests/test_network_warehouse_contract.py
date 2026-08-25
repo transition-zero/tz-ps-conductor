@@ -52,6 +52,52 @@ def stored(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkWar
     return networks
 
 
+class TestOneVersionPerRun:
+    """The publish step is checkpointed, and a checkpoint whose write failed is
+    replayed. A second call for one run must therefore write nothing."""
+
+    def test_a_second_call_answers_with_the_first_version(self, stored: NetworkWarehouse) -> None:
+        parent = stored.get_version(KEY).version
+        first = stored.add_run_version(
+            SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
+        )
+
+        again = stored.add_run_version(
+            SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
+        )
+
+        assert again.version_id == first.version_id
+
+    def test_a_second_call_adds_nothing_to_the_history(self, stored: NetworkWarehouse) -> None:
+        parent = stored.get_version(KEY).version
+        stored.add_run_version(
+            SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
+        )
+        after_one = len(stored.get_history(KEY))
+
+        stored.add_run_version(
+            SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
+        )
+
+        assert len(stored.get_history(KEY)) == after_one
+
+    def test_another_run_still_writes_its_own_version(self, stored: NetworkWarehouse) -> None:
+        parent = stored.get_version(KEY).version
+        first = stored.add_run_version(
+            SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
+        )
+
+        # Read the parent again: an adapter keeping one version has moved it on.
+        now = stored.get_version(KEY).version
+        second = stored.add_run_version(
+            SolveOutput(
+                _network(), "results", run_id=RunId("run-2"), parent_version_id=now.version_id
+            )
+        )
+
+        assert second.version_id != first.version_id
+
+
 class TestAddAuthoredVersion:
     """A solve appends a version off the input it read. Whether that version
     becomes the latest one is the adapter's own business, and is covered in each

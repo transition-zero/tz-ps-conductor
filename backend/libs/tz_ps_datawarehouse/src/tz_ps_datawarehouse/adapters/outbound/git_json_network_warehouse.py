@@ -96,6 +96,11 @@ def _segments_for(key: NetworkKey) -> tuple[str, str]:
     return project_segment(key.project), encode_segment(key.name)
 
 
+def _run_ref(run_id: str) -> str:
+    """Encoded like every other name a ref carries, so no run id can be an illegal ref."""
+    return GitJSONNetworkWarehouse.run_version_ref(encode_segment(run_id))
+
+
 def _to_version_info(commit_sha: str, meta: _git.CommitMetadata) -> VersionInfo:
     return VersionInfo(
         version_id=VersionId(commit_sha),
@@ -142,6 +147,17 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def network_version_ref(cls, project_segment: str, name_segment: str, version_id: str) -> str:
         return cls.network_project_ref(project_segment, name_segment) + f"/versions/{version_id}"
 
+    @classmethod
+    def run_refs_prefix(cls) -> str:
+        return f"{_git.REF_ROOT}/runs/"
+
+    @classmethod
+    def run_version_ref(cls, run_segment: str) -> str:
+        """The version one run authored. Written in the same transaction as the version
+        ref, so a replayed publish finds it in one call instead of scanning every
+        version."""
+        return f"{cls.run_refs_prefix()}{run_segment}"
+
     def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
         _, name = _segments_for(key)
         commit_sha = self._commit_network(name, save)
@@ -158,6 +174,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 _git.UNBORN,
             )
         ]
+        if save.authoring_run_id is not None:
+            updates.append(_git.RefUpdate(_run_ref(save.authoring_run_id), commit_sha, _git.UNBORN))
         if save.moves_the_current_version:
             updates.append(_git.RefUpdate(current_ref, commit_sha, save.expected_current_sha))
         try:
@@ -265,6 +283,10 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def add_run_version(self, solved: SolveOutput) -> VersionInfo:
         key = solved.network.network_key
         current_sha = self._current_sha_of(key)
+        written = self._version_this_run_wrote(solved.run_id)
+        if written is not None:
+            logger.info("run %s already authored a version; writing nothing", solved.run_id)
+            return written
         info = self._write_version(
             key,
             _Save(
@@ -286,9 +308,18 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
+    def _version_this_run_wrote(self, run_id: RunId) -> VersionInfo | None:
+        """One ref lookup rather than a scan of every version, which is what makes a
+        replayed publish cheap enough to do on every call."""
+        commit_sha = _git.resolve_ref(self._root, _run_ref(str(run_id)))
+        if commit_sha is None:
+            return None
+        return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
+
     def _current_sha_of(self, key: NetworkKey) -> str:
         project, name = _segments_for(key)
-        current_sha = _git.resolve_ref(self._root, GitJSONNetworkWarehouse.network_current_ref(project, name))
+        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+        current_sha = _git.resolve_ref(self._root, current_ref)
         if current_sha is None:
             log_and_raise(logger, NetworkNotFoundError(key))
         return current_sha
@@ -296,7 +327,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def _version_sha_of(self, key: NetworkKey, version_id: VersionId) -> str:
         project, name = _segments_for(key)
         sha = str(version_id)
-        if _git.resolve_ref(self._root, GitJSONNetworkWarehouse.network_version_ref(project, name, sha)) is None:
+        version_ref = GitJSONNetworkWarehouse.network_version_ref(project, name, sha)
+        if _git.resolve_ref(self._root, version_ref) is None:
             log_and_raise(logger, VersionNotFoundError(key, version_id))
         return sha
 
@@ -427,7 +459,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         if derived_count:
             log_and_raise(logger, VersionHasDerivedVersionsError(key, version_id, derived_count))
 
-        _git.delete_refs(self._root, [version_ref])
+        _git.delete_refs(self._root, [version_ref, *self._run_refs_naming({target_sha})])
         logger.info(
             "deleted version %s of network %r (project %r)", target_sha, key.name, key.project
         )
@@ -440,8 +472,24 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         version_refs = _git.list_refs(
             self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
         )
-        _git.delete_refs(self._root, [*(ref for ref, _ in version_refs), current_ref])
+        _git.delete_refs(
+            self._root,
+            [
+                *(ref for ref, _ in version_refs),
+                current_ref,
+                *self._run_refs_naming({sha for _, sha in version_refs}),
+            ],
+        )
         logger.info("deleted network %r (project %r)", key.name, key.project)
+
+    def _run_refs_naming(self, shas: set[str]) -> list[str]:
+        """A run ref outliving the version it names would answer a replayed publish with
+        a version id no read can resolve, so the two go together."""
+        return [
+            ref
+            for ref, sha in _git.list_refs(self._root, GitJSONNetworkWarehouse.run_refs_prefix())
+            if sha in shas
+        ]
 
     def exists(self, key: NetworkKey) -> bool:
         project, name = _segments_for(key)
