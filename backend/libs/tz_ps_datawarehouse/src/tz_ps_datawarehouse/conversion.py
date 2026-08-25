@@ -30,6 +30,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
 )
+from tz_ps_datawarehouse.warehouse import NetworkSave
 
 logger = logging.getLogger(__name__)
 
@@ -126,4 +127,6 @@ def _write_current(destination: _JsonSide, key: NetworkKey, stored: NetworkVersi
         destination.projects.add_network(network, title=title)
     except NetworkAlreadyExistsError:
         current = destination.networks.get_record(key).current_version
-        destination.networks.update(network, title=title, parent_version_id=current.version_id)
+        destination.networks.update(
+            NetworkSave(network=network, title=title, parent_version_id=current.version_id)
+        )

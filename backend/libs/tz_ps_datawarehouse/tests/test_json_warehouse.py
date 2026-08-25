@@ -19,9 +19,11 @@ from tz_ps_datawarehouse import (
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    NetworkSave,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    SolveOutput,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -416,21 +418,21 @@ class TestUpdate:
         updated = _network()
         bus = ComponentModel(name="bus_1", component_type="Bus")
         updated.set_components([bus])
-        info = network_warehouse.update(updated, title="Adds a solar plant")
+        info = network_warehouse.update(NetworkSave(updated, "Adds a solar plant"))
         assert info.version_number == 1
         assert info.title == ""
         assert network_warehouse.get_version(_network().network_key).network.components == (bus,)
 
     def test_update_unknown_network_raises(self, network_warehouse: JsonNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
-            network_warehouse.update(_network(), title="No such record")
+            network_warehouse.update(NetworkSave(_network(), "No such record"))
 
     def test_update_result_has_no_parent(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        second = network_warehouse.update(_network(), title="v2")
+        second = network_warehouse.update(NetworkSave(_network(), "v2"))
         assert second.parent_version_id is None
 
     def test_update_ignores_the_given_parent_version_id_when_it_is_current(
@@ -439,7 +441,7 @@ class TestUpdate:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
         second = network_warehouse.update(
-            _network(), title="v2", parent_version_id=first.version_id
+            NetworkSave(_network(), "v2", parent_version_id=first.version_id)
         )
         assert second.parent_version_id is None
 
@@ -450,8 +452,10 @@ class TestUpdate:
         # last-write-wins regardless of what parent_version_id names.
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
-        network_warehouse.update(_network(), title="v2")
-        third = network_warehouse.update(_network(), title="v3", parent_version_id=first.version_id)
+        network_warehouse.update(NetworkSave(_network(), "v2"))
+        third = network_warehouse.update(
+            NetworkSave(_network(), "v3", parent_version_id=first.version_id)
+        )
         assert third.version_number == 1
 
     def test_update_succeeds_with_an_unknown_parent_version_id(
@@ -460,7 +464,7 @@ class TestUpdate:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
         second = network_warehouse.update(
-            _network(), title="v2", parent_version_id=VersionId("nope")
+            NetworkSave(_network(), "v2", parent_version_id=VersionId("nope"))
         )
         assert second.version_number == 1
 
@@ -473,7 +477,7 @@ class TestGetVersion:
         project_warehouse.add_network(_network(), title="v1")
         updated = _network()
         updated.set_components([ComponentModel(name="bus_1", component_type="Bus")])
-        second = network_warehouse.update(updated, title="v2")
+        second = network_warehouse.update(NetworkSave(updated, "v2"))
         stored = network_warehouse.get_version(_network().network_key)
         assert (stored.network, stored.version) == (updated, second)
 
@@ -490,7 +494,7 @@ class TestGetVersion:
     ) -> None:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
-        network_warehouse.update(_network(), title="v2")
+        network_warehouse.update(NetworkSave(_network(), "v2"))
         with pytest.raises(VersionNotFoundError):
             network_warehouse.get_version(_network().network_key, version_id=first.version_id)
 
@@ -536,7 +540,7 @@ class TestDiff:
     ) -> None:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
-        network_warehouse.update(_network(), title="v2")
+        network_warehouse.update(NetworkSave(_network(), "v2"))
         with pytest.raises(VersionNotFoundError):
             network_warehouse.diff(_network(), version_id=first.version_id)
 
@@ -575,7 +579,7 @@ class TestDeleteVersion:
     ) -> None:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
-        network_warehouse.update(_network(), title="v2")
+        network_warehouse.update(NetworkSave(_network(), "v2"))
         with pytest.raises(VersionNotFoundError):
             network_warehouse.delete_version(_network().network_key, first.version_id)
 
@@ -611,8 +615,8 @@ class TestGetHistory:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        network_warehouse.update(_network(), title="v2")
-        network_warehouse.update(_network(), title="v3")
+        network_warehouse.update(NetworkSave(_network(), "v2"))
+        network_warehouse.update(NetworkSave(_network(), "v3"))
         versions = network_warehouse.get_history(_network().network_key)
         assert [v.title for v in versions] == [""]
         assert [v.version_number for v in versions] == [1]
@@ -631,7 +635,7 @@ class TestRecords:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        v2 = network_warehouse.update(_network(), title="v2")
+        v2 = network_warehouse.update(NetworkSave(_network(), "v2"))
         record = network_warehouse.get_record(_network().network_key)
         assert record.key == _network().network_key
         assert record.framework_name == "pypsa"
@@ -644,7 +648,7 @@ class TestRecords:
         # no version block stored, it is the same carried-forward record timestamp.
         project_warehouse.create(_project())
         v1 = project_warehouse.add_network(_network(), title="v1")
-        network_warehouse.update(_network(), title="v2")
+        network_warehouse.update(NetworkSave(_network(), "v2"))
         record = network_warehouse.get_record(_network().network_key)
         assert record.created_at == v1.created_at
         assert record.current_version.created_at == v1.created_at
@@ -885,11 +889,10 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="create network")
 
-        results = network_warehouse.add_authored_version(
-            _network(),
-            title="results of R1",
-            run_id=RunId("R1"),
-            parent_version_id=first.version_id,
+        results = network_warehouse.add_run_version(
+            SolveOutput(
+                _network(), "results of R1", run_id=RunId("R1"), parent_version_id=first.version_id
+            )
         )
 
         current = network_warehouse.get_record(_network().network_key).current_version
@@ -901,12 +904,14 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
     ) -> None:
         project_warehouse.create(_project())
         solved_input = project_warehouse.add_network(_network(), title="create network")
-        network_warehouse.update(_network(), title="add wind")
+        network_warehouse.update(NetworkSave(_network(), "add wind"))
 
         with pytest.raises(VersionNotFoundError):
-            network_warehouse.add_authored_version(
-                _network(),
-                title="results of R1",
-                run_id=RunId("R1"),
-                parent_version_id=solved_input.version_id,
+            network_warehouse.add_run_version(
+                SolveOutput(
+                    _network(),
+                    "results of R1",
+                    run_id=RunId("R1"),
+                    parent_version_id=solved_input.version_id,
+                )
             )

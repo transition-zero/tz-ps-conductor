@@ -16,6 +16,7 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
+    NetworkSave,
     NetworkWarehouse,
     VersionConflictError,
 )
@@ -23,7 +24,6 @@ from tz_ps_http.routes import warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
     NetworkKey,
-    NetworkModel,
     NetworkVersion,
     VersionId,
     VersionInfo,
@@ -94,9 +94,9 @@ class _SupersededNetworks:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._networks, name)
 
-    def update(self, network: NetworkModel, **_options: Any) -> VersionInfo:
+    def update(self, save: NetworkSave) -> VersionInfo:
         raise VersionConflictError(
-            network.network_key, VersionId("the-version-read"), VersionId("the-version-now")
+            save.network.network_key, VersionId("the-version-read"), VersionId("the-version-now")
         )
 
 

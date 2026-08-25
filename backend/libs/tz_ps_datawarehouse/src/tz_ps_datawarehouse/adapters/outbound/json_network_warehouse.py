@@ -33,7 +33,6 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkVersion,
     ProjectModel,
-    RunId,
     VersionId,
     VersionInfo,
 )
@@ -60,7 +59,7 @@ from tz_ps_datawarehouse.errors import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.series_placement import SeriesPlacement
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse
+from tz_ps_datawarehouse.warehouse import NetworkSave, NetworkWarehouse, SolveOutput
 
 logger = logging.getLogger(__name__)
 
@@ -164,23 +163,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-    def update(
-        self,
-        network: NetworkModel,
-        *,
-        title: str,
-        description: str = "",
-        parent_version_id: VersionId | None = None,
-    ) -> VersionInfo:
-        key = network.network_key
+    def update(self, save: NetworkSave) -> VersionInfo:
+        key = save.network.network_key
         # The lock _existing holds covers the write as well as the read: without that,
         # two writers read one version, both pass the check, and the second rename
         # discards the first's write.
         with self._existing(key) as path:
             # The record's creation time is carried forward, not restamped.
             created_at = self._read(path).created_at
-            self._write(path, network, created_at)
-            info = self._version_info(path, StoredNetwork(network, created_at))
+            self._write(path, save.network, created_at)
+            info = self._version_info(path, StoredNetwork(save.network, created_at))
         logger.info(
             "updated network %r (project %r) to version %d",
             key.name,
@@ -189,28 +181,20 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-    def add_authored_version(
-        self,
-        network: NetworkModel,
-        *,
-        title: str,
-        description: str = "",
-        run_id: RunId,
-        parent_version_id: VersionId,
-    ) -> VersionInfo:
+    def add_run_version(self, solved: SolveOutput) -> VersionInfo:
         """A run's results replace the stored network, so an edit made while the solve
         ran is overwritten. ``run_id`` and ``parent_version_id`` are accepted because
         the Protocol requires them and neither is stored: this adapter keeps no version
         genealogy, so nothing here can say which run authored a record."""
-        key = network.network_key
+        key = solved.network.network_key
         with self._existing(key) as path:
             # The record's creation time is carried forward, not restamped.
             created_at = self._read(path).created_at
-            self._write(path, network, created_at)
-            info = self._version_info(path, StoredNetwork(network, created_at))
+            self._write(path, solved.network, created_at)
+            info = self._version_info(path, StoredNetwork(solved.network, created_at))
         logger.info(
             "run %s authored network %r (project %r), replacing the stored version",
-            run_id,
+            solved.run_id,
             key.name,
             key.project,
         )

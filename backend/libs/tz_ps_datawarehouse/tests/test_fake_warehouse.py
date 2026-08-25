@@ -17,11 +17,13 @@ from tz_ps_datawarehouse import (
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    NetworkSave,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
     ProjectWarehouse,
+    SolveOutput,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
@@ -131,57 +133,47 @@ class FakeNetworkWarehouse(NetworkWarehouse):
         self._records[key] = [(info, network)]
         return info
 
-    def add_authored_version(
-        self,
-        network: NetworkModel,
-        *,
-        title: str,
-        description: str = "",
-        run_id: RunId,
-        parent_version_id: VersionId,
-    ) -> VersionInfo:
+    def add_run_version(self, solved: SolveOutput) -> VersionInfo:
         """Keeps every version, like the git adapter, and leaves the last entry —
         which is what this fake treats as current — where it is."""
-        key = network.network_key
-        versions = self._records.get(key)
-        if versions is None:
-            raise NetworkNotFoundError(key)
-        if not any(info.version_id == parent_version_id for info, _ in versions):
-            raise VersionNotFoundError(key, parent_version_id)
+        key = solved.network.network_key
+        versions = self._versions_of(key)
+        if not any(info.version_id == solved.parent_version_id for info, _ in versions):
+            raise VersionNotFoundError(key, solved.parent_version_id)
         parent_number = next(
-            info.version_number for info, _ in versions if info.version_id == parent_version_id
+            info.version_number
+            for info, _ in versions
+            if info.version_id == solved.parent_version_id
         )
         info = self._version_info(
             parent_number + 1,
-            title,
-            description,
-            parent_version_id=parent_version_id,
-            authoring_run_id=run_id,
+            solved.title,
+            solved.description,
+            parent_version_id=solved.parent_version_id,
+            authoring_run_id=solved.run_id,
         )
-        versions.insert(len(versions) - 1, (info, network))
+        versions.insert(len(versions) - 1, (info, solved.network))
         return info
 
-    def update(
-        self,
-        network: NetworkModel,
-        *,
-        title: str,
-        description: str = "",
-        parent_version_id: VersionId | None = None,
-    ) -> VersionInfo:
-        key = network.network_key
-        versions = self._records.get(key)
-        if versions is None:
-            raise NetworkNotFoundError(key)
+    def update(self, save: NetworkSave) -> VersionInfo:
+        key = save.network.network_key
+        versions = self._versions_of(key)
+        parent_version_id = save.parent_version_id
         if parent_version_id is None:
             parent_version_id = versions[-1][0].version_id
         elif not any(info.version_id == parent_version_id for info, _ in versions):
             raise VersionNotFoundError(key, parent_version_id)
         info = self._version_info(
-            len(versions) + 1, title, description, parent_version_id=parent_version_id
+            len(versions) + 1, save.title, save.description, parent_version_id=parent_version_id
         )
-        versions.append((info, network))
+        versions.append((info, save.network))
         return info
+
+    def _versions_of(self, key: NetworkKey) -> list[tuple[VersionInfo, NetworkModel]]:
+        versions = self._records.get(key)
+        if versions is None:
+            raise NetworkNotFoundError(key)
+        return versions
 
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -318,20 +310,20 @@ class TestUpdate:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="Initial version")
-        info = warehouse.update(_network(), title="Adds a solar plant")
+        info = warehouse.update(NetworkSave(_network(), "Adds a solar plant"))
         assert info.version_number == 2
         assert info.title == "Adds a solar plant"
 
     def test_update_unknown_network_raises(self, warehouse: FakeNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
-            warehouse.update(_network(), title="No such record")
+            warehouse.update(NetworkSave(_network(), "No such record"))
 
     def test_update_defaults_parent_to_current_latest(
         self, warehouse: FakeNetworkWarehouse, project_warehouse: FakeProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
-        second = warehouse.update(_network(), title="v2")
+        second = warehouse.update(NetworkSave(_network(), "v2"))
         assert second.parent_version_id == first.version_id
 
     def test_update_accepts_explicit_non_latest_parent(
@@ -339,8 +331,10 @@ class TestUpdate:
     ) -> None:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
-        warehouse.update(_network(), title="v2")
-        branch = warehouse.update(_network(), title="v2-branch", parent_version_id=first.version_id)
+        warehouse.update(NetworkSave(_network(), "v2"))
+        branch = warehouse.update(
+            NetworkSave(_network(), "v2-branch", parent_version_id=first.version_id)
+        )
         assert branch.parent_version_id == first.version_id
 
     def test_update_unknown_parent_version_id_raises(
@@ -349,7 +343,7 @@ class TestUpdate:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
         with pytest.raises(VersionNotFoundError):
-            warehouse.update(_network(), title="v2", parent_version_id=VersionId("nope"))
+            warehouse.update(NetworkSave(_network(), "v2", parent_version_id=VersionId("nope")))
 
 
 class TestGetVersion:
@@ -358,7 +352,7 @@ class TestGetVersion:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        second = warehouse.update(_network(), title="v2")
+        second = warehouse.update(NetworkSave(_network(), "v2"))
         stored = warehouse.get_version(_network().network_key)
         assert (stored.network, stored.version) == (_network(), second)
 
@@ -367,7 +361,7 @@ class TestGetVersion:
     ) -> None:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
-        warehouse.update(_network(), title="v2")
+        warehouse.update(NetworkSave(_network(), "v2"))
         stored = warehouse.get_version(_network().network_key, version_id=first.version_id)
         assert stored.version == first
 
@@ -459,7 +453,7 @@ class TestDiff:
         updated = _network()
         bus = ComponentModel(name="bus_1", component_type="Bus")
         updated.set_components([bus])
-        warehouse.update(updated, title="v2")
+        warehouse.update(NetworkSave(updated, "v2"))
         result = warehouse.diff(_network(), version_id=first.version_id)
         # against the latest (which now has `bus`), this would show up as removed;
         # asserting it's absent proves the diff used the specific first version.
@@ -498,7 +492,7 @@ class TestDeleteVersion:
     ) -> None:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
-        second = warehouse.update(_network(), title="v2")
+        second = warehouse.update(NetworkSave(_network(), "v2"))
         warehouse.delete_version(_network().network_key, second.version_id)
         versions = warehouse.get_history(_network().network_key)
         assert [v.version_id for v in versions] == [first.version_id]
@@ -508,7 +502,7 @@ class TestDeleteVersion:
     ) -> None:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
-        warehouse.update(_network(), title="v2")
+        warehouse.update(NetworkSave(_network(), "v2"))
         with pytest.raises(VersionHasDerivedVersionsError):
             warehouse.delete_version(_network().network_key, first.version_id)
 
@@ -517,8 +511,8 @@ class TestDeleteVersion:
     ) -> None:
         project_warehouse.create(_project())
         first = project_warehouse.add_network(_network(), title="v1")
-        second = warehouse.update(_network(), title="v2", parent_version_id=first.version_id)
-        warehouse.update(_network(), title="v2-branch", parent_version_id=first.version_id)
+        second = warehouse.update(NetworkSave(_network(), "v2", parent_version_id=first.version_id))
+        warehouse.update(NetworkSave(_network(), "v2-branch", parent_version_id=first.version_id))
         key = _network().network_key
         warehouse.delete_version(key, second.version_id)
         with pytest.raises(VersionHasDerivedVersionsError):
@@ -601,8 +595,8 @@ class TestListing:
     ) -> None:
         project_warehouse.create(_project())
         project_warehouse.add_network(_network(), title="v1")
-        warehouse.update(_network(), title="v2")
-        warehouse.update(_network(), title="v3")
+        warehouse.update(NetworkSave(_network(), "v2"))
+        warehouse.update(NetworkSave(_network(), "v3"))
         versions = warehouse.get_history(_network().network_key)
         assert [v.title for v in versions] == ["v1", "v2", "v3"]
         assert [v.version_number for v in versions] == [1, 2, 3]

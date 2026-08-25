@@ -173,7 +173,7 @@ def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
     """The solve returned, so a full disk must not read as a bad network."""
 
     class _UnwritableWarehouse(JsonNetworkWarehouse):
-        def add_authored_version(self, *args: object, **kwargs: object) -> VersionInfo:
+        def add_run_version(self, *args: object, **kwargs: object) -> VersionInfo:
             raise OSError("no space left on device")
 
     unwritable = _UnwritableWarehouse(tmp_path / "warehouse")
