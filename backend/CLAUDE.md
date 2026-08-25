@@ -315,10 +315,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   The same wrapper drops the 422 FastAPI describes on every operation that takes a
   parameter at all: an operation whose only parameters are path strings can never serve
   one, and publishing it would advertise an error that cannot arrive. What a route
-  declares in `problem_responses(...)` is therefore what the document says, and
-  `contracts/openapi/core-api.yaml` must agree with it **both ways** — a status the app
-  serves and the contract omits is drift as much as the reverse, and only the reverse was
-  checked until a 422 reached `list_components` and not the contract.
+  declares in `problem_responses(...)` is therefore what the document says, and the
+  repo-root `contracts/openapi/core-api.yaml` must agree with it **both ways** — a status
+  the app serves and the contract omits is drift as much as the reverse, and only the
+  reverse was checked until a 422 reached `list_components` and not the contract.
 - **A network's `created_at` belongs to the record, not to a version.** `NetworkRecord`
   (tz_ps_models) carries the key, framework name, creation time and current version, and
   is what `NetworkWarehouse.get_record` / `list_records` answer with. The JSON adapter
