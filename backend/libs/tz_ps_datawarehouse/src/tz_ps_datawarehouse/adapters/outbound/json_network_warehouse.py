@@ -47,13 +47,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock,
     record_lock_if_present,
 )
-from tz_ps_datawarehouse.adapters.outbound._records import (
-    MalformedTimestampError,
-    StoredNetwork,
-    dump_network_record,
-    parse_network_key,
-    parse_network_record,
-)
+from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     LastVersionError,
@@ -96,16 +90,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             raise CorruptRecordError(path) from exc
 
     def _read(self, path: Path) -> StoredNetwork:
-        raw = self._load(path)
-        try:
-            return parse_network_record(raw)
-        except (KeyError, TypeError, MalformedTimestampError) as exc:
-            raise CorruptRecordError(path) from exc
+        with record_lock(path):
+            return StoredNetwork.load(path)
 
     def _key_in(self, path: Path) -> NetworkKey:
         raw = self._load(path)
         try:
-            return parse_network_key(raw)
+            network = raw["network"]
+            return NetworkKey(project=network["project_name"], name=network["name"])
         except (KeyError, TypeError) as exc:
             raise CorruptRecordError(path) from exc
 
@@ -134,7 +126,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _write(self, path: Path, network: NetworkModel, created_at: datetime) -> None:
-        atomic_write(path, dump_network_record(network, created_at))
+        atomic_write(path, StoredNetwork(network, created_at).dump())
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.

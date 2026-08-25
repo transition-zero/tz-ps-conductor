@@ -20,12 +20,14 @@ from tz_ps_datawarehouse import (
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound import _git, _migration
+from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
 PROJECT = "acme"
 NETWORK = "baseline"
 KEY = NetworkKey(project=PROJECT, name=NETWORK)
+
+MIGRATION_ROOT = f"{_git.REF_ROOT}/meta/migrated"
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +102,7 @@ class TestResume:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _seed(tmp_path, names=("a", "b", "c"))
-        migrate_one = _migration._migrate_network_file
+        migrate_one = _git._migrate_network_file
         seen: list[Path] = []
 
         def fails_on_the_second(root: Path, path: Path) -> None:
@@ -109,7 +111,7 @@ class TestResume:
                 raise RuntimeError("interrupted")
             migrate_one(root, path)
 
-        monkeypatch.setattr(_migration, "_migrate_network_file", fails_on_the_second)
+        monkeypatch.setattr(_git, "_migrate_network_file", fails_on_the_second)
         with pytest.raises(RuntimeError):
             GitJSONNetworkWarehouse(tmp_path)
         monkeypatch.undo()
@@ -126,18 +128,18 @@ class TestResume:
         def always_fails(root: Path, path: Path) -> None:
             raise RuntimeError("interrupted")
 
-        monkeypatch.setattr(_migration, "_migrate_network_file", always_fails)
+        monkeypatch.setattr(_git, "_migrate_network_file", always_fails)
         with pytest.raises(RuntimeError):
             GitJSONNetworkWarehouse(tmp_path)
 
-        assert _git.resolve_ref(tmp_path, _git.migration_marker_ref()) is None
+        assert _git.resolve_ref(tmp_path, MIGRATION_ROOT) is None
 
     def test_a_completed_run_records_a_marker(self, tmp_path: Path) -> None:
         _seed(tmp_path)
 
         GitJSONNetworkWarehouse(tmp_path)
 
-        assert _git.resolve_ref(tmp_path, _git.migration_marker_ref()) is not None
+        assert _git.resolve_ref(tmp_path, MIGRATION_ROOT) is not None
 
     def test_a_completed_migration_is_not_run_again(self, tmp_path: Path) -> None:
         _seed(tmp_path)
@@ -149,7 +151,7 @@ class TestResume:
     def test_an_already_imported_record_is_not_imported_twice(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         GitJSONNetworkWarehouse(tmp_path)
-        _git.delete_ref(tmp_path, _git.migration_marker_ref())
+        _git.delete_ref(tmp_path, MIGRATION_ROOT)
 
         assert len(GitJSONNetworkWarehouse(tmp_path).get_history(KEY)) == 1
 
@@ -157,9 +159,7 @@ class TestResume:
 class TestNothingToDo:
     def test_does_nothing_for_an_empty_new_repo(self, tmp_path: Path) -> None:
         _git.ensure_repo(tmp_path)
-
-        _migration.migrate_if_needed(tmp_path)
-
+        _git.migrate_if_needed(tmp_path)
         assert _git.list_refs(tmp_path, "refs/tz-ps-warehouse/") == []
 
     def test_a_file_that_is_not_a_record_stops_the_import(self, tmp_path: Path) -> None:
@@ -171,4 +171,4 @@ class TestNothingToDo:
 
         with pytest.raises(CorruptRecordError):
             GitJSONNetworkWarehouse(tmp_path)
-        assert _git.resolve_ref(tmp_path, _git.migration_marker_ref()) is None
+        assert _git.resolve_ref(tmp_path, MIGRATION_ROOT) is None

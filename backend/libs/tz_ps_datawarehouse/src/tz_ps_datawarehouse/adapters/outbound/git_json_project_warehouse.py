@@ -18,7 +18,6 @@ from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, 
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound._migration import migrate_if_needed
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     project_name,
@@ -45,7 +44,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         self._root = root
         self._mirror_root = root / "projects"
         self._networks = networks
-        migrate_if_needed(root)
+        _git.migrate_if_needed(root)
 
     def _mirror_path_for(self, name: str) -> Path:
         return self._mirror_root / f"{project_segment(name)}.json"
@@ -60,8 +59,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         """
         segment = project_segment(project.name)
         content = project.model_dump_json(indent=2) + "\n"
-        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
-        tree_sha = _git.write_single_entry_tree(self._root, f"{segment}.json", blob_sha)
+        tree_sha = _git.write_text(self._root, f"{segment}.json", content)
         ref = _git.project_current_ref(segment)
         commit_sha = self._commit_onto(ref, tree_sha, title)
         if expected is None:
@@ -75,10 +73,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         version_number = 1
         if parent_sha is not None:
             version_number = _git.read_commit_metadata(self._root, parent_sha).version_number + 1
-        identity = _git.resolve_commit_identity(self._root)
-        return _git.commit_tree(
-            self._root, tree_sha, parent_sha, title, "", version_number, identity
-        )
+        return _git.commit_tree(self._root, tree_sha, parent_sha, title, "", version_number)
 
     def _point_ref_at(
         self, project: ProjectModel, ref: str, commit_sha: str, expected: str
@@ -175,7 +170,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         return name
 
     def list(self) -> list[ProjectModel]:
-        refs = _git.list_refs(self._root, _git.project_ref_glob_prefix())
+        refs = _git.list_refs(self._root, f"{_git.REF_ROOT}/projects/")
         projects = []
         for ref, sha in refs:
             if not ref.endswith("/current"):

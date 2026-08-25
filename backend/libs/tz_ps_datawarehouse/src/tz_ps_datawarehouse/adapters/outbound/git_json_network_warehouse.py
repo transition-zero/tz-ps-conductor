@@ -37,14 +37,13 @@ from tz_ps_models import (
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound._migration import migrate_if_needed
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
     encode_segment,
     project_name,
     project_segment,
 )
-from tz_ps_datawarehouse.adapters.outbound._records import dump_network_record
+from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
     GitCommandError,
@@ -93,7 +92,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         _git.ensure_repo(root)
         self._root = root
         self._mirror_root = root / "networks"
-        migrate_if_needed(root)
+        _git.migrate_if_needed(root)
 
     def _mirror_path_for(self, project: str, name: str) -> Path:
         return self._mirror_root / project / f"{name}.json"
@@ -142,13 +141,11 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def _commit_network(self, name_segment: str, save: _Save) -> str:
         content = save.network.model_dump_json(indent=2) + "\n"
-        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
-        tree_sha = _git.write_single_entry_tree(self._root, f"{name_segment}.json", blob_sha)
+        tree_sha = _git.write_text(self._root, f"{name_segment}.json", content)
         version_number = 1
         if save.parent_sha is not None:
             meta = _git.read_commit_metadata(self._root, save.parent_sha)
             version_number = meta.version_number + 1
-        identity = _git.resolve_commit_identity(self._root)
         return _git.commit_tree(
             self._root,
             tree_sha,
@@ -156,7 +153,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             save.title,
             save.description,
             version_number,
-            identity,
         )
 
     def _write_mirror(
@@ -166,7 +162,9 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         network: NetworkModel,
         created_at: datetime,
     ) -> None:
-        atomic_write(self._mirror_path_for(project, name), dump_network_record(network, created_at))
+        atomic_write(
+            self._mirror_path_for(project, name), StoredNetwork(network, created_at).dump()
+        )
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.

@@ -5,6 +5,7 @@ warehouse adapters.
 from __future__ import annotations
 
 import logging
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -52,23 +53,11 @@ class TestEnsureRepo:
         assert _git._config_value(tmp_path, "core.longpaths") == "true"
 
     def test_sets_long_paths_on_a_repository_it_did_not_create(self, tmp_path: Path) -> None:
-        _git.run_git(["init", "--quiet"], cwd=tmp_path)
+        subprocess.run(["git", "init", "--quiet"], cwd=tmp_path)
 
         _git.ensure_repo(tmp_path)
 
         assert _git._config_value(tmp_path, "core.longpaths") == "true"
-
-
-class TestRunGit:
-    def test_returns_stdout_on_success(self, repo: Path) -> None:
-        output = _git.run_git(["rev-parse", "--is-bare-repository"], cwd=repo)
-        assert output.strip() == b"false"
-
-    def test_raises_git_command_error_on_failure(self, repo: Path) -> None:
-        with pytest.raises(GitCommandError) as excinfo:
-            _git.run_git(["cat-file", "-p", "0" * 40], cwd=repo)
-        assert excinfo.value.returncode != 0
-        assert "cat-file" in str(excinfo.value)
 
 
 class TestNoRaiseHelpersLogAtDebug:
@@ -109,9 +98,9 @@ class TestNoRaiseHelpersLogAtDebug:
 
 class TestResolveCommitIdentity:
     def test_uses_configured_name_and_email_when_both_set(self, repo: Path) -> None:
-        _git.run_git(["config", "user.name", "Ada Lovelace"], cwd=repo)
-        _git.run_git(["config", "user.email", "ada@example.com"], cwd=repo)
-        identity = _git.resolve_commit_identity(repo)
+        subprocess.run(["git", "config", "user.name", "Ada Lovelace"], cwd=repo)
+        subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
+        identity = _git._resolve_commit_identity(repo)
         assert identity.name == "Ada Lovelace"
         assert identity.email == "ada@example.com"
 
@@ -123,8 +112,8 @@ class TestResolveCommitIdentity:
         empty_config.write_text("")
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
 
-        _git.run_git(["config", "user.email", "ada@example.com"], cwd=repo)
-        identity = _git.resolve_commit_identity(repo)
+        subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
+        identity = _git._resolve_commit_identity(repo)
         assert identity.name == "TZ PS Composer"
         assert identity.email == "warehouse@transitionzero.org"
 
@@ -136,7 +125,7 @@ class TestResolveCommitIdentity:
         empty_config.write_text("")
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
 
-        identity = _git.resolve_commit_identity(repo)
+        identity = _git._resolve_commit_identity(repo)
         assert identity.name == "TZ PS Composer"
         assert identity.email == "warehouse@transitionzero.org"
 
@@ -155,7 +144,7 @@ class TestResolveCommitIdentity:
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
 
         # Verify that resolve_commit_identity picks up the global values
-        identity = _git.resolve_commit_identity(repo)
+        identity = _git._resolve_commit_identity(repo)
         assert identity.name == "Global User"
         assert identity.email == "global@example.com"
 
@@ -163,17 +152,19 @@ class TestResolveCommitIdentity:
 class TestTreeAndCommitPlumbing:
     def test_round_trips_content_through_a_commit(self, repo: Path) -> None:
         identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
-        blob_sha = _git.hash_object(repo, b'{"name": "baseline"}')
-        tree_sha = _git.write_single_entry_tree(repo, "baseline.json", blob_sha)
-        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "first version", 1, identity)
+        tree_sha = _git.write_text(repo, "baseline.json", '{"name": "baseline"}')
+        commit_sha = _git.commit_tree(
+            repo, tree_sha, None, "v1", "first version", 1, identity=identity
+        )
         assert _git.read_blob_at_path(repo, commit_sha, "baseline.json") == b'{"name": "baseline"}'
 
     def test_commit_metadata_round_trips(self, repo: Path) -> None:
         identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
-        blob_sha = _git.hash_object(repo, b"{}")
-        tree_sha = _git.write_single_entry_tree(repo, "x.json", blob_sha)
-        parent_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity)
-        child_sha = _git.commit_tree(repo, tree_sha, parent_sha, "v2", "second", 2, identity)
+        tree_sha = _git.write_text(repo, "x.json", "{}")
+        parent_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity=identity)
+        child_sha = _git.commit_tree(
+            repo, tree_sha, parent_sha, "v2", "second", 2, identity=identity
+        )
 
         parent_meta = _git.read_commit_metadata(repo, parent_sha)
         assert parent_meta.title == "v1"
@@ -189,11 +180,10 @@ class TestTreeAndCommitPlumbing:
 
     def test_author_date_is_honoured_when_given(self, repo: Path) -> None:
         identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
-        blob_sha = _git.hash_object(repo, b"{}")
-        tree_sha = _git.write_single_entry_tree(repo, "x.json", blob_sha)
+        tree_sha = _git.write_text(repo, "x.json", "{}")
         stamp = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
         commit_sha = _git.commit_tree(
-            repo, tree_sha, None, "v1", "", 1, identity, author_date=stamp
+            repo, tree_sha, None, "v1", "", 1, identity=identity, author_date=stamp
         )
         meta = _git.read_commit_metadata(repo, commit_sha)
         assert meta.created_at == stamp
@@ -215,9 +205,8 @@ class TestParseMessage:
 class TestRefs:
     def test_update_resolve_and_delete_ref(self, repo: Path) -> None:
         identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
-        blob_sha = _git.hash_object(repo, b"{}")
-        tree_sha = _git.write_single_entry_tree(repo, "x.json", blob_sha)
-        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity)
+        tree_sha = _git.write_text(repo, "x.json", "{}")
+        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity=identity)
 
         ref = _git.network_current_ref("acme", "baseline")
         assert _git.resolve_ref(repo, ref) is None
@@ -228,36 +217,20 @@ class TestRefs:
 
     def test_list_refs_returns_matching_refs_and_shas(self, repo: Path) -> None:
         identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
-        blob_sha = _git.hash_object(repo, b"{}")
-        tree_sha = _git.write_single_entry_tree(repo, "x.json", blob_sha)
-        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity)
+        tree_sha = _git.write_text(repo, "x.json", "{}")
+        commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity=identity)
         ref = _git.network_version_ref("acme", "baseline", commit_sha)
         _git.update_ref(repo, ref, commit_sha)
 
         refs = _git.list_refs(repo, _git.network_versions_prefix("acme", "baseline"))
         assert refs == [(ref, commit_sha)]
 
-    def test_list_refs_skips_blank_lines_in_git_output(
-        self, repo: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # for-each-ref's real output never contains a blank line, but
-        # list_refs() guards against one defensively - exercise that guard
-        # directly rather than relying on git to produce one.
-        monkeypatch.setattr(
-            _git,
-            "run_git",
-            lambda *args, **kwargs: b"refs/tz-ps-warehouse/x abc\n\nrefs/tz-ps-warehouse/y def\n",
-        )
-        refs = _git.list_refs(repo, "refs/tz-ps-warehouse/")
-        assert refs == [("refs/tz-ps-warehouse/x", "abc"), ("refs/tz-ps-warehouse/y", "def")]
-
 
 class TestRefTransactions:
     def _commit(self, repo: Path) -> str:
         identity = _git.CommitIdentity(name="Test Bot", email="bot@example.com")
-        blob_sha = _git.hash_object(repo, b"{}")
-        tree_sha = _git.write_single_entry_tree(repo, "x.json", blob_sha)
-        return _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity)
+        tree_sha = _git.write_text(repo, "x.json", "{}")
+        return _git.commit_tree(repo, tree_sha, None, "v1", "", 1, identity=identity)
 
     def test_update_refs_writes_every_ref(self, repo: Path) -> None:
         commit_sha = self._commit(repo)
@@ -297,12 +270,12 @@ class TestRefTransactions:
         _git.update_refs(repo, [_git.RefUpdate(ref, first, _git.UNBORN)])
         moved = _git.commit_tree(
             repo,
-            _git.write_single_entry_tree(repo, "x.json", _git.hash_object(repo, b"{}")),
+            _git.write_text(repo, "x.json", "{}"),
             first,
             "v2",
             "",
             2,
-            _git.CommitIdentity(name="Test Bot", email="bot@example.com"),
+            identity=_git.CommitIdentity(name="Test Bot", email="bot@example.com"),
         )
         _git.update_refs(repo, [_git.RefUpdate(ref, moved, first)])
 
