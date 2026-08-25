@@ -7,6 +7,8 @@ on, so neither drifts.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
@@ -20,12 +22,14 @@ from tz_ps_datawarehouse.series_placement import DEFAULT_MAX_INLINE_SERIES_LENGT
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    ExtendedFloat,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     Parameter,
     ProjectModel,
     RunId,
+    SolvedSeriesSet,
     VersionId,
 )
 
@@ -50,6 +54,91 @@ def stored(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkWar
     projects.create(ProjectModel(name=KEY.project))
     projects.add_network(_network(), title="create network")
     return networks
+
+
+def _handover(directory: Path, series: dict[str, tuple[float, ...]]) -> SolvedSeriesSet:
+    """A directory of parquet in the shape a solver writes, without running one."""
+    import duckdb
+
+    directory.mkdir(parents=True, exist_ok=True)
+    rows = [
+        ("Generator", "gas", attribute, "", index, value)
+        for attribute, values in series.items()
+        for index, value in enumerate(values)
+    ]
+    with duckdb.connect() as connection:
+        connection.execute(
+            "CREATE TABLE handover (component_type VARCHAR, component_name VARCHAR, "
+            "attribute VARCHAR, coordinates VARCHAR, timestep_index INTEGER, value DOUBLE)"
+        )
+        connection.executemany("INSERT INTO handover VALUES (?, ?, ?, ?, ?, ?)", rows)
+        connection.execute(
+            f"COPY (SELECT * FROM handover) TO '{(directory / 'solved.parquet').as_posix()}' "
+            "(FORMAT PARQUET)"
+        )
+    return SolvedSeriesSet(location=directory)
+
+
+class TestASolveHandsItsSeriesOverAsAFile:
+    """The numbers never cross the port: the warehouse is told where the solve wrote
+    them and reads the parquet itself."""
+
+    def _solved(self, length: int) -> NetworkModel:
+        network = _network()
+        network.timesteps = tuple(f"t{index}" for index in range(length))
+        network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+        network.status = NetworkStatus.SUCCEEDED
+        return network
+
+    def _published(
+        self, stored: NetworkWarehouse, tmp_path: Path, values: tuple[float, ...]
+    ) -> NetworkModel:
+        parent = stored.get_version(KEY).version
+        info = stored.add_run_version(
+            SolveOutput(
+                self._solved(len(values)),
+                "results",
+                run_id=RUN,
+                parent_version_id=parent.version_id,
+                series=_handover(tmp_path / "handover", {"p": values}),
+            )
+        )
+        return stored.get_version(KEY, version_id=info.version_id).network
+
+    def _series_of(self, network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...]:
+        held = network.get(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        return {each.attribute: each.values for each in held.parameters}[attribute]
+
+    def test_a_long_solved_series_reads_back_whole(
+        self, stored: NetworkWarehouse, tmp_path: Path
+    ) -> None:
+        values = tuple(float(each) for each in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+
+        read = self._published(stored, tmp_path, values)
+
+        assert self._series_of(read, "p") == values
+
+    def test_a_long_solved_series_leaves_the_document(
+        self, stored: NetworkWarehouse, tmp_path: Path
+    ) -> None:
+        """The point of the threshold: the JSON stays readable and diffable."""
+        values = tuple(float(each) for each in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+
+        read = self._published(stored, tmp_path, values)
+
+        assert read.model_dump_json().count("511.0") == 1
+
+    def test_a_short_solved_series_reads_back_whole(
+        self, stored: NetworkWarehouse, tmp_path: Path
+    ) -> None:
+        """Short enough to stay in the document, so it is read back out of the
+        handover rather than left in parquet."""
+        values = (1.5, 2.5, 3.5)
+
+        read = self._published(stored, tmp_path, values)
+
+        assert self._series_of(read, "p") == values
 
 
 class TestOneVersionPerRun:
