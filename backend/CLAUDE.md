@@ -186,6 +186,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   raises `TransientSolveError` and nothing else, and an outer guard turns every other
   escape into an outcome, because an escape would strand the job in RUNNING.
 
+  **A storage failure is the one terminal outcome that can be replaced.** The results
+  were computed and could not be stored, so `make republish-results` publishes them
+  later and the run has to be able to report the success that follows.
+  `RunStore.record_outcome` therefore accepts a write over a `STORAGE_ERROR` and over
+  nothing else, and the run's `finished_at` is still null at that point, so the success
+  stamps it. `SqliteRunStore` keeps that guard in the same statement as the write, with
+  `json_extract`; a Postgres store will spell the same condition its own way.
+
   **A storage failure records itself and then raises.** DBOS then marks the workflow
   ERROR, so that list holds exactly the runs another attempt can still publish. An
   infeasible model, a model the solver refuses, and a network that is gone do not raise:
