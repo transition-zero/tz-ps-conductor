@@ -13,7 +13,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_durable_runner import republish_failed_stores
+from tz_ps_durable_runner import Republished, republish_failed_stores
 from tz_ps_models import (
     ComponentKey,
     FailureReason,
@@ -42,6 +42,20 @@ _SOLVE_TIMEOUT_SECONDS = 30.0
 def _run_store(root: Path) -> SqliteRunStore:
     """The durable store, which is what a re-publish reads job outcomes from."""
     return SqliteRunStore(StorageConfig(root_path=str(root)).jobs_url())
+
+
+def _republished(root: Path) -> list[Republished]:
+    """DBOS marks a workflow ERROR after the step that recorded the outcome has
+    committed, so a republish asked for as soon as the run reports its failure can find
+    no failed workflow yet."""
+    forked: list[Republished] = []
+
+    def _asked_for_one() -> bool:
+        forked.extend(republish_failed_stores(_run_store(root)))
+        return bool(forked)
+
+    _wait_until(_asked_for_one)
+    return forked
 
 
 @pytest.fixture
@@ -243,7 +257,7 @@ class TestAFailedPublishCanBeRepublished:
     ) -> None:
         run_id = self._failed_run(durable_runner, stored_dispatch)
 
-        republished = republish_failed_stores(_run_store(tmp_path))
+        republished = _republished(tmp_path)
 
         assert len(republished) == 1
         _wait_until(lambda: durable_runner.get_run(run_id).output_version_id is not None)
@@ -255,7 +269,7 @@ class TestAFailedPublishCanBeRepublished:
         """A fork makes a new workflow and the original keeps ERROR for ever, so the
         store has to be the guard or every call would repeat the same runs."""
         run_id = self._failed_run(durable_runner, stored_dispatch)
-        republish_failed_stores(_run_store(tmp_path))
+        _republished(tmp_path)
         _wait_until(lambda: durable_runner.get_run(run_id).output_version_id is not None)
 
         assert republish_failed_stores(_run_store(tmp_path)) == []
