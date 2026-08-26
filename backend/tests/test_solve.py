@@ -7,7 +7,7 @@ from pathlib import Path
 
 import tz_ps_pypsa
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunResult
+from tz_ps_models import OBJECTIVE, NetworkRef, RunAttribute, RunResult
 from tz_ps_ports import SolveRequest
 from tz_ps_runner import (
     FailureReason,
@@ -47,7 +47,7 @@ class _Solver:
 
 
 class _RaisingExecutor:
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
         raise RuntimeError("broker unavailable")
 
 
