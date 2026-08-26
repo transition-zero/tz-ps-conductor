@@ -32,7 +32,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.parameter import ValueType
-from tz_ps_ports import SolveRequest
+from tz_ps_ports import SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 
 from tz_ps_composer.dependencies import get_warehouse
@@ -112,9 +112,10 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
-    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None, "no worker bound"
-        self._worker.run(job_id, model, params)
+        attempt = self._worker.compute(SolveTask(job_id, network, params, 1))
+        self._worker.record(job_id, self._worker.publish(job_id, attempt))
 
 
 def _runner(root: Path) -> Runner:
@@ -182,7 +183,7 @@ def _store_the_baseline() -> NetworkRef:
 @pytest.fixture
 def solved(tmp_path: Path) -> _Solved:
     baseline = _store_the_baseline()
-    run_id = _runner(tmp_path).solve(_baseline_model(), {}, network=baseline)
+    run_id = _runner(tmp_path).solve(baseline, {})
     assert _runner(tmp_path).status(run_id) is JobStatus.SUCCEEDED
     return _Solved(tmp_path, baseline)
 
@@ -222,7 +223,7 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
     record left to write, and it must write it rather than read as a duplicate."""
     store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url())
     runner = _runner_storing_in(store, tmp_path)
-    run_id = runner.solve(_baseline_model(), {}, network=_store_the_baseline())
+    run_id = runner.solve(_store_the_baseline(), {})
     assert runner.status(run_id) is JobStatus.RUNNING
 
     runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.success())

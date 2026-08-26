@@ -11,12 +11,20 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import (
     JsonNetworkWarehouse,
+    JsonProjectWarehouse,
     NetworkWarehouse,
     RunRequest,
     RunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import NetworkModel, Outcome, RecordResult, VersionId
+from tz_ps_models import (
+    NetworkModel,
+    NetworkRef,
+    Outcome,
+    ProjectModel,
+    RecordResult,
+    VersionId,
+)
 from tz_ps_ports import Executor
 from tz_ps_runner import HandoverSpace, Runner
 
@@ -24,7 +32,7 @@ from tz_ps_runner import HandoverSpace, Runner
 class NullExecutor:
     """These suites drive ``runner.worker`` directly, so nothing needs dispatching."""
 
-    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         return None
 
 
@@ -41,9 +49,21 @@ def unreachable_run_store(database_url: str) -> UnreachableRunStore:
 
 
 @pytest.fixture
-def run_id(run_store: RunStore) -> str:
+def stored_network(networks: JsonNetworkWarehouse, tmp_path: Path) -> NetworkRef:
+    """One saved network: a run names the version it reads, and the worker reads it."""
+    projects = JsonProjectWarehouse(tmp_path / "warehouse", networks)
+    projects.create(ProjectModel(name="acme"))
+    version = projects.add_network(
+        NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+        title="create network",
+    )
+    return NetworkRef(project="acme", name="baseline", version_id=version.version_id)
+
+
+@pytest.fixture
+def run_id(run_store: RunStore, stored_network: NetworkRef) -> str:
     """A real run: recording a success stamps the run it belongs to as finished."""
-    return run_store.submit(RunRequest()).run_id
+    return run_store.submit(RunRequest(network=stored_network)).run_id
 
 
 @pytest.fixture
