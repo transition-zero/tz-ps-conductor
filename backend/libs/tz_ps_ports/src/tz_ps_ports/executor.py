@@ -11,10 +11,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Protocol
 
-from tz_ps_models import JobId, NetworkModel
+from tz_ps_models import JobId, NetworkRef
 
 
 class Executor(Protocol):
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-        """Schedule the solve for this job off the caller's thread and return."""
+    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
+        """Schedule the solve for this job off the caller's thread and return.
+
+        The network is named rather than carried: the implementer reads the version it
+        names, so a whole network is not written into a durable queue per job.
+        """
         ...
