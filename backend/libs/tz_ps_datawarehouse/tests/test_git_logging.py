@@ -28,7 +28,6 @@ from tz_ps_datawarehouse import (
     VersionHasDerivedVersionsError,
 )
 from tz_ps_datawarehouse.adapters.outbound import (
-    _migration,
     git_json_network_warehouse,
     git_json_project_warehouse,
 )
@@ -231,9 +230,7 @@ class TestNoBareRaises:
     WARNING log, and the caplog spot-checks above wouldn't catch a
     regression in a raise site they don't happen to exercise."""
 
-    @pytest.mark.parametrize(
-        "module", [git_json_network_warehouse, git_json_project_warehouse, _migration]
-    )
+    @pytest.mark.parametrize("module", [git_json_network_warehouse, git_json_project_warehouse])
     def test_no_bare_domain_error_raises(self, module: types.ModuleType) -> None:
         source = inspect.getsource(module)
         bare_raises = re.findall(r"^\s*raise \w+Error\(", source, re.MULTILINE)

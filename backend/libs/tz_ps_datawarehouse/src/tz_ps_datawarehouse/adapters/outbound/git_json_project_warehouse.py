@@ -18,11 +18,13 @@ from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, 
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound._migration import migrate_if_needed
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
-    project_name,
     project_segment,
+)
+from tz_ps_datawarehouse.adapters.outbound._project_networks import (
+    add_network_to,
+    require_existing_project,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJSONNetworkWarehouse,
@@ -45,7 +47,14 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         self._root = root
         self._mirror_root = root / "projects"
         self._networks = networks
-        migrate_if_needed(root)
+
+    @classmethod
+    def projects_ref(cls) -> str:
+        return f"{_git.REF_ROOT}/projects/"
+
+    @classmethod
+    def project_current_ref(cls, name_segment: str) -> str:
+        return f"{cls.projects_ref()}{name_segment}/current"
 
     def _mirror_path_for(self, name: str) -> Path:
         return self._mirror_root / f"{project_segment(name)}.json"
@@ -60,14 +69,10 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         """
         segment = project_segment(project.name)
         content = project.model_dump_json(indent=2) + "\n"
-        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
-        tree_sha = _git.write_single_entry_tree(self._root, f"{segment}.json", blob_sha)
-        ref = _git.project_current_ref(segment)
+        tree_sha = _git.write_text(self._root, f"{segment}.json", content)
+        ref = GitJSONProjectWarehouse.project_current_ref(segment)
         commit_sha = self._commit_onto(ref, tree_sha, title)
-        if expected is None:
-            _git.update_ref(self._root, ref, commit_sha)
-        else:
-            self._point_ref_at(project, ref, commit_sha, expected)
+        self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")
         atomic_write(self._mirror_path_for(project.name), content)
 
     def _commit_onto(self, ref: str, tree_sha: str, title: str) -> str:
@@ -75,10 +80,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         version_number = 1
         if parent_sha is not None:
             version_number = _git.read_commit_metadata(self._root, parent_sha).version_number + 1
-        identity = _git.resolve_commit_identity(self._root)
-        return _git.commit_tree(
-            self._root, tree_sha, parent_sha, title, "", version_number, identity
-        )
+        return _git.commit_tree(self._root, tree_sha, parent_sha, title, "", version_number)
 
     def _point_ref_at(
         self, project: ProjectModel, ref: str, commit_sha: str, expected: str
@@ -100,14 +102,14 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))
 
     def create(self, project: ProjectModel) -> None:
-        ref = _git.project_current_ref(project_segment(project.name))
+        ref = GitJSONProjectWarehouse.project_current_ref(project_segment(project.name))
         if _git.resolve_ref(self._root, ref) is not None:
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))
         self._commit_project(project, title="Create project", expected=_git.UNBORN)
         logger.info("created project %r", project.name)
 
     def update(self, project: ProjectModel) -> None:
-        ref = _git.project_current_ref(project_segment(project.name))
+        ref = GitJSONProjectWarehouse.project_current_ref(project_segment(project.name))
         if _git.resolve_ref(self._root, ref) is None:
             log_and_raise(logger, UnknownProjectError(project.name))
         self._commit_project(project, title="Update project", expected=None)
@@ -115,7 +117,9 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
 
     def get(self, name: str) -> ProjectModel:
         segment = project_segment(name)
-        current_sha = _git.resolve_ref(self._root, _git.project_current_ref(segment))
+        current_sha = _git.resolve_ref(
+            self._root, GitJSONProjectWarehouse.project_current_ref(segment)
+        )
         if current_sha is None:
             if name == "":
                 model = ProjectModel(name="")
@@ -130,52 +134,45 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         return ProjectModel.model_validate_json(content)
 
     def delete(self, name: str) -> None:
-        segment = project_segment(name)
-        ref = _git.project_current_ref(segment)
+        ref = GitJSONProjectWarehouse.project_current_ref(project_segment(name))
         if _git.resolve_ref(self._root, ref) is None:
             log_and_raise(logger, UnknownProjectError(name))
         remaining = self._networks.list(name)
         if remaining:
             log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
-        _git.delete_ref(self._root, ref)
+        _git.delete_refs(self._root, [ref])
         self._mirror_path_for(name).unlink(missing_ok=True)
         logger.info("deleted project %r", name)
 
     def exists(self, name: str) -> bool:
         if name == "":
             return True
-        segment = project_segment(name)
-        found = _git.resolve_ref(self._root, _git.project_current_ref(segment)) is not None
+        ref = GitJSONProjectWarehouse.project_current_ref(project_segment(name))
+        found = _git.resolve_ref(self._root, ref) is not None
         logger.debug("exists check for project %r: %s", name, found)
         return found
 
     def add_network(
         self, network: NetworkModel, *, title: str, description: str = ""
     ) -> VersionInfo:
-        if not self.exists(network.project_name):
-            log_and_raise(logger, UnknownProjectError(network.project_name))
-        return self._networks._insert(network, title=title, description=description)
+        return add_network_to(
+            self.exists, self._networks, network, title=title, description=description, log=logger
+        )
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
-        name = self._require_existing(project)
+        name = require_existing_project(self.exists, project, log=logger)
         keys = self._networks.list(name)
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
-        name = self._require_existing(project)
+        name = require_existing_project(self.exists, project, log=logger)
         records = self._networks.list_records(name)
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
 
-    def _require_existing(self, project: str | ProjectModel) -> str:
-        name = project_name(project)
-        if not self.exists(name):
-            log_and_raise(logger, UnknownProjectError(name))
-        return name
-
     def list(self) -> list[ProjectModel]:
-        refs = _git.list_refs(self._root, _git.project_ref_glob_prefix())
+        refs = _git.list_refs(self._root, GitJSONProjectWarehouse.projects_ref())
         projects = []
         for ref, sha in refs:
             if not ref.endswith("/current"):

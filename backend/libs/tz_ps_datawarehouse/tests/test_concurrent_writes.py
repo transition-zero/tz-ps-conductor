@@ -1,7 +1,9 @@
 """A write derived from a read must not discard a write committed in between.
 
-Both adapters are run against the same scenarios, because the guard is part of the
-NetworkWarehouse contract rather than of either implementation.
+Only the git adapter guarantees this today: it keeps every version, so a stale
+parent is detectable. The JSON (NON_VERSIONED) adapter stores no version
+genealogy at all and is last-write-wins - see
+TestAStaleParentOnTheNonVersionedAdapter for its own, weaker guarantee.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pytest
 from filelock import FileLock, Timeout
@@ -30,7 +32,14 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, VersionId
+from tz_ps_models import (
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    ProjectModel,
+    VersionId,
+    VersionInfo,
+)
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -45,16 +54,6 @@ class Warehouses(NamedTuple):
 @pytest.fixture(autouse=True)
 def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
-
-
-@pytest.fixture(params=["json", "git"])
-def warehouses(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Warehouses]:
-    if request.param == "json":
-        json_networks = JsonNetworkWarehouse(tmp_path)
-        yield Warehouses(JsonProjectWarehouse(tmp_path, json_networks), json_networks)
-        return
-    git_networks = GitJSONNetworkWarehouse(tmp_path)
-    yield Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
 
 
 def _network(*components: str) -> NetworkModel:
@@ -77,6 +76,14 @@ def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> None:
 
 
 class TestConcurrentWriters:
+    """Git only: the JSON adapter no longer detects a stale parent at all, so
+    threads racing it can silently discard each other's writes."""
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJSONNetworkWarehouse(tmp_path)
+        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+
     def test_no_write_reported_as_done_is_discarded(self, warehouses: Warehouses) -> None:
         """The invariant, not a count: however the four interleave, a component the
         warehouse said it wrote must still be there. Losing one is the whole finding.
@@ -226,29 +233,33 @@ def _let_another_creator_land_mid_project_commit(warehouses: Warehouses) -> None
 
 
 class TestAStaleParentOnTheNonVersionedAdapter:
-    """The JSON adapter only. The git adapter keeps every version, so a parent that is
-    no longer the tip is a branch it supports rather than a stale read."""
+    """The JSON adapter only. It stores no version genealogy at all, so a
+    parent_version_id naming a superseded version is not a conflict - it is
+    simply ignored, and the write proceeds against whatever is on disk now."""
 
     @pytest.fixture
     def warehouses(self, tmp_path: Path) -> Warehouses:
         networks = JsonNetworkWarehouse(tmp_path)
         return Warehouses(JsonProjectWarehouse(tmp_path, networks), networks)
 
-    def test_a_write_from_a_superseded_version_is_refused(self, warehouses: Warehouses) -> None:
+    def test_a_write_naming_a_superseded_parent_is_not_refused(
+        self, warehouses: Warehouses
+    ) -> None:
         held = _seeded(warehouses)
         _add_a_bus(warehouses, held, "zone_1")
 
-        with pytest.raises(VersionConflictError):
-            _add_a_bus(warehouses, held, "zone_2")
+        _add_a_bus(warehouses, held, "zone_2")  # does not raise
 
-    def test_the_write_it_would_have_overwritten_survives(self, warehouses: Warehouses) -> None:
+    def test_both_writes_are_kept(self, warehouses: Warehouses) -> None:
+        # Each call reads the current file immediately before writing it, so
+        # even with no conflict guard, a sequential caller loses nothing here -
+        # unlike TestConcurrentWriters, where several callers read concurrently.
         held = _seeded(warehouses)
         _add_a_bus(warehouses, held, "zone_1")
-        with pytest.raises(VersionConflictError):
-            _add_a_bus(warehouses, held, "zone_2")
+        _add_a_bus(warehouses, held, "zone_2")
 
         stored = warehouses.networks.get_version(KEY).network
-        assert [component.name for component in stored.components] == ["zone_1"]
+        assert {component.name for component in stored.components} == {"zone_1", "zone_2"}
 
 
 _WRITES_IN_THE_RACE = 50
@@ -345,7 +356,7 @@ class TestAReadDuringAWrite:
         assert record.read(warehouses) == _marker_of(_WRITES_IN_THE_RACE - 1)
 
 
-def _why(writing: Future[None]) -> str:
+def _why(writing: Future[Any]) -> str:
     """A writer that failed before write_text reports its own error rather than the
     "no writer arrived" the wait would otherwise time out into."""
     return f"no writer arrived: {writing.exception(timeout=0) if writing.done() else 'still busy'}"
@@ -372,6 +383,119 @@ def _every_write_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrit
         return real_write_text(self, data, *args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(Path, "write_text", blocking_write_text)
+    try:
+        yield blocked
+    finally:
+        blocked.release.set()
+
+
+class TestVersionIdMatchesTheModelItWasReadWith:
+    """The JSON adapter only. version_id comes from the record file's own mtime,
+    read separately from the model - a caller must not see one write's model
+    paired with the next write's version_id.
+    """
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        networks = JsonNetworkWarehouse(tmp_path)
+        return Warehouses(JsonProjectWarehouse(tmp_path, networks), networks)
+
+    def test_get_version_is_not_raced_by_a_write(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        held = _seeded(warehouses)
+        before = warehouses.networks.get_history(KEY)[0].version_id
+
+        with (
+            _every_version_info_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            reading = pool.submit(warehouses.networks.get_version, KEY)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
+            writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
+            # An unguarded writer needs no lock here, so this is enough time for it to
+            # land before the read's blocked stat resumes - reproducing the race this
+            # guards against. A guarded writer stays blocked past this window instead.
+            wait([writing], timeout=_BLOCKED_SECONDS)
+            blocked.release.set()
+            version = reading.result(timeout=_HELD_WRITE_SECONDS)
+            writing.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert version.version.version_id == before
+        assert version.network.components == ()
+
+    def test_get_history_is_not_raced_by_a_write(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        held = _seeded(warehouses)
+        before = warehouses.networks.get_history(KEY)[0].version_id
+
+        with (
+            _every_version_info_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            reading = pool.submit(warehouses.networks.get_history, KEY)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
+            writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
+            # An unguarded writer needs no lock here, so this is enough time for it to
+            # land before the read's blocked stat resumes - reproducing the race this
+            # guards against. A guarded writer stays blocked past this window instead.
+            wait([writing], timeout=_BLOCKED_SECONDS)
+            blocked.release.set()
+            history = reading.result(timeout=_HELD_WRITE_SECONDS)
+            writing.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert history[0].version_id == before
+
+    def test_list_records_is_not_raced_by_a_write(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        held = _seeded(warehouses)
+        before = warehouses.networks.get_history(KEY)[0].version_id
+
+        with (
+            _every_version_info_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            reading = pool.submit(warehouses.networks.list_records)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
+            writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
+            # An unguarded writer needs no lock here, so this is enough time for it to
+            # land before the read's blocked stat resumes - reproducing the race this
+            # guards against. A guarded writer stays blocked past this window instead.
+            wait([writing], timeout=_BLOCKED_SECONDS)
+            blocked.release.set()
+            records = reading.result(timeout=_HELD_WRITE_SECONDS)
+            writing.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert records[0].current_version.version_id == before
+
+
+@contextmanager
+def _every_version_info_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrite]:
+    """Stop the first reader inside _version_info, which derives a version_id from
+    the record's mtime - separately from the content read it must be paired with.
+    Only the first call blocks, so the racing writer's own reads and writes proceed
+    normally; released on the way out, so a failing assertion does not leave the
+    reader waiting.
+
+    Patches the method rather than Path.stat directly: Path.exists() (used by the
+    lock acquisition every read and write starts with) calls Path.stat() too, so
+    blocking there stops a caller before it ever takes the lock this is meant to
+    check the scope of.
+    """
+    blocked = _ABlockedWrite(threading.Event(), threading.Event())
+    real_version_info = JsonNetworkWarehouse._version_info
+
+    def blocking_version_info(
+        self: JsonNetworkWarehouse, path: Path, created_at: object
+    ) -> VersionInfo:
+        if not blocked.entered.is_set():
+            blocked.entered.set()
+            blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
+        return real_version_info(self, path, created_at)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(JsonNetworkWarehouse, "_version_info", blocking_version_info)
     try:
         yield blocked
     finally:

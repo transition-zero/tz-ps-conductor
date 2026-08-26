@@ -3,11 +3,14 @@
 Uses git plumbing commands (hash-object, mktree, commit-tree, update-ref,
 for-each-ref, rev-parse, cat-file) against the object store and refs
 directly - never a working tree or content-mutating porcelain commands
-like `git commit`/`git checkout`. Two narrow exceptions read/write
-repository setup rather than content: `git init` (ensure_repo, to create
-the repository) and `git config --get` (_config_value, to read the
-machine's committer identity). Every function takes the warehouse root as
-`root`/`cwd`; every git invocation here is scoped to that repository.
+like `git commit`/`git checkout`.
+
+Two narrow exceptions read/write repository setup rather than content:
+ -`git init` (ensure_repo, to create the repository)
+ - `git config --get` (_config_value, to read committer identity).
+
+Every function takes the warehouse root as `root`/`cwd`;
+Every git invocation here is scoped to that repository.
 
 Git is the sole source of truth for content: callers never read a file
 off disk for anything a Protocol method returns. Each version's commit
@@ -29,15 +32,29 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
+from tz_ps_models import NetworkModel, ProjectModel
+
 from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse.adapters.outbound._paths import (
+    encode_segment,
+    project_segment,
+)
+from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 
 logger = logging.getLogger(__name__)
 
-_REF_ROOT = "refs/tz-ps-warehouse"
-_BOT_NAME = "TZ PS Composer"
-_BOT_EMAIL = "warehouse@transitionzero.org"
+REF_ROOT = "refs/tz-ps-warehouse"
+
+
+def ref_migrated() -> str:
+    return f"{REF_ROOT}/meta/migrated"
+
+
 _VERSION_NUMBER_TRAILER = "Version-Number"
+
+_MIGRATED_VERSION_NUMBER = 1
+_GENERIC_PROJECT_TITLE = "Imported from existing warehouse"
 
 
 def assert_git_installed() -> None:
@@ -47,12 +64,125 @@ def assert_git_installed() -> None:
     logger.debug("git binary found")
 
 
-def run_git(
+def ensure_repo(root: Path) -> bool:
+    """Ensure `root` is a git repository, initializing it if needed.
+
+    Returns True if `root` was newly initialized (no prior `.git`), False
+    if it was already a git repository. Checked directly via `.git`
+    rather than `git rev-parse --git-dir`, which would otherwise walk up
+    to an ancestor repository if `root` happens to be nested inside one.
+
+    Also migrates any pre-existing JSON warehouse files into git, if not already
+    done - checked on every call, not just when the repository is first created,
+    but a no-op past the first once the `refs/tz-ps-warehouse/meta/migrated`
+    marker is set.
+    """
+    root.mkdir(parents=True, exist_ok=True)
+
+    git_existed = (root / ".git").exists()
+    if git_existed:
+        logger.debug("%s is already a git repository", root)
+    else:
+        logger.info("initializing git repository at %s", root)
+        _run_git(["init", "--quiet"], cwd=root)
+
+    """A ref nests two encoded segments and a 40-character commit id, which
+    passes Windows' 260-character limit on names well short of the length
+    the models allow; git enforces that limit itself unless told not to."""
+    _run_git(["config", "core.longpaths", "true"], cwd=root)
+
+    _migrate_if_needed(root)
+
+    return not git_existed
+
+
+def write_text(root: Path, entry_name: str, content: str) -> str:
+    """A fresh tree containing just one blob at `entry_name` - independent
+    of whatever tree any other commit uses."""
+    if any(ch in entry_name for ch in ("\n", "\r", "\t")):
+        raise ValueError(f"entry_name {entry_name!r} is not a valid git tree entry name")
+
+    data = content.encode("utf-8")
+    blob_sha = (
+        _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
+    )
+    line = f"100644 blob {blob_sha}\t{entry_name}\n"
+    return _run_git(["mktree"], cwd=root, input_bytes=line.encode("utf-8")).decode().strip()
+
+
+def commit_tree(
+    root: Path,
+    tree_sha: str,
+    parent_sha: str | None,
+    title: str,
+    description: str,
+    version_number: int,
+) -> str:
+    return _commit_tree(root, tree_sha, parent_sha, title, description, version_number)
+
+
+def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
+    """(ref, sha) pairs for every ref under `prefix`."""
+    output = _run_git(
+        ["for-each-ref", "--format=%(refname) %(objectname)", prefix], cwd=root
+    ).decode("utf-8")
+
+    return [_split_ref_sha(line) for line in output.splitlines() if line]
+
+
+def resolve_ref(root: Path, ref: str) -> str | None:
+    """The SHA `ref` points at, or None if it doesn't exist - a missing
+    ref is a normal outcome, so this bypasses run_git()'s
+    raise-on-nonzero-exit behaviour, like _config_value(). Still logs at
+    DEBUG around the subprocess call like every other git invocation in
+    this module."""
+    args = ["rev-parse", "--verify", "--quiet", ref]
+    logger.debug("running git %s (cwd=%s)", " ".join(args), root)
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True)
+    logger.debug("git %s exited %d", args[0], result.returncode)
+    if result.returncode != 0:
+        return None
+    return result.stdout.decode("utf-8").strip()
+
+
+class RefUpdate(NamedTuple):
+    ref: str
+    sha: str
+    expected: str = ""
+    """The sha the ref must already hold, or UNBORN for one that must not exist."""
+
+
+def update_refs(root: Path, updates: list[RefUpdate]) -> None:
+    """Point every ref at its sha, or none of them.
+
+    Refs that only mean something together - a version and the current
+    pointer naming it - must not be observable apart, so they go through
+    one `update-ref --stdin` transaction rather than a call each.
+
+    Every update carries the value the ref must already hold, so a ref another
+    writer moved in between fails the transaction instead of overwriting it.
+    """
+    _run_ref_transaction(
+        root,
+        [
+            f"update {each.ref} {each.sha}{'' if not each.expected else f' {each.expected}'}"
+            for each in updates
+        ],
+    )
+
+
+def delete_refs(root: Path, refs: list[str]) -> None:
+    """Delete every ref, or none of them. See update_refs()."""
+    _run_ref_transaction(root, [f"delete {ref}" for ref in refs])
+
+
+def _run_git(
     args: list[str],
     *,
     cwd: Path,
     input_bytes: bytes | None = None,
     env: Mapping[str, str] | None = None,
+    on_error_raise: bool = True,
 ) -> bytes:
     """Run `git <args>` in `cwd`, returning stdout.
 
@@ -62,50 +192,24 @@ def run_git(
     and everything else a subprocess needs.
     """
     full_env = {**os.environ, **env} if env is not None else None
+
     logger.debug("running git %s (cwd=%s)", " ".join(args), cwd)
     result = subprocess.run(
         ["git", *args], cwd=cwd, input=input_bytes, capture_output=True, env=full_env
     )
     logger.debug("git %s exited %d", args[0], result.returncode)
+
     if result.returncode != 0:
+        if not on_error_raise:
+            return b""
+
         stderr = result.stderr.decode("utf-8", errors="replace").strip()
         log_and_raise(logger, GitCommandError(args, result.returncode, stderr))
+
     return result.stdout
 
 
-def ensure_repo(root: Path) -> bool:
-    """Ensure `root` is a git repository, initializing it if needed.
-
-    Returns True if `root` was newly initialized (no prior `.git`), False
-    if it was already a git repository. Checked directly via `.git`
-    rather than `git rev-parse --git-dir`, which would otherwise walk up
-    to an ancestor repository if `root` happens to be nested inside one.
-    """
-    root.mkdir(parents=True, exist_ok=True)
-    if (root / ".git").exists():
-        logger.debug("%s is already a git repository", root)
-        _allow_long_paths(root)
-        return False
-    logger.info("initializing git repository at %s", root)
-    run_git(["init", "--quiet"], cwd=root)
-    _allow_long_paths(root)
-    return True
-
-
-def _allow_long_paths(root: Path) -> None:
-    """A ref nests two encoded segments and a 40-character commit id, which
-    passes Windows' 260-character limit on names well short of the length
-    the models allow; git enforces that limit itself unless told not to."""
-    run_git(["config", "core.longpaths", "true"], cwd=root)
-
-
-@dataclass(frozen=True)
-class CommitIdentity:
-    name: str
-    email: str
-
-
-def resolve_commit_identity(root: Path) -> CommitIdentity:
+def _resolve_commit_identity(root: Path) -> tuple[str, str]:
     """The identity to author/commit as: the machine's configured git
     user.name/user.email if both are set, else a fixed bot identity.
 
@@ -116,9 +220,13 @@ def resolve_commit_identity(root: Path) -> CommitIdentity:
     email = _config_value(root, "user.email")
     if name and email:
         logger.debug("using configured git identity %s <%s>", name, email)
-        return CommitIdentity(name=name, email=email)
+        return name, email
+
     logger.debug("falling back to bot commit identity")
-    return CommitIdentity(name=_BOT_NAME, email=_BOT_EMAIL)
+
+    _BOT_NAME = "TZ PS Composer"
+    _BOT_EMAIL = "warehouse@transitionzero.org"
+    return _BOT_NAME, _BOT_EMAIL
 
 
 def _config_value(root: Path, key: str) -> str | None:
@@ -126,27 +234,9 @@ def _config_value(root: Path, key: str) -> str | None:
     normal outcome here, not a failure, so this bypasses run_git()'s
     raise-on-nonzero-exit behaviour. Still logs at DEBUG around the
     subprocess call like every other git invocation in this module."""
-    args = ["config", "--get", key]
-    logger.debug("running git %s (cwd=%s)", " ".join(args), root)
-    result = subprocess.run(["git", *args], cwd=root, capture_output=True)
-    logger.debug("git %s exited %d", args[0], result.returncode)
-    if result.returncode != 0:
-        return None
-    value = result.stdout.decode("utf-8").strip()
+    result = _run_git(["config", "--get", key], cwd=root, on_error_raise=False)
+    value = result.decode("utf-8").strip()
     return value or None
-
-
-def hash_object(root: Path, data: bytes) -> str:
-    return run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
-
-
-def write_single_entry_tree(root: Path, entry_name: str, blob_sha: str) -> str:
-    """A fresh tree containing just one blob at `entry_name` - independent
-    of whatever tree any other commit uses."""
-    if any(ch in entry_name for ch in ("\n", "\r", "\t")):
-        raise ValueError(f"entry_name {entry_name!r} is not a valid git tree entry name")
-    line = f"100644 blob {blob_sha}\t{entry_name}\n"
-    return run_git(["mktree"], cwd=root, input_bytes=line.encode("utf-8")).decode().strip()
 
 
 def _build_message(title: str, description: str, version_number: int) -> str:
@@ -159,36 +249,35 @@ def _build_message(title: str, description: str, version_number: int) -> str:
     return "\n".join(parts) + "\n"
 
 
-def commit_tree(
+def _commit_tree(
     root: Path,
     tree_sha: str,
     parent_sha: str | None,
     title: str,
     description: str,
     version_number: int,
-    identity: CommitIdentity,
-    *,
     author_date: datetime | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
     version's original created_at instead of stamping "now"); omitted,
     git stamps the current time as usual."""
+    name, email = _resolve_commit_identity(root)
     message = _build_message(title, description, version_number)
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
         args += ["-p", parent_sha]
     env = {
-        "GIT_AUTHOR_NAME": identity.name,
-        "GIT_AUTHOR_EMAIL": identity.email,
-        "GIT_COMMITTER_NAME": identity.name,
-        "GIT_COMMITTER_EMAIL": identity.email,
+        "GIT_AUTHOR_NAME": name,
+        "GIT_AUTHOR_EMAIL": email,
+        "GIT_COMMITTER_NAME": name,
+        "GIT_COMMITTER_EMAIL": email,
     }
     if author_date is not None:
         stamp = f"{int(author_date.timestamp())} +0000"
         env["GIT_AUTHOR_DATE"] = stamp
         env["GIT_COMMITTER_DATE"] = stamp
-    return run_git(args, cwd=root, input_bytes=message.encode("utf-8"), env=env).decode().strip()
+    return _run_git(args, cwd=root, input_bytes=message.encode("utf-8"), env=env).decode().strip()
 
 
 @dataclass(frozen=True)
@@ -201,7 +290,7 @@ class CommitMetadata:
 
 
 def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
-    raw = run_git(["cat-file", "-p", commit_sha], cwd=root).decode("utf-8")
+    raw = _run_git(["cat-file", "-p", commit_sha], cwd=root).decode("utf-8")
     header, _, message = raw.partition("\n\n")
     parent_sha: str | None = None
     author_line = ""
@@ -243,7 +332,7 @@ def root_commit_date(root: Path, commit_sha: str) -> datetime:
     Every version of a network descends from the same first commit, whichever tip is
     current, so this is when the record was created.
     """
-    output = run_git(["rev-list", "--max-parents=0", commit_sha], cwd=root).decode("utf-8")
+    output = _run_git(["rev-list", "--max-parents=0", commit_sha], cwd=root).decode("utf-8")
     return read_commit_metadata(root, output.split()[0]).created_at
 
 
@@ -254,109 +343,127 @@ def _parse_author_timestamp(author_line: str) -> datetime:
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
-    return run_git(["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root)
+    return _run_git(["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root)
 
 
 UNBORN = "0" * 40
 """The object id `update-ref` reads as "this ref must not exist yet"."""
 
 
-class RefUpdate(NamedTuple):
-    ref: str
-    sha: str
-    expected: str
-    """The sha the ref must already hold, or UNBORN for one that must not exist."""
-
-
-def update_ref(root: Path, ref: str, sha: str) -> None:
-    run_git(["update-ref", ref, sha], cwd=root)
-
-
-def delete_ref(root: Path, ref: str) -> None:
-    run_git(["update-ref", "-d", ref], cwd=root)
-
-
-def update_refs(root: Path, updates: list[RefUpdate]) -> None:
-    """Point every ref at its sha, or none of them.
-
-    Refs that only mean something together - a version and the current
-    pointer naming it - must not be observable apart, so they go through
-    one `update-ref --stdin` transaction rather than a call each.
-
-    Every update carries the value the ref must already hold, so a ref another
-    writer moved in between fails the transaction instead of overwriting it.
-    """
-    _run_ref_transaction(
-        root, [f"update {each.ref} {each.sha} {each.expected}" for each in updates]
-    )
-
-
-def delete_refs(root: Path, refs: list[str]) -> None:
-    """Delete every ref, or none of them. See update_refs()."""
-    _run_ref_transaction(root, [f"delete {ref}" for ref in refs])
-
-
 def _run_ref_transaction(root: Path, commands: list[str]) -> None:
     if not commands:
         return
     stdin = "".join(f"{command}\n" for command in commands)
-    run_git(["update-ref", "--stdin"], cwd=root, input_bytes=stdin.encode("utf-8"))
+    _run_git(["update-ref", "--stdin"], cwd=root, input_bytes=stdin.encode("utf-8"))
 
 
-def resolve_ref(root: Path, ref: str) -> str | None:
-    """The SHA `ref` points at, or None if it doesn't exist - a missing
-    ref is a normal outcome, so this bypasses run_git()'s
-    raise-on-nonzero-exit behaviour, like _config_value(). Still logs at
-    DEBUG around the subprocess call like every other git invocation in
-    this module."""
-    args = ["rev-parse", "--verify", "--quiet", ref]
-    logger.debug("running git %s (cwd=%s)", " ".join(args), root)
-    result = subprocess.run(["git", *args], cwd=root, capture_output=True)
-    logger.debug("git %s exited %d", args[0], result.returncode)
-    if result.returncode != 0:
-        return None
-    return result.stdout.decode("utf-8").strip()
+def _migrate_if_needed(root: Path) -> None:
+    if resolve_ref(root, ref_migrated()) is not None:
+        logger.debug("warehouse migration already complete; skipping")
+        return
+
+    def record_files(directory: Path, pattern: str) -> list[Path]:
+        return sorted(directory.glob(pattern)) if directory.is_dir() else []
+
+    network_files = record_files(root / "networks", "*/*.json")
+    project_files = record_files(root / "projects", "*.json")
+    if not network_files and not project_files:
+        logger.debug("no pre-existing warehouse files to migrate")
+        return
+
+    _migrate_all(root, network_files, project_files)
 
 
-def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
-    """(ref, sha) pairs for every ref under `prefix`."""
-    output = run_git(
-        ["for-each-ref", "--format=%(refname) %(objectname)", prefix], cwd=root
-    ).decode("utf-8")
-    refs = []
-    for line in output.splitlines():
-        if not line:
-            continue
-        ref, sha = line.split(" ", 1)
-        refs.append((ref, sha))
-    return refs
+def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path]) -> None:
+    logger.info(
+        "migrating existing JSON warehouse at %s: %d network(s), %d project(s)",
+        root,
+        len(network_files),
+        len(project_files),
+    )
+    for path in network_files:
+        _migrate_network_file(root, path)
+    for path in project_files:
+        _migrate_project_file(root, path)
+    _mark_migrated(root, len(network_files), len(project_files))
 
 
-def network_current_ref(project_segment: str, name_segment: str) -> str:
-    return f"{_REF_ROOT}/networks/{project_segment}/{name_segment}/current"
+def _migrate_network_file(root: Path, path: Path) -> None:
+    stored = StoredNetwork.load(path)
+    network = stored.network
+    key = network.network_key
+    project, name = project_segment(key.project), encode_segment(key.name)
+    current_ref = f"{REF_ROOT}/networks/{project}/{name}/current"
+    if resolve_ref(root, current_ref) is not None:
+        logger.debug("network %r (project %r) is already imported", key.name, key.project)
+        return
+    commit_sha = _commit_network(root, name, network, stored.created_at)
+    version_ref = f"{REF_ROOT}/networks/{project}/{name}/versions/{commit_sha}"
+    update_refs(
+        root,
+        [
+            RefUpdate(version_ref, commit_sha, UNBORN),
+            RefUpdate(current_ref, commit_sha, UNBORN),
+        ],
+    )
+    logger.info("imported network %r (project %r)", key.name, key.project)
 
 
-def network_version_ref(project_segment: str, name_segment: str, version_id: str) -> str:
-    return f"{_REF_ROOT}/networks/{project_segment}/{name_segment}/versions/{version_id}"
+def _commit_network(
+    root: Path, name_segment: str, network: NetworkModel, created_at: datetime
+) -> str:
+    """The pre-migration JSON file stores no title/description/version_number -
+    there is no version block left to read them from - so the first commit a
+    migration produces always carries these fixed values."""
+    content = network.model_dump_json(indent=2) + "\n"
+    tree_sha = write_text(root, f"{name_segment}.json", content)
+    return _commit_tree(
+        root,
+        tree_sha,
+        None,
+        "",
+        "",
+        _MIGRATED_VERSION_NUMBER,
+        author_date=created_at,
+    )
 
 
-def network_versions_prefix(project_segment: str, name_segment: str) -> str:
-    return f"{_REF_ROOT}/networks/{project_segment}/{name_segment}/versions/"
+def _migrate_project_file(root: Path, path: Path) -> None:
+    project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
+    segment = project_segment(project.name)
+    ref = f"{REF_ROOT}/projects/{segment}/current"
+    if resolve_ref(root, ref) is not None:
+        logger.debug("project %r is already imported", project.name)
+        return
+    commit_sha = _commit_project(root, segment, project, path.stat().st_mtime)
+    update_refs(root, [RefUpdate(ref, commit_sha)])
+    logger.info("imported project %r", project.name)
 
 
-def network_ref_glob_prefix() -> str:
-    return f"{_REF_ROOT}/networks/"
+def _commit_project(root: Path, segment: str, project: ProjectModel, mtime: float) -> str:
+    content = project.model_dump_json(indent=2) + "\n"
+    tree_sha = write_text(root, f"{segment}.json", content)
+    return _commit_tree(
+        root,
+        tree_sha,
+        None,
+        _GENERIC_PROJECT_TITLE,
+        "",
+        _MIGRATED_VERSION_NUMBER,
+        author_date=datetime.fromtimestamp(mtime, tz=UTC),
+    )
 
 
-def project_current_ref(name_segment: str) -> str:
-    return f"{_REF_ROOT}/projects/{name_segment}/current"
+def _mark_migrated(root: Path, network_count: int, project_count: int) -> None:
+    note = f"migrated {network_count} network(s) and {project_count} project(s)\n"
+    blob_sha = (
+        _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=note.encode("utf-8"))
+        .decode()
+        .strip()
+    )
+    update_refs(root, [RefUpdate(ref_migrated(), blob_sha)])
 
 
-def project_ref_glob_prefix() -> str:
-    return f"{_REF_ROOT}/projects/"
-
-
-def migration_marker_ref() -> str:
-    """Points at a blob, not a commit: it records that the one-time import
-    finished, and has no place in any record's history."""
-    return f"{_REF_ROOT}/meta/migrated"
+def _split_ref_sha(line: str) -> tuple[str, str]:
+    ref, sha = line.split(" ", 1)
+    return ref, sha

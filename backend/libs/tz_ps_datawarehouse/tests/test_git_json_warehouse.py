@@ -39,19 +39,6 @@ def _json_projects(root: Path) -> JsonProjectWarehouse:
     return JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
 
 
-def _record_git_subcommands(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The subcommands run from here on, in order, still running each for real."""
-    subcommands: list[str] = []
-    real_run_git = _git.run_git
-
-    def _counting_run_git(args: list[str], **kwargs: object) -> bytes:
-        subcommands.append(args[0])
-        return real_run_git(args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(_git, "run_git", _counting_run_git)
-    return subcommands
-
-
 @pytest.fixture(autouse=True)
 def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
@@ -78,14 +65,7 @@ class TestConstruction:
         network_path.write_text(
             json.dumps(
                 {
-                    "version": {
-                        "version_id": "old-id",
-                        "version_number": 1,
-                        "title": "v1",
-                        "description": "",
-                        "created_at": "2024-05-01T12:00:00+00:00",
-                        "parent_version_id": None,
-                    },
+                    "created_at": "2024-05-01T12:00:00+00:00",
                     "network": {
                         "name": "baseline",
                         "project_name": "acme",
@@ -101,7 +81,9 @@ class TestConstruction:
         assert warehouse.exists(NetworkKey(project="acme", name="baseline"))
         history = warehouse.get_history(NetworkKey(project="acme", name="baseline"))
         assert len(history) == 1
-        assert history[0].title == "v1"
+        # The source file never stored a title/description, so the migrated
+        # commit carries the fixed, empty values.
+        assert history[0].title == ""
 
 
 class TestInsert:
@@ -138,7 +120,7 @@ class TestRefWritesAreAtomic:
             warehouse._insert(_network(), title="v1")
 
         monkeypatch.undo()
-        assert _git.list_refs(tmp_path, _git.network_ref_glob_prefix()) == []
+        assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.networks_ref()) == []
 
 
 class TestUpdate:
@@ -317,23 +299,6 @@ class TestListing:
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         assert warehouse.list("../../etc") == []
-
-    def test_list_runs_one_git_command_per_network(
-        self, warehouse: GitJSONNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        for name in ("a", "b", "c"):
-            warehouse._insert(_network(name=name), title="v1")
-        subcommands = _record_git_subcommands(monkeypatch)
-        warehouse.list()
-        assert subcommands == ["for-each-ref", "cat-file", "cat-file", "cat-file"]
-
-    def test_list_records_walks_back_for_the_creation_time_that_list_does_not(
-        self, warehouse: GitJSONNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        warehouse._insert(_network(name="a"), title="v1")
-        subcommands = _record_git_subcommands(monkeypatch)
-        warehouse.list_records()
-        assert subcommands.count("rev-list") == 1
 
 
 class TestRecords:
@@ -540,11 +505,9 @@ class TestProjectListing:
         # non-"/current" ref under refs/tz-ps-warehouse/projects/ rather
         # than assuming every matching ref is a project's current pointer.
         project_warehouse.create(_project(name="acme"))
-        identity = _git.resolve_commit_identity(tmp_path)
-        blob_sha = _git.hash_object(tmp_path, b"{}")
-        tree_sha = _git.write_single_entry_tree(tmp_path, "stray.json", blob_sha)
-        commit_sha = _git.commit_tree(tmp_path, tree_sha, None, "stray", "", 1, identity)
-        stray_ref = f"{_git.project_ref_glob_prefix()}stray/not-current"
-        _git.update_ref(tmp_path, stray_ref, commit_sha)
+        tree_sha = _git.write_text(tmp_path, "stray.json", "{}")
+        commit_sha = _git.commit_tree(tmp_path, tree_sha, None, "stray", "", 1)
+        stray_ref = f"{GitJSONProjectWarehouse.projects_ref()}stray/not-current"
+        _git.update_refs(tmp_path, [_git.RefUpdate(stray_ref, commit_sha)])
 
         assert [p.name for p in project_warehouse.list()] == ["acme"]

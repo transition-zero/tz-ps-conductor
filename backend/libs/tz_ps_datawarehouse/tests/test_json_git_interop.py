@@ -77,9 +77,11 @@ class TestGitWritesAreReadableByJson:
 
         assert [component.name for component in stored.components] == ["b1"]
 
-    def test_json_reports_the_current_version_number_after_a_git_update(
+    def test_json_reports_a_fixed_version_number_regardless_of_git_history(
         self, tmp_path: Path
     ) -> None:
+        # The mirror carries no version metadata: reading it through the JSON
+        # adapter always reports version 1, no matter how many git updates landed.
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
         git.projects.add_network(_network(), title="v1")
@@ -87,7 +89,7 @@ class TestGitWritesAreReadableByJson:
 
         history = _json_pair(tmp_path).networks.get_history(KEY)
 
-        assert [info.version_number for info in history] == [2]
+        assert [info.version_number for info in history] == [1]
 
     def test_json_lists_networks_created_on_git(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
