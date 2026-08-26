@@ -11,6 +11,12 @@ _SNAPSHOTS = "snapshots"
 _SNAPSHOT_LABELS = ("snapshot", "period", "timestep")
 
 
+# The field names below are the contract with the importer, which reaches for each
+# of them by name on whatever object it is handed. Renaming one here does not break
+# a type check, because the importer's parameters are typed `Any`; it breaks the
+# import.
+
+
 @dataclass(frozen=True)
 class Group:
     name: str
