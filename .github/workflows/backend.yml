@@ -112,6 +112,29 @@ jobs:
         # through uv directly rather than `make coverage`.
         run: uv run pytest --cov
 
+  pypsa-registry-drift:
+    needs: versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ needs.versions.outputs.latest }}
+        run: uv python install ${{ needs.versions.outputs.latest }}
+
+      # The generator reads the pinned version out of pyproject.toml and downloads
+      # PyPSA's component CSVs; it never imports PyPSA, so nothing here needs the
+      # `registry` dependency-group installed.
+      - name: Check the vendored PyPSA registry matches its pinned source
+        run: make registry-check
+
   osemosys-registry-drift:
     needs: versions
     runs-on: ubuntu-latest
