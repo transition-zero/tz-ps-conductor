@@ -1,5 +1,3 @@
-"""Turns a PyPSA NetCDF dataset into the shape the framework's importer consumes."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,14 +8,7 @@ import xarray as xr
 from tz_ps_pypsa.registry import UNSET, interpret_default, standard_type_table
 
 _SNAPSHOTS = "snapshots"
-# The variables holding the timestep labels. A flat index writes `snapshot`; a
-# multi-period one writes `period` and `timestep` instead.
 _SNAPSHOT_LABELS = ("snapshot", "period", "timestep")
-
-
-# These field names are the contract with the importer, which reaches for each by name
-# on whatever object it is handed. Renaming one does not fail a type check, because the
-# importer's parameters are typed `Any`; it fails the import.
 
 
 @dataclass(frozen=True)
@@ -55,8 +46,6 @@ def project(dataset: xr.Dataset, registry: dict[str, Any]) -> Network:
 
 
 def _snapshots(dataset: xr.Dataset) -> pd.Index | None:
-    # Read off the label variables, not off the dimension: the dimension is positional,
-    # so it gives 0, 1, 2 where the network's timesteps are dates.
     if _SNAPSHOTS not in dataset.dims:
         return None
     levels = _snapshot_levels(dataset)
@@ -70,10 +59,6 @@ def _snapshots(dataset: xr.Dataset) -> pd.Index | None:
 
 
 def _snapshot_levels(dataset: xr.Dataset) -> list[str]:
-    # Matched against `_SNAPSHOT_LABELS` rather than found by subtracting the
-    # weightings: by subtraction, any unrecognised variable on this dimension becomes an
-    # index level and the file is refused for being structured when it is not. An older
-    # PyPSA wrote one `snapshots_weightings` where the current one writes three columns.
     return [
         str(name)
         for name in dataset.data_vars
@@ -97,9 +82,6 @@ def _group(
     static = _over_the_shipped_catalogue(component_type, from_file, defaults)
     return Group(
         name=component_type,
-        # `index.empty`, not `.empty`: a file records only what differs from a default,
-        # so a component whose every attribute is default writes no columns, and pandas
-        # calls a frame with rows and no columns empty.
         empty=static.index.empty,
         defaults=defaults,
         static=static,
@@ -110,12 +92,10 @@ def _group(
 def _over_the_shipped_catalogue(
     component_type: str, from_file: pd.DataFrame, defaults: pd.DataFrame
 ) -> pd.DataFrame:
-    # A file records only the catalogue rows it edited, and the rest are still in force,
-    # so the two are combined rather than chosen between. A name in both belongs to the
-    # file. A cell the file never carried takes the declared default, which is what the
-    # framework's own reader puts there.
+    # Emptiness is judged by index: a row whose every value is default writes no
+    # columns, and pandas calls a frame with rows and no columns empty.
     shipped = standard_type_table(component_type)
-    if shipped.index.empty or from_file.index.empty:  # `index.empty`, as in `_group`
+    if shipped.index.empty or from_file.index.empty:
         return from_file if shipped.index.empty else shipped
     combined = pd.concat([from_file, shipped])
     combined = combined[~combined.index.duplicated(keep="first")]
@@ -153,8 +133,6 @@ class _Owned(NamedTuple):
 
 
 def _owned_variables(dataset: xr.Dataset, ordered: list[str]) -> dict[str, _Owned]:
-    # `ordered` must be longest first, so a type whose name starts with another type's
-    # name still claims its own variables.
     owned = {list_name: _Owned({}, {}) for list_name in ordered}
     for variable in dataset.data_vars:
         name = str(variable)
@@ -195,8 +173,6 @@ def _dynamic(
 
 
 def _defaults(registry: dict[str, Any], component_type: str) -> pd.DataFrame:
-    # The file says nothing about any of this. The importer needs the status to leave
-    # solved outputs behind, and the default to leave out a value equal to it.
     entry = registry["components"].get(component_type) or {}
     rows = entry.get("attributes", [])
     if not rows:
@@ -213,10 +189,6 @@ _TEXT_TYPES = frozenset({"string", "geometry"})
 
 
 def _default(row: dict[str, str]) -> Any:
-    # The importer compares a file's value against this, so the two have to be the same
-    # kind of thing. Left as the text the registry holds, `0.0` would never equal `"0."`;
-    # left as a missing number, an unset string would never equal the empty text a file
-    # actually holds.
     unset = "" if row.get("type") in _TEXT_TYPES else float("nan")
     interpreted = interpret_default(row["default"])
     if interpreted is UNSET or interpreted == "NaN":
@@ -232,9 +204,6 @@ def _text(value: Any) -> str:
 
 
 def _scalar(value: Any) -> Any:
-    # Not the importer's `_to_python_scalar`, which also turns NaN into the string
-    # "NaN". That happens downstream, after the importer has used `pd.isna` on the raw
-    # value to tell an unset attribute from a set one.
     item = getattr(value, "item", None)
     plain = item() if callable(item) else value
     if isinstance(plain, bytes):
