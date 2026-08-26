@@ -15,7 +15,7 @@ dependencies = [
 [dependency-groups]
 # Only the tests import tz_ps_ports, so the wheel must not carry it. They also build a
 # Runner, which needs the job store's SQLite driver; the runtime dependency above is on
-# the bare package for the JobStore contract alone.
+# the bare package for the RunStore contract alone.
 dev = ["tz-ps-ports", "tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
 
 # The deployment surface: `uv sync --package tz-ps-http --extra pypsa`.

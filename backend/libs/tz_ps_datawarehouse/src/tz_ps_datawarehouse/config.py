@@ -12,6 +12,7 @@ from tz_ps_models import Config
 
 DEFAULT_ROOT_PATH = "~/tz_ps_composer"
 STATE_DIRECTORY = "state"
+RESULTS_DIRECTORY = "results"
 JOBS_DATABASE = "jobs"
 
 
@@ -40,6 +41,9 @@ class StorageConfig(Config):
 
     def jobs_url(self) -> str:
         return self.url_for(JOBS_DATABASE)
+
+    def results_path(self) -> Path:
+        return self.resolved_root_path() / RESULTS_DIRECTORY
 
     def url_for(self, database: str) -> str:
         # as_posix, or the url carries backslashes on Windows.

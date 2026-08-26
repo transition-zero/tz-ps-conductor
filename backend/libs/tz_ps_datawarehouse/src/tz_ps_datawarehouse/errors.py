@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, ResultRef, VersionId
+from tz_ps_models import NetworkKey, VersionId
 
 
 class UnknownNetworkError(KeyError):
@@ -168,20 +168,26 @@ class UnknownJobError(KeyError):
         self.job_id = job_id
 
 
+class UnknownRunError(KeyError):
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"no run with id {run_id!r}")
+        self.run_id = run_id
+
+
 class IdempotencyConflictError(RuntimeError):
     """Deliberately not a KeyError: the key is known and present — the operation is
     refused by a state precondition, not a missing or duplicate key.
     """
 
     def __init__(self, idempotency_key: str) -> None:
-        super().__init__(f"idempotency key {idempotency_key!r} was used for another network")
+        super().__init__(f"idempotency key {idempotency_key!r} was used for another request")
         self.idempotency_key = idempotency_key
 
 
 class UnknownResultError(KeyError):
-    def __init__(self, ref: ResultRef) -> None:
-        super().__init__(f"no results stored for ref {ref.key!r}")
-        self.ref = ref
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"no results stored for run {run_id!r}")
+        self.run_id = run_id
 
 
 class EmptyIdempotencyKeyError(ValueError):

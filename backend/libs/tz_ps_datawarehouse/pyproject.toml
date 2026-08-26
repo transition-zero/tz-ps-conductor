@@ -10,10 +10,13 @@ dependencies = ["filelock>=3.13", "pydantic>=2.7", "tz-ps-models"]
 # The SQLite job-store adapter. Contracts import nothing from here, so a consumer
 # that only needs a Protocol installs the bare distribution.
 sqlite = ["sqlalchemy>=2", "alembic>=1.19.1"]
+# The parquet results warehouse. DuckDB reads and writes parquet on its own, so
+# there is no pyarrow here.
+parquet = ["duckdb>=1.1"]
 
 [dependency-groups]
-# Its own tests exercise SqliteJobStore, so they need the driver back.
-dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
+# Its own tests exercise both driver-backed adapters, so they need the drivers back.
+dev = ["tz-ps-datawarehouse[sqlite,parquet]", "tz-ps-testing"]
 
 [build-system]
 requires = ["hatchling"]

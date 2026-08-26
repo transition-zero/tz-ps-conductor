@@ -94,11 +94,7 @@ def solve_queue() -> Queue | None:
 
 
 def workflow_id_for(job_id: JobId) -> str:
-    """Deliberately *not* the job id, only prefixed with it so logs stay greppable.
-
-    Reusing the job id would make a re-dispatch a no-op, since DBOS treats an assigned
-    id as an idempotency key.
-    """
+    """Deliberately *not* the job id, only prefixed with it so logs stay greppable."""
     return f"{job_id}:{uuid.uuid4().hex[:_SUFFIX_LENGTH]}"
 
 

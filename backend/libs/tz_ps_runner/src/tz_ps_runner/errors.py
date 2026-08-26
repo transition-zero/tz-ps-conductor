@@ -8,12 +8,13 @@ seam, so it stays here. An exception travels with the contract that documents it
 from __future__ import annotations
 
 
-class JobNotFinishedError(ValueError):
-    """Raised when results are read from a job that has no successful outcome."""
+class RunNotFinishedError(ValueError):
+    """Raised when results are read from a run whose latest attempt has no
+    successful outcome."""
 
-    def __init__(self, job_id: str, status: str) -> None:
-        super().__init__(f"job {job_id!r} has no results (status {status})")
-        self.job_id = job_id
+    def __init__(self, run_id: str, status: str) -> None:
+        super().__init__(f"run {run_id!r} has no results (status {status})")
+        self.run_id = run_id
         self.status = status
 
 

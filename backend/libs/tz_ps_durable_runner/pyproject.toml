@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Its own tests construct a SqliteJobStore, so they need the driver back.
+# Its own tests construct a SqliteRunStore, so they need the driver back.
 dev = ["tz-ps-datawarehouse[sqlite]"]
 
 [build-system]

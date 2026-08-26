@@ -131,8 +131,9 @@ curl -s -X POST localhost:8080/projects/acme/networks/baseline/runs
 curl -s localhost:8080/runs                                   # poll until the run is terminal
 ```
 
-A run records the network and version it ran, so `GET /runs/{id}` reports which stored
-network produced it. There are no endpoints for creating networks or components yet.
+A run is the solve itself, not one attempt at it, so a retried attempt reports under
+the same id and its results attach to the run. A run records the network and version
+it ran, so `GET /runs/{id}` reports which stored network produced it.
 
 ## Layout
 
@@ -149,11 +150,11 @@ backend/
 ## Modules
 
 - `tz_ps_composer` (`src/`) — the application package: the `Network` API for building and editing power system networks against a framework.
-- `tz_ps_models` — the base layer: network, component, framework, and job/outcome models; imports no sibling package.
+- `tz_ps_models` — the base layer: network, component, framework, and run/job/result models; imports no sibling package.
 - `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
-- `tz_ps_datawarehouse` — persistence for networks, projects, jobs and results: the `NetworkWarehouse`, `ProjectWarehouse`, `JobStore` and `ResultStore` contracts plus their JSON, SQLite and in-memory adapters.
-- `tz_ps_runner` — the solve seam: submits jobs, dispatches to solvers via the registry, and records outcomes; ships the in-process executor.
+- `tz_ps_datawarehouse` — persistence for networks, projects, runs, jobs and results: the `NetworkWarehouse`, `ProjectWarehouse`, `ResultWarehouse` and `RunStore` contracts plus their JSON, SQLite, parquet and in-memory adapters.
+- `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to a solver via the registry, and records outcomes; ships the in-process executor.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
 - `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
@@ -185,9 +186,10 @@ started with, including across a restart.
 `worker_concurrency` is fixed when the process launches and cannot be changed without
 restarting it.
 
-Where the databases live is a separate decision: `storage.root_path` (see
+Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
-checkpoints) and `jobs.sqlite` (the job records).
+checkpoints) and `jobs.sqlite` (the run and job records), and a `results` directory
+of parquet files, one directory per run.
 
 ### Retrying a transient failure
 
@@ -212,9 +214,9 @@ reason `retries_exhausted`.
   Moving to Postgres is a connection-string change. This constrains DBOS only:
   because completion travels the runner's inbound seam rather than `DBOS.recv`, a
   future webhook or queue consumer reporting outcomes need not share that database.
-- **Results are not durable yet.** `ResultStore` is still in memory, so after a
-  restart a job that *completed before* the crash reads `SUCCEEDED` but its
-  results are gone. Jobs that DBOS re-runs repopulate them.
+- **Results are parquet files under the storage root**, one directory per run, read
+  with DuckDB. A run that finished before a restart still answers for its objective
+  and its result parameters afterwards.
 - **The application version is pinned, and bumping it is a deliberate act.** DBOS
   recovers a workflow only when its executor id *and* application version match the
   current process. Left derived, that version is a hash of the workflow source, so

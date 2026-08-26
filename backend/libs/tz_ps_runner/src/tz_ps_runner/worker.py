@@ -13,8 +13,16 @@ import logging
 from collections.abc import Mapping
 from typing import Protocol
 
-from tz_ps_datawarehouse import ResultStore
-from tz_ps_models import FailureReason, JobId, JobStatus, NetworkModel, Outcome, RecordResult
+from tz_ps_datawarehouse import ResultWarehouse
+from tz_ps_models import (
+    FailureReason,
+    JobId,
+    JobStatus,
+    NetworkModel,
+    Outcome,
+    RecordResult,
+    RunId,
+)
 from tz_ps_ports import SolveFailure, Solver, TransientSolveError
 
 from tz_ps_runner.errors import UnknownSolverError
@@ -26,6 +34,11 @@ logger = logging.getLogger(__name__)
 class JobLifecycle(Protocol):
     """The inbound seam the worker reports to: 'started' and 'finished'."""
 
+    def run_of(self, job_id: JobId) -> RunId:
+        """Which solve this job is an attempt at; results key to that, not to the
+        attempt."""
+        ...
+
     def mark_running(self, job_id: JobId) -> JobStatus: ...
 
     def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult: ...
@@ -33,7 +46,7 @@ class JobLifecycle(Protocol):
 
 class LocalSolveWorker:
     def __init__(
-        self, solvers: SolverRegistry, results: ResultStore, lifecycle: JobLifecycle
+        self, solvers: SolverRegistry, results: ResultWarehouse, lifecycle: JobLifecycle
     ) -> None:
         self._solvers = solvers
         self._results = results
@@ -67,7 +80,8 @@ class LocalSolveWorker:
             solver = self._get_solver(model.framework_name)
             self._lifecycle.mark_running(job_id)
             results = solver.solve(model, params)
-            return Outcome.success(self._results.put(results))
+            self._results.put(self._lifecycle.run_of(job_id), results)
+            return Outcome.success()
         except TransientSolveError:
             raise
         except SolveFailure as failure:
