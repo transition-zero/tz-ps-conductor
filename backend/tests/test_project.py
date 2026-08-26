@@ -65,7 +65,7 @@ class TestLoadNetwork:
         project.save_network(_network(name="baseline"), title="v1")
         loaded = project.load_network("baseline")
         second_info = project.save_network(loaded, title="v2")
-        assert second_info.version_number == 1
+        assert second_info.version_number == 2
 
 
 class TestSaveNetwork:
@@ -81,7 +81,7 @@ class TestSaveNetwork:
         network = _network(name="baseline")
         project.save_network(network, title="v1")
         info = project.save_network(network, title="v2")
-        assert info.version_number == 1
+        assert info.version_number == 2
 
     def test_saving_a_network_with_no_project_set_stamps_it(self) -> None:
         project = Project.create("acme")
