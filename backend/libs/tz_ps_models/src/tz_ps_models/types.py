@@ -1,8 +1,13 @@
 """Hand-written value types shared by the generated component models."""
 
-from typing import Literal, TypeAlias
+from enum import StrEnum
+from typing import Literal, NewType, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+RunId = NewType("RunId", str)
+"""One solve. Here rather than in run.py, which imports VersionId, so that
+version.py can name the run that authored a version without a cycle."""
 
 ExtendedFloat: TypeAlias = float | Literal["Infinity", "-Infinity", "NaN"]
 """A numeric field that can also carry an unbounded or unset sentinel.
@@ -78,3 +83,18 @@ class NamedModel(BaseModel):
         if tidied_name == "":
             raise ValueError(f"Invalid {label} '{name}' - must not be empty")
         return tidied_name
+
+
+class NetworkStatus(StrEnum):
+    """What the last solve made of a network.
+
+    A copy of the run's outcome, held on the network so a version answers for
+    itself without its run being read. ``INFEASIBLE`` is spelt as
+    ``FailureReason.INFEASIBLE`` already spells it.
+    """
+
+    NOT_RUN = "not_run"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    INVALID = "invalid"
+    INFEASIBLE = "infeasible"

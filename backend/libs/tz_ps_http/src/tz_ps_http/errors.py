@@ -32,3 +32,19 @@ class UnreportableObjectiveError(HttpError):
     def __init__(self, run_id: str, reason: str) -> None:
         super().__init__(f"run {run_id!r} reports an objective that {reason}")
         self.run_id = run_id
+
+
+class NetworkNotSolvedError(HttpError):
+    """The version asked for carries no results, because no run has written any onto it.
+
+    Its own type rather than the run's `UnreportableObjectiveError`: nothing here is a
+    run, and reporting one would send a caller looking for a run id that does not exist.
+    """
+
+    def __init__(self, project: str, name: str, status: str) -> None:
+        super().__init__(
+            f"network {name!r} in project {project!r} has no results to report (status {status})"
+        )
+        self.project = project
+        self.name = name
+        self.status = status

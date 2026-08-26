@@ -38,8 +38,8 @@ from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, RUNS
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
+    RunNotFoundError,
     UnknownJobError,
-    UnknownRunError,
 )
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunRequest, RunSubmission
 
@@ -144,7 +144,7 @@ class SqliteRunStore(DurableRunStore):
         with self._engine.connect() as connection:
             row = connection.execute(statement).one_or_none()
         if row is None:
-            log_and_raise(logger, UnknownRunError(run_id))
+            log_and_raise(logger, RunNotFoundError(run_id))
         logger.debug("read the latest attempt at run %r", run_id)
         return _to_job(row)
 
@@ -156,13 +156,19 @@ class SqliteRunStore(DurableRunStore):
         logger.info("job %r is running", job_id)
         return JobStatus.RUNNING
 
-    def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def record_outcome(
+        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+    ) -> RecordResult:
         values = {"status": outcome.status.value, "outcome_json": dump_model(outcome)}
         with self._engine.begin() as connection:
             if not _advance(connection, job_id, values):
                 return _refuse(self._require_job(connection, job_id), outcome)
-            if outcome.is_success:
-                _finish_the_run_of(connection, job_id)
+            _close_the_run_of(
+                connection,
+                job_id,
+                finished=outcome.is_success,
+                output_version_id=output_version_id,
+            )
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED
 
@@ -205,7 +211,7 @@ class SqliteRunStore(DurableRunStore):
     def _require(self, connection: Connection, run_id: RunId) -> Run:
         row = connection.execute(select(RUNS).where(RUNS.c.run_id == run_id)).one_or_none()
         if row is None:
-            log_and_raise(logger, UnknownRunError(run_id))
+            log_and_raise(logger, RunNotFoundError(run_id))
         return _to_run(row)
 
     def _require_job(self, connection: Connection, job_id: JobId) -> Job:
@@ -284,15 +290,32 @@ def _insert_job(connection: Connection, run_id: RunId, job_id: JobId) -> None:
     )
 
 
-def _finish_the_run_of(connection: Connection, job_id: JobId) -> None:
-    """One statement, so the run is stamped in the same transaction as the outcome."""
+def _close_the_run_of(
+    connection: Connection,
+    job_id: JobId,
+    *,
+    finished: bool,
+    output_version_id: VersionId | None,
+) -> None:
+    """One statement, so the run is stamped in the same transaction as the outcome.
+
+    Only a success stamps ``finished_at``, but either outcome names the version it
+    authored, because a failed run writes one too to carry its status.
+    """
+    values: dict[str, Any] = {}
+    if finished:
+        values["finished_at"] = _now()
+    if output_version_id is not None:
+        values["output_version_id"] = str(output_version_id)
+    if not values:
+        return
     connection.execute(
         RUNS.update()
         .where(
             RUNS.c.run_id == select(JOBS.c.run_id).where(JOBS.c.job_id == job_id).scalar_subquery(),
             RUNS.c.finished_at.is_(None),
         )
-        .values(finished_at=_now())
+        .values(**values)
     )
 
 
@@ -350,6 +373,9 @@ def _to_run(row: Row[Any]) -> Run:
         solve_params=json.loads(row.solve_params_json),
         created_at=row.created_at,
         finished_at=row.finished_at,
+        output_version_id=(
+            VersionId(row.output_version_id) if row.output_version_id is not None else None
+        ),
     )
 
 

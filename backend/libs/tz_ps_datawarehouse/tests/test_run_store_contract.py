@@ -270,7 +270,7 @@ def test_the_latest_job_is_the_most_recent_attempt(run_store: RunStore) -> None:
 
 
 def test_the_latest_job_of_an_unknown_run_raises(run_store: RunStore) -> None:
-    with pytest.raises(UnknownRunError):
+    with pytest.raises(RunNotFoundError):
         run_store.latest_job(RunId("nope"))
 
 

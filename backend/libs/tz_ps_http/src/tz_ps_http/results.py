@@ -81,9 +81,15 @@ def _solved_series(result: RunResult) -> list[SolvedSeries]:
 class _Projection:
     """How one component type's parameters reach the wire."""
 
-    url_token: str
-    field_names: frozenset[str]
+    component_type: ComponentType
     snapshot_count: int
+
+    @property
+    def url_token(self) -> str:
+        return self.component_type.list_name
+
+    def names_an_output(self, attribute: str) -> bool:
+        return self.component_type.names_an_output(attribute)
 
 
 def _projections_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, _Projection]:
@@ -91,44 +97,35 @@ def _projections_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str,
     every other generator reports."""
     snapshot_count = len(result.timesteps)
     return {
-        type_name: _projection_of(declared, snapshot_count)
+        type_name: _Projection(declared, snapshot_count)
         for type_name in {key.component_type for key in result.result_parameters}
         if (declared := vocabulary.declared_type_named(type_name)) is not None
     }
-
-
-def _projection_of(component_type: ComponentType, snapshot_count: int) -> _Projection:
-    return _Projection(
-        url_token=component_type.list_name,
-        field_names=_reportable_fields(component_type),
-        snapshot_count=snapshot_count,
-    )
 
 
 def _series_of(
     projection: _Projection, key: ComponentKey, parameters: Sequence[Parameter]
 ) -> Iterator[SolvedSeries]:
     for parameter in parameters:
-        if parameter.attribute not in projection.field_names or parameter.has_coordinates:
+        if parameter.has_coordinates or not projection.names_an_output(parameter.attribute):
             continue
         values = _aligned(parameter, projection.snapshot_count)
-        if values:
-            yield SolvedSeries(
-                url_token=projection.url_token,
-                field_name=parameter.attribute,
-                component_name=key.name,
-                values=values,
-            )
+        if not values:
+            _log_non_finite(parameter, projection.url_token, key.name)
+            continue
+        yield SolvedSeries(projection.url_token, parameter.attribute, key.name, values)
 
 
-def _reportable_fields(component_type: ComponentType) -> frozenset[str]:
-    """Only the fields that can carry a time series: the contract shapes outputs as
-    series, and a scalar-only result has no snapshot axis to repeat along."""
-    return frozenset(
-        each.name
-        for each in component_type.parameter_types
-        if each.is_output_field and each.supports_series
-    )
+def _log_non_finite(parameter: Parameter, component_type: str, component_name: str) -> None:
+    """A string-valued output is absent by design; only a number that is not finite is a
+    solved result the body cannot carry."""
+    if any(_is_non_finite(each) for each in parameter.values):
+        logger.info(
+            "dropped non-finite output %s.%s of component %r",
+            component_type,
+            parameter.attribute,
+            component_name,
+        )
 
 
 def _is_non_finite(value: object) -> bool:
