@@ -8,7 +8,7 @@ from typing import NewType
 
 from pydantic import BaseModel, ConfigDict
 
-from tz_ps_models.run import RunId
+from tz_ps_models.types import RunId
 
 # Opaque correlation id linking a submission to its later completion.
 JobId = NewType("JobId", str)
@@ -23,6 +23,7 @@ class FailureReason(Enum):
     TRANSPORT_NOT_CONFIGURED = "transport_not_configured"
     NO_SOLVER_FOUND = "no_solver_found"
     DISPATCH_ERROR = "dispatch_error"
+    STORAGE_ERROR = "storage_error"
     SOLVER_ERROR = "solver_error"
     RETRIES_EXHAUSTED = "retries_exhausted"
     UNKNOWN = "unknown"

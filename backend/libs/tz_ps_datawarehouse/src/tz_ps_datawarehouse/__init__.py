@@ -14,10 +14,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
     GitJSONProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.in_memory_result_warehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
@@ -27,26 +27,35 @@ from tz_ps_datawarehouse.errors import (
     IdempotencyConflictError,
     LastVersionError,
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectNotFoundError,
+    RunNotFoundError,
     StorageUnwritableError,
     UnknownJobError,
-    UnknownNetworkError,
-    UnknownProjectError,
     UnknownResultError,
-    UnknownRunError,
-    UnknownVersionError,
     VersionConflictError,
     VersionHasDerivedVersionsError,
+    VersionNotFoundError,
 )
-from tz_ps_datawarehouse.result_warehouse import ResultWarehouse
 from tz_ps_datawarehouse.run_store import (
     DurableRunStore,
     RunRequest,
     RunStore,
     RunSubmission,
 )
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
+from tz_ps_datawarehouse.series_placement import (
+    HeldSeries,
+    LengthThreshold,
+    SeriesPlacement,
+)
+from tz_ps_datawarehouse.warehouse import (
+    NetworkSave,
+    NetworkWarehouse,
+    ProjectWarehouse,
+    SolveOutput,
+)
 
 # The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
 # importing it here would put sqlalchemy in every consumer of a contract. Reach it at
@@ -58,18 +67,22 @@ __all__ = [
     # config
     "StorageConfig",
     "WarehouseKind",
+    "DuckdbLimits",
+    "HeldSeries",
+    "LengthThreshold",
+    "SeriesPlacement",
     # contracts
     "DurableRunStore",
     "NetworkWarehouse",
+    "NetworkSave",
     "ProjectWarehouse",
-    "ResultWarehouse",
+    "SolveOutput",
     "RunRequest",
     "RunStore",
     "RunSubmission",
     # adapters
     "GitJSONNetworkWarehouse",
     "GitJSONProjectWarehouse",
-    "InMemoryResultWarehouse",
     "JsonNetworkWarehouse",
     "JsonProjectWarehouse",
     # errors
@@ -85,11 +98,11 @@ __all__ = [
     "ProjectHasNetworksError",
     "StorageUnwritableError",
     "UnknownJobError",
-    "UnknownNetworkError",
-    "UnknownProjectError",
+    "NetworkNotFoundError",
+    "ProjectNotFoundError",
     "UnknownResultError",
-    "UnknownRunError",
-    "UnknownVersionError",
+    "RunNotFoundError",
+    "VersionNotFoundError",
     "VersionConflictError",
     "VersionHasDerivedVersionsError",
 ]

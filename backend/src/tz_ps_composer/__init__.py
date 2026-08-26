@@ -3,12 +3,12 @@
 from tz_ps_datawarehouse import (
     LastVersionError,
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    UnknownNetworkError,
-    UnknownProjectError,
-    UnknownVersionError,
+    ProjectNotFoundError,
     VersionHasDerivedVersionsError,
+    VersionNotFoundError,
 )
 from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework
 
@@ -20,12 +20,12 @@ from tz_ps_composer.dependencies import (
     stop_runner,
 )
 from tz_ps_composer.errors import (
+    ComponentNotFoundError,
     ComposerError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
     InvalidConfigError,
     ProjectMismatchError,
-    UnknownComponentError,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project, ProjectFactory
@@ -51,13 +51,13 @@ __all__ = [
     "InvalidComponentAttributesError",
     "InvalidConfigError",
     "ProjectMismatchError",
-    "UnknownComponentError",
+    "ComponentNotFoundError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
     "ProjectAlreadyExistsError",
     "ProjectHasNetworksError",
-    "UnknownNetworkError",
-    "UnknownProjectError",
-    "UnknownVersionError",
+    "NetworkNotFoundError",
+    "ProjectNotFoundError",
+    "VersionNotFoundError",
     "VersionHasDerivedVersionsError",
 ]

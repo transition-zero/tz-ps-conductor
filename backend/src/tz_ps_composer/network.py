@@ -27,9 +27,9 @@ from tz_ps_runner import Runner, SolveRun
 from tz_ps_composer.dependencies import ComposerWarehouse, get_runner, get_warehouse
 from tz_ps_composer.errors import (
     AttributeFailure,
+    ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
-    UnknownComponentError,
 )
 
 if TYPE_CHECKING:
@@ -43,6 +43,14 @@ def _attribute_in(location: tuple[int | str, ...], component_type: str) -> str:
     if parts[:1] == [component_type]:
         parts = parts[1:]
     return ".".join(parts)
+
+
+UNFILED_PROJECT = "unfiled"
+"""Where a solve files a network that names no project of its own.
+
+Solving stores the network first, because a run writes its results as a version of it,
+and a network naming no project has nowhere to be stored.
+"""
 
 
 class Network:
@@ -93,7 +101,7 @@ class Network:
 
         A network never persisted (version is None) is created; one already
         persisted is updated at its currently-held version. Raises
-        UnknownProjectError if self.project doesn't name an existing,
+        ProjectNotFoundError if self.project doesn't name an existing,
         created project. A network is validated before it is stored, so a
         parameter whose kind contradicts the framework raises ValueKindError and
         a wrong value count raises ValueCountError.
@@ -262,7 +270,7 @@ class Network:
         """
         key = ComponentKey(component_type=component.component_type, name=component.name)
         if self._model.get(key) is not component:
-            raise UnknownComponentError(
+            raise ComponentNotFoundError(
                 f"{component.name!r} of type {component.component_type!r} is not in "
                 f"{self.name!r}, so the parameter would attach to nothing this network holds."
             )
@@ -326,7 +334,7 @@ class Network:
         """
         result = self.remove_if_present(component_type, name)
         if result is None:
-            raise UnknownComponentError(f"no component {name!r} of type {component_type!r}")
+            raise ComponentNotFoundError(f"no component {name!r} of type {component_type!r}")
         return result
 
     def remove_if_present(self, component_type: str, name: str) -> ComponentModel | None:
@@ -341,14 +349,14 @@ class Network:
     def remove_component(self, component: ComponentModelType) -> ComponentModelType:
         """Detach an attached component (the typed route).
 
-        Raises UnknownComponentError if the component isn't present, which
+        Raises ComponentNotFoundError if the component isn't present, which
         includes one under the same key stored as a different class. An absent
         component whose component_type isn't declared by this network's framework
         raises ValueError instead, from the type check.
         """
         result = self.remove_component_if_present(component)
         if result is None:
-            raise UnknownComponentError(
+            raise ComponentNotFoundError(
                 f"no component {component.name!r} of type {component.component_type!r}"
             )
         return result
@@ -412,6 +420,8 @@ class Network:
         kind contradicts the framework raises ValueKindError and a wrong value
         count raises ValueCountError."""
         self._model.validate_values()
+        if self._version is None:
+            self._store_before_solving()
         resolved = runner or get_runner()
         run_id = resolved.solve(
             self._model,
@@ -420,6 +430,21 @@ class Network:
             idempotency_key=idempotency_key,
         )
         return SolveRun(run_id, resolved)
+
+    def _store_before_solving(self) -> None:
+        """Store a network that was never saved, so the solve has somewhere to write.
+
+        A run writes its results as a version of the network it read, so a network with
+        no version has nowhere for its results to go. A network naming no project is
+        filed under ``UNFILED_PROJECT``, created on demand.
+        """
+        from tz_ps_composer.project import Project
+
+        warehouse = self._warehouse or get_warehouse()
+        name = self.project_name or UNFILED_PROJECT
+        factory = Project.using(warehouse)
+        project = factory.get(name) if warehouse.projects.exists(name) else factory.create(name)
+        project.save_network(self, title="save before solving")
 
     def _network_ref(self) -> NetworkRef | None:
         if self._version is None:

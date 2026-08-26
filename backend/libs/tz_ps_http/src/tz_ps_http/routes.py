@@ -5,24 +5,29 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
+from tz_ps_datawarehouse import VersionNotFoundError
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
     Framework,
     Job,
     JobStatus,
+    NetworkKey,
     NetworkRecord,
+    NetworkStatus,
     Outcome,
     Run,
     RunId,
+    VersionId,
     VersionInfo,
 )
 from tz_ps_runner import Runner
+from tz_ps_runner.fold import results_of
 
 from tz_ps_composer import ComposerWarehouse, Network, Project, get_runner, get_warehouse
 from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
-from tz_ps_http.errors import ComponentTypeMismatchError
+from tz_ps_http.errors import ComponentTypeMismatchError, NetworkNotSolvedError
 from tz_ps_http.results import objective_of, outputs_of
 from tz_ps_http.vocabulary import Vocabulary, every_spelling
 
@@ -105,7 +110,11 @@ def create_network(
 )
 def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     records = Project.using(warehouse).get(project).network_records()
-    newest_first = sorted(records, key=lambda record: record.created_at, reverse=True)
+    # By key first, so the newest-first sort below leaves ties in a defined order: git
+    # dates a commit to the second, and two networks created together would otherwise
+    # come back in whichever order the refs happened to be read.
+    by_key = sorted(records, key=lambda record: record.key)
+    newest_first = sorted(by_key, key=lambda record: record.created_at, reverse=True)
     return schemas.NetworkPage(items=[_network_resource(each) for each in newest_first])
 
 
@@ -116,17 +125,70 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     responses=schemas.problem_responses(404, 503),
     tags=["networks"],
 )
-def get_network(project: str, name: str, warehouse: WarehouseDep) -> schemas.Network:
-    return _network_resource(Project.using(warehouse).get(project).network_record(name))
+def get_network(
+    project: str, name: str, warehouse: WarehouseDep, version: str | None = None
+) -> schemas.Network:
+    """``version`` reads one version rather than the latest; omit it and nothing changes."""
+    holder = Project.using(warehouse).get(project)
+    # Two reads, because the body mixes the two levels: created_at belongs to the record
+    # and never moves, while the status and the metadata belong to the version asked for.
+    record = holder.network_record(name)
+    loaded = _network_in(project, name, warehouse, version)
+    return schemas.Network(
+        project=record.key.project,
+        name=record.key.name,
+        framework=record.framework_name,
+        created_at=record.created_at,
+        version_id=loaded.version,
+        status=loaded.model.status,
+        metadata=dict(loaded.model.metadata),
+    )
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/versions",
+    operation_id="list_network_versions",
+    response_model=schemas.NetworkVersionPage,
+    responses=schemas.problem_responses(404),
+    tags=["networks"],
+    description="The network's versions, oldest first.",
+)
+def list_network_versions(
+    project: str, name: str, warehouse: WarehouseDep
+) -> schemas.NetworkVersionPage:
+    """A version a run authored names that run, which is how a client finds the results
+    of a solve without holding the run it came from."""
+    key = NetworkKey(project=Project.using(warehouse).get(project).name, name=name)
+    history = warehouse.networks.get_history(key)
+    return schemas.NetworkVersionPage(items=[_version_resource(each) for each in history])
+
+
+def _version_resource(info: VersionInfo) -> schemas.NetworkVersion:
+    return schemas.NetworkVersion(
+        version_id=info.version_id,
+        version_number=info.version_number,
+        title=info.title,
+        description=info.description,
+        created_at=info.created_at,
+        parent_version_id=info.parent_version_id,
+        authoring_run_id=info.authoring_run_id,
+        status=info.status,
+    )
 
 
 def _network_resource(record: NetworkRecord) -> schemas.Network:
+    """The record-level facts alone. The status comes off the version rather than a
+    model, which is what lets a listing report it without loading one.
+
+    The metadata does not: it is the network's own values, and only a model holds them.
+    """
     return schemas.Network(
         project=record.key.project,
         name=record.key.name,
         framework=record.framework_name,
         created_at=record.created_at,
         version_id=record.current_version.version_id,
+        status=record.current_version.status,
     )
 
 
@@ -181,12 +243,96 @@ def create_component(
     tags=["components"],
 )
 def list_components(
-    project: str, name: str, component_type: ComponentTypeSegment, warehouse: WarehouseDep
+    project: str,
+    name: str,
+    component_type: ComponentTypeSegment,
+    warehouse: WarehouseDep,
+    version: str | None = None,
 ) -> schemas.ComponentPage:
-    network = _network_in(project, name, warehouse)
+    """``version`` lists the components of one version, which is how a client reads the
+    components a run solved rather than the ones the network holds now."""
+    network = _network_in(project, name, warehouse, version)
     vocabulary = Vocabulary.of(network.framework_name)
     components = network.of_type(vocabulary.component_type_for(component_type).name)
     return schemas.ComponentPage(items=[_component_body(each, vocabulary) for each in components])
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/components",
+    operation_id="list_all_components",
+    response_model=schemas.NetworkComponents,
+    responses=schemas.problem_responses(404),
+    tags=["components"],
+    description="Every component of the network, grouped by the type that addresses it.",
+)
+def list_all_components(
+    project: str, name: str, warehouse: WarehouseDep, version: str | None = None
+) -> schemas.NetworkComponents:
+    """One call rather than one per type. The network is loaded whole to serve any one
+    type, so grouping every type costs no extra read."""
+    network = _network_in(project, name, warehouse, version)
+    vocabulary = Vocabulary.of(network.framework_name)
+    grouped: schemas.ComponentsByType = {}
+    for component in network.model.components:
+        declared = vocabulary.declared_type_named(component.component_type)
+        if declared is None:
+            # A type this framework no longer declares: reported by neither spelling.
+            continue
+        grouped.setdefault(declared.list_name, []).append(_component_body(component, vocabulary))
+    return schemas.NetworkComponents(version_id=network.version, components=grouped)
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/results",
+    operation_id="get_network_results",
+    response_model=schemas.NetworkResults,
+    responses=schemas.problem_responses(404, 409),
+    tags=["networks"],
+    description="What the solve that wrote this version produced.",
+)
+def get_network_results(
+    project: str, name: str, warehouse: WarehouseDep, version: str | None = None
+) -> schemas.NetworkResults:
+    """Reached from the network rather than from the run.
+
+    With no ``version`` this reports the most recently solved one, not the latest. A
+    solve writes a version that deliberately does not become the latest, so the tip is
+    the input a person last edited and asking it for results would almost always answer
+    that there are none.
+    """
+    solved = _solved_version_of(project, name, warehouse, version)
+    network = _network_in(project, name, warehouse, solved.version_id)
+    if network.model.status is not NetworkStatus.SUCCEEDED:
+        raise NetworkNotSolvedError(project, name, network.model.status.value)
+    result = results_of(network.model)
+    return schemas.NetworkResults(
+        version_id=network.version,
+        authoring_run_id=solved.authoring_run_id,
+        objective=objective_of(result, name),
+        snapshots=list(result.timesteps),
+        outputs=outputs_of(result),
+    )
+
+
+def _solved_version_of(
+    project: str, name: str, warehouse: ComposerWarehouse, version: str | None
+) -> VersionInfo:
+    """The version asked for, or the most recently solved one."""
+    key = NetworkKey(project=Project.using(warehouse).get(project).name, name=name)
+    history = warehouse.networks.get_history(key)
+    if version is not None:
+        return _named_in(history, VersionId(version), key)
+    solved = [each for each in history if each.status is NetworkStatus.SUCCEEDED]
+    if not solved:
+        raise NetworkNotSolvedError(project, name, history[-1].status.value)
+    return solved[-1]
+
+
+def _named_in(history: list[VersionInfo], version: VersionId, key: NetworkKey) -> VersionInfo:
+    found = next((each for each in history if each.version_id == version), None)
+    if found is None:
+        raise VersionNotFoundError(key, version)
+    return found
 
 
 @router.get(
@@ -310,6 +456,7 @@ def _to_run(run: Run, attempt: Job | None) -> schemas.Run:
         status=_run_status_of(attempt),
         error=_error_of(attempt) if attempt else None,
         network=run.network,
+        output_version_id=run.output_version_id,
     )
 
 
@@ -335,8 +482,15 @@ def _reason_of(outcome: Outcome) -> str:
 # -- shared ------------------------------------------------------------------
 
 
-def _network_in(project: str, name: str, warehouse: ComposerWarehouse) -> Network:
-    return Project.using(warehouse).get(project).load_network(name)
+def _network_in(
+    project: str, name: str, warehouse: ComposerWarehouse, version: str | None = None
+) -> Network:
+    """``version`` reads one version rather than the latest; omit it and nothing changes."""
+    return (
+        Project.using(warehouse)
+        .get(project)
+        .load_network(name, version_id=VersionId(version) if version else None)
+    )
 
 
 def _note_of(request: Request) -> str:

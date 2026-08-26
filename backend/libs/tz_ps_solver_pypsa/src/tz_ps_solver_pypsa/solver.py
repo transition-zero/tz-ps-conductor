@@ -4,18 +4,16 @@ from __future__ import annotations
 
 import importlib.util
 import time
-from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from tz_ps_models import (
     OBJECTIVE,
     SOLVE_TIME,
     FailureReason,
-    NetworkModel,
     RunAttribute,
     RunResult,
 )
-from tz_ps_ports import SolveFailure, Solver
+from tz_ps_ports import SolveFailure, Solver, SolveRequest
 from tz_ps_pypsa import FRAMEWORK_NAME
 
 if TYPE_CHECKING:
@@ -42,12 +40,13 @@ class PyPSASolver(Solver):
     def is_provisioned(self) -> bool:
         return _pypsa_is_importable()
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
         from tz_ps_solver_pypsa.statics import export_pypsa_network, extract_results
 
+        model = request.model
         pypsa_network = export_pypsa_network(model)
         seconds = self._optimize(pypsa_network)
-        solved = extract_results(model, pypsa_network)
+        solved = extract_results(model, pypsa_network, request.destination)
         return RunResult(
             framework_name=model.framework_name,
             timesteps=solved.timesteps,
@@ -56,6 +55,7 @@ class PyPSASolver(Solver):
                 RunAttribute(name=SOLVE_TIME, value=seconds),
             ),
             result_parameters=solved.parameters,
+            series=solved.series,
         )
 
     def _objective_of(self, pypsa_network: pypsa.Network) -> float:

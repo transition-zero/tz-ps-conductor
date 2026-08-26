@@ -4,7 +4,7 @@ one ref per project (refs/tz-ps-warehouse/projects/<name>/current).
 
 Projects have no version-history Protocol surface (matching the JSON
 adapter), but every write is still committed for an audit trail. Git is
-the sole source of truth for content; the on-disk mirror is the
+the sole source of truth for content; a NON_VERSIONED copy is the
 JsonProjectWarehouse record, at the path that adapter would use, written
 after each successful commit and never read back.
 """
@@ -19,7 +19,6 @@ from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
-    atomic_write,
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
@@ -33,7 +32,7 @@ from tz_ps_datawarehouse.errors import (
     GitCommandError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    UnknownProjectError,
+    ProjectNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 
@@ -45,7 +44,6 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         _git.assert_git_installed()
         _git.ensure_repo(root)
         self._root = root
-        self._mirror_root = root / "projects"
         self._networks = networks
 
     @classmethod
@@ -55,9 +53,6 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     @classmethod
     def project_current_ref(cls, name_segment: str) -> str:
         return f"{cls.projects_ref()}{name_segment}/current"
-
-    def _mirror_path_for(self, name: str) -> Path:
-        return self._mirror_root / f"{project_segment(name)}.json"
 
     def _commit_project(self, project: ProjectModel, *, title: str, expected: str | None) -> None:
         """``expected`` is the sha the ref must still hold, or None to write unguarded.
@@ -69,11 +64,11 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         """
         segment = project_segment(project.name)
         content = project.model_dump_json(indent=2) + "\n"
-        tree_sha = _git.write_text(self._root, f"{segment}.json", content)
+        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
+        tree_sha = _git.write_tree(self._root, {f"{segment}.json": blob_sha})
         ref = GitJSONProjectWarehouse.project_current_ref(segment)
         commit_sha = self._commit_onto(ref, tree_sha, title)
         self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")
-        atomic_write(self._mirror_path_for(project.name), content)
 
     def _commit_onto(self, ref: str, tree_sha: str, title: str) -> str:
         parent_sha = _git.resolve_ref(self._root, ref)
@@ -111,7 +106,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     def update(self, project: ProjectModel) -> None:
         ref = GitJSONProjectWarehouse.project_current_ref(project_segment(project.name))
         if _git.resolve_ref(self._root, ref) is None:
-            log_and_raise(logger, UnknownProjectError(project.name))
+            log_and_raise(logger, ProjectNotFoundError(project.name))
         self._commit_project(project, title="Update project", expected=None)
         logger.info("updated project %r", project.name)
 
@@ -128,7 +123,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
                 self._commit_project(model, title="Materialize unassigned project", expected=None)
                 logger.info("materialized the reserved unassigned project")
                 return model
-            log_and_raise(logger, UnknownProjectError(name))
+            log_and_raise(logger, ProjectNotFoundError(name))
         content = _git.read_blob_at_path(self._root, current_sha, f"{segment}.json")
         logger.debug("read project %r", name)
         return ProjectModel.model_validate_json(content)
@@ -136,12 +131,11 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     def delete(self, name: str) -> None:
         ref = GitJSONProjectWarehouse.project_current_ref(project_segment(name))
         if _git.resolve_ref(self._root, ref) is None:
-            log_and_raise(logger, UnknownProjectError(name))
+            log_and_raise(logger, ProjectNotFoundError(name))
         remaining = self._networks.list(name)
         if remaining:
             log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
         _git.delete_refs(self._root, [ref])
-        self._mirror_path_for(name).unlink(missing_ok=True)
         logger.info("deleted project %r", name)
 
     def exists(self, name: str) -> bool:

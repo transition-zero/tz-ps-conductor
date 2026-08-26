@@ -13,7 +13,17 @@ from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue
-from tz_ps_models import Job, JobId, JobStatus, NetworkRef, Outcome, RecordResult, Run, RunId
+from tz_ps_models import (
+    Job,
+    JobId,
+    JobStatus,
+    NetworkRef,
+    Outcome,
+    RecordResult,
+    Run,
+    RunId,
+    VersionId,
+)
 
 
 class RunRequest(BaseModel):
@@ -53,7 +63,9 @@ class RunStore(Protocol):
         - key unseen — a fresh run, ``is_new`` True, with the key recorded *in the same
           atomic step* as the run. Two concurrent claims on one key must not both create.
         - key seen, same ``request`` — the existing run and its first job, ``is_new``
-          False.
+          False. That holds however the run ended: a key whose run failed answers with
+          the failed run, and starts no further attempt. A caller wanting another
+          attempt submits again with no key or with a new one.
         - key seen, different ``request`` — raises IdempotencyConflictError. Returning
           the original run would silently answer for something other than what was asked
           for.
@@ -61,7 +73,7 @@ class RunStore(Protocol):
         ...
 
     def get(self, run_id: RunId) -> Run:
-        """Load a run by id. Raises UnknownRunError if absent."""
+        """Load a run by id. Raises RunNotFoundError if absent."""
         ...
 
     def exists(self, run_id: RunId) -> bool: ...
@@ -72,6 +84,9 @@ class RunStore(Protocol):
         Deduplicating a resubmission is ``submit``'s job, not this one: a retry of a run
         that failed is a second attempt at the same solve and must create a second
         record here.
+
+        There is no HTTP route to this yet, so ``run_id`` is not checked and a caller
+        that invents one gets a job no run owns.
         """
         ...
 
@@ -91,13 +106,20 @@ class RunStore(Protocol):
         """
         ...
 
-    def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def record_outcome(
+        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+    ) -> RecordResult:
         """Attach a terminal outcome and, for a success, finish the run, atomically.
 
         The run's ``finished_at`` is written in the same step as the outcome, so a run
         whose attempt succeeded can never read as unfinished. The caller stores the
         results before it calls this, which is what makes ``finished_at`` mean the
         results are readable.
+
+        ``output_version_id`` is the network version the caller wrote the results
+        onto, recorded whether the outcome succeeded or failed: a failed run still
+        authors a version, carrying its status and no outputs. It stays None for a
+        solve of a model that was never saved, which has no network to author.
 
         APPLIED when written; DUPLICATE if the same terminal status was already
         recorded (first write stands); CONFLICT if a *different* terminal status was
@@ -134,5 +156,9 @@ class DurableRunStore(RunStore, Protocol):
 
     def pending_dispatches(self) -> list[Job]:
         """The non-terminal jobs, in creation order, each carrying the workflow
-        dispatched for it."""
+        dispatched for it, or None when no dispatch ever claimed it.
+
+        Both are wanted: a job nothing claimed is exactly what the start-up sweep must
+        fail, so this must not filter on the workflow id being set.
+        """
         ...

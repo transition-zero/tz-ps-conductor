@@ -4,7 +4,7 @@
 # silently becomes `--with tz-osemosys==`.
 OSEMOSYS_PIN = $(shell python3 -c "import tomllib,pathlib;print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['tool']['tz-ps']['codegen-pins']['tz-osemosys'])")
 
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check osemosys-registry osemosys-registry-check openapi openapi-check models models-check serve
+.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check osemosys-registry osemosys-registry-check openapi openapi-check models models-check serve convert-warehouse
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -25,6 +25,9 @@ lint-imports:
 # Install and start the HTTP API outside Docker.
 serve:
 	scripts/serve.sh
+
+convert-warehouse:
+	scripts/convert-warehouse.sh
 
 test:
 	uv run pytest

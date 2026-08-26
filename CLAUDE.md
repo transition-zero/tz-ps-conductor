@@ -104,6 +104,17 @@ Never write, and delete on sight:
 When something moves or is renamed, grep the comments for its old name. A comment that
 points at a deleted file is worse than no comment.
 
+## Specs
+
+- A design document from `superpowers:brainstorming` goes to
+  `docs/specs/YYYY-MM-DD-<topic>-design.md`. This overrides the skill default of
+  `docs/superpowers/specs/`.
+- Commit the design document with the work that it describes, so a reviewer reads
+  the design and the code in the same pull request.
+- Every other superpowers artifact stays out of git. This includes the
+  implementation plans that `superpowers:writing-plans` writes to
+  `docs/superpowers/plans/`.
+
 ## Decisions
 
 - When work requires choosing a convention rather than applying an existing one —

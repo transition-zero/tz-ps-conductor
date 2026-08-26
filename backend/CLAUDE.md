@@ -123,7 +123,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   it is checked when loaded. Which *sets* index a parameter is compared, never their order -
   the configuration is authoritative for order.
 - **A contract lives with the package that owns the concept:** the storage contracts
-  (`NetworkWarehouse`, `ProjectWarehouse`, `ResultWarehouse`, `RunStore`)
+  (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`)
   live in `tz_ps_datawarehouse` beside the adapters that implement them, so a contract
   is reached by depending on the storage package — never by re-export through a
   consumer. `tz_ps_ports` holds the compute and execution seams, `Solver` and
@@ -131,15 +131,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Warehouse or store.** A *warehouse* holds the modelling data the system exists to
   hold: networks, projects, and the numbers a solve produced. A *store* holds the
   bookkeeping of executing a solve: which solve was asked for, and each attempt at
-  running it. That is why results are a `ResultWarehouse` while runs and their jobs are
-  one `RunStore`, even though results are the one thing kept in a columnar format.
+  running it. That is why runs and their jobs are one `RunStore`, and why results are not
+  a store at all: they are values on a network, so the `NetworkWarehouse` holds them.
 - **One shape across all of them.** `get` raises rather than answering None, `exists`
   is there for the question form, and a listing is one `list(filter=None)` rather than
   a method per filter — including the ordering rule that a method annotated `list[...]`
   must sit above `def list`. A lifecycle transition is the exception: `mark_running`,
-  `record_outcome` and `ResultWarehouse.put` report a `RecordResult` disposition
-  instead of raising, because a redelivered event is normal on those paths rather than
-  a fault.
+  `record_outcome` report a `RecordResult` disposition instead of raising, because a
+  redelivered event is normal on those paths rather than a fault.
 - **Contracts at the package root, driver-backed adapters at their module path:** the
   root `tz_ps_datawarehouse` re-exports contracts, errors, and the stdlib-only JSON
   warehouses; anything behind an optional extra is reached at its full path
@@ -153,6 +152,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   nothing has to guess by taking the most recent row. Results key to the run, which is
   also what the API's `/runs/{id}` carries. The run's most recent attempt is what
   `Runner.status`/`outcome` report.
+- **What a run-authored version guarantees depends on whether the backend keeps
+  genealogy.** A versioned adapter answers `add_run_version` with a version naming the
+  run and its parent, readable by its own id, and writes one version per run however
+  often the publish replays. A `NON_VERSIONED` adapter accepts `run_id` and
+  `parent_version_id` because the Protocol requires them and stores neither, the same
+  rule `update` follows for `title` and `description`: its answer names no run and no
+  parent, it validates no parent, and a replay rewrites the one version. Only the
+  results survive, as the stored network. The contract suite reads
+  `keeps_every_version` off the backend fixture and asserts the fixed values for the
+  other one, rather than skipping — a guarantee nobody asserts is a guarantee that
+  quietly stops holding.
 - **One store owns a run and its attempts.** `RunStore` holds both because the two are
   written together and a crash between two writes is what the split would cost: `submit`
   claims the idempotency key, creates the run and creates its first job in one
@@ -160,9 +170,27 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `finished_at` in another. So a run whose results are stored can never read as
   unfinished, and a run that no job attempts cannot exist. The results are published
   before the outcome is recorded, which is what makes `finished_at` mean the results are
-  readable. A completion that failed before it recorded is repaired by a redelivery,
-  because `ResultWarehouse.put` reports `DUPLICATE` rather than raising and the worker
-  records the outcome whatever `put` reported.
+  readable. A completion that failed before it recorded is repaired by a redelivery: the version
+  was written first, so only the record is left to write. That redelivery arrives through
+  the inbound seam with an outcome and no version, so the run's `output_version_id` stays
+  null while the version it names is still in the network's history. Only a success stamps `finished_at`, so a
+  run whose attempts all failed keeps None and reports through the latest attempt's
+  status.
+- **A failure to store the results is `STORAGE_ERROR`, never `SOLVER_ERROR`.** The solve
+  has already returned by the time `LocalSolveWorker._author` writes the version, so
+  anything raised there is the storage layer, and reporting it under the solver's reason
+  would tell an operator the network is wrong when the disk is full. It catches
+  `Exception` rather than `OSError`, because the worker may not import the adapter whose
+  driver errors it would otherwise have to name. One case is not a storage failure at
+  all: a network or version that is gone means there is nothing to author against, so the
+  outcome stands unchanged and no version is written.
+- **A replayed idempotency key never starts a further attempt.** A key whose run failed
+  answers with that failed run, because the key claims the run and the run already
+  exists. There is no retry route: a caller wanting another attempt submits again with
+  no key or with a new one, and `contracts/openapi/core-api.yaml` says so on both the
+  `Idempotency-Key` parameter and `create_run`. `RunStore.create_job` is the internal
+  way to add an attempt, and it does not check that the run exists; give it that guard
+  if a route ever reaches it.
 - **A job carries the workflow dispatched for it**, and None until one is. An
   executor records the workflow before it enqueues, so None means nothing ever accepted
   the job: that is what `Runner.solve` reads to dispatch a replayed submission whose
@@ -172,27 +200,100 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   WHERE clause and reports `DUPLICATE` when another dispatch already holds it, and the
   executor then enqueues nothing. Without the claim, two concurrent replays of one
   submission both read the job as undispatched and each start a workflow for it.
-- **Results are parquet under the storage root, read with DuckDB**, one directory per
-  run: `meta.parquet` for the framework and snapshot labels, `attributes.parquet` for
-  the run-level numbers, `parameters.parquet` for one row per single number. One row per
-  number is what lets an attribute filter and a timestep window be predicates DuckDB
-  pushes into the reader, and what lets one attribute be read without touching a series.
-  The port serves whole results (`get`) plus the two reads that touch no series
-  (`attribute`, `timesteps`); there is no filtered read, because no endpoint asks for
-  one. Whether results move to object storage is #10 and is deliberately still open.
-- **Both engines earn their place.** DuckDB allows one writing process, and the durable
-  path needs many: the crash-recovery test writes job records from a second process,
-  the unique idempotency column is what settles two concurrent claims, and DBOS keeps
-  its own checkpoints in a second SQLite database. The records are also what has a
-  Postgres future, per the comment on `StorageConfig.kind`. Results are the opposite
-  shape — written once, read back filtered — so they get a columnar format any other
-  tool can read. DuckDB's `sqlite_scanner` can join across the two if a query ever
-  needs to.
+- **Results are the network version a run authored; there is no results store.** A
+  solved output value is a parameter on a component, stored the way an input is, which is
+  why nothing holds results separately. `Runner.result` reads the version
+  `Run.output_version_id` names and projects it back through
+  `tz_ps_runner.fold.results_of`, the inverse of the fold that wrote it. Reading results
+  therefore needs the framework registered, because only a `ComponentType` can say which
+  parameters are outputs. A run whose authored version has been deleted reports
+  `UnknownResultError`, which is the 409 `results-expired`.
+- **Solving stores the network first.** A run writes its results as a version of the
+  network it read, so a network that was never saved has nowhere for them to go.
+  `Network.solve` saves it, filing a network that names no project under
+  `UNFILED_PROJECT`. The run's `NetworkRef` is authoritative for which stored network the
+  results belong to: the worker writes the authored version at that key, not at whatever
+  names the in-memory model happens to carry.
+- **SQLite holds the records because the durable path writes from many processes.** The
+  crash-recovery test writes job records from a second process, the unique idempotency
+  column is what settles two concurrent claims, and DBOS keeps its own checkpoints in a
+  second SQLite database. The records are also what has a Postgres future, per the
+  comment on `StorageConfig.kind`. DuckDB is a separate extra (`parquet`) of the same
+  package, claimed by the codec that stores a long series as a parquet file. It is
+  imported inside the functions that open a connection, never at module level, so a
+  deployment reading a warehouse of short series alone does not need it installed.
 - **A run's network names the version it solved.** `NetworkRef.version_id` is optional,
   so a solve against "latest" would record no version and its results could never be
   tied back to the input they answer for; `RunStore.submit` refuses one. Because the
   params are stored with the run, `Network.solve` and `Runner.solve` take them typed as
   JSON.
+- **A run authors a network version, and that version does not become the latest one.**
+  A solve reads one version and writes another. If a person edits the network while the
+  solve runs, their edit stays the current version, so the results cannot be appended to
+  the tip. `NetworkWarehouse.add_authored_version` writes the version and leaves the
+  current one alone. It is a second method beside `update` rather than an argument on it,
+  because a flag deciding whether the tip moves is the boolean flag argument the coding
+  rules refuse. Its `parent_version_id` is required, not defaulted: a solve always knows
+  the version it read, and defaulting to the tip would attach the results to the edit.
+
+  The git adapter writes the version ref only, and leaves the on-disk mirror pointing at
+  the current version — the mirror is what a switch back to `NON_VERSIONED` reads, and a
+  version that is not current must not overwrite it. The JSON adapter keeps one version,
+  so it replaces it, and refuses with `VersionNotFoundError` once an edit has moved that
+  version on. That asymmetry is deliberate: a result can be computed again, an edit
+  cannot, so the default backend loses the results rather than the edit. A solve that
+  raced an edit therefore stores nothing there and the network still reads `NOT_RUN`.
+- **The run-to-version edge is held on both sides, on purpose.**
+  `VersionInfo.authoring_run_id` says which run wrote a version, and
+  `Run.output_version_id` says which version a run wrote. Without the second, naming a
+  run's results is a scan of the network's whole history. It is written in the same
+  statement as `finished_at`, so the two cannot disagree, and it is recorded for a failed
+  run too, because a failure authors a version to carry its status. Only a success still
+  stamps `finished_at`, so that keeps meaning the results are readable. The git adapter
+  carries the run in an `Authoring-Run` commit trailer, absent when a person saved the
+  version, which is what `None` means.
+- **A network carries the status of the solve that made it.** `NetworkStatus` is a new
+  `StrEnum` — `NOT_RUN`, `SUCCEEDED`, `FAILED`, `INVALID`, `INFEASIBLE` — not a reuse of
+  `JobStatus` or the HTTP `RunStatus`, neither of which has an `INVALID` and both of
+  which carry states a stored model has no use for. It denormalises the run's outcome so
+  a version answers for itself without its run being read. `INFEASIBLE` is spelt as
+  `FailureReason.INFEASIBLE` already spells it, since the rule is one word per concept.
+  A network stored before the field reads back as `NOT_RUN`.
+- **Editing the inputs drops the results.** `NetworkModel.clear_results` runs on every
+  edit the network owns — `add_or_replace`, `remove_if_present` — so a model can never be
+  stored claiming results for inputs it no longer has. What counts as an output is asked
+  of the `ComponentType`, which already holds that rule for the solver and the results
+  reader. A framework this deployment does not register cannot say what an output is, so
+  an edit leaves the values alone rather than failing.
+- **How a held value is classified lives in `values.py`, not in whatever holds it.** A
+  component and a network both keep a bag of attribute-to-value pairs and both split it
+  the same way: a scalar is metadata, an ordered sequence is a series and belongs in a
+  `Parameter`. That rule was written inside `ComponentModel`, where only a component
+  could reach it; `NetworkModel.metadata` — the network-level values a solve produces,
+  such as the objective — goes through the same door, and refuses a series for the reason
+  a component does.
+- **The JSON document is written deterministically, because git compresses a version
+  history only if a small change makes a small textual change.** A network's components
+  serialize in key order and a component's extra fields in name order; neither followed
+  insertion order, so two identical models used to differ. `indent=2` and a trailing
+  newline were already there, which is what makes one changed number a one-line diff.
+  **Two things must never be sorted:** `timesteps`, which is the model's time axis, and a
+  series' values, which are positional against it. Sorting either silently re-indexes
+  every series, and both are what someone tidying up the ordering would reach for.
+
+  **The parquet is not deterministic, and no version shares a partition with another.**
+  DuckDB's parquet writer runs in parallel, and three identical writes of 1.05 million
+  numbers gave three different digests. A single-threaded write would make it stable and
+  would cost the whole speed of the write, so each version holds its own partitions
+  instead. Do not add an `ORDER BY` or a sort of the rows to get the old claim back:
+  it never held at any size DuckDB parallelised, which is every size that matters.
+- **DuckDB gets a memory cap, and `StorageConfig` owns it.** Left alone, DuckDB's
+  `memory_limit` is about 80% of the machine's memory, so a query over a year of hourly
+  results grows until the operating system kills the process. `duckdb_memory_limit_bytes`
+  and the temp directory travel together as `DuckdbLimits`, because a cap with nowhere to
+  spill fails the query rather than slowing it. The composition root reads the config and
+  hands the limits to each adapter; nothing deeper reads config itself. Bytes, not
+  DuckDB's `"1GB"` spelling, so only the code that opens a connection knows that format.
 - **Schema changes are migrations.** The runs and jobs tables are only ever created or
   changed by the alembic revisions in
   `tz_ps_datawarehouse/adapters/outbound/_migrations`, which the SQLite stores run to
@@ -329,6 +430,33 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   library that raises it. `tz_ps_models` errors live in
   `libs/tz_ps_models/src/tz_ps_models/errors.py` and subclass `ValueError` via
   `ModelsError`.
+- **An error name must read one way only, and it must match its published slug.** Two
+  rules, and the second is what catches the first.
+
+  **Say what happened, never what an infrastructure word could also mean.** Several
+  domain words here are also software words: *network*, *connection*, *link*, *node*,
+  *bus*, *load*, *store*. Put one in front of a vague noun and the name parses twice.
+  `UnknownNetworkError` read either as an energy network nobody can find, or as a
+  network error of an unknown kind, and the second reading won because it is the
+  stronger idiom. `NetworkNotFoundError` reads one way. So do not name an error
+  `<DomainWord><VagueNoun>Error`; name it for the thing that happened, and let the domain
+  word qualify that. `NetworkNotSolvedError` (`tz_ps_http/errors.py`) is already in the
+  right shape.
+
+  **`Unknown` and `NotFound` are different, and the difference decides the name.**
+  `Unknown` means a name is not in a vocabulary, so nothing was searched for:
+  `UnknownFrameworkError`, `UnknownSolverError`, `UnknownComponentTypeError`,
+  `UnknownAttributeError`, `UnknownParameterError`. `NotFound` means a lookup ran and
+  found nothing, which is every storage read: `NetworkNotFoundError`,
+  `ProjectNotFoundError`, `VersionNotFoundError`, `ComponentNotFoundError`,
+  `RunNotFoundError`.
+
+  **The slug is the check.** An exception in `_PROBLEM_BY_ERROR` and the slug it maps to
+  must use the same word, because two words for one concept is what the
+  one-word-per-concept rule forbids. A class named `Unknown...` that publishes
+  `...-not-found` is the drift to look for. Do not fix it by changing the slug: the slug
+  is the identifier a client matches on, so renaming it breaks callers, and the class
+  name is the free half.
 - **Error responses are RFC 9457 problem documents**, served as
   `application/problem+json`. `Problem` in `tz_ps_http/app.py` is the one place that
   builds one, and `_PROBLEM_BY_ERROR` is where an exception type earns a status code.
@@ -435,16 +563,28 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `Vocabulary` on a framework name: tests register stub frameworks against the same
   registry.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
-  `RunResult`'s result parameters into `SolvedSeries` values — component type, field,
+  `RunResult`'s result parameters into `SolvedSeries` values — url token, field,
   component, one number per snapshot — and nests them into the wire mapping once, at
   the boundary. A parameter whose kind is `CONSTANT` covers the whole horizon and is
-  repeated to the snapshot count. Only fields that are both `is_output_field` and
-  `supports_series` are reported, because the contract shapes outputs as series and a
-  scalar-only result has no snapshot axis. A non-finite value arrives as its sentinel
-  string and its field is left out rather than widening the contract's numeric series.
-  The component types are read through the framework the `RunResult` names, so a
-  deployment that no longer registers it still reports the objective and the snapshots
-  rather than failing the read.
+  repeated to the snapshot count. Every output is reported whether or not it
+  `supports_series`: a capacity-expansion solve chooses `p_nom_opt`, a scalar, and
+  filtering on `supports_series` dropped it. The PyPSA solver therefore reads the solved
+  static frame as well as the per-snapshot ones, and emits the static values as
+  constants. A parameter held at coordinates is left out, because the body keys a series
+  by component alone. A non-finite value is left out rather than widening the contract's
+  numeric series, and is checked with `math.isfinite` as well as by its sentinel string,
+  because that sentinel is another package's guarantee. The component types are read
+  through the framework the `RunResult` names, so a deployment that no longer registers
+  it still reports the objective and the snapshots rather than failing the read. The
+  outputs mapping is keyed by the url token, which is why `SolvedSeries` names that
+  field rather than `component_type`.
+- **What counts as an output is asked of the `ComponentType`, in one place.**
+  `names_an_output` is a declared `is_output_field`, or a name matching
+  `expanded_output_pattern` — the multi-port half, which is how a three-port link's `p2`
+  is reported when no parameter type names it. Both the PyPSA solver, reading pypsa's
+  frames, and `results.py`, reading a stored `RunResult`, ask that one question, so
+  neither holds a second copy of the rule. It takes an attribute name rather than a
+  component, because a stored result has no component object to read names off.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start
@@ -511,13 +651,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   **A port's solved flow is an output no parameter type can name.** The write models
   carry the *input* families; `ComponentType.expanded_output_pattern` is the other half
   of the same declaration, generated from the families marked `input: false`, and
-  `expanded_output_fields` reads the matching names off a component. `results.py` adds
-  those to the outputs it takes from `parameter_types`, so a three-port link reports
-  `p2` and a four-port one `p3`. Without it the solver computes the flow and the API
-  drops it. The set is per instance, so it is read off the component, not the type; and
-  it is asked of the `ComponentType` rather than of the component class, because a
-  solved network's components are plain `ComponentModel`s that `extract_solution` built,
-  not the generated multi-port class.
+  `names_an_expanded_output` matches a name against it. `names_an_output` adds those to
+  the outputs `parameter_types` declares, so a three-port link reports `p2` and a
+  four-port one `p3`. Without it the solver computes the flow and the API drops it. The
+  question is asked of the `ComponentType` rather than of the component class, because a
+  result read back from storage has no component object at all.
 
   **A refused port attribute reports under its own name.** A model validator's own
   raise reports the model rather than the field, so the generated `_refuse` helper
@@ -547,9 +685,21 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   restates the rule so the failure arrives as a 422 with a field entry rather than as an
   exception from inside a model the route has already called, and `routes._path_of`
   percent-encodes every `Location` header, because the rule still admits a space.
-- **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to
-  `NON_VERSIONED` and is never inferred from the machine. Selecting `GIT` imports the
-  directory into git, which is one-way, so it is opted into in config or not at all.
+- **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to `GIT`,
+  because a solve needs somewhere to put a version that is deliberately not the latest
+  and `NON_VERSIONED` has nowhere. It is never inferred from the machine: without git
+  installed, construction fails with `GitNotInstalledError` rather than quietly keeping
+  one version per network, and that error names both ways out.
+
+  **Switching back is a conversion, not a setting.** `conversion.convert_to_non_versioned`
+  reads through the git adapters and writes through the JSON ones
+  (`make convert-warehouse`); set `warehouse_kind` afterwards. It keeps every network at
+  its current version and drops the history, which only git holds — including a results
+  version that is not current — and its `ConversionReport` says how many it left behind.
+  The converted record counts from one, because the warehouse it lands in counts its own
+  saves. It needs git, since only git reads what a git warehouse holds, so a deployment
+  without git has to install it rather than fall back.
+
   It sits beside `kind` rather than extending it: a git warehouse is still a local
   root, and `jobs_url()` still puts the runs and jobs database under it.
 - **A network's stored JSON file carries no version metadata at all** —
@@ -631,7 +781,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   concrete class. They match on `isinstance`, so a component stored as a plain
   `ComponentModel` is invisible to them; the string form still returns it. The write
   path follows the same rule: `remove_component` and `remove_component_if_present`
-  treat such a component as absent, so the first raises `UnknownComponentError` and the
+  treat such a component as absent, so the first raises `ComponentNotFoundError` and the
   second returns `None`. The class is validated against the network's framework, so an
   undeclared component type raises `ValueError` instead of answering `None` / `[]`.
   Every variant names its first
