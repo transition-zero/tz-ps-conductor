@@ -11,7 +11,7 @@ from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
     NetworkKey,
-    NetworkModel,
+    NetworkRef,
     RunAttribute,
     RunResult,
 )
@@ -53,7 +53,7 @@ class _Solver:
 
 
 class _RaisingExecutor:
-    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         raise RuntimeError("broker unavailable")
 
 

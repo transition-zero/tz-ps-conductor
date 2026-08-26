@@ -341,6 +341,36 @@ def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write(
     assert job.status is JobStatus.SUCCEEDED
 
 
+class TestAStorageFailureIsReplaceable:
+    """The results were computed and could not be stored. Publishing them later is what
+    the re-publish command does, so the run has to be able to report what follows."""
+
+    def test_a_later_success_is_applied(self, run_store: RunStore) -> None:
+        job_id = run_store.create_job(RUN)
+        run_store.record_outcome(job_id, Outcome.failure(FailureReason.STORAGE_ERROR))
+
+        assert run_store.record_outcome(job_id, Outcome.success()) is RecordResult.APPLIED
+
+        assert run_store.get_job(job_id).status is JobStatus.SUCCEEDED
+
+    def test_the_run_finishes_when_it_does(self, run_store: RunStore) -> None:
+        """A failed run never stamped finished_at, so the success can still stamp it."""
+        submission = run_store.submit(RunRequest())
+        run_store.record_outcome(submission.job_id, Outcome.failure(FailureReason.STORAGE_ERROR))
+
+        run_store.record_outcome(submission.job_id, Outcome.success())
+
+        assert run_store.get(submission.run_id).finished_at is not None
+
+    def test_no_other_terminal_outcome_is_replaceable(self, run_store: RunStore) -> None:
+        job_id = run_store.create_job(RUN)
+        run_store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE))
+
+        assert run_store.record_outcome(job_id, Outcome.success()) is RecordResult.CONFLICT
+
+        assert run_store.get_job(job_id).status is JobStatus.FAILED
+
+
 def test_a_conflicting_terminal_write_is_refused_and_logged(
     run_store: RunStore, caplog: pytest.LogCaptureFixture
 ) -> None:
