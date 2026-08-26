@@ -2,95 +2,167 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultStore, JobStore, UnknownJobError
-from tz_ps_models import NetworkModel
-from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, ResultRef, Runner
+from tz_ps_datawarehouse import (
+    DurableRunStore,
+    InMemoryResultWarehouse,
+    RunRequest,
+    RunStore,
+    UnknownRunError,
+)
+from tz_ps_models import NetworkModel, NetworkRef, RecordResult, RunId, VersionId
+from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, Runner
+
+BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+MODEL = NetworkModel(name="n", framework_name="pypsa")
+
+_CONCURRENT_REPLAYS = 8
 
 
 class _RecordingExecutor:
-    def __init__(self) -> None:
+    """Stands in for the durable executor, which claims the job before it enqueues and
+    enqueues nothing when another dispatch already holds it."""
+
+    def __init__(self, store: DurableRunStore) -> None:
         self.calls: list[JobId] = []
+        self._store = store
+        self._lock = threading.Lock()
 
     def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
-        self.calls.append(job_id)
+        if self._store.record_dispatch(job_id, f"workflow-{job_id}") is not RecordResult.APPLIED:
+            return
+        with self._lock:
+            self.calls.append(job_id)
 
 
-def _runner_dispatching_to(job_store: JobStore, executor: Executor) -> Runner:
-    return Runner(job_store=job_store, result_store=InMemoryResultStore(), executor=executor)
+def _runner_dispatching_to(run_store: RunStore, executor: Executor) -> Runner:
+    return Runner(
+        run_store=run_store,
+        result_warehouse=InMemoryResultWarehouse(),
+        executor=executor,
+    )
 
 
-def test_solve_creates_a_job_and_delegates_to_the_executor(job_store: JobStore) -> None:
-    executor = _RecordingExecutor()
-    runner = _runner_dispatching_to(job_store, executor)
+def test_solve_creates_a_job_and_delegates_to_the_executor(run_store: DurableRunStore) -> None:
+    executor = _RecordingExecutor(run_store)
+    runner = _runner_dispatching_to(run_store, executor)
 
-    job_id = runner.solve(NetworkModel(name="n", framework_name="pypsa"), {})
+    run_id = runner.solve(MODEL, {})
 
-    assert executor.calls == [job_id]
-    assert runner.jobs.get(job_id) is not None
+    assert executor.calls == [runner.latest_attempt(run_id).job_id]
 
 
-def test_a_replayed_idempotency_key_returns_the_first_job(job_store: JobStore) -> None:
-    runner = _runner_dispatching_to(job_store, _RecordingExecutor())
-    model = NetworkModel(name="n", framework_name="pypsa")
+def test_solve_records_the_run_the_job_attempts(run_store: DurableRunStore) -> None:
+    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store))
 
-    first = runner.solve(model, {}, idempotency_key="retry-me")
-    second = runner.solve(model, {}, idempotency_key="retry-me")
+    run_id = runner.solve(MODEL, {"solver": "highs"}, network=BASELINE)
+
+    run = run_store.get(run_id)
+    assert run.network == BASELINE
+    assert run.solve_params == {"solver": "highs"}
+
+
+def test_a_replayed_idempotency_key_returns_the_first_job(run_store: DurableRunStore) -> None:
+    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store))
+
+    first = runner.solve(MODEL, {}, idempotency_key="retry-me")
+    second = runner.solve(MODEL, {}, idempotency_key="retry-me")
 
     assert second == first
 
 
 def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
-    job_store: JobStore,
+    run_store: DurableRunStore,
 ) -> None:
-    executor = _RecordingExecutor()
-    runner = _runner_dispatching_to(job_store, executor)
-    model = NetworkModel(name="n", framework_name="pypsa")
+    executor = _RecordingExecutor(run_store)
+    runner = _runner_dispatching_to(run_store, executor)
 
-    job_id = runner.solve(model, {}, idempotency_key="retry-me")
-    runner.solve(model, {}, idempotency_key="retry-me")
+    run_id = runner.solve(MODEL, {}, idempotency_key="retry-me")
+    runner.solve(MODEL, {}, idempotency_key="retry-me")
 
-    assert executor.calls == [job_id]
-
-
-def test_get_job_returns_the_tracked_job(runner: Runner) -> None:
-    job_id = runner.jobs.create().job_id
-
-    assert runner.get_job(job_id).job_id == job_id
+    assert executor.calls == [runner.latest_attempt(run_id).job_id]
 
 
-def test_get_job_raises_for_an_unknown_job(runner: Runner) -> None:
-    with pytest.raises(UnknownJobError):
-        runner.get_job(JobId("nope"))
+def test_a_replayed_submission_dispatches_a_job_nothing_ran(run_store: DurableRunStore) -> None:
+    """A crash between recording the submission and handing it over leaves a job no
+    executor ever saw; the client's retry is what repairs it."""
+    executor = _RecordingExecutor(run_store)
+    runner = _runner_dispatching_to(run_store, executor)
+    stranded = run_store.submit(RunRequest(), idempotency_key="retry-me")
+
+    runner.solve(MODEL, {}, idempotency_key="retry-me")
+
+    assert executor.calls == [stranded.job_id]
 
 
-def test_list_jobs_returns_every_tracked_job(runner: Runner) -> None:
-    first = runner.jobs.create().job_id
-    second = runner.jobs.create().job_id
+def test_concurrent_replays_of_one_submission_start_one_workflow(
+    run_store: DurableRunStore,
+) -> None:
+    """Every caller can read the job as undispatched before any of them records one, so
+    the store's claim is the only thing that separates them."""
+    executor = _RecordingExecutor(run_store)
+    runner = _runner_dispatching_to(run_store, executor)
+    barrier = threading.Barrier(_CONCURRENT_REPLAYS)
 
-    assert {job.job_id for job in runner.list_jobs()} == {first, second}
+    def replay() -> RunId:
+        barrier.wait()
+        return runner.solve(MODEL, {}, network=BASELINE, idempotency_key="retry-me")
+
+    with ThreadPoolExecutor(max_workers=_CONCURRENT_REPLAYS) as pool:
+        replayed = [pool.submit(replay) for _ in range(_CONCURRENT_REPLAYS)]
+        run_ids = {each.result() for each in replayed}
+
+    assert len(run_ids) == 1
+    assert executor.calls == [runner.latest_attempt(run_ids.pop()).job_id]
 
 
-def test_update_job_status_records_the_outcome(runner: Runner) -> None:
-    job_id = runner.jobs.create().job_id
+def test_the_latest_attempt_is_the_run_s_most_recent_job(runner: Runner, run_id: RunId) -> None:
+    runner.runs.create_job(run_id)
+    retried = runner.runs.create_job(run_id)
+
+    assert runner.latest_attempt(run_id).job_id == retried
+
+
+def test_reading_an_unknown_run_raises(runner: Runner) -> None:
+    with pytest.raises(UnknownRunError):
+        runner.status(RunId("nope"))
+
+
+def test_list_jobs_returns_every_tracked_job(runner: Runner, run_id: RunId) -> None:
+    first = runner.runs.create_job(run_id)
+    second = runner.runs.create_job(run_id)
+
+    assert {first, second} <= {job.job_id for job in runner.list_jobs()}
+
+
+def test_update_job_status_records_the_outcome(runner: Runner, run_id: RunId) -> None:
+    job_id = runner.runs.create_job(run_id)
 
     runner.update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
 
-    job = runner.jobs.get(job_id)
-    assert job is not None
+    job = runner.runs.get_job(job_id)
     assert job.status is JobStatus.FAILED
 
 
-def test_update_job_status_is_idempotent(runner: Runner) -> None:
-    job_id = runner.jobs.create().job_id
-    first = Outcome.success(ResultRef(key="results/first"))
+def test_update_job_status_is_idempotent(runner: Runner, run_id: RunId) -> None:
+    job_id = runner.runs.create_job(run_id)
+    first = Outcome.success()
 
     runner.update_job_status(job_id, first)
     # A redelivery of the same terminal status is a no-op; first write wins.
-    runner.update_job_status(job_id, Outcome.success(ResultRef(key="results/second")))
+    runner.update_job_status(job_id, Outcome.success())
 
-    job = runner.jobs.get(job_id)
-    assert job is not None
+    job = runner.runs.get_job(job_id)
     assert job.outcome == first
+
+
+def test_a_successful_completion_finishes_the_run(runner: Runner, run_id: RunId) -> None:
+    job_id = runner.runs.create_job(run_id)
+
+    runner.update_job_status(job_id, Outcome.success())
+
+    assert runner.get_run(run_id).finished_at is not None

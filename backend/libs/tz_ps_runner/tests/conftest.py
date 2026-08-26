@@ -8,9 +8,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultStore, JobStore
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
-from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult
+from tz_ps_datawarehouse import InMemoryResultWarehouse, RunRequest, RunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult, RunId
 from tz_ps_ports import Executor
 from tz_ps_runner import Runner
 
@@ -22,14 +22,20 @@ class NullExecutor:
         return None
 
 
-class UnreachableJobStore(SqliteJobStore):
+class UnreachableRunStore(SqliteRunStore):
     def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
         raise RuntimeError("store unreachable")
 
 
 @pytest.fixture
-def unreachable_job_store(database_url: str) -> UnreachableJobStore:
-    return UnreachableJobStore(database_url)
+def unreachable_run_store(database_url: str) -> UnreachableRunStore:
+    return UnreachableRunStore(database_url)
+
+
+@pytest.fixture
+def run_id(run_store: RunStore) -> RunId:
+    """A real run: recording a success stamps the run it belongs to as finished."""
+    return run_store.submit(RunRequest()).run_id
 
 
 @pytest.fixture
@@ -38,5 +44,9 @@ def runner_executor() -> Executor:
 
 
 @pytest.fixture
-def runner(job_store: JobStore, runner_executor: Executor) -> Runner:
-    return Runner(job_store=job_store, result_store=InMemoryResultStore(), executor=runner_executor)
+def runner(run_store: RunStore, runner_executor: Executor) -> Runner:
+    return Runner(
+        run_store=run_store,
+        result_warehouse=InMemoryResultWarehouse(),
+        executor=runner_executor,
+    )

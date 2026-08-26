@@ -1,0 +1,367 @@
+"""The RunStore contract, exercised against every adapter that claims it.
+
+A new backend joins via the `run_store` fixture's params, not by copying assertions.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from tz_ps_datawarehouse import (
+    IdempotencyConflictError,
+    RunRequest,
+    RunStore,
+    UnknownJobError,
+    UnknownRunError,
+)
+from tz_ps_models import (
+    FailureReason,
+    JobId,
+    JobStatus,
+    NetworkRef,
+    Outcome,
+    RecordResult,
+    RunId,
+    UnpinnedNetworkError,
+    VersionId,
+)
+
+BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+EXPANSION = NetworkRef(project="acme", name="expansion", version_id=VersionId("v1"))
+
+# A job names the run it is an attempt at; no adapter checks that the run exists,
+# because SQLite enforces a foreign key only with a per-connection pragma.
+RUN = RunId("run-1")
+
+
+def test_a_new_run_has_not_finished(run_store: RunStore) -> None:
+    run = run_store.get(run_store.submit(RunRequest()).run_id)
+
+    assert run.finished_at is None
+
+
+def test_a_run_records_the_network_it_solves(run_store: RunStore) -> None:
+    run = run_store.get(run_store.submit(RunRequest(network=BASELINE)).run_id)
+
+    assert run.network == BASELINE
+
+
+def test_a_run_records_what_the_solve_was_asked_to_do(run_store: RunStore) -> None:
+    request = RunRequest(solve_params={"solver": "highs", "threads": 4})
+
+    run = run_store.get(run_store.submit(request).run_id)
+
+    assert run.solve_params == {"solver": "highs", "threads": 4}
+
+
+def test_a_run_from_an_unsaved_model_has_no_network(run_store: RunStore) -> None:
+    assert run_store.get(run_store.submit(RunRequest()).run_id).network is None
+
+
+def test_a_network_at_no_version_is_refused(run_store: RunStore) -> None:
+    """A run whose network names no version could never have its results tied back to
+    the input they answer for."""
+    with pytest.raises(UnpinnedNetworkError):
+        run_store.submit(RunRequest(network=NetworkRef(project="acme", name="baseline")))
+
+
+def test_get_raises_for_an_unknown_run(run_store: RunStore) -> None:
+    with pytest.raises(UnknownRunError):
+        run_store.get(RunId("nope"))
+
+
+def test_exists_answers_without_raising(run_store: RunStore) -> None:
+    assert run_store.exists(run_store.submit(RunRequest()).run_id)
+    assert not run_store.exists(RunId("nope"))
+
+
+def test_a_submission_creates_the_first_attempt_at_the_run(run_store: RunStore) -> None:
+    submission = run_store.submit(RunRequest())
+
+    assert [job.job_id for job in run_store.list_jobs(submission.run_id)] == [submission.job_id]
+
+
+def test_a_submission_is_new(run_store: RunStore) -> None:
+    assert run_store.submit(RunRequest()).is_new is True
+
+
+def test_listing_is_empty_for_a_fresh_store(run_store: RunStore) -> None:
+    assert run_store.list() == []
+
+
+def test_listing_is_most_recent_first(run_store: RunStore) -> None:
+    created = [run_store.submit(RunRequest()).run_id for _ in range(5)]
+
+    assert [run.run_id for run in run_store.list()] == list(reversed(created))
+
+
+def test_listing_by_network_returns_only_that_network_s_runs(run_store: RunStore) -> None:
+    wanted = run_store.submit(RunRequest(network=BASELINE)).run_id
+    run_store.submit(RunRequest(network=EXPANSION))
+    run_store.submit(RunRequest())
+
+    assert [run.run_id for run in run_store.list(BASELINE)] == [wanted]
+
+
+def test_listing_by_network_distinguishes_versions(run_store: RunStore) -> None:
+    """Two solves of the same network at different versions answer for different
+    inputs, so one must not be listed under the other."""
+    wanted = run_store.submit(RunRequest(network=BASELINE)).run_id
+    run_store.submit(RunRequest(network=BASELINE.model_copy(update={"version_id": "v2"})))
+
+    assert [run.run_id for run in run_store.list(BASELINE)] == [wanted]
+
+
+def test_a_replayed_idempotency_key_returns_the_first_run(run_store: RunStore) -> None:
+    request = RunRequest(network=BASELINE)
+
+    first = run_store.submit(request, idempotency_key="retry-me")
+    second = run_store.submit(request, idempotency_key="retry-me")
+
+    assert second.run_id == first.run_id
+
+
+def test_a_replayed_idempotency_key_returns_the_first_attempt(run_store: RunStore) -> None:
+    """The replayed job is what the caller dispatches, so it must be the one already
+    recorded rather than a second attempt."""
+    request = RunRequest(network=BASELINE)
+
+    first = run_store.submit(request, idempotency_key="retry-me")
+    second = run_store.submit(request, idempotency_key="retry-me")
+
+    assert second.job_id == first.job_id
+    assert len(run_store.list_jobs(first.run_id)) == 1
+
+
+def test_a_replayed_idempotency_key_does_not_create_a_second_run(run_store: RunStore) -> None:
+    request = RunRequest(network=BASELINE)
+
+    run_store.submit(request, idempotency_key="retry-me")
+    run_store.submit(request, idempotency_key="retry-me")
+
+    assert len(run_store.list()) == 1
+
+
+def test_a_first_claim_on_an_idempotency_key_is_new(run_store: RunStore) -> None:
+    assert run_store.submit(RunRequest(), idempotency_key="fresh").is_new is True
+
+
+def test_a_replayed_claim_on_an_idempotency_key_is_not_new(run_store: RunStore) -> None:
+    run_store.submit(RunRequest(), idempotency_key="retry-me")
+
+    assert run_store.submit(RunRequest(), idempotency_key="retry-me").is_new is False
+
+
+def test_submitting_without_an_idempotency_key_never_dedups(run_store: RunStore) -> None:
+    assert run_store.submit(RunRequest()).run_id != run_store.submit(RunRequest()).run_id
+
+
+def test_an_idempotency_key_replayed_for_another_network_raises(run_store: RunStore) -> None:
+    run_store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
+
+    with pytest.raises(IdempotencyConflictError):
+        run_store.submit(RunRequest(network=EXPANSION), idempotency_key="retry-me")
+
+
+def test_an_idempotency_key_replayed_for_other_solve_params_raises(run_store: RunStore) -> None:
+    run_store.submit(RunRequest(solve_params={"solver": "highs"}), idempotency_key="retry-me")
+
+    with pytest.raises(IdempotencyConflictError):
+        run_store.submit(RunRequest(solve_params={"solver": "gurobi"}), idempotency_key="retry-me")
+
+
+def test_concurrent_claims_on_one_idempotency_key_create_one_run(run_store: RunStore) -> None:
+    """The unique index settles this, not a lock: a second writer's insert loses and
+    is replayed onto the winner's run."""
+    request = RunRequest(network=BASELINE)
+    start = threading.Barrier(8)
+
+    def claim() -> RunId:
+        start.wait()
+        return run_store.submit(request, idempotency_key="retry-me").run_id
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        run_ids = {future.result() for future in [pool.submit(claim) for _ in range(8)]}
+
+    assert len(run_ids) == 1
+    assert len(run_store.list()) == 1
+    assert len(run_store.list_jobs()) == 1
+
+
+def test_an_empty_idempotency_key_is_rejected(run_store: RunStore) -> None:
+    with pytest.raises(ValueError):
+        run_store.submit(RunRequest(), idempotency_key="")
+
+
+def test_a_new_job_starts_submitted(run_store: RunStore) -> None:
+    job = run_store.get_job(run_store.create_job(RUN))
+
+    assert job.status is JobStatus.SUBMITTED
+
+
+def test_a_new_job_names_the_run_it_attempts(run_store: RunStore) -> None:
+    assert run_store.get_job(run_store.create_job(RUN)).run_id == RUN
+
+
+def test_mark_running_advances_a_live_job(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+
+    run_store.mark_running(job_id)
+
+    job = run_store.get_job(job_id)
+    assert job.status is JobStatus.RUNNING
+
+
+def test_get_job_raises_for_an_unknown_job(run_store: RunStore) -> None:
+    with pytest.raises(UnknownJobError):
+        run_store.get_job(JobId("nope"))
+
+
+def test_job_exists_answers_without_raising(run_store: RunStore) -> None:
+    assert run_store.job_exists(run_store.create_job(RUN))
+    assert not run_store.job_exists(JobId("nope"))
+
+
+def test_the_job_listing_is_empty_for_a_fresh_store(run_store: RunStore) -> None:
+    assert run_store.list_jobs() == []
+
+
+def test_the_job_listing_returns_every_created_job(run_store: RunStore) -> None:
+    first = run_store.create_job(RUN)
+    second = run_store.create_job(RUN)
+
+    assert {job.job_id for job in run_store.list_jobs()} == {first, second}
+
+
+def test_listing_by_run_returns_only_that_run_s_attempts(run_store: RunStore) -> None:
+    retried = [run_store.create_job(RUN), run_store.create_job(RUN)]
+    run_store.create_job(RunId("run-2"))
+
+    assert [job.job_id for job in run_store.list_jobs(RUN)] == retried
+
+
+def test_the_job_listing_is_ordered_by_creation(run_store: RunStore) -> None:
+    created = [run_store.create_job(RUN) for _ in range(5)]
+
+    assert [job.job_id for job in run_store.list_jobs()] == created
+
+
+def test_a_retry_of_a_run_is_a_second_job(run_store: RunStore) -> None:
+    """Deduplicating a resubmission is the submission's job; this one never collapses
+    two attempts at the same solve."""
+    assert run_store.create_job(RUN) != run_store.create_job(RUN)
+
+
+def test_mark_running_on_an_unknown_job_raises(run_store: RunStore) -> None:
+    with pytest.raises(UnknownJobError):
+        run_store.mark_running(JobId("nope"))
+
+
+def test_record_outcome_on_an_unknown_job_raises(run_store: RunStore) -> None:
+    with pytest.raises(UnknownJobError):
+        run_store.record_outcome(JobId("nope"), Outcome.success())
+
+
+def test_a_late_mark_running_does_not_resurrect_a_succeeded_job(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.record_outcome(job_id, Outcome.success())
+
+    assert run_store.mark_running(job_id) is JobStatus.SUCCEEDED
+
+    job = run_store.get_job(job_id)
+    assert job.status is JobStatus.SUCCEEDED
+    assert job.outcome is not None
+    assert job.outcome.is_success
+
+
+def test_mark_running_returns_running_when_applied(run_store: RunStore) -> None:
+    assert run_store.mark_running(run_store.create_job(RUN)) is JobStatus.RUNNING
+
+
+def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write(
+    run_store: RunStore,
+) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.record_outcome(job_id, Outcome.success())
+
+    run_store.mark_running(job_id)
+    assert run_store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE)) is (
+        RecordResult.CONFLICT
+    )
+
+    job = run_store.get_job(job_id)
+    assert job.status is JobStatus.SUCCEEDED
+
+
+def test_a_conflicting_terminal_write_is_refused_and_logged(
+    run_store: RunStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    job_id = run_store.create_job(RUN)
+
+    run_store.record_outcome(job_id, Outcome.success())
+    with caplog.at_level(logging.ERROR):
+        result = run_store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
+
+    assert result is RecordResult.CONFLICT
+    assert any("conflicting outcome" in record.message for record in caplog.records)
+
+    job = run_store.get_job(job_id)
+    assert job.status is JobStatus.SUCCEEDED
+    assert job.outcome is not None
+    assert job.outcome.is_success
+
+
+def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate(
+    run_store: RunStore,
+) -> None:
+    job_id = run_store.create_job(RUN)
+    first = Outcome.failure(FailureReason.TIMED_OUT, detail="the first detail")
+    second = Outcome.failure(FailureReason.TIMED_OUT, detail="the second detail")
+
+    assert run_store.record_outcome(job_id, first) is RecordResult.APPLIED
+    assert run_store.record_outcome(job_id, second) is RecordResult.DUPLICATE
+
+    job = run_store.get_job(job_id)
+    assert job.outcome is not None
+    assert job.outcome.detail == "the first detail"
+
+
+def test_the_run_outlives_a_terminal_write(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+
+    run_store.record_outcome(job_id, Outcome.success())
+
+    assert run_store.get_job(job_id).run_id == RUN
+
+
+def test_a_successful_attempt_finishes_its_run(run_store: RunStore) -> None:
+    """The stamp and the outcome are one write, so a run whose results are stored can
+    never read as unfinished."""
+    submission = run_store.submit(RunRequest())
+
+    run_store.record_outcome(submission.job_id, Outcome.success())
+
+    assert run_store.get(submission.run_id).finished_at is not None
+
+
+def test_a_failed_attempt_leaves_its_run_unfinished(run_store: RunStore) -> None:
+    submission = run_store.submit(RunRequest())
+
+    run_store.record_outcome(submission.job_id, Outcome.failure(FailureReason.INFEASIBLE))
+
+    assert run_store.get(submission.run_id).finished_at is None
+
+
+def test_a_run_keeps_the_time_its_first_success_stamped(run_store: RunStore) -> None:
+    """A redelivered completion must not move the time the results became readable."""
+    submission = run_store.submit(RunRequest())
+    run_store.record_outcome(submission.job_id, Outcome.success())
+    finished_at = run_store.get(submission.run_id).finished_at
+
+    retry = run_store.create_job(submission.run_id)
+    run_store.record_outcome(retry, Outcome.success())
+
+    assert run_store.get(submission.run_id).finished_at == finished_at

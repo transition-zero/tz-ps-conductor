@@ -9,17 +9,18 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import InMemoryResultStore
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse import InMemoryResultWarehouse
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_http.routes import runner_dependency
+from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import (
     ComponentKey,
-    ComponentModel,
     ExtendedFloat,
     JobId,
     NetworkModel,
     Parameter,
-    SolveResult,
+    RunAttribute,
+    RunResult,
 )
 from tz_ps_runner import LocalSolveWorker, Runner, SolverRegistry
 
@@ -72,23 +73,23 @@ def _body(context: LifecycleContext) -> Any:
     return context.response.json()
 
 
-SolvedNetwork = Callable[[NetworkModel], NetworkModel]
+SolvedResult = Callable[[NetworkModel], RunResult]
 
 
 class _StubSolver:
-    """Reports whatever solved network the scenario asks for, so the results endpoint can
-    be shown values a real single-snapshot dispatch does not produce."""
+    """Reports whatever result the scenario asks for, so the results endpoint can be
+    shown values a real single-snapshot dispatch does not produce."""
 
     framework = FRAMEWORK
 
-    def __init__(self, solved: SolvedNetwork) -> None:
+    def __init__(self, solved: SolvedResult) -> None:
         self._solved = solved
 
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
-        return SolveResult(network=self._solved(model), objective=OBJECTIVE)
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+        return self._solved(model)
 
 
 class _InlineExecutor:
@@ -108,13 +109,13 @@ class _InlineExecutor:
         self._worker.run(job_id, model, params)
 
 
-def _stub_runner(job_store: SqliteJobStore, solved: SolvedNetwork) -> Runner:
+def _stub_runner(run_store: SqliteRunStore, solved: SolvedResult) -> Runner:
     solvers = SolverRegistry()
     solvers.register(_StubSolver(solved))
     executor = _InlineExecutor()
     runner = Runner(
-        job_store=job_store,
-        result_store=InMemoryResultStore(),
+        run_store=run_store,
+        result_warehouse=InMemoryResultWarehouse(),
         solvers=solvers,
         executor=executor,
     )
@@ -122,39 +123,46 @@ def _stub_runner(job_store: SqliteJobStore, solved: SolvedNetwork) -> Runner:
     return runner
 
 
-def _copy_of(model: NetworkModel, framework_name: str = "") -> NetworkModel:
-    solved = NetworkModel(
-        name=model.name,
+Dispatch = Mapping[str, tuple[ExtendedFloat, ...]]
+"""Generator name to its p values, one per snapshot."""
+
+
+def _result(
+    model: NetworkModel,
+    generators: Dispatch | None = None,
+    timesteps: tuple[str, ...] = (SNAPSHOT,),
+    framework_name: str = "",
+) -> RunResult:
+    return RunResult(
         framework_name=framework_name or model.framework_name,
-        timesteps=(SNAPSHOT,),
+        timesteps=timesteps,
+        attributes=(RunAttribute(name=RUN_OBJECTIVE, value=OBJECTIVE),),
+        result_parameters={
+            ComponentKey(component_type="Generator", name=name): (
+                Parameter(attribute="p", values=values),
+            )
+            for name, values in (generators or {}).items()
+        },
     )
-    for component in model.components:
-        solved.add_or_replace(component)
-    return solved
 
 
-def _with_output(model: NetworkModel, name: str, value: object) -> NetworkModel:
-    solved = _copy_of(model)
-    original = solved.get(ComponentKey(component_type="Generator", name=name))
-    assert original is not None
-    attributes: dict[str, Any] = {**original.metadata, "p": value}
-    solved.add_or_replace(ComponentModel(component_type="Generator", name=name, **attributes))
-    return solved
+def _with_output(model: NetworkModel, name: str, value: str) -> RunResult:
+    return _result(model, {name: (_as_value(value),)})
+
+
+def _as_value(text: str) -> ExtendedFloat:
+    """A scenario writes a non-finite value as the sentinel a solver would report."""
+    try:
+        return float(text)
+    except ValueError:
+        return text  # type: ignore[return-value]
 
 
 def _with_series(
     model: NetworkModel, name: str, values: tuple[ExtendedFloat, ...] = DISPATCH_PER_SNAPSHOT
-) -> NetworkModel:
+) -> RunResult:
     """A solver reporting a value per snapshot, which the statics path cannot produce."""
-    solved = NetworkModel(name=model.name, framework_name=model.framework_name, timesteps=SNAPSHOTS)
-    for component in model.components:
-        solved.add_or_replace(component)
-    generator = solved.get(ComponentKey(component_type="Generator", name=name))
-    assert generator is not None
-    # A component's series_fields covers inputs only, so an output series is attached
-    # the way a solver would attach one: unchecked.
-    generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
-    return solved
+    return _result(model, {name: values}, SNAPSHOTS)
 
 
 @given("a running API against an empty warehouse")
@@ -163,49 +171,77 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 
 def _start_with_solver(
-    context: LifecycleContext, job_store: SqliteJobStore, solved: SolvedNetwork
+    context: LifecycleContext,
+    run_store: SqliteRunStore,
+    solved: SolvedResult,
 ) -> None:
-    runner = _stub_runner(job_store, solved)
+    runner = _stub_runner(run_store, solved)
     context.client = build_client(context.stack, {runner_dependency: lambda: runner})
 
 
 @given(parsers.parse('a running API whose solver reports generator "{name}" with a p of "{value}"'))
 def _(
-    lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str, value: str
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    name: str,
+    value: str,
 ) -> None:
-    _start_with_solver(lifecycle_context, job_store, lambda model: _with_output(model, name, value))
+    _start_with_solver(lifecycle_context, run_store, lambda model: _with_output(model, name, value))
 
 
 @given(parsers.parse('a running API whose solver reports a p per snapshot for generator "{name}"'))
-def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str) -> None:
-    _start_with_solver(lifecycle_context, job_store, lambda model: _with_series(model, name))
+def _(
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    name: str,
+) -> None:
+    _start_with_solver(lifecycle_context, run_store, lambda model: _with_series(model, name))
 
 
 @given(
     parsers.parse('a running API whose solver reports a p series with a gap for generator "{name}"')
 )
-def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str) -> None:
+def _(
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    name: str,
+) -> None:
     gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
     _start_with_solver(
-        lifecycle_context, job_store, lambda model: _with_series(model, name, gapped)
+        lifecycle_context, run_store, lambda model: _with_series(model, name, gapped)
     )
 
 
 @given(parsers.parse('a running API whose solver reports a network on the framework "{name}"'))
-def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, name: str) -> None:
-    _start_with_solver(lifecycle_context, job_store, lambda model: _copy_of(model, name))
+def _(
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    name: str,
+) -> None:
+    _start_with_solver(
+        lifecycle_context, run_store, lambda model: _result(model, framework_name=name)
+    )
 
 
 @given(parsers.parse('a running API whose solver reports a component of type "{type_name}"'))
-def _(lifecycle_context: LifecycleContext, job_store: SqliteJobStore, type_name: str) -> None:
-    undeclared: dict[str, Any] = {"component_type": type_name, "name": "thing", "p": 1.0}
+def _(
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    type_name: str,
+) -> None:
+    def _solved(model: NetworkModel) -> RunResult:
+        reported = _with_output(model, "gas", "30.0")
+        undeclared = ComponentKey(component_type=type_name, name="thing")
+        return reported.model_copy(
+            update={
+                "result_parameters": {
+                    **reported.result_parameters,
+                    undeclared: (Parameter(attribute="p", values=(1.0,)),),
+                }
+            }
+        )
 
-    def _solved(model: NetworkModel) -> NetworkModel:
-        solved = _with_output(model, "gas", 30.0)
-        solved.add_or_replace(ComponentModel(**undeclared))
-        return solved
-
-    _start_with_solver(lifecycle_context, job_store, _solved)
+    _start_with_solver(lifecycle_context, run_store, _solved)
 
 
 @given(parsers.parse('project "{project}" holds network "{network}" with the dispatch components'))

@@ -19,7 +19,7 @@ def unbuilt_dependencies() -> Generator[None, None, None]:
     reset_dependencies()
 
 
-def test_startup_builds_the_job_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_startup_builds_the_run_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _store_state_under(monkeypatch, tmp_path / "data")
 
     with TestClient(create_app()):

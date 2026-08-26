@@ -16,12 +16,20 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
-    InMemoryResultStore,
+    InMemoryResultWarehouse,
     NetworkWarehouse,
     VersionConflictError,
 )
 from tz_ps_http.routes import warehouse_dependency
-from tz_ps_models import NetworkModel, VersionId, VersionInfo
+from tz_ps_models import (
+    OBJECTIVE,
+    NetworkModel,
+    RunAttribute,
+    RunId,
+    RunResult,
+    VersionId,
+    VersionInfo,
+)
 
 from tests.steps.api_client import (
     NETWORK,
@@ -196,13 +204,27 @@ def _results_before_the_end(client: TestClient) -> Response:
     return get(client, f"/runs/{run_id}/results")
 
 
-def _results_lost_to_a_restart(client: TestClient) -> Response:
-    """Emptying the result store is what a restart does to it: the job record is durable
-    and the results are not, so the job still reads SUCCEEDED."""
+def _results_that_cannot_be_read(client: TestClient) -> Response:
+    """Swapping in an empty warehouse is what a run whose results have gone missing looks
+    like: the run record says it succeeded, and there is nothing to serve."""
     store_dispatch_network(client)
     run_id = post(client, f"{network_url()}/runs").json()["id"]
     poll_until_terminal(client, run_id)
-    get_runner().results = InMemoryResultStore()
+    get_runner().results = InMemoryResultWarehouse()
+    return get(client, f"/runs/{run_id}/results")
+
+
+def _an_objective_no_number_can_hold(client: TestClient) -> Response:
+    """An unbounded solve reports an infinite objective, which the results body types
+    as a number and the JSON encoder refuses."""
+    store_dispatch_network(client)
+    run_id = post(client, f"{network_url()}/runs").json()["id"]
+    poll_until_terminal(client, run_id)
+    unbounded = InMemoryResultWarehouse()
+    unbounded.put(
+        RunId(run_id), RunResult(attributes=(RunAttribute(name=OBJECTIVE, value="Infinity"),))
+    )
+    get_runner().results = unbounded
     return get(client, f"/runs/{run_id}/results")
 
 
@@ -286,7 +308,8 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a network name already in the project": _duplicate_network,
     "a project name already in the warehouse": _duplicate_project,
     "results asked for before the run ends": _results_before_the_end,
-    "results a restart lost": _results_lost_to_a_restart,
+    "results that cannot be read": _results_that_cannot_be_read,
+    "an objective no number can hold": _an_objective_no_number_can_hold,
     "a body that does not parse": _unparseable_body,
     "a project name of only spaces": _blank_project_name,
     "a project name padded with a space": _padded_project_name,
