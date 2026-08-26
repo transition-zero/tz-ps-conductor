@@ -9,13 +9,13 @@ Job completion travels the runner's inbound seam (``mark_running`` /
 from __future__ import annotations
 
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
-from tz_ps_durable_runner.errors import SystemDatabaseMismatchError
+from tz_ps_durable_runner.errors import PublishFailedError, SystemDatabaseMismatchError
 from tz_ps_durable_runner.executor import DbosExecutor
+from tz_ps_durable_runner.republish import Republished, republish_failed_stores
 from tz_ps_durable_runner.runtime import (
     APPLICATION_VERSION,
     DurableRuntime,
     JobCompletion,
-    SolveWork,
     launch,
     shutdown,
 )
@@ -30,7 +30,9 @@ __all__ = [
     "DurableRuntime",
     "JobCompletion",
     "RetryPolicy",
-    "SolveWork",
+    "PublishFailedError",
+    "Republished",
+    "republish_failed_stores",
     "SystemDatabaseMismatchError",
     "launch",
     "fail_stranded_jobs",

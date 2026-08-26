@@ -32,5 +32,17 @@ class DurableConfig(Config):
     backoff_seconds: float = Field(default=2.0, ge=0.0)
     backoff_rate: float = Field(default=2.0, ge=1.0)
 
+    storage_max_attempts: int = Field(default=3, ge=1)
+    storage_backoff_seconds: float = Field(default=5.0, ge=0.0)
+    storage_backoff_rate: float = Field(default=3.0, ge=1.0)
+    """A second policy, because the first describes a licence server refusing a
+    connection and this one describes a full disk. Waiting two seconds three times
+    clears the first and never clears the second."""
+
     def retry_policy(self) -> RetryPolicy:
         return RetryPolicy(self.max_attempts, self.backoff_seconds, self.backoff_rate)
+
+    def storage_retry_policy(self) -> RetryPolicy:
+        return RetryPolicy(
+            self.storage_max_attempts, self.storage_backoff_seconds, self.storage_backoff_rate
+        )

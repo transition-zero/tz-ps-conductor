@@ -242,7 +242,7 @@ def test_a_repaired_run_still_serves_its_results(tmp_path: Path) -> None:
     results that exist unreachable for good."""
     store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url())
     runner = _runner_storing_in(store, tmp_path)
-    run_id = runner.solve(_baseline_model(), {}, network=_store_the_baseline())
+    run_id = runner.solve(_store_the_baseline(), {})
     runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.success())
 
     read = _runner(tmp_path).result(run_id)
