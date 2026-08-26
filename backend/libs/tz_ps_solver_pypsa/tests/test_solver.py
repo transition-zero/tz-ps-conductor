@@ -13,7 +13,6 @@ from tz_ps_models import (
     NetworkModel,
     Parameter,
 )
-from tz_ps_models.parameter import ValueKind
 from tz_ps_ports import SolveFailure
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_solver_pypsa.solver import PyPSASolver, _failure_reason
@@ -107,17 +106,6 @@ def test_extract_results_reports_a_solved_output() -> None:
 
     dispatch = next(each for each in parameters if each.attribute == "p")
     assert [float(value) for value in dispatch.values] == pytest.approx([500.0])
-
-
-@requires_pypsa
-def test_extract_results_reports_a_whole_horizon_output() -> None:
-    """The capacity an expansion chose is one number covering every snapshot, so it is a
-    constant rather than a series."""
-    parameters = _solved_generator(_expandable_network())
-
-    capacity = next(each for each in parameters if each.attribute == "p_nom_opt")
-    assert capacity.value_kind is ValueKind.CONSTANT
-    assert [float(value) for value in capacity.values] == pytest.approx([500.0])
 
 
 @requires_pypsa

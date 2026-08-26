@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 from tz_ps_http.results import outputs_of
 from tz_ps_models import RunResult

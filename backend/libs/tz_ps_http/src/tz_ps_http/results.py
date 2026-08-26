@@ -89,7 +89,7 @@ def _series_of(
         values = _aligned(parameter, snapshot_count)
         if parameter.attribute in reportable and not parameter.has_coordinates and values:
             yield SolvedSeries(
-                component_type=component_type.list_name,
+                url_token=component_type.list_name,
                 field_name=parameter.attribute,
                 component_name=key.name,
                 values=values,
@@ -104,6 +104,12 @@ def _reportable_fields(component_type: ComponentType) -> frozenset[str]:
         for each in component_type.parameter_types
         if each.is_output_field and each.supports_series
     )
+
+
+def _is_non_finite(value: object) -> bool:
+    if isinstance(value, str):
+        return value in _NON_FINITE_SENTINELS
+    return isinstance(value, float) and not math.isfinite(value)
 
 
 def _aligned(parameter: Parameter, snapshot_count: int) -> list[float] | None:
