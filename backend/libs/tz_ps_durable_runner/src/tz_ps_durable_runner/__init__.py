@@ -1,6 +1,6 @@
 """``DbosExecutor`` implements the ``Executor`` port by enqueueing a DBOS workflow,
 so an interrupted solve is re-run on relaunch. Durable *state* is a separate choice,
-made by whichever ``JobStore`` the composition root supplies.
+made by whichever ``RunStore`` the composition root supplies.
 
 Job completion travels the runner's inbound seam (``mark_running`` /
 ``update_job_status``), the same path a webhook or queue consumer would use.

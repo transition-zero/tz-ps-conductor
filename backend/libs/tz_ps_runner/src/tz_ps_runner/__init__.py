@@ -10,14 +10,13 @@ from tz_ps_models import (
     NetworkRef,
     Outcome,
     RecordResult,
-    ResultRef,
 )
 from tz_ps_ports import Executor, SolveFailure, Solver
 
-from tz_ps_runner.errors import JobNotFinishedError, UnknownSolverError
+from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.runner import Runner
-from tz_ps_runner.solve_job import SolveJob
+from tz_ps_runner.solve_run import SolveRun
 from tz_ps_runner.worker import LocalSolveWorker
 
 __all__ = [
@@ -28,14 +27,13 @@ __all__ = [
     "RecordResult",
     "FailureReason",
     "Outcome",
-    "ResultRef",
     "SolveFailure",
-    "JobNotFinishedError",
+    "RunNotFinishedError",
     "UnknownSolverError",
     "Solver",
     "Executor",
     "LocalSolveWorker",
     "Runner",
-    "SolveJob",
+    "SolveRun",
     "SolverRegistry",
 ]

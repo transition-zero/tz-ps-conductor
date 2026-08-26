@@ -5,8 +5,8 @@ requires-python = ">=3.11,<3.14"
 dependencies = ["pydantic>=2.7", "tz-ps-models", "tz-ps-ports", "tz-ps-datawarehouse"]
 
 [dependency-groups]
-# Its tests run against the real SqliteJobStore; the runtime dependency above is on
-# the bare package for the JobStore contract alone.
+# Its tests run against the real SqliteRunStore; the runtime dependency above is on
+# the bare package for the RunStore contract alone.
 dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
 
 [build-system]

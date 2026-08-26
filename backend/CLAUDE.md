@@ -123,25 +123,87 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   it is checked when loaded. Which *sets* index a parameter is compared, never their order -
   the configuration is authoritative for order.
 - **A contract lives with the package that owns the concept:** the storage contracts
-  (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
-  `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
-  by depending on the storage package — never by re-export through a consumer.
-  `tz_ps_ports` holds the compute and execution seams, `Solver` and `Executor`.
+  (`NetworkWarehouse`, `ProjectWarehouse`, `ResultWarehouse`, `RunStore`)
+  live in `tz_ps_datawarehouse` beside the adapters that implement them, so a contract
+  is reached by depending on the storage package — never by re-export through a
+  consumer. `tz_ps_ports` holds the compute and execution seams, `Solver` and
+  `Executor`.
+- **Warehouse or store.** A *warehouse* holds the modelling data the system exists to
+  hold: networks, projects, and the numbers a solve produced. A *store* holds the
+  bookkeeping of executing a solve: which solve was asked for, and each attempt at
+  running it. That is why results are a `ResultWarehouse` while runs and their jobs are
+  one `RunStore`, even though results are the one thing kept in a columnar format.
+- **One shape across all of them.** `get` raises rather than answering None, `exists`
+  is there for the question form, and a listing is one `list(filter=None)` rather than
+  a method per filter — including the ordering rule that a method annotated `list[...]`
+  must sit above `def list`. A lifecycle transition is the exception: `mark_running`,
+  `record_outcome` and `ResultWarehouse.put` report a `RecordResult` disposition
+  instead of raising, because a redelivered event is normal on those paths rather than
+  a fault.
 - **Contracts at the package root, driver-backed adapters at their module path:** the
   root `tz_ps_datawarehouse` re-exports contracts, errors, and the stdlib-only JSON
   warehouses; anything behind an optional extra is reached at its full path
-  (`tz_ps_datawarehouse.adapters.outbound.sqlite_job_store`). Importing a contract must
+  (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`). Importing a contract must
   not pull sqlalchemy in, and the import path is what says so — there is no lazy
   attribute machinery. A composition root naming an adapter by its full path is normal.
-- **Schema changes are migrations.** The jobs table is only ever created or changed by
-  the alembic revisions in `tz_ps_datawarehouse/adapters/outbound/_migrations`, which
-  `SqliteJobStore.__init__` runs to head; there is no `create_all`. Change
+- **A run is the solve; a job is one attempt to execute it.** A run records which
+  network and version it solved and what it was asked to do; a job keeps the DBOS
+  workflow id and the outcome. A retry is a second job against the same run, so asking
+  a network for its runs returns one entry per solve however many attempts it took, and
+  nothing has to guess by taking the most recent row. Results key to the run, which is
+  also what the API's `/runs/{id}` carries. The run's most recent attempt is what
+  `Runner.status`/`outcome` report.
+- **One store owns a run and its attempts.** `RunStore` holds both because the two are
+  written together and a crash between two writes is what the split would cost: `submit`
+  claims the idempotency key, creates the run and creates its first job in one
+  transaction, and `record_outcome` writes a successful attempt's outcome and the run's
+  `finished_at` in another. So a run whose results are stored can never read as
+  unfinished, and a run that no job attempts cannot exist. The results are published
+  before the outcome is recorded, which is what makes `finished_at` mean the results are
+  readable. A completion that failed before it recorded is repaired by a redelivery,
+  because `ResultWarehouse.put` reports `DUPLICATE` rather than raising and the worker
+  records the outcome whatever `put` reported.
+- **A job carries the workflow dispatched for it**, and None until one is. An
+  executor records the workflow before it enqueues, so None means nothing ever accepted
+  the job: that is what `Runner.solve` reads to dispatch a replayed submission whose
+  first attempt was lost between the store and the executor, and what the start-up sweep
+  reads to fail one nothing will ever run. That read is only a cheap pre-check;
+  `record_dispatch` is the guard. It claims the job with `workflow_id IS NULL` in the
+  WHERE clause and reports `DUPLICATE` when another dispatch already holds it, and the
+  executor then enqueues nothing. Without the claim, two concurrent replays of one
+  submission both read the job as undispatched and each start a workflow for it.
+- **Results are parquet under the storage root, read with DuckDB**, one directory per
+  run: `meta.parquet` for the framework and snapshot labels, `attributes.parquet` for
+  the run-level numbers, `parameters.parquet` for one row per single number. One row per
+  number is what lets an attribute filter and a timestep window be predicates DuckDB
+  pushes into the reader, and what lets one attribute be read without touching a series.
+  The port serves whole results (`get`) plus the two reads that touch no series
+  (`attribute`, `timesteps`); there is no filtered read, because no endpoint asks for
+  one. Whether results move to object storage is #10 and is deliberately still open.
+- **Both engines earn their place.** DuckDB allows one writing process, and the durable
+  path needs many: the crash-recovery test writes job records from a second process,
+  the unique idempotency column is what settles two concurrent claims, and DBOS keeps
+  its own checkpoints in a second SQLite database. The records are also what has a
+  Postgres future, per the comment on `StorageConfig.kind`. Results are the opposite
+  shape — written once, read back filtered — so they get a columnar format any other
+  tool can read. DuckDB's `sqlite_scanner` can join across the two if a query ever
+  needs to.
+- **A run's network names the version it solved.** `NetworkRef.version_id` is optional,
+  so a solve against "latest" would record no version and its results could never be
+  tied back to the input they answer for; `RunStore.submit` refuses one. Because the
+  params are stored with the run, `Network.solve` and `Runner.solve` take them typed as
+  JSON.
+- **Schema changes are migrations.** The runs and jobs tables are only ever created or
+  changed by the alembic revisions in
+  `tz_ps_datawarehouse/adapters/outbound/_migrations`, which the SQLite stores run to
+  head at construction; there is no `create_all`. Change
   `_sqlite_schema.py` and add a revision in the same commit, with
   `uv run alembic revision --autogenerate -m "..."` from `backend/` (the root
   `alembic.ini` exists for that and nothing reads it at runtime).
   `test_migrations.py` fails if the two disagree. A database written before migrations
   existed has no version row and is refused at construction rather than upgraded.
-- **The jobs database is a file.** `SqliteJobStore` refuses a url with no path, and an
+- **The runs and jobs database is a file.** `SqliteRunStore` holds both tables, and it
+  refuses a url with no path and an
   in-memory one in either spelling (`:memory:`, `?mode=memory`): SQLAlchemy pools those
   per thread, so each one gets its own empty database, and it is gone once the last
   connection closes. Opening it retries a SQLite I/O error for a few seconds and any
@@ -232,7 +294,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   guarding it in git alone would fail a write the JSON adapter accepts.
 - **A record the models cannot read costs its own row, not the query.** The stored
   models forbid unknown fields and unknown enum members, so a row written by a newer
-  vocabulary fails to validate; `_load` in `sqlite_job_store.py` logs it with the stored
+  vocabulary fails to validate; `_load` in `sqlite_run_store.py` logs it with the stored
   value and reports it as absent, rather than letting one row fail a listing of every
   job. The status column is authoritative for what replaces an unreadable outcome: a
   FAILED row still reports a failure, with `UNKNOWN` and fixed wording, and a SUCCEEDED
@@ -372,20 +434,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   registration order decide which entry a client's map keeps. Do not memoise a
   `Vocabulary` on a framework name: tests register stub frameworks against the same
   registry.
-- **Every output series is aligned to `snapshots`.** `results.py` projects a solved
-  network into `SolvedSeries` values — component type, field, component, one number per
-  snapshot — and nests them into the wire mapping once, at the boundary. A solver
-  reporting a per-timestep series has it read from `component.parameters`; one reporting a
-  scalar has it repeated to the snapshot count. Every `is_output_field` is reported,
-  whether or not it `supports_series`: a capacity-expansion solve chooses `p_nom_opt`, a
-  scalar, and filtering on `supports_series` dropped it. The PyPSA solver therefore reads
-  the solved static frame as well as the per-snapshot ones, filtered to the attributes
-  pypsa marks `Output` so the inputs are not overwritten. A non-finite value is left out
-  rather than widening the contract's numeric series, and is checked here with
-  `math.isfinite` as well as by its sentinel string, because that sentinel is another
-  package's guarantee.
-  A component's `series_fields` covers inputs only, so a solver attaches an output series
-  with `set_parameter(..., check_capability=False)`.
+- **Every output series is aligned to `snapshots`.** `results.py` projects a
+  `RunResult`'s result parameters into `SolvedSeries` values — component type, field,
+  component, one number per snapshot — and nests them into the wire mapping once, at
+  the boundary. A parameter whose kind is `CONSTANT` covers the whole horizon and is
+  repeated to the snapshot count. Only fields that are both `is_output_field` and
+  `supports_series` are reported, because the contract shapes outputs as series and a
+  scalar-only result has no snapshot axis. A non-finite value arrives as its sentinel
+  string and its field is left out rather than widening the contract's numeric series.
+  The component types are read through the framework the `RunResult` names, so a
+  deployment that no longer registers it still reports the objective and the snapshots
+  rather than failing the read.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start
@@ -404,8 +463,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** Being a deployment
-  decision is not the test: `Runner`'s four collaborators all are. `job_store`,
-  `result_store` and `executor` are required because the composition root picks each of
+  decision is not the test: `Runner`'s four collaborators all are. `run_store`,
+  `result_warehouse` and `executor` are required because the composition root picks each of
   them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
   defaults, because an empty registry is a working one. Do not read the asymmetry as an
   argument for making that one required too.
@@ -492,7 +551,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `NON_VERSIONED` and is never inferred from the machine. Selecting `GIT` imports the
   directory into git, which is one-way, so it is opted into in config or not at all.
   It sits beside `kind` rather than extending it: a git warehouse is still a local
-  root, and `jobs_url()` still puts the jobs database under it.
+  root, and `jobs_url()` still puts the runs and jobs database under it.
 - **A network's stored JSON file carries no version metadata at all** —
   `stored_network.StoredNetwork.dump` writes only the `NetworkModel` and the record's
   `created_at`, shared by `JsonNetworkWarehouse` (which reads and writes it) and the
@@ -553,16 +612,20 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   recorded step count depend on config, and a config change between a crash and the
   restart then lands the replay on the wrong step.
 - **Idempotent submission:** a caller passes an optional `idempotency_key` to
-  `Network.solve` / `Runner.solve`. The claim happens inside `JobStore.create`, in the
-  same atomic step as the job record, so concurrent retries cannot both create;
-  `JobCreateResult.is_new` is what stops `Runner.solve` dispatching twice. A key reused for
-  a different network raises `IdempotencyConflictError` rather than silently running
-  something other than what was asked for; an empty string raises
-  `EmptyIdempotencyKeyError` instead, since a caller wanting no deduplication passes
-  `None`, not `""`. How far deduplication reaches is the store's
-  property, not the caller's: the SQLite backend keeps the key in a unique column, so a
-  claim survives a restart and is shared by whatever shares the database, and that
-  uniqueness — not a lock — is what settles two concurrent claims.
+  `Network.solve` / `Runner.solve`. The key claims the *run*, not the job, because the
+  run is the solve being deduplicated: the claim happens inside `RunStore.submit`, in
+  the same transaction as the run and its first job, so concurrent retries cannot both
+  create, and `RunSubmission.is_new` is what stops `Runner.solve` dispatching twice.
+  Claiming it on the job instead cannot work now that a run is created first — a
+  replayed submission would make a second run, then meet the key already claimed, and
+  raise a conflict for what is the same request. A key reused for a different `RunRequest`
+  raises `IdempotencyConflictError` rather than silently answering for something other
+  than what was asked for; an empty string raises `EmptyIdempotencyKeyError` instead,
+  since a caller wanting no deduplication passes `None`, not `""`. How far
+  deduplication reaches is the store's property, not the caller's: the SQLite backend
+  keeps the key in a unique column, so a claim survives a restart and is shared by
+  whatever shares the database, and that uniqueness — not a lock — is what settles two
+  concurrent claims.
 - **Looking a component up by its class:** `network.get(Bus, "b1")` and
   `network.of_type(Bus)` sit alongside the string forms as overloads, and return the
   concrete class. They match on `isinstance`, so a component stored as a plain
