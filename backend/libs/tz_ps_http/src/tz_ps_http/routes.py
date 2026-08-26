@@ -226,12 +226,7 @@ def _require_matching_type(declared: ComponentType, discriminator: str) -> None:
 def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schemas.ComponentBody:
     """A component stored under a different casing (`bus`) still goes out under the
     declared spelling (`Bus`), because the write path compares the discriminator
-    exactly.
-
-    That makes the attributes round trip, not the whole body: a component imported
-    from a file also carries `unmapped`, which an import fills and a request body may
-    not name, so such a body has that key removed before it can be sent back.
-    """
+    exactly."""
     declared = vocabulary.declared_type_for(component.component_type)
     return {**component.to_wire(), "component_type": declared.name}
 

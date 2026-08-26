@@ -151,7 +151,8 @@ class TestDiscriminatorAgreesWithTheModels:
             assert const == literal, f"{stem}: schema says {const!r}, model says {literal!r}"
 
     @pytest.mark.parametrize(
-        "union,suffix", [("ComponentInput", "Input"), ("ComponentUpdate", "Update")]
+        "union,suffix",
+        [("Component", ""), ("ComponentInput", "Input"), ("ComponentUpdate", "Update")],
     )
     def test_the_union_mapping_is_keyed_by_the_same_value(
         self, spec: dict[str, Any], union: str, suffix: str
@@ -164,7 +165,8 @@ class TestDiscriminatorAgreesWithTheModels:
             assert spec[f"{stem}{suffix}"]["properties"]["component_type"]["const"] == stem
 
     @pytest.mark.parametrize(
-        "union,suffix", [("ComponentInput", "Input"), ("ComponentUpdate", "Update")]
+        "union,suffix",
+        [("Component", ""), ("ComponentInput", "Input"), ("ComponentUpdate", "Update")],
     )
     def test_the_union_members_and_its_mapping_cover_the_same_types(
         self, spec: dict[str, Any], union: str, suffix: str
@@ -201,30 +203,45 @@ class TestTheHandWrittenContract:
         assert referenced <= set(spec), f"dangling: {sorted(referenced - set(spec))}"
 
 
-class TestUnmappedIsPublishedReadOnly:
+class TestUnmappedIsPublishedOnTheReadSchemaOnly:
     """`unmapped` carries what the framework declares nothing about. It reaches a
     response, so a schema with additionalProperties:false has to name it or a
-    contract-validating client rejects the body. It is never accepted on input, so
-    it is published readOnly rather than as an ordinary property.
+    contract-validating client rejects the body. The app answers 422 for a request
+    body that holds it, so naming it on a write schema would publish a property the
+    write path refuses.
     """
 
-    def test_the_input_schema_names_it(self) -> None:
+    def test_the_read_schema_names_it(self) -> None:
         spec = gen.component_schemas("Bus", [])
 
-        assert "unmapped" in spec["BusInput"]["properties"]
+        assert "unmapped" in spec["Bus"]["properties"]
 
-    def test_it_is_marked_read_only(self) -> None:
+    def test_the_write_schemas_do_not_name_it(self) -> None:
         spec = gen.component_schemas("Bus", [])
 
-        assert spec["BusInput"]["properties"]["unmapped"]["readOnly"] is True
+        assert "unmapped" not in spec["BusInput"]["properties"]
+        assert "unmapped" not in spec["BusUpdate"]["properties"]
 
     def test_it_is_never_required(self) -> None:
         spec = gen.component_schemas("Bus", [])
 
-        assert "unmapped" not in spec["BusInput"]["required"]
+        assert "unmapped" not in spec["Bus"]["required"]
 
     def test_it_holds_the_scalar_kinds_a_component_value_can_be(self) -> None:
         spec = gen.component_schemas("Bus", [])
-        additional = spec["BusInput"]["properties"]["unmapped"]["additionalProperties"]
+        additional = spec["Bus"]["properties"]["unmapped"]["additionalProperties"]
 
         assert set(additional["type"]) == {"boolean", "integer", "number", "string"}
+
+
+class TestTheReadSchemaIsWhatAResponseIsCheckedAgainst:
+    def test_the_read_union_is_what_a_response_body_references(self) -> None:
+        core = (gen.OUTPUT_DEFAULT.parent / "core-api.yaml").read_text(encoding="utf-8")
+
+        assert "'./components.gen.yaml#/Component'" in core
+
+    def test_the_read_schema_carries_the_write_properties_too(self) -> None:
+        spec = gen.component_schemas("Bus", [])
+        write_only = set(spec["BusInput"]["properties"]) - set(spec["Bus"]["properties"])
+
+        assert not write_only
