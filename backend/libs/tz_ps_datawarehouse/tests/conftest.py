@@ -34,15 +34,19 @@ class _Warehouses(NamedTuple):
     networks: NetworkWarehouse
     projects: ProjectWarehouse
 
+    keeps_every_version: bool
+    """False for a backend storing one version and no genealogy, which the contract
+    exempts from the run-authored version guarantees."""
+
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
-    return _Warehouses(networks, JsonProjectWarehouse(root, networks))
+    return _Warehouses(networks, JsonProjectWarehouse(root, networks), keeps_every_version=False)
 
 
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJSONNetworkWarehouse(root)
-    return _Warehouses(networks, GitJSONProjectWarehouse(root, networks))
+    return _Warehouses(networks, GitJSONProjectWarehouse(root, networks), keeps_every_version=True)
 
 
 @pytest.fixture(params=[_json_warehouses, _git_warehouses], ids=["json", "git"])
@@ -63,3 +67,10 @@ def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
     """The project warehouse matching `networks`, which is what creates a
     network's first version."""
     return _both_warehouses.projects
+
+
+@pytest.fixture()
+def keeps_every_version(_both_warehouses: _Warehouses) -> bool:
+    """Whether this backend keeps version genealogy, which is what decides the
+    run-authored version guarantees the contract holds it to."""
+    return _both_warehouses.keeps_every_version

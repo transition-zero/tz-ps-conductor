@@ -152,6 +152,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   nothing has to guess by taking the most recent row. Results key to the run, which is
   also what the API's `/runs/{id}` carries. The run's most recent attempt is what
   `Runner.status`/`outcome` report.
+- **What a run-authored version guarantees depends on whether the backend keeps
+  genealogy.** A versioned adapter answers `add_run_version` with a version naming the
+  run and its parent, readable by its own id, and writes one version per run however
+  often the publish replays. A `NON_VERSIONED` adapter accepts `run_id` and
+  `parent_version_id` because the Protocol requires them and stores neither, the same
+  rule `update` follows for `title` and `description`: its answer names no run and no
+  parent, it validates no parent, and a replay rewrites the one version. Only the
+  results survive, as the stored network. The contract suite reads
+  `keeps_every_version` off the backend fixture and asserts the fixed values for the
+  other one, rather than skipping — a guarantee nobody asserts is a guarantee that
+  quietly stops holding.
 - **One store owns a run and its attempts.** `RunStore` holds both because the two are
   written together and a crash between two writes is what the split would cost: `submit`
   claims the idempotency key, creates the run and creates its first job in one

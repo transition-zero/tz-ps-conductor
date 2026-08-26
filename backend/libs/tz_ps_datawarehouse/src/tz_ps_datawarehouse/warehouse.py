@@ -184,8 +184,23 @@ class NetworkWarehouse(Protocol):
         decides whether the tip moves is exactly the boolean flag argument the
         coding rules refuse.
 
-        Raises NetworkNotFoundError if the network key does not exist, and
-        VersionNotFoundError if ``solved.parent_version_id`` does not exist for it.
+        An adapter that keeps version genealogy answers with a version naming
+        ``solved.run_id`` as its author and ``solved.parent_version_id`` as its
+        parent, readable afterwards by its own id, and it raises
+        VersionNotFoundError when that parent names no version of this network.
+        It also writes one version per run: a replayed publish answers with the
+        version the first call wrote rather than appending a second.
+
+        An adapter with no version genealogy (``NON_VERSIONED``) accepts
+        ``run_id`` and ``parent_version_id`` because this Protocol requires
+        them, and stores neither — the same rule ``update`` follows for
+        ``title``, ``description`` and ``parent_version_id``. Its answer names
+        no run and no parent, it validates no parent, and a replayed publish
+        rewrites the one version rather than answering with an earlier one.
+        Only the results themselves survive, as the stored network.
+
+        Raises NetworkNotFoundError if the network key does not exist, on every
+        adapter.
         """
         ...
 

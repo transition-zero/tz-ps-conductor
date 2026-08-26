@@ -145,7 +145,9 @@ class TestOneVersionPerRun:
     """The publish step is checkpointed, and a checkpoint whose write failed is
     replayed. A second call for one run must therefore write nothing."""
 
-    def test_a_second_call_answers_with_the_first_version(self, stored: NetworkWarehouse) -> None:
+    def test_a_second_call_answers_with_the_first_version(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
         parent = stored.get_version(KEY).version
         first = stored.add_run_version(
             SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
@@ -155,6 +157,10 @@ class TestOneVersionPerRun:
             SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
         )
 
+        if not keeps_every_version:
+            # Nothing records which run wrote the one version, so a replay rewrites it.
+            assert again.version_id == stored.get_version(KEY).version.version_id
+            return
         assert again.version_id == first.version_id
 
     def test_a_second_call_adds_nothing_to_the_history(self, stored: NetworkWarehouse) -> None:
@@ -192,28 +198,34 @@ class TestAddAuthoredVersion:
     becomes the latest one is the adapter's own business, and is covered in each
     adapter's module."""
 
-    def test_the_version_records_the_run_that_wrote_it(self, stored: NetworkWarehouse) -> None:
+    def test_the_version_records_the_run_that_wrote_it(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
         parent = stored.get_version(KEY).version
 
         info = stored.add_run_version(
             SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
         )
 
-        assert info.authoring_run_id == RUN
+        assert info.authoring_run_id == (RUN if keeps_every_version else None)
 
     def test_a_version_a_person_saved_names_no_run(self, stored: NetworkWarehouse) -> None:
         assert stored.update(NetworkSave(_network(), "add wind")).authoring_run_id is None
 
-    def test_the_version_hangs_off_the_parent_it_was_given(self, stored: NetworkWarehouse) -> None:
+    def test_the_version_hangs_off_the_parent_it_was_given(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
         parent = stored.get_version(KEY).version
 
         info = stored.add_run_version(
             SolveOutput(_network(), "results", run_id=RUN, parent_version_id=parent.version_id)
         )
 
-        assert info.parent_version_id == parent.version_id
+        assert info.parent_version_id == (parent.version_id if keeps_every_version else None)
 
-    def test_the_version_is_readable_by_its_own_id(self, stored: NetworkWarehouse) -> None:
+    def test_the_version_is_readable_by_its_own_id(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
         parent = stored.get_version(KEY).version
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
@@ -224,13 +236,18 @@ class TestAddAuthoredVersion:
 
         read = stored.get_version(KEY, version_id=info.version_id)
         assert read.network.status is NetworkStatus.SUCCEEDED
-        assert read.version.authoring_run_id == RUN
+        assert read.version.authoring_run_id == (RUN if keeps_every_version else None)
 
-    def test_an_unknown_parent_is_refused(self, stored: NetworkWarehouse) -> None:
+    def test_an_unknown_parent_is_refused(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        solved = SolveOutput(_network(), "results", run_id=RUN, parent_version_id=VersionId("nope"))
+        if not keeps_every_version:
+            # There is no stored parent to compare against, so the parent is ignored.
+            assert stored.add_run_version(solved).parent_version_id is None
+            return
         with pytest.raises(VersionNotFoundError):
-            stored.add_run_version(
-                SolveOutput(_network(), "results", run_id=RUN, parent_version_id=VersionId("nope"))
-            )
+            stored.add_run_version(solved)
 
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         parent = VersionId("whatever")
