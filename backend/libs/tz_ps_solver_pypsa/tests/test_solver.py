@@ -148,3 +148,26 @@ def test_solve_maps_an_infeasible_model_to_a_solve_failure() -> None:
 
 def test_ambiguous_infeasibility_maps_to_infeasible() -> None:
     assert _failure_reason("infeasible_or_unbounded") is FailureReason.INFEASIBLE
+
+
+def test_solving_keeps_the_values_the_framework_does_not_declare() -> None:
+    """`unmapped` carries what an import found and the framework declares nothing
+    about. A solve rebuilds each component from its metadata, and metadata excludes
+    `unmapped`, so without carrying it explicitly a solved network loses it."""
+    from unittest.mock import MagicMock
+
+    from tz_ps_models import ComponentModel, NetworkModel
+    from tz_ps_solver_pypsa.statics import extract_solution
+
+    model = NetworkModel(name="n", framework_name="PyPSA", timesteps=("t0",))
+    model.add_or_replace(
+        ComponentModel(name="b1", component_type="Bus", unmapped={"country": "DE"})
+    )
+
+    solved = MagicMock()
+    solved.snapshots = ["t0"]
+    result = extract_solution(model, solved)
+
+    carried = result.get(ComponentKey("b1", "Bus"))
+    assert carried is not None
+    assert carried.unmapped == {"country": "DE"}

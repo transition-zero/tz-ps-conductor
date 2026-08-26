@@ -10,7 +10,6 @@ from tz_ps_models.component import (
     ComponentKey,
     ComponentModel,
     ComponentType,
-    MetadataValue,
     component_type_name,
 )
 from tz_ps_models.errors import UnknownFrameworkError
@@ -220,7 +219,9 @@ def test_metadata_accepts_int_values() -> None:
 
 
 def test_metadata_accepts_mixed_value_types() -> None:
-    meta: dict[str, MetadataValue] = {"label": "zone_1", "v_nom": 110.0, "active": True}
+    # dict[str, Any]: mypy matches **kwargs against every field, and `unmapped`
+    # is an invariant dict, so a narrower value type collides with it.
+    meta: dict[str, Any] = {"label": "zone_1", "v_nom": 110.0, "active": True}
     c = ComponentModel(name="bus_1", component_type="Bus", **meta)
     for key, value in meta.items():
         assert c.metadata[key] == value
@@ -436,3 +437,77 @@ class TestComponentTypeName:
     def test_a_non_class_is_rejected(self) -> None:
         with pytest.raises(TypeError, match="must be a ComponentModel subclass, not 'Bus'"):
             component_type_name("Bus")  # type: ignore[arg-type]
+
+
+class TestUnmappedValues:
+    """Values a framework declares nothing about. A typed model forbids attributes
+    outside its registry, which is what makes an undeclared one a 422 on the write
+    path - so they are carried in a declared field instead of as loose attributes.
+    """
+
+    def test_a_component_carries_values_nothing_declares(self) -> None:
+        component = ComponentModel(
+            name="b1", component_type="Bus", unmapped={"country": "DE", "offshore": False}
+        )
+
+        assert component.unmapped == {"country": "DE", "offshore": False}
+
+    def test_it_defaults_to_empty_rather_than_none(self) -> None:
+        # Absence is an empty mapping, so a caller never has to test for None first.
+        assert ComponentModel(name="b1", component_type="Bus").unmapped == {}
+
+    def test_text_and_numbers_are_both_carried(self) -> None:
+        # The reason this field exists rather than a parameter: a parameter holds
+        # numbers, and a framework's own columns are not all numeric.
+        component = ComponentModel(
+            name="l1",
+            component_type="Link",
+            unmapped={"tags": "hydrogen", "voltage": 380.0, "reversed": True},
+        )
+
+        assert component.unmapped["tags"] == "hydrogen"
+        assert component.unmapped["voltage"] == 380.0
+        assert component.unmapped["reversed"] is True
+
+    def test_it_is_not_reported_as_metadata(self) -> None:
+        # `metadata` is a flat mapping of attribute to scalar; nesting a dict inside
+        # it would break every consumer that reads a value straight out of it.
+        component = ComponentModel(name="b1", component_type="Bus", unmapped={"country": "DE"})
+
+        assert "unmapped" not in component.metadata
+
+    def test_it_survives_a_round_trip(self) -> None:
+        component = ComponentModel(name="b1", component_type="Bus", unmapped={"country": "DE"})
+
+        restored = ComponentModel.model_validate(component.model_dump())
+
+        assert restored.unmapped == {"country": "DE"}
+
+
+class TestUnmappedOnTheWire:
+    def test_an_empty_unmapped_stays_off_the_wire(self) -> None:
+        # A body read back has to be one the write path accepts, and the write path
+        # refuses this field outright. Emitting an empty one made every imported
+        # component's own body a 422 when sent back.
+        component = ComponentModel(name="b1", component_type="Bus", unmapped={})
+
+        assert "unmapped" not in component.to_wire()
+
+    def test_a_populated_unmapped_is_on_the_wire(self) -> None:
+        component = ComponentModel(name="b1", component_type="Bus", unmapped={"country": "DE"})
+
+        assert component.to_wire()["unmapped"] == {"country": "DE"}
+
+
+class TestUnmappedInAStoredNetwork:
+    def test_an_empty_unmapped_stays_out_of_the_stored_body(self) -> None:
+        # The stored body is what a warehouse writes. An empty key carries nothing and
+        # would appear in the diff of every component of every network on first save.
+        component = ComponentModel(name="b1", component_type="Bus", unmapped={})
+
+        assert "unmapped" not in component.wire_body()
+
+    def test_a_populated_unmapped_is_stored(self) -> None:
+        component = ComponentModel(name="b1", component_type="Bus", unmapped={"country": "DE"})
+
+        assert component.wire_body()["unmapped"] == {"country": "DE"}

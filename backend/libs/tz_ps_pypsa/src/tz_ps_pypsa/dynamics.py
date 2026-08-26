@@ -14,6 +14,8 @@ fetches a fresh (single-use) ``pypsa_network.components`` of its own.
 from __future__ import annotations
 
 import logging
+import re
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
@@ -21,7 +23,8 @@ from tz_ps_models import ComponentKey, NamedModel, NetworkModel
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import Parameter
 
-from tz_ps_pypsa.statics import _get_name, _to_python_scalar
+from tz_ps_pypsa.registry import NON_FINITE, registry_version
+from tz_ps_pypsa.statics import _get_name, _has_no_name, _to_python_scalar
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +40,31 @@ def _series_fields_by_type(framework_name: str) -> dict[str, frozenset[str]]:
     framework = get_framework_or_fallback(framework_name)
     return {
         NamedModel.normalise_name(ct.name, "component type"): ct.series_fields
+        for ct in framework.component_types
+    }
+
+
+def _declared_by_type(framework_name: str) -> dict[str, _Declared]:
+    """What each type declares, outputs included.
+
+    Read alongside the series-capable inputs because the two answer different
+    questions. An attribute that is declared but not series-capable is an output,
+    excluded on purpose - a solved ``p`` must not import. One that is declared
+    nowhere is a column a fork or a newer version added, and dropping it loses data
+    nothing else records.
+
+    A multi-port component's solved flows are the reason the pattern is here too:
+    ``p2`` on a three-port link is an output that ``parameter_types`` cannot name,
+    so asking the names alone reads it as a column somebody added.
+    """
+    framework = get_framework_or_fallback(framework_name)
+    return {
+        NamedModel.normalise_name(ct.name, "component type"): _Declared(
+            names=frozenset(each.name for each in ct.parameter_types),
+            expanded_output=(
+                re.compile(ct.expanded_output_pattern) if ct.expanded_output_pattern else None
+            ),
+        )
         for ct in framework.component_types
     }
 
@@ -61,18 +89,86 @@ def _dynamic_frames(components: Any) -> dict[str, pd.DataFrame]:
     return dynamic if isinstance(dynamic, dict) else {}
 
 
+@dataclass(frozen=True)
+class _Declared:
+    """What a component type says about its attributes, by name and by pattern."""
+
+    names: frozenset[str]
+    expanded_output: re.Pattern[str] | None
+
+    def declares(self, attribute: str) -> bool:
+        if attribute in self.names:
+            return True
+        return self.expanded_output is not None and bool(self.expanded_output.match(attribute))
+
+
+def _carry_anyway(
+    base_model: NetworkModel, component_type: str, attribute: str, declared: _Declared
+) -> bool:
+    """Whether an attribute outside the type's series-capable set should still import.
+
+    Two reasons it can be outside that set and still belong. A multi-port component
+    expands a port attribute per network instance - ``efficiency2`` is capable exactly
+    when ``efficiency`` is - and no fixed set can name it, so the component is asked.
+    Otherwise, an attribute the framework declares nowhere is a column a fork added,
+    and carrying it is the only way it survives.
+
+    An attribute that *is* declared and is not series-capable is an output, left out
+    on purpose.
+    """
+    if _accepts_series(base_model, component_type, attribute):
+        return True
+    return not declared.declares(attribute)
+
+
+def _accepts_series(base_model: NetworkModel, component_type: str, attribute: str) -> bool:
+    """Ask any component of this type whether the attribute may carry a series.
+
+    Asked of a component rather than the type: the answer for an expanded port
+    attribute depends on the instance, which is why ``accepts_series`` is a hook on
+    the component at all.
+    """
+    for component in base_model.of_type(component_type):
+        return bool(type(component).accepts_series(attribute))
+    return False
+
+
+def _holds_only_numbers(values: tuple[Any, ...]) -> bool:
+    """Whether one component's series is entirely values a parameter can carry.
+
+    Judged per component, never per frame: a frame holds one column per component, so
+    what one of them carries says nothing about the others - and judging the frame
+    made one component's text discard every other component's numbers.
+
+    Booleans are excluded deliberately: ``bool`` is a subclass of ``int``, so a
+    parameter would take one and store 1.0.
+    """
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            return False
+        if isinstance(value, str) and value not in NON_FINITE:
+            return False
+    return True
+
+
 def _attach_series(
     base_model: NetworkModel,
     component_type: str,
     attribute: str,
     frame: pd.DataFrame,
     timesteps: Any,
+    undeclared: bool = False,
 ) -> None:
     """Attach one Parameter per populated column of a single dynamic frame.
 
     An attribute whose frame has no columns has no series for any component, so
     it is skipped. A frame whose index does not match the network timesteps is
     misaligned and rejected; the values could not be trusted against a timestep.
+
+    ``undeclared`` marks an attribute the registry says nothing about, whose values
+    are therefore of no known type. Such a column is checked before it is attached,
+    because a parameter holds numbers and anything else would either fail the whole
+    import or arrive changed. A declared attribute is typed by the registry already.
     """
     if frame.columns.empty:
         return
@@ -82,7 +178,19 @@ def _attach_series(
             "with the network timesteps"
         )
     for component_name in frame.columns:
+        if _has_no_name(component_name):
+            # The static pass skips a row with no name, so its column here has no
+            # component to attach to. Expected, and already reported there.
+            continue
         values = tuple(_to_python_scalar(value) for value in frame[component_name])
+        if undeclared and not _holds_only_numbers(values):
+            logger.warning(
+                "%r on %s %r is not numeric, so this undeclared series was not imported",
+                attribute,
+                component_type,
+                str(component_name),
+            )
+            continue
         component = base_model.get(
             ComponentKey(name=str(component_name), component_type=component_type)
         )
@@ -91,9 +199,11 @@ def _attach_series(
                 f"no component {str(component_name)!r} of type {component_type!r} "
                 "to attach a series to"
             )
-        # Capability was already resolved framework-first (the attribute is in the
-        # type's ``capable`` set), so the component need not re-check it locally -
-        # which would fail for a generic component of a case-variant type.
+        # The capability question is already settled by the time a series gets here,
+        # and not always by the attribute being declared series-capable: an undeclared
+        # column is carried deliberately, so it is not in any ``capable`` set. Letting
+        # the component check again would reject exactly those, and would also fail for
+        # a generic component of a case-variant type.
         component.set_parameter(
             Parameter(attribute=attribute, values=values), check_capability=False
         )
@@ -113,6 +223,7 @@ def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_compon
     base_model.timesteps = timesteps
 
     series_fields = _series_fields_by_type(base_model.framework_name)
+    declared_fields = _declared_by_type(base_model.framework_name)
     for components in network_components:
         if getattr(components, "empty", False):
             continue
@@ -125,14 +236,17 @@ def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_compon
             # than drop it silently.
             if _has_populated_series(components):
                 logger.warning(
-                    "component type %r is not in the %r registry; its per-timestep "
-                    "series were not imported",
+                    "component type %r is not in the %r registry, generated from pypsa "
+                    "%s; its per-timestep series were not imported",
                     component_type,
                     base_model.framework_name,
+                    registry_version(),
                 )
             continue
         capable = series_fields[normalised]
+        declared = declared_fields.get(normalised, _Declared(frozenset(), None))
         for attribute, frame in _dynamic_frames(components).items():
-            if attribute not in capable:
+            undeclared = attribute not in capable
+            if undeclared and not _carry_anyway(base_model, component_type, attribute, declared):
                 continue
-            _attach_series(base_model, component_type, attribute, frame, timesteps)
+            _attach_series(base_model, component_type, attribute, frame, timesteps, undeclared)

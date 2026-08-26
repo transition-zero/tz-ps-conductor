@@ -34,6 +34,10 @@ if TYPE_CHECKING:
 # likewise int must come before float, for the same reason.
 MetadataValue: TypeAlias = bool | int | float | str
 
+# Declared fields that are not component attributes: two identify the component,
+# and `unmapped` holds a mapping rather than one attribute's value.
+_NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
+
 
 def _is_series_without_coordinates(parameter: Parameter) -> bool:
     """Whether a component field can represent this parameter directly.
@@ -113,6 +117,19 @@ class ComponentModel(NamedModel):
     model_config = ConfigDict(extra="allow", validate_assignment=True)
 
     component_type: str
+
+    unmapped: dict[str, MetadataValue] = Field(default_factory=dict)
+    """Values the framework declares nothing about, carried verbatim.
+
+    A file may hold columns its framework has no attribute for - a fork adding its
+    own inputs, or a newer version. A generated model forbids attributes outside its
+    registry, which is what makes an undeclared one a 422 on the write path, so these
+    cannot be loose attributes without giving that up. A declared field on this base
+    is carried by a generated subclass regardless, so the component keeps its type.
+
+    Deliberately unvalidated and untyped beyond the scalar kinds: nothing here is
+    declared anywhere, so there is nothing to check it against.
+    """
 
     series_fields: ClassVar[frozenset[str]] = frozenset()
     """Attributes that may carry a per-timestep series (as well as a static
@@ -252,10 +269,11 @@ class ComponentModel(NamedModel):
 
     @property
     def metadata(self) -> dict[str, MetadataValue]:
+        # `unmapped` is excluded with the identity fields: metadata is a flat mapping
+        # of attribute to scalar, and nesting a dict inside it would break every
+        # consumer that reads a value straight out of it.
         model_fields = {
-            f: getattr(self, f)
-            for f in self.model_fields_set
-            if f not in ("name", "component_type")
+            f: getattr(self, f) for f in self.model_fields_set if f not in _NOT_ATTRIBUTES
         }
         dict_or_none = self.model_extra
         meta = {} if dict_or_none is None else dict_or_none
@@ -280,6 +298,10 @@ class ComponentModel(NamedModel):
         data = {k: v for k, v in dumped.items() if not _is_series_value(v)}
         data["name"] = self.name
         data["component_type"] = self.component_type
+        # An empty `unmapped` is left out: the write path refuses this field, so
+        # emitting it would make a body that was just read back a 422 when sent.
+        if not data.get("unmapped"):
+            data.pop("unmapped", None)
         return data
 
     def wire_body(self) -> dict[str, Any]:
@@ -289,9 +311,14 @@ class ComponentModel(NamedModel):
         network-level parameters list (see ``parameter_wire_bodies``), never in a
         component body, so it is not emitted twice.
         """
-        return {
+        stored = {
             k: v for k, v in self.model_dump(exclude_none=True).items() if not _is_series_value(v)
         }
+        # An empty `unmapped` says nothing, and keeping it would add a key to every
+        # component of every stored network the first time each is saved again.
+        if not stored.get("unmapped"):
+            stored.pop("unmapped", None)
+        return stored
 
     @model_validator(mode="before")
     @classmethod
@@ -313,7 +340,7 @@ class ComponentModel(NamedModel):
             # Construction is the third write path. Two spellings given together
             # would both be stored, and the component saves and then cannot be
             # loaded, so they are refused here rather than on the way back.
-            named = [k for k, _ in items if k not in ("name", "component_type")]
+            named = [k for k, _ in items if k not in _NOT_ATTRIBUTES]
             lowered = sorted(k.lower() for k in named)
             repeated = {k for k in lowered if lowered.count(k) > 1}
             if repeated:
@@ -322,7 +349,7 @@ class ComponentModel(NamedModel):
                     f"differing only by case, so the two would each hold half the data."
                 )
         for k, v in items:
-            if k in ("name", "component_type") or v is None:
+            if k in _NOT_ATTRIBUTES or v is None:
                 continue
             if _is_series_value(v):
                 # A series is only valid on a series-capable attribute.

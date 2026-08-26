@@ -17,9 +17,10 @@ from tz_ps_models.network import NetworkKey, NetworkModel
 # ---------------------------------------------------------------------------
 
 
-def _component(
-    name: str, component_type: str = "bus", **metadata: str | float | bool
-) -> ComponentModel:
+def _component(name: str, component_type: str = "bus", **metadata: Any) -> ComponentModel:
+    # `metadata` is Any rather than the scalar union because ComponentModel declares
+    # `unmapped` as a dict, and mypy matches **kwargs against every field: a narrower
+    # union collides with that field's invariant dict type.
     return ComponentModel(name=name, component_type=component_type, **metadata)
 
 

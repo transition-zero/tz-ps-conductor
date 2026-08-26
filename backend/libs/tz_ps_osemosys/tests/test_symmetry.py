@@ -154,9 +154,7 @@ def _undeclared_parameter() -> NetworkModel:
     return network
 
 
-def _described(
-    name: str, component_type: str, **metadata: bool | int | float | str
-) -> ComponentModel:
+def _described(name: str, component_type: str, **metadata: Any) -> ComponentModel:
     # Metadata reaches a component as extra fields, which a typed keyword cannot
     # express.
     return ComponentModel(name=name, component_type=component_type, **metadata)

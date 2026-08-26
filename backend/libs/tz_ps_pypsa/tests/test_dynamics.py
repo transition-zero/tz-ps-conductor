@@ -57,6 +57,10 @@ def _solar() -> ComponentKey:
     return ComponentKey("solar", "Generator")
 
 
+def _solar_named(name: str) -> ComponentKey:
+    return ComponentKey(name, "Generator")
+
+
 class TestImportDynamics:
     def test_imports_a_populated_per_timestep_series(self) -> None:
         model = _import(
@@ -167,6 +171,31 @@ class TestImportDynamics:
         assert model.parameters_for(key) == []  # series not attached
         assert any("FutureThing" in record.getMessage() for record in caplog.records)
 
+    def test_the_unknown_type_warning_names_the_registry_version(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Version skew is ordinary: the registry pin and the solver's pypsa pin are
+        # bumped independently. Naming the version the registry was generated from is
+        # what lets an operator tell skew from a genuine registry gap - without it the
+        # warning names the framework, which is the same either way.
+        from tz_ps_pypsa.registry import registry_version
+
+        network = _network(
+            [
+                _gen_group(
+                    {"widget": {"bus": "z1"}},
+                    {"p_max_pu": _frame({"widget": [0.1, 0.2, 0.3]})},
+                    component_type="FutureThing",
+                )
+            ]
+        )
+        with caplog.at_level("WARNING"):
+            _import(network)
+
+        reported = " ".join(record.getMessage() for record in caplog.records)
+        assert "FutureThing" in reported
+        assert registry_version() in reported
+
     def test_component_type_is_matched_case_insensitively(self) -> None:
         # a component type differing only in case resolves to the registry
         # capability, consistent with resolve_series_fields - not treated as unknown.
@@ -231,3 +260,201 @@ class TestImportDynamics:
         network = SimpleNamespace(name="n", snapshots=SNAPS, components=iter([group]))
         model = _import(network)
         assert model.effective_value(_solar(), "p_max_pu") == (0.1, 0.2, 0.3)
+
+
+class TestSeriesTheRegistryDoesNotDeclare:
+    """The dynamic twin of an undeclared static column. A series cannot travel in
+    `unmapped`, which holds scalars, so it is attached as a parameter - the same way
+    a declared series is. What must not happen is it vanishing.
+    """
+
+    def test_an_undeclared_series_is_carried(self) -> None:
+        model = _import(
+            _network(
+                [
+                    _gen_group(
+                        {"solar": {"bus": "z1"}},
+                        {"future_input": _frame({"solar": [0.1, 0.2, 0.3]})},
+                    )
+                ]
+            )
+        )
+
+        assert model.effective_value(_solar(), "future_input") == (0.1, 0.2, 0.3)
+
+    def test_a_declared_output_series_is_still_left_out(self) -> None:
+        # `p` is declared and is an output, so it is excluded on purpose. Telling the
+        # two apart is the whole job: carrying everything unrecognised would import
+        # the solved values the projection deliberately drops.
+        model = _import(
+            _network(
+                [
+                    _gen_group(
+                        {"solar": {"bus": "z1"}},
+                        {"p": _frame({"solar": [10.0, 20.0, 30.0]})},
+                    )
+                ]
+            )
+        )
+
+        assert model.effective_value(_solar(), "p") is None
+
+    def test_a_multi_port_series_the_type_cannot_name_is_carried(self) -> None:
+        # A port attribute is series-capable exactly when its base is, which no fixed
+        # set can express - the component answers it, not the type.
+        link = _gen_group(
+            {"l0": {"bus": "z1"}},
+            {"efficiency2": _frame({"l0": [0.9, 0.9, 0.9]})},
+            component_type="Link",
+        )
+        model = _import(_network([link]))
+
+        assert model.effective_value(ComponentKey("l0", "Link"), "efficiency2") == (0.9, 0.9, 0.9)
+
+
+class TestSeriesThatMustNotBeCarried:
+    """Carrying an undeclared series must not become a way in for the two things the
+    projection deliberately keeps out, nor a way to fail the whole file.
+    """
+
+    def test_an_expanded_multi_port_output_is_left_out(self) -> None:
+        # `p2` is a solved flow on a three-port link. `parameter_types` cannot name it,
+        # so asking that alone made it look like a column somebody added, and a solved
+        # value was imported as an input.
+        network = _network(
+            [
+                _gen_group(
+                    {"l0": {"bus": "z1"}},
+                    {"p2": _frame({"l0": [-1.0, -2.0, -3.0]})},
+                    component_type="Link",
+                )
+            ]
+        )
+        model = _import(network)
+
+        assert model.effective_value(ComponentKey("l0", "Link"), "p2") is None
+
+    def test_a_text_series_does_not_fail_the_import(self) -> None:
+        # A parameter holds numbers. A column of text is not one, and refusing it must
+        # cost that column rather than the file.
+        network = _network(
+            [
+                _gen_group(
+                    {"solar": {"bus": "z1"}},
+                    {"status_text": _frame({"solar": ["on", "off", "on"]})},
+                )
+            ]
+        )
+        model = _import(network)
+
+        assert model.get(_solar()) is not None
+        assert model.effective_value(_solar(), "status_text") is None
+
+    def test_a_text_series_is_warned_about(self, caplog: pytest.LogCaptureFixture) -> None:
+        network = _network(
+            [
+                _gen_group(
+                    {"solar": {"bus": "z1"}},
+                    {"status_text": _frame({"solar": ["on", "off", "on"]})},
+                )
+            ]
+        )
+        with caplog.at_level("WARNING"):
+            _import(network)
+
+        assert any("status_text" in r.getMessage() for r in caplog.records)
+
+    def test_a_boolean_series_is_not_quietly_turned_into_numbers(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # A parameter coerces True to 1.0, so carrying one would change what the file
+        # said without telling anyone. Refused and reported instead.
+        network = _network(
+            [
+                _gen_group(
+                    {"solar": {"bus": "z1"}},
+                    {"available": _frame({"solar": [True, False, True]})},
+                )
+            ]
+        )
+        with caplog.at_level("WARNING"):
+            model = _import(network)
+
+        assert model.effective_value(_solar(), "available") is None
+        assert any("available" in r.getMessage() for r in caplog.records)
+
+
+class TestOneBadColumnCostsOnlyItself:
+    """A dynamic frame holds one column per component, so a value one component
+    cannot carry says nothing about the others. Judging the frame as a whole made
+    one component's text series discard every other component's numbers.
+    """
+
+    @staticmethod
+    def _mixed() -> Any:
+        return _network(
+            [
+                _gen_group(
+                    {"good": {"bus": "z1"}, "bad": {"bus": "z1"}},
+                    {"future_input": _frame({"good": [0.1, 0.2, 0.3], "bad": ["on", "off", "on"]})},
+                )
+            ]
+        )
+
+    def test_the_component_with_numbers_keeps_its_series(self) -> None:
+        model = _import(self._mixed())
+
+        assert model.effective_value(ComponentKey("good", "Generator"), "future_input") == (
+            0.1,
+            0.2,
+            0.3,
+        )
+
+    def test_the_component_with_text_does_not_get_one(self) -> None:
+        model = _import(self._mixed())
+
+        assert model.effective_value(ComponentKey("bad", "Generator"), "future_input") is None
+
+    def test_the_warning_names_the_component_that_was_skipped(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level("WARNING"):
+            _import(self._mixed())
+
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert any("bad" in message and "future_input" in message for message in warnings)
+        assert not any("'good'" in message for message in warnings)
+
+
+class TestSeriesForARowThatWasSkipped:
+    """The static pass skips a row with no name, so the dynamic pass must expect the
+    component to be absent. Raising instead put back the whole-file failure that
+    skipping the row was meant to remove.
+    """
+
+    @staticmethod
+    def _with_an_unnamed_row() -> Any:
+        group = _gen_group(
+            {"g0": {"bus": "z1"}, "": {"bus": "z1"}},
+            {"p_max_pu": _frame({"g0": [0.1, 0.2, 0.3], "": [0.4, 0.5, 0.6]})},
+        )
+        return _network([group])
+
+    def test_the_import_still_succeeds(self) -> None:
+        model = _import(self._with_an_unnamed_row())
+
+        assert {c.name for c in model.components} == {"g0"}
+
+    def test_the_named_component_keeps_its_series(self) -> None:
+        model = _import(self._with_an_unnamed_row())
+
+        assert model.effective_value(_solar_named("g0"), "p_max_pu") == (0.1, 0.2, 0.3)
+
+    def test_a_series_naming_a_component_that_never_existed_is_still_an_error(self) -> None:
+        # The guard exists to catch a frame naming a component the file does not hold.
+        # Only a row skipped on the way in is expected to be missing.
+        network = _network(
+            [_gen_group({"g0": {"bus": "z1"}}, {"p_max_pu": _frame({"ghost": [0.1, 0.2, 0.3]})})]
+        )
+        with pytest.raises(ValueError, match="no component"):
+            _import(network)

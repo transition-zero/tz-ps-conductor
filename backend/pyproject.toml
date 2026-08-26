@@ -17,7 +17,11 @@ dependencies = [
 
 [project.optional-dependencies]
 # The PyPSA framework and solver (adds the pypsa runtime).
-pypsa = ["tz-ps-pypsa", "tz-ps-solver-pypsa"]
+pypsa = ["tz-ps-pypsa", "tz-ps-reader-pypsa", "tz-ps-solver-pypsa"]
+# Read and compose a network from a file, without a solver. Neither package pulls in
+# the pypsa runtime, so a host that only accepts and validates an upload installs
+# neither the framework nor its solver stack.
+pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
 # The OSeMOSYS framework (adds otoole, and pandas through it).
 osemosys = ["tz-ps-osemosys"]
 # No `http` extra: tz-ps-http depends on this package, so an extra here would make
@@ -111,6 +115,7 @@ mypy_path = [
     "libs/tz_ps_ports/src",
     "libs/tz_ps_runner/src",
     "libs/tz_ps_solver_pypsa/src",
+    "libs/tz_ps_reader_pypsa/src",
     "libs/tz_ps_http/src",
     "libs/tz_ps_testing/src",
     "libs/tz_ps_durable_runner/src",
@@ -146,6 +151,7 @@ root_packages = [
     "tz_ps_ports",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
+    "tz_ps_reader_pypsa",
     "tz_ps_http",
     "tz_ps_testing",
     "tz_ps_durable_runner",
@@ -165,6 +171,7 @@ source_modules = [
     "tz_ps_ports",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
+    "tz_ps_reader_pypsa",
     "tz_ps_http",
     "tz_ps_durable_runner",
 ]
@@ -180,9 +187,25 @@ layers = [
     "tz_ps_testing",
     "tz_ps_http",
     "tz_ps_composer",
-    "tz_ps_solver_pypsa | tz_ps_runner | tz_ps_durable_runner",
+    "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_runner | tz_ps_durable_runner",
     "tz_ps_pypsa | tz_ps_osemosys | tz_ps_datawarehouse | tz_ps_ports",
     "tz_ps_models",
+]
+
+# The composer names no framework: it discovers them by entry point, so it works with
+# whichever are installed. The layers contract does not cover this, because the composer
+# sits above these packages and a higher layer may import a lower one. Without this the
+# rule held by discipline alone, and an import here would also break every deployment
+# that did not install the matching optional extra.
+[[tool.importlinter.contracts]]
+name = "the composer does not know about frameworks"
+type = "forbidden"
+source_modules = ["tz_ps_composer"]
+forbidden_modules = [
+    "tz_ps_pypsa",
+    "tz_ps_osemosys",
+    "tz_ps_solver_pypsa",
+    "tz_ps_reader_pypsa",
 ]
 
 # The runner reaches a framework only through the Solver contract, resolved by entry
@@ -230,6 +253,7 @@ source = [
     "tz_ps_datawarehouse",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
+    "tz_ps_reader_pypsa",
     "tz_ps_http",
     "tz_ps_durable_runner",
 ]
@@ -251,4 +275,5 @@ tz-ps-osemosys = { workspace = true }
 tz-ps-pypsa = { workspace = true }
 tz-ps-runner = { workspace = true }
 tz-ps-solver-pypsa = { workspace = true }
+tz-ps-reader-pypsa = { workspace = true }
 tz-ps-testing = { workspace = true }

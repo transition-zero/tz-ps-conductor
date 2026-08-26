@@ -225,8 +225,8 @@ def _require_matching_type(declared: ComponentType, discriminator: str) -> None:
 
 def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schemas.ComponentBody:
     """A component stored under a different casing (`bus`) still goes out under the
-    declared spelling (`Bus`), so a body that is read back can be written back
-    unchanged - the write path compares the discriminator exactly."""
+    declared spelling (`Bus`), because the write path compares the discriminator
+    exactly."""
     declared = vocabulary.declared_type_for(component.component_type)
     return {**component.to_wire(), "component_type": declared.name}
 

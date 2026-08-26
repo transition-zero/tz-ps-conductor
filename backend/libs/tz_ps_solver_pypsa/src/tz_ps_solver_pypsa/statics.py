@@ -55,11 +55,15 @@ def extract_solution(model: NetworkModel, solved: pypsa.Network) -> NetworkModel
     )
     for component in model.components:
         outputs = _solved_outputs(solved, component.component_type, component.name, snapshot)
+        # `unmapped` is passed on its own because `metadata` deliberately excludes it,
+        # so a solved component would otherwise lose whatever the import carried there.
+        attributes: dict[str, Any] = {**component.metadata, **outputs}
         result.add_or_replace(
             ComponentModel(
                 component_type=component.component_type,
                 name=component.name,
-                **{**component.metadata, **outputs},
+                unmapped=dict(component.unmapped),
+                **attributes,
             )
         )
     return result

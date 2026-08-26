@@ -66,3 +66,17 @@ def _make_registry_row(**overrides: str) -> dict[str, str]:
 def registry_row() -> Callable[..., dict[str, str]]:
     """Factory for raw registry attribute rows, defined locally in this conftest."""
     return _make_registry_row
+
+
+@pytest.fixture(scope="session")
+def generated_network_file(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    from tests.generated_networks import representative
+
+    return representative(tmp_path_factory.mktemp("generated") / "representative.nc")
+
+
+@pytest.fixture(scope="session")
+def generated_network_file_at_scale(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    from tests.generated_networks import at_scale
+
+    return at_scale(tmp_path_factory.mktemp("generated") / "at_scale.nc")

@@ -3,13 +3,16 @@
 Projects the registry artefact (``pypsa.gen.json``, produced by
 ``generate_registry.py``) into per-component-type OpenAPI schemas:
 
+  - ``<Type>``       -- read schema; the Input properties plus ``unmapped``,
+    which an import fills and a request body may not name
   - ``<Type>Input``  -- full write schema; ``required`` means a required
     registry status with **no** default (``Attribute.is_required_input`` --
     fields with defaults are filled by the framework, so writes may omit them)
   - ``<Type>Update`` -- same properties, no required (JSON Merge Patch bodies)
   - ``ComponentTypeUrlSegment`` / ``ComponentTypeDiscriminator`` /
-    ``ComponentInput`` / ``ComponentUpdate`` -- the generic component route
-    family: every registry component with at least one input field.
+    ``Component`` / ``ComponentInput`` / ``ComponentUpdate`` -- the generic
+    component route family: every registry component with at least one input
+    field.
     Components with none (e.g. SubNetwork -- wholly derived by PyPSA, every
     attribute is Output) are omitted entirely.
 
@@ -48,6 +51,7 @@ import argparse
 import hashlib
 import json
 import sys
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Final
 
@@ -220,16 +224,44 @@ def _port_properties(
     return {"patternProperties": patterns}
 
 
+_UNMAPPED: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "Values the source file held that this framework declares no attribute for, "
+        "carried verbatim so an import loses nothing. Set when a network is imported "
+        "and never accepted on input, which is why it is named on the read schema only "
+        "- a request body carrying it is rejected with a 422."
+    ),
+    "additionalProperties": {"type": ["boolean", "integer", "number", "string"]},
+}
+
+
 def component_schemas(
     stem: str,
     attributes: list[Attribute],
     expansion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build the Input and Update schemas for one component type."""
+    """Build the read, Input and Update schemas for one component type."""
     properties, required = component_properties(stem, attributes)
     ports = _port_properties(expansion, properties)
     closed = {"additionalProperties": False}
+    # Deep-copied, so the read schema shares no nested object with the write ones.
+    # A shared object is dumped once and aliased everywhere else, and an OpenAPI file
+    # threaded with YAML anchors is hard to read and not every tool resolves them.
+    read = deepcopy({"properties": properties, **ports})
+    read["properties"]["unmapped"] = _UNMAPPED
     return {
+        stem: {
+            "type": "object",
+            "description": (
+                f"{stem} read schema -- what a response carries. Everything "
+                f"{stem}Input holds, plus `unmapped`, which an import fills and a "
+                "request body may not name."
+            ),
+            "required": list(required),
+            **read,
+            **closed,
+        },
         f"{stem}Input": {
             "type": "object",
             "description": (
@@ -284,6 +316,12 @@ def generic_schemas(list_names: dict[str, str]) -> dict[str, Any]:
         },
     }
     bodies = (
+        (
+            "Component",
+            "",
+            "A component as a response carries it, for the generic component "
+            "routes; the `component_type` discriminator selects the variant.",
+        ),
         (
             "ComponentInput",
             "Input",

@@ -22,6 +22,7 @@ members = [
     "tz-ps-osemosys",
     "tz-ps-ports",
     "tz-ps-pypsa",
+    "tz-ps-reader-pypsa",
     "tz-ps-runner",
     "tz-ps-solver-pypsa",
     "tz-ps-testing",
@@ -3083,7 +3084,12 @@ osemosys = [
 ]
 pypsa = [
     { name = "tz-ps-pypsa" },
+    { name = "tz-ps-reader-pypsa" },
     { name = "tz-ps-solver-pypsa" },
+]
+pypsa-import = [
+    { name = "tz-ps-pypsa" },
+    { name = "tz-ps-reader-pypsa" },
 ]
 
 [package.dev-dependencies]
@@ -3125,10 +3131,13 @@ requires-dist = [
     { name = "tz-ps-osemosys", marker = "extra == 'osemosys'", editable = "libs/tz_ps_osemosys" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_pypsa" },
+    { name = "tz-ps-pypsa", marker = "extra == 'pypsa-import'", editable = "libs/tz_ps_pypsa" },
+    { name = "tz-ps-reader-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_reader_pypsa" },
+    { name = "tz-ps-reader-pypsa", marker = "extra == 'pypsa-import'", editable = "libs/tz_ps_reader_pypsa" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "tz-ps-solver-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_solver_pypsa" },
 ]
-provides-extras = ["pypsa", "osemosys"]
+provides-extras = ["pypsa", "pypsa-import", "osemosys"]
 
 [package.metadata.requires-dev]
 codegen = [{ name = "pyyaml", specifier = ">=6" }]
@@ -3329,6 +3338,31 @@ requires-dist = [
 ]
 
 [[package]]
+name = "tz-ps-reader-pypsa"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_reader_pypsa" }
+dependencies = [
+    { name = "netcdf4" },
+    { name = "pandas" },
+    { name = "tz-ps-models" },
+    { name = "tz-ps-ports" },
+    { name = "tz-ps-pypsa" },
+    { name = "validators" },
+    { name = "xarray" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "netcdf4", specifier = ">=1.6" },
+    { name = "pandas", specifier = ">=3.0.5" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
+    { name = "validators", specifier = ">=0.20" },
+    { name = "xarray", specifier = ">=2023.1" },
+]
+
+[[package]]
 name = "tz-ps-runner"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_runner" }
@@ -3368,6 +3402,7 @@ dependencies = [
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
+    { name = "xarray" },
 ]
 
 [package.metadata]
@@ -3376,6 +3411,7 @@ requires-dist = [
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
+    { name = "xarray", specifier = ">=2023.1" },
 ]
 
 [[package]]

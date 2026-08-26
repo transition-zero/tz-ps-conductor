@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 import numpy as np
@@ -7,6 +8,9 @@ from tz_ps_models import ComponentModel, NetworkModel
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import create_component
+from tz_ps_pypsa.registry import standard_type_table
+
+logger = logging.getLogger(__name__)
 
 
 def _get_name(pypsa_object: Any, label: str, attribute: str = "name") -> str:
@@ -59,6 +63,121 @@ def _scalars_equal(a: Any, b: Any) -> bool:
     if a_na or b_na:
         return bool(a_na and b_na)
     return bool(_to_python_scalar(a) == _to_python_scalar(b))
+
+
+def _declared_attributes(components: Any, component_type: str) -> frozenset[str]:
+    """Every attribute the framework declares, outputs included.
+
+    Separate from ``_read_component_defaults``, which drops outputs: a declared
+    output is missing from the defaults and would otherwise read as undeclared.
+    """
+    return frozenset(_get_dataframe(components, "defaults", component_type).index)
+
+
+def _undeclared_columns(statics: pd.DataFrame, declared: frozenset[str]) -> tuple[str, ...]:
+    """Static columns the framework declares nothing about, input or output.
+
+    A fork of the framework, or a newer version, writes its own input columns into
+    the file. The metadata build walks the declared defaults, so such a column is
+    never considered and its values were dropped without appearing as an omission.
+    """
+    return tuple(column for column in statics.columns if column not in declared)
+
+
+def _report_case_clashes(
+    undeclared: tuple[str, ...], declared: frozenset[str], component_type: str
+) -> None:
+    """Say when an undeclared column differs from a declared one only by case.
+
+    Both are kept: the framework keeps them as separate columns too, and nothing here
+    can tell a mis-spelling of a declared attribute from a quantity of its own that
+    happens to collide. But `holds_a_value` and `attribute_spelled` do not look in
+    `unmapped`, so without this the split is invisible to the caller who most needs it.
+    """
+    by_tidied = {name.lower(): name for name in declared}
+    for column in undeclared:
+        declared_spelling = by_tidied.get(column.lower())
+        if declared_spelling is None:
+            continue
+        logger.warning(
+            "%s carries %r and %r, which differ only by case: %r is what the registry "
+            "declares and is stored as an attribute, and %r is kept in `unmapped`",
+            component_type,
+            declared_spelling,
+            column,
+            declared_spelling,
+            column,
+        )
+
+
+def _unmapped_values(
+    statics: pd.DataFrame, component_name: Any, undeclared: tuple[str, ...], component_type: str
+) -> dict[str, Any]:
+    """The values of the columns the framework declares nothing about.
+
+    Carried in the component's ``unmapped`` field rather than as attributes: a
+    generated model forbids attributes outside its registry, so putting them in the
+    body would drop the component to a generic model and trade typed validation for
+    the values being kept. Text and numbers travel the same way, because a framework's
+    own columns are not all numeric.
+
+    Read out of the frame by column name, never off the row tuple: ``itertuples``
+    renames a column that is not a Python identifier to a positional ``_1``, and an
+    undeclared column is precisely where a name like ``x-coord`` turns up.
+    """
+    values: dict[str, Any] = {}
+    for column in undeclared:
+        raw = statics.at[component_name, column]
+        # Absence is judged on the raw value, before conversion: `_to_python_scalar`
+        # turns a NaN into the string "NaN", which reads as a value that is present.
+        if raw is None or _is_missing(raw):
+            continue
+        value = _to_python_scalar(raw)
+        if not ComponentModel.is_metadata_value(value):
+            # The field holds scalars, so a date or an array cannot travel in it. Said
+            # out loud rather than dropped quietly - and skipped here rather than left
+            # to fail validation, because the generic fallback validates this field too
+            # and would raise from inside its own handler, failing the whole file.
+            logger.warning(
+                "%r on %s %r is a %s, which a component cannot hold, so it was not imported",
+                column,
+                component_type,
+                component_name,
+                type(value).__name__,
+            )
+            continue
+        values[column] = value
+    return values
+
+
+def _is_missing(value: Any) -> bool:
+    """Whether a scalar is absent. ``pd.isna`` answers element-wise for a list or an
+    array, and a truth test on that raises rather than answering."""
+    absent = pd.isna(value)
+    return bool(absent) if isinstance(absent, bool) or getattr(absent, "ndim", 0) == 0 else False
+
+
+def _has_no_name(component_name: Any) -> bool:
+    """A row identified by nothing. PyPSA writes one as its placeholder for "unset":
+    a Carrier named ``""`` is what ``carrier=""`` on a Load refers to."""
+    return str(component_name).strip() == ""
+
+
+def _report_unnamed_row(row: Any, component_type: str, defaults: dict[str, Any]) -> None:
+    """Say what skipping an unnamed row cost, and only raise your voice if it cost
+    something. Such a row usually holds nothing but defaults, so warning every time
+    would train the reader to ignore the one that does hold a value."""
+    carried = sorted(
+        field for field, default in defaults.items() if _check_non_default(row, field, default)
+    )
+    if not carried:
+        logger.info("skipped a %s row with no name; it held no values of its own", component_type)
+        return
+    logger.warning(
+        "skipped a %s row with no name, losing the %s it held: a component needs a name",
+        component_type,
+        ", ".join(repr(field) for field in carried),
+    )
 
 
 def _check_non_default(meta: Any, field: str, default: Any) -> bool:
@@ -115,10 +234,10 @@ def classify_types(
 
 # Which owning component's `type` column references which type component.
 _TYPE_REF_SOURCES = {"Line": "LineType", "Transformer": "TransformerType"}
-# The type components themselves, derived so there is one source of truth.
-_STANDARD_TYPE_COMPONENTS = tuple(_TYPE_REF_SOURCES.values())
-# Fallback standard table when a reference network exposes none for a type.
-_EMPTY_TYPE_TABLE = pd.DataFrame()
+# The type components themselves, derived so there is one source of truth. Public
+# because the file readers need the same pair: PyPSA ships these two tables populated
+# in every network, so their presence says nothing about what a file actually holds.
+STANDARD_TYPE_COMPONENTS = tuple(_TYPE_REF_SOURCES.values())
 
 
 def _collect_referenced_type_names(network_components: Any) -> dict[str, set[str]]:
@@ -141,32 +260,11 @@ def _collect_referenced_type_names(network_components: Any) -> dict[str, set[str
     return referenced
 
 
-def _build_standard_type_tables(pypsa_network: Any) -> dict[str, pd.DataFrame]:
-    """Reconstruct the installed PyPSA's standard type tables from a fresh
-    network of the SAME class. Keeps tz_ps_pypsa free of a pypsa import: the
-    class comes from the object handed to us at runtime."""
-    try:
-        reference = type(pypsa_network)()
-    except Exception as exc:
-        raise TypeError(
-            "Could not build a standard reference network from "
-            f"{type(pypsa_network)!r}; expected a default-constructible PyPSA class."
-        ) from exc
-    reference_components = getattr(reference, "components", None)
-    if reference_components is None:
-        raise TypeError("The reference PyPSA network has no 'components' property.")
-    tables: dict[str, pd.DataFrame] = {}
-    for components in reference_components:
-        name = getattr(components, "name", None)
-        if name in _STANDARD_TYPE_COMPONENTS:
-            tables[name] = _get_dataframe(components, "static", name)
-    return tables
-
-
 def _add_statics(
     base_model: NetworkModel,
     statics: pd.DataFrame,
     defaults: dict[str, Any],
+    declared: frozenset[str],
     component_type: str,
     names_to_keep: set[str] | None,
 ) -> None:
@@ -175,10 +273,15 @@ def _add_statics(
     `names_to_keep` is None for ordinary components (keep every row) and a name
     set for LineType/TransformerType (keep only the classified rows).
     """
+    undeclared = _undeclared_columns(statics, declared)
+    _report_case_clashes(undeclared, declared, component_type)
     for component in statics.itertuples(index=True):
         component_name = component[0]
         ## Drop rows classify_types did not select.
         if names_to_keep is not None and component_name not in names_to_keep:
+            continue
+        if _has_no_name(component_name):
+            _report_unnamed_row(component, component_type, defaults)
             continue
         metadata = {
             k: _to_python_scalar(getattr(component, k))
@@ -190,10 +293,26 @@ def _add_statics(
         try:
             metadata["name"] = component_name
             metadata["component_type"] = component_type
+            metadata["unmapped"] = _unmapped_values(
+                statics, component_name, undeclared, component_type
+            )
             new_component: ComponentModel = create_component(metadata)
-        except ValidationError:
-            ## Fallback to generic if validation failed.
-            ## Assumes that is a valid PyPSA object, so just store it.
+        except ValidationError as refused:
+            # A row the registry cannot validate is stored as a generic component rather
+            # than failing the import, so a registry gap costs one component's typing
+            # instead of the whole file. It is a gap either way, so say so: the
+            # projection check counts these after the fact, and this is the only signal
+            # anyone importing a file in earnest would see.
+            logger.warning(
+                "%s %r did not validate against the registry and was stored as a generic "
+                "component: %s",
+                component_type,
+                component_name,
+                "; ".join(
+                    f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+                    for error in refused.errors()
+                ),
+            )
             new_component = ComponentModel(**metadata)
 
         base_model.add_or_replace(new_component)
@@ -218,9 +337,7 @@ class PyPSAMethods:
         # by the first iteration and no components would be imported.
         network_components = tuple(raw_components)
 
-        ## Pre-pass for referenced type names; standard tables built lazily below.
         referenced = _collect_referenced_type_names(network_components)
-        standard_tables: dict[str, pd.DataFrame] | None = None
 
         for components in network_components:
             ## Check if empty
@@ -238,22 +355,21 @@ class PyPSAMethods:
 
             ## Build Defaults
             defaults = _read_component_defaults(components, component_type)
+            declared = _declared_attributes(components, component_type)
 
             ## Iterate over the components and add to NetworkModel
             statics = _get_dataframe(components, "static", component_type)
 
             ## For LineType/TransformerType, keep only referenced or user-defined rows.
             names_to_keep: set[str] | None = None
-            if component_type in _STANDARD_TYPE_COMPONENTS:
-                if standard_tables is None:
-                    standard_tables = _build_standard_type_tables(pypsa_network)
+            if component_type in STANDARD_TYPE_COMPONENTS:
                 names_to_keep = classify_types(
                     statics,
-                    standard_tables.get(component_type, _EMPTY_TYPE_TABLE),
+                    standard_type_table(component_type),
                     referenced.get(component_type, set()),
                 )
 
-            _add_statics(base_model, statics, defaults, component_type, names_to_keep)
+            _add_statics(base_model, statics, defaults, declared, component_type, names_to_keep)
 
         # Attach per-timestep series after the statics exist (a parameter is
         # rejected unless its component is already present). Imported lazily to

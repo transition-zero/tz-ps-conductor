@@ -6,6 +6,7 @@ a separate registry; solve() reports its absence as a failed job rather than rai
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import ValidationError
@@ -24,7 +25,12 @@ from tz_ps_models import (
 )
 from tz_ps_runner import Runner, SolveJob
 
-from tz_ps_composer.dependencies import ComposerWarehouse, get_runner, get_warehouse
+from tz_ps_composer.dependencies import (
+    ComposerWarehouse,
+    get_file_loader,
+    get_runner,
+    get_warehouse,
+)
 from tz_ps_composer.errors import (
     AttributeFailure,
     DuplicateComponentError,
@@ -75,6 +81,17 @@ class Network:
         result = Network(name=inner_model.name, framework=inner_model.framework_name)
         result._model = inner_model
         return result
+
+    @classmethod
+    def import_file(cls, framework: Framework | str, path: Path | str) -> Network:
+        """Read a network file into an unsaved Network. Nothing is persisted.
+
+        The framework is passed on as given, so a caller's own instance does the
+        import. Its name is used only to find the reader, because that is resolved by
+        entry point rather than from the object.
+        """
+        name = framework if isinstance(framework, str) else framework.name
+        return cls.import_network(framework, get_file_loader(name)(path))
 
     @classmethod
     def load_model(cls, obj: Any) -> Network:
@@ -183,7 +200,11 @@ class Network:
             component = self._validated_component(component_type, name, attributes)
         else:
             non_none_attributes = {k: v for k, v in attributes.items() if v is not None}
-            meta = {k: v for k, v in attributes.items() if ComponentModel.is_metadata_value(v)}
+            # dict[str, Any] rather than the scalar union: mypy matches **kwargs
+            # against every field, and `unmapped` is an invariant dict.
+            meta: dict[str, Any] = {
+                k: v for k, v in attributes.items() if ComponentModel.is_metadata_value(v)
+            }
 
             if len(non_none_attributes) != len(meta):
                 list_keys = ", ".join(k for k in non_none_attributes if k not in meta)
