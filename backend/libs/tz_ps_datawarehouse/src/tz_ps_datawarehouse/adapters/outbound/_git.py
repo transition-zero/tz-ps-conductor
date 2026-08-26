@@ -38,6 +38,8 @@ from tz_ps_models import NetworkModel, ProjectModel
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     encode_segment,
+    network_records,
+    project_records,
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
@@ -478,11 +480,8 @@ def _migrate_if_needed(root: Path) -> None:
         logger.debug("warehouse migration already complete; skipping")
         return
 
-    def record_files(directory: Path, pattern: str) -> list[Path]:
-        return sorted(directory.glob(pattern)) if directory.is_dir() else []
-
-    network_files = record_files(root / "networks", "*/*.json")
-    project_files = record_files(root / "projects", "*.json")
+    network_files = network_records(root)
+    project_files = project_records(root)
     if not network_files and not project_files:
         logger.debug("no pre-existing warehouse files to migrate")
         return
