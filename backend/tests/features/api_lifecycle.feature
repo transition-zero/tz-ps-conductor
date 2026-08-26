@@ -28,6 +28,40 @@ Feature: Driving a solve over the HTTP API
     And generator "gas" reports a p of 30.0
     And every output series has one value per snapshot
 
+  # p_nom_opt is one number for the whole horizon, not a value per snapshot. It reaches
+  # the body only if the solver reads the solved static frame and the projection keeps a
+  # field that carries no series; either half alone leaves it absent.
+  Scenario: A capacity expansion run reports the capacity the solver chose
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    Then every component was created
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the objective is 1800.0
+    And generator "gas" reports a p_nom_opt of 30.0
+
+  # A third port is grown per network instance, so no parameter type names p2 and the
+  # results projection has to read it off the component. Without that the solver
+  # computes the waste-heat flow and the API never reports it.
+  Scenario: A three-port link reports the flow on its extra port
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the sector-coupling components are added to "acme"/"baseline"
+    Then every component was created
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the objective is 1000.0
+    And link "electrolyser" reports a p2 of -5.0
+
   Scenario: A solved series reports one value per snapshot
     Given a running API whose solver reports a p per snapshot for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components
@@ -91,6 +125,84 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
 
+  Scenario: A network listing says which of its networks have been solved
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the networks of "acme" are listed
+    Then the API answers 200
+    And the listing reports network "baseline" with status "not_run"
+
+  Scenario: A network body says it has not been solved yet
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    And the network reports status "not_run" and no metadata
+
+  # A version a run authored is reachable by id, which is how a client follows a run to
+  # the model it solved rather than scanning the network's history.
+  Scenario: A named version is fetched instead of the latest
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    When that same version of network "baseline" of "acme" is fetched by id
+    Then the API answers 200
+    And the network body names project "acme" and framework "pypsa"
+
+  # The default warehouse keeps one version, so the history it can offer is that one.
+  # What holds on either backend is that the listing ends at the current version and
+  # that nothing a person saved names a run.
+  Scenario: A network's versions are listed, ending at the current one
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    When the versions of network "baseline" of "acme" are listed
+    Then the API answers 200
+    And the version listing ends at the version just fetched
+    And no version names a run that authored it
+    And every listed version reports status "not_run"
+
+  Scenario: The components of a named version are listed
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    When the generators of that same version are listed by id
+    Then the API answers 200
+    And the listing names generator "gas"
+
+  Scenario: A whole network's components come back in one call
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When every component of network "baseline" of "acme" is listed
+    Then the API answers 200
+    And the components are grouped under "buses" and "generators" and "loads"
+
+  Scenario: A network that has not been solved reports no results
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the results of network "baseline" of "acme" are fetched
+    Then the API answers 409
+    And the problem is a "network-not-solved"
+
+  Scenario: A solved network reports its results without naming a run
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the results of network "baseline" of "acme" are fetched
+    Then the API answers 200
+    And the results name the run that wrote them
+    And the results report generator "gas" with a p of "7"
+
+  Scenario: A version that does not exist is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When version "no-such-version" of network "baseline" of "acme" is fetched by id
+    Then the API answers 404
+
   # created_at names when the network was first written. The default warehouse keeps no
   # version history, so reading it back off the current version would report the last
   # save instead, and the listing order would follow whatever was edited most recently.
@@ -105,15 +217,21 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the network reports the creation time it was created with
 
-  Scenario: Networks are listed newest-created first, not most-recently-saved first
+  # Asserted as "saving does not move a network" rather than by naming an order: git
+  # dates a commit to the second, so two networks created in one request pair tie on
+  # creation time and no order between them is meaningful.
+  Scenario: Saving a network does not move it up the listing
     Given a running API against an empty warehouse
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
     And network "revision" is created in "acme" on the "pypsa" framework
-    And the dispatch components are added to "acme"/"baseline"
     And the networks of "acme" are listed
     Then the API answers 200
-    And the listing names networks "revision" then "baseline"
+    And the listing order is remembered
+    When the dispatch components are added to "acme"/"baseline"
+    And the networks of "acme" are listed
+    Then the API answers 200
+    And the listing is in the order it was remembered in
 
   Scenario: The component-type vocabulary is the plural URI spelling
     Given a running API against an empty warehouse

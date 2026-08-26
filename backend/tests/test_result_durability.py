@@ -8,30 +8,84 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import RunStore, StorageConfig
-from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import DuckDbResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
+    ComponentModel,
+    ComponentType,
+    Framework,
     JobId,
     JobStatus,
+    NetworkKey,
     NetworkModel,
     NetworkRef,
     Outcome,
     Parameter,
+    ParameterType,
     RecordResult,
     RunAttribute,
     RunResult,
     VersionId,
 )
-from tz_ps_runner import LocalSolveWorker, Runner, SolverRegistry
+from tz_ps_models.parameter import ValueType
+from tz_ps_ports import SolveRequest
+from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
+
+from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.project import Project
 
 _FRAMEWORK = "faux"
 _GAS = ComponentKey(name="gas", component_type="Generator")
-_BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+
+
+class _Solved(NamedTuple):
+    root: Path
+    network: NetworkRef
+
+
+class _FauxFramework(Framework):
+    """Declares the one output the solver reports. Without a registered framework
+    nothing can be called an output, so a version's results read as empty."""
+
+    @property
+    def name(self) -> str:
+        return _FRAMEWORK
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return (
+            ComponentType(
+                name=_GAS.component_type,
+                framework_name=_FRAMEWORK,
+                list_name="generators",
+                parameter_types=(
+                    ParameterType(
+                        name="p",
+                        framework_name=_FRAMEWORK,
+                        value_type=ValueType.FLOAT,
+                        supports_series=True,
+                        display_name="p",
+                        is_output_field=True,
+                    ),
+                ),
+            ),
+        )
+
+    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel(**data)
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError
+
+
+@pytest.fixture(autouse=True)
+def faux_framework() -> Framework:
+    return Framework.register(_FauxFramework())
 
 
 class _Solver:
@@ -40,7 +94,7 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
         return RunResult(
             framework_name=_FRAMEWORK,
             timesteps=("now", "later"),
@@ -75,9 +129,13 @@ def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
     executor = _InlineExecutor()
     runner = Runner(
         run_store=run_store,
-        result_warehouse=DuckDbResultWarehouse(StorageConfig(root_path=str(root)).results_path()),
+        networks=get_warehouse().networks,
         solvers=solvers,
         executor=executor,
+        handover=HandoverSpace(
+            StorageConfig(root_path=str(root)).handover_path(),
+            StorageConfig(root_path=str(root)).duckdb_limits(),
+        ),
     )
     executor.bind(runner.worker)
     return runner
@@ -91,50 +149,73 @@ class _RefusingTheFirstCompletion(SqliteRunStore):
         super().__init__(url)
         self._has_refused = False
 
-    def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def record_outcome(
+        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+    ) -> RecordResult:
         if not self._has_refused:
             self._has_refused = True
             raise OSError("the database was unreachable")
-        return super().record_outcome(job_id, outcome)
+        return super().record_outcome(job_id, outcome, output_version_id=output_version_id)
+
+
+def _authored_by(run_id: str) -> VersionId | None:
+    """The version this run wrote, read off the network rather than off the run."""
+    history = get_warehouse().networks.get_history(NetworkKey(project="acme", name="baseline"))
+    return next((info.version_id for info in history if info.authoring_run_id == run_id), None)
+
+
+def _baseline_model() -> NetworkModel:
+    """The solver reports a p for this generator, and a result only lands on a component
+    the network being solved actually holds."""
+    model = NetworkModel(project_name="acme", name="baseline", framework_name=_FRAMEWORK)
+    model.add_or_replace(ComponentModel(name=_GAS.name, component_type=_GAS.component_type))
+    return model
+
+
+def _store_the_baseline() -> NetworkRef:
+    """The run has to name a stored version, because that is what its results become."""
+    warehouse = get_warehouse()
+    Project.using(warehouse).create("acme")
+    version = warehouse.projects.add_network(_baseline_model(), title="create network")
+    return NetworkRef(project="acme", name="baseline", version_id=version.version_id)
 
 
 @pytest.fixture
-def solved(tmp_path: Path) -> Path:
-    run_id = _runner(tmp_path).solve(
-        NetworkModel(name="baseline", framework_name=_FRAMEWORK), {}, network=_BASELINE
-    )
+def solved(tmp_path: Path) -> _Solved:
+    baseline = _store_the_baseline()
+    run_id = _runner(tmp_path).solve(_baseline_model(), {}, network=baseline)
     assert _runner(tmp_path).status(run_id) is JobStatus.SUCCEEDED
-    return tmp_path
+    return _Solved(tmp_path, baseline)
 
 
 def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_objective(
-    solved: Path,
+    solved: _Solved,
 ) -> None:
-    restarted = _runner(solved)
+    restarted = _runner(solved.root)
     run_id = restarted.list_runs()[0].run_id
 
-    assert restarted.results.attribute(run_id, OBJECTIVE) == 1500.0
+    assert restarted.result(run_id).attribute(OBJECTIVE) == 1500.0
 
 
 def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_parameters(
-    solved: Path,
+    solved: _Solved,
 ) -> None:
-    restarted = _runner(solved)
+    restarted = _runner(solved.root)
     run_id = restarted.list_runs()[0].run_id
 
-    assert restarted.results.get(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
+    assert restarted.result(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
 
 
-def test_the_network_a_run_solved_survives_a_restart(solved: Path) -> None:
-    assert _runner(solved).list_runs(_BASELINE)[0].network == _BASELINE
+def test_the_network_a_run_solved_survives_a_restart(solved: _Solved) -> None:
+    assert _runner(solved.root).list_runs(solved.network)[0].network == solved.network
 
 
-def test_a_run_is_finished_only_once_its_results_are_readable(solved: Path) -> None:
-    restarted = _runner(solved)
+def test_a_run_is_finished_only_once_its_results_are_readable(solved: _Solved) -> None:
+    restarted = _runner(solved.root)
     run = restarted.list_runs()[0]
 
     assert run.finished_at is not None
-    assert restarted.results.exists(run.run_id)
+    assert restarted.get_run(run.run_id).output_version_id is not None
 
 
 def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: Path) -> None:
@@ -142,9 +223,7 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
     record left to write, and it must write it rather than read as a duplicate."""
     store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url())
     runner = _runner_storing_in(store, tmp_path)
-    run_id = runner.solve(
-        NetworkModel(name="baseline", framework_name=_FRAMEWORK), {}, network=_BASELINE
-    )
+    run_id = runner.solve(_baseline_model(), {}, network=_store_the_baseline())
     assert runner.status(run_id) is JobStatus.RUNNING
 
     runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.success())
@@ -152,14 +231,17 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
     restarted = _runner(tmp_path)
     assert restarted.status(run_id) is JobStatus.SUCCEEDED
     assert restarted.get_run(run_id).finished_at is not None
-    assert restarted.results.exists(run_id)
+    # The version was written before the record was attempted, so it survives the
+    # failure. The run's pointer to it does not: a redelivery through the inbound seam
+    # carries an outcome and no version.
+    assert _authored_by(run_id) is not None
 
 
-def test_one_entry_per_solve_however_many_attempts_it_took(solved: Path) -> None:
+def test_one_entry_per_solve_however_many_attempts_it_took(solved: _Solved) -> None:
     """A retry is a second job against the same run, not a second run."""
-    restarted = _runner(solved)
+    restarted = _runner(solved.root)
     run_id = restarted.list_runs()[0].run_id
     restarted.runs.create_job(run_id)
 
-    assert [each.run_id for each in restarted.list_runs(_BASELINE)] == [run_id]
+    assert [each.run_id for each in restarted.list_runs(solved.network)] == [run_id]
     assert len(restarted.runs.list_jobs(run_id)) == 2
