@@ -13,7 +13,17 @@ from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue
-from tz_ps_models import Job, JobId, JobStatus, NetworkRef, Outcome, RecordResult, Run, RunId
+from tz_ps_models import (
+    Job,
+    JobId,
+    JobStatus,
+    NetworkRef,
+    Outcome,
+    RecordResult,
+    Run,
+    RunId,
+    RunView,
+)
 
 
 class RunRequest(BaseModel):
@@ -81,6 +91,14 @@ class RunStore(Protocol):
 
     def job_exists(self, job_id: JobId) -> bool: ...
 
+    def latest_job(self, run_id: RunId) -> Job:
+        """The run's most recent attempt, whose status is the run's.
+
+        Raises UnknownRunError if the run has no attempt: ``submit`` creates a run and
+        its first job together, so no attempt means no run.
+        """
+        ...
+
     def mark_running(self, job_id: JobId) -> JobStatus:
         """Advance a job to RUNNING and return its status after the call.
 
@@ -112,8 +130,14 @@ class RunStore(Protocol):
         """Jobs in creation order, optionally only the attempts at one run."""
         ...
 
-    def list(self, network: NetworkRef | None = None) -> list[Run]:
-        """Runs, most recent first, optionally only those for one stored network."""
+    def list(self, network: NetworkRef | None = None) -> list[RunView]:
+        """Runs paired with their most recent attempt, newest first, optionally only
+        those for one stored network.
+
+        Pairing here rather than in the caller is what keeps a listing one read: a run's
+        reported state is its latest attempt's, so a listing that answered runs alone
+        would be followed by one read per run.
+        """
         ...
 
 

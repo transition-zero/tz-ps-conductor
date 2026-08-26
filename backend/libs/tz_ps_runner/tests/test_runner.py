@@ -132,11 +132,10 @@ def test_reading_an_unknown_run_raises(runner: Runner) -> None:
         runner.status(RunId("nope"))
 
 
-def test_list_jobs_returns_every_tracked_job(runner: Runner, run_id: RunId) -> None:
-    first = runner.runs.create_job(run_id)
-    second = runner.runs.create_job(run_id)
+def test_a_listed_run_carries_its_latest_attempt(runner: Runner, run_id: RunId) -> None:
+    retried = runner.runs.create_job(run_id)
 
-    assert {first, second} <= {job.job_id for job in runner.list_jobs()}
+    assert [view.latest_attempt.job_id for view in runner.list_runs()] == [retried]
 
 
 def test_update_job_status_records_the_outcome(runner: Runner, run_id: RunId) -> None:

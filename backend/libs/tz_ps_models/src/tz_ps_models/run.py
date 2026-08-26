@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import NewType
 
-from pydantic import BaseModel, ConfigDict, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, JsonValue
 
 from tz_ps_models.errors import UnpinnedNetworkError
 from tz_ps_models.version import VersionId
@@ -46,8 +46,3 @@ class Run(BaseModel):
     # Only a success stamps this, so it means the results are readable; a run whose
     # attempts all failed keeps None and reports through the latest attempt's status.
     finished_at: datetime | None = None
-
-    @model_validator(mode="after")
-    def _a_named_network_pins_its_version(self) -> Run:
-        require_a_pinned_version(self.network)
-        return self

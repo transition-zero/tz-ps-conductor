@@ -14,7 +14,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Connection, Row, select
+from sqlalchemy import ColumnElement, Connection, Row, ScalarSelect, Select, select
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     FailureReason,
@@ -26,6 +26,7 @@ from tz_ps_models import (
     RecordResult,
     Run,
     RunId,
+    RunView,
     VersionId,
 )
 from tz_ps_models.run import require_a_pinned_version
@@ -45,6 +46,8 @@ from tz_ps_datawarehouse.run_store import DurableRunStore, RunRequest, RunSubmis
 logger = logging.getLogger(__name__)
 
 _LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
+
+_LATEST_JOB = JOBS.alias("latest_job")
 
 # The stored value stays in the log, not on the wire, matching how an unmapped error is
 # reported.
@@ -134,6 +137,17 @@ class SqliteRunStore(DurableRunStore):
             ).one_or_none()
         return row is not None
 
+    def latest_job(self, run_id: RunId) -> Job:
+        statement = (
+            select(JOBS).where(JOBS.c.run_id == run_id).order_by(JOBS.c.sequence.desc()).limit(1)
+        )
+        with self._engine.connect() as connection:
+            row = connection.execute(statement).one_or_none()
+        if row is None:
+            log_and_raise(logger, UnknownRunError(run_id))
+        logger.debug("read the latest attempt at run %r", run_id)
+        return _to_job(row)
+
     def mark_running(self, job_id: JobId) -> JobStatus:
         with self._engine.begin() as connection:
             if not _advance(connection, job_id, {"status": JobStatus.RUNNING.value}):
@@ -179,16 +193,14 @@ class SqliteRunStore(DurableRunStore):
         logger.debug("listed jobs: %d found", len(jobs))
         return jobs
 
-    def list(self, network: NetworkRef | None = None) -> list[Run]:
-        statement = select(RUNS).order_by(RUNS.c.sequence.desc())
+    def list(self, network: NetworkRef | None = None) -> list[RunView]:
+        statement = _runs_with_their_latest_job()
         if network is not None:
-            statement = statement.where(
-                *(RUNS.c[column] == value for column, value in _network_columns(network).items())
-            )
+            statement = statement.where(*_columns_naming(network))
         with self._engine.connect() as connection:
-            runs = [_to_run(row) for row in connection.execute(statement)]
-        logger.debug("listed runs: %d found", len(runs))
-        return runs
+            views = [_to_run_view(row) for row in connection.execute(statement)]
+        logger.debug("listed runs: %d found", len(views))
+        return views
 
     def _require(self, connection: Connection, run_id: RunId) -> Run:
         row = connection.execute(select(RUNS).where(RUNS.c.run_id == run_id)).one_or_none()
@@ -205,6 +217,40 @@ class SqliteRunStore(DurableRunStore):
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _latest_job_id() -> ScalarSelect[Any]:
+    """The id of the highest-sequence job of whichever RUNS row encloses this."""
+    return (
+        select(JOBS.c.job_id)
+        .where(JOBS.c.run_id == RUNS.c.run_id)
+        .order_by(JOBS.c.sequence.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+
+
+def _runs_with_their_latest_job() -> Select[Any]:
+    """Only the job columns ``_to_job`` reads are selected: ``created_at`` and
+    ``sequence`` are named by both tables, and a row cannot answer for two."""
+    return (
+        select(
+            RUNS,
+            _LATEST_JOB.c.job_id,
+            _LATEST_JOB.c.status,
+            _LATEST_JOB.c.outcome_json,
+            _LATEST_JOB.c.workflow_id,
+        )
+        # The correlated subquery names JOBS as well, so the left side is stated rather
+        # than inferred.
+        .select_from(RUNS)
+        .join(_LATEST_JOB, _LATEST_JOB.c.job_id == _latest_job_id())
+        .order_by(RUNS.c.sequence.desc())
+    )
+
+
+def _columns_naming(network: NetworkRef) -> list[ColumnElement[bool]]:
+    return [RUNS.c[column] == value for column, value in _network_columns(network).items()]
 
 
 def _insert_run(
@@ -305,6 +351,10 @@ def _to_run(row: Row[Any]) -> Run:
         created_at=row.created_at,
         finished_at=row.finished_at,
     )
+
+
+def _to_run_view(row: Row[Any]) -> RunView:
+    return RunView(run=_to_run(row), latest_attempt=_to_job(row))
 
 
 def _request_of(row: Row[Any]) -> RunRequest:

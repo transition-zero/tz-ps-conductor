@@ -111,7 +111,7 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_objective(
     solved: Path,
 ) -> None:
     restarted = _runner(solved)
-    run_id = restarted.list_runs()[0].run_id
+    run_id = restarted.list_runs()[0].run.run_id
 
     assert restarted.results.attribute(run_id, OBJECTIVE) == 1500.0
 
@@ -120,18 +120,18 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_parameters(
     solved: Path,
 ) -> None:
     restarted = _runner(solved)
-    run_id = restarted.list_runs()[0].run_id
+    run_id = restarted.list_runs()[0].run.run_id
 
     assert restarted.results.get(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
 
 
 def test_the_network_a_run_solved_survives_a_restart(solved: Path) -> None:
-    assert _runner(solved).list_runs(_BASELINE)[0].network == _BASELINE
+    assert _runner(solved).list_runs(_BASELINE)[0].run.network == _BASELINE
 
 
 def test_a_run_is_finished_only_once_its_results_are_readable(solved: Path) -> None:
     restarted = _runner(solved)
-    run = restarted.list_runs()[0]
+    run = restarted.list_runs()[0].run
 
     assert run.finished_at is not None
     assert restarted.results.exists(run.run_id)
@@ -158,8 +158,8 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
 def test_one_entry_per_solve_however_many_attempts_it_took(solved: Path) -> None:
     """A retry is a second job against the same run, not a second run."""
     restarted = _runner(solved)
-    run_id = restarted.list_runs()[0].run_id
+    run_id = restarted.list_runs()[0].run.run_id
     restarted.runs.create_job(run_id)
 
-    assert [each.run_id for each in restarted.list_runs(_BASELINE)] == [run_id]
+    assert [each.run.run_id for each in restarted.list_runs(_BASELINE)] == [run_id]
     assert len(restarted.runs.list_jobs(run_id)) == 2

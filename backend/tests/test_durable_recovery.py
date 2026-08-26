@@ -132,7 +132,7 @@ def test_the_job_survives_the_kill_as_non_terminal(tmp_path: Path) -> None:
     run_id = _kill_child_mid_solve(tmp_path)
     jobs_url = StorageConfig(root_path=str(tmp_path)).jobs_url()
 
-    attempt = SqliteRunStore(jobs_url).list_jobs(run_id)[-1]
+    attempt = SqliteRunStore(jobs_url).latest_job(run_id)
 
     assert attempt.status is not JobStatus.SUCCEEDED
     assert attempt.outcome is None

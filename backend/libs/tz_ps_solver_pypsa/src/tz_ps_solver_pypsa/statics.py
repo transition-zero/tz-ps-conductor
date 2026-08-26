@@ -56,18 +56,27 @@ def extract_results(model: NetworkModel, solved: pypsa.Network) -> SolvedValues:
     already holds, and copying it would make an input and an output indistinguishable
     once stored.
     """
-    snapshot = _single_snapshot(solved)
+    solution = _Solution(network=solved, snapshot=_single_snapshot(solved))
+    output_fields = _output_fields_by_type(model)
     # The label the solved values are indexed by. A network built without timesteps is
     # solved against the one pypsa invents, so reading it back off the input model would
     # leave the outputs with no axis to align to.
     return SolvedValues(
-        timesteps=(str(snapshot),),
+        timesteps=(str(solution.snapshot),),
         parameters={
             ComponentKey(name=component.name, component_type=component.component_type): outputs
             for component in model.components
-            if (outputs := _solved_outputs(model, solved, component, snapshot))
+            if (outputs := _solved_outputs(solution, component, output_fields))
         },
     )
+
+
+@dataclass(frozen=True)
+class _Solution:
+    """The solved network and the one snapshot its values are read at."""
+
+    network: pypsa.Network
+    snapshot: Any
 
 
 @dataclass(frozen=True)
@@ -86,26 +95,34 @@ def _single_snapshot(solved: pypsa.Network) -> Any:
 
 
 def _solved_outputs(
-    model: NetworkModel, solved: pypsa.Network, component: ComponentModel, snapshot: Any
+    solution: _Solution,
+    component: ComponentModel,
+    output_fields: Mapping[str, tuple[str, ...]],
 ) -> tuple[Parameter, ...]:
     """One component's solved values, one Parameter per output field pypsa reported."""
-    dynamic = solved.components[component.component_type].dynamic
+    dynamic = solution.network.components[component.component_type].dynamic
+    snapshot = solution.snapshot
     return tuple(
         Parameter(attribute=attribute, values=(_to_value(dynamic[attribute].at[snapshot, name]),))
-        for attribute in _output_fields(model, component)
+        for attribute in output_fields[component.component_type]
         if attribute in dynamic and (name := component.name) in dynamic[attribute].columns
     )
 
 
-def _output_fields(model: NetworkModel, component: ComponentModel) -> list[str]:
+def _output_fields_by_type(model: NetworkModel) -> Mapping[str, tuple[str, ...]]:
     """The framework decides what an output is; a solver reporting an extra column is
-    not enough to make one."""
+    not enough to make one. Resolved per component type, not per component: the output
+    fields of one Generator are the output fields of every other.
+    """
     framework = Framework.get(model.framework_name)
-    return [
-        each.name
-        for each in framework.parameters_by_type(component.component_type)
-        if each.is_output_field
-    ]
+    return {
+        component_type: tuple(
+            each.name
+            for each in framework.parameters_by_type(component_type)
+            if each.is_output_field
+        )
+        for component_type in {each.component_type for each in model.components}
+    }
 
 
 def _to_value(value: Any) -> ExtendedFloat:
