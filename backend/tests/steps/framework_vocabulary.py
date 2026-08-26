@@ -13,7 +13,11 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
-from tz_ps_solver_pypsa.statics import export_pypsa_network, extract_solution
+from tz_ps_solver_pypsa.statics import (
+    SolvedValues,
+    export_pypsa_network,
+    extract_results,
+)
 
 _DISPATCH_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Bus", "name": "zone_1"},
@@ -32,7 +36,7 @@ _DISPATCH_COMPONENTS: tuple[dict[str, Any], ...] = (
 class VocabularyContext:
     framework: Framework | None = None
     network: NetworkModel | None = None
-    solved: NetworkModel | None = None
+    solved: SolvedValues | None = None
     refusal: Exception | None = None
 
 
@@ -81,7 +85,7 @@ def _(vocabulary_context: VocabularyContext) -> None:
     assert network is not None
     pypsa_network = export_pypsa_network(network)
     pypsa_network.optimize(include_objective_constant=False)
-    vocabulary_context.solved = extract_solution(network, pypsa_network)
+    vocabulary_context.solved = extract_results(network, pypsa_network)
 
 
 @then("the refusal is an unknown component type")

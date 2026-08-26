@@ -15,14 +15,18 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from tz_ps_datawarehouse import InMemoryResultStore, StorageConfig
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
+    DuckDbResultWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
-from tz_ps_models import NetworkModel, SolveResult
+from tz_ps_models import NetworkModel, RunResult
 from tz_ps_runner import Runner, SolverRegistry
 
 FRAMEWORK = "crash-test"
 SENTINEL = "solving.sentinel"
+RUN_ID = "run_id.txt"
 ATTEMPTS = "attempts.log"
 _BLOCK_SECONDS = 600
 
@@ -36,25 +40,25 @@ class BlockingSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("child\n")
         (self._state_dir / SENTINEL).write_text("solving")
         time.sleep(_BLOCK_SECONDS)
-        return SolveResult(network=model, objective=0.0)
+        return RunResult(framework_name=model.framework_name)
 
 
 def main(state_dir: Path) -> None:
     solvers = SolverRegistry()
     solvers.register(BlockingSolver(state_dir))
     storage = StorageConfig(root_path=str(state_dir))
-    jobs = SqliteJobStore(storage.jobs_url())
+    runs = SqliteRunStore(storage.jobs_url())
     config = DurableConfig()
     runner = Runner(
-        job_store=jobs,
-        result_store=InMemoryResultStore(),
+        run_store=runs,
+        result_warehouse=DuckDbResultWarehouse(storage.results_path()),
         solvers=solvers,
-        executor=DbosExecutor(jobs, config.retry_policy()),
+        executor=DbosExecutor(runs, config.retry_policy()),
     )
     launch(
         DurableRuntime(
@@ -65,8 +69,8 @@ def main(state_dir: Path) -> None:
         )
     )
 
-    job_id = runner.solve(NetworkModel(name="crash-me", framework_name=FRAMEWORK), {})
-    (state_dir / "job_id.txt").write_text(job_id)
+    run_id = runner.solve(NetworkModel(name="crash-me", framework_name=FRAMEWORK), {})
+    (state_dir / RUN_ID).write_text(run_id)
     time.sleep(_BLOCK_SECONDS)
 
 
