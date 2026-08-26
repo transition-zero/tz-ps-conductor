@@ -587,6 +587,7 @@ class TestWhichVariablesAreTheTimestepLabels:
 
         snapshots = load_pypsa_network(self._with_one_weightings_column(tmp_path)).snapshots
 
+        assert snapshots is not None
         assert str(snapshots[0]).startswith("2030-01-01")
 
     @requires_pypsa
