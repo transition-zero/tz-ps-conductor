@@ -1,14 +1,8 @@
-"""Turns a PyPSA NetCDF dataset into the shape the framework's importer consumes.
-
-The importer is duck-typed: it asks a network for its components, and each component
-group for its name, its static table, its declared defaults and its per-timestep
-frames. It never imports the framework, so a dataset can be projected into that same
-shape and the importer cannot tell the difference.
-"""
+"""Turns a PyPSA NetCDF dataset into the shape the framework's importer consumes."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 import pandas as pd
@@ -16,14 +10,14 @@ import xarray as xr
 from tz_ps_pypsa.registry import UNSET, interpret_default, standard_type_table
 
 _SNAPSHOTS = "snapshots"
-# The timesteps themselves, not the dimension, which is only their position. A flat
-# index writes `snapshot`; a multi-period one writes `period` and `timestep` instead.
+# The variables holding the timestep labels. A flat index writes `snapshot`; a
+# multi-period one writes `period` and `timestep` instead.
 _SNAPSHOT_LABELS = ("snapshot", "period", "timestep")
 
 
-# The field names below are the contract with the importer, which reaches for each of
-# them by name on whatever object it is handed. Renaming one here does not break a
-# type check, because the importer's parameters are typed `Any`; it breaks the import.
+# These field names are the contract with the importer, which reaches for each by name
+# on whatever object it is handed. Renaming one does not fail a type check, because the
+# importer's parameters are typed `Any`; it fails the import.
 
 
 @dataclass(frozen=True)
@@ -32,7 +26,7 @@ class Group:
     empty: bool
     defaults: pd.DataFrame
     static: pd.DataFrame
-    dynamic: dict[str, pd.DataFrame] = field(default_factory=dict)
+    dynamic: dict[str, pd.DataFrame]
 
 
 @dataclass(frozen=True)
@@ -43,7 +37,6 @@ class Network:
 
 
 def project(dataset: xr.Dataset, registry: dict[str, Any]) -> Network:
-    """Build a network-shaped object from `dataset`, described by `registry`."""
     by_list_name = {entry["list_name"]: name for name, entry in registry["components"].items()}
     for list_name in _unregistered_groups(dataset, by_list_name):
         by_list_name[list_name] = list_name
@@ -62,11 +55,8 @@ def project(dataset: xr.Dataset, registry: dict[str, Any]) -> Network:
 
 
 def _snapshots(dataset: xr.Dataset) -> pd.Index | None:
-    """The timesteps a per-timestep frame is indexed by.
-
-    Taken from the labels the file stores, not from the dimension: the dimension is
-    positional, so reading it gives 0, 1, 2 where the network's timesteps are dates.
-    """
+    # Read off the label variables, not off the dimension: the dimension is positional,
+    # so it gives 0, 1, 2 where the network's timesteps are dates.
     if _SNAPSHOTS not in dataset.dims:
         return None
     levels = _snapshot_levels(dataset)
@@ -80,14 +70,10 @@ def _snapshots(dataset: xr.Dataset) -> pd.Index | None:
 
 
 def _snapshot_levels(dataset: xr.Dataset) -> list[str]:
-    """The variables naming the timesteps, in file order.
-
-    Matched against a known set of names rather than found by subtracting the
-    weightings: any other variable written against this dimension would otherwise
-    become an index level, turning a flat index into a structured one that the whole
-    file is then refused for. An older PyPSA wrote one `snapshots_weightings` where the
-    current one writes three separate columns, which is that case exactly.
-    """
+    # Matched against `_SNAPSHOT_LABELS` rather than found by subtracting the
+    # weightings: by subtraction, any unrecognised variable on this dimension becomes an
+    # index level and the file is refused for being structured when it is not. An older
+    # PyPSA wrote one `snapshots_weightings` where the current one writes three columns.
     return [
         str(name)
         for name in dataset.data_vars
@@ -111,9 +97,9 @@ def _group(
     static = _over_the_shipped_catalogue(component_type, from_file, defaults)
     return Group(
         name=component_type,
-        # Emptiness is judged by index: a file records only what differs from a
-        # default, so a component whose every attribute is default writes no columns,
-        # and pandas calls a frame with rows and no columns empty.
+        # `index.empty`, not `.empty`: a file records only what differs from a default,
+        # so a component whose every attribute is default writes no columns, and pandas
+        # calls a frame with rows and no columns empty.
         empty=static.index.empty,
         defaults=defaults,
         static=static,
@@ -124,16 +110,12 @@ def _group(
 def _over_the_shipped_catalogue(
     component_type: str, from_file: pd.DataFrame, defaults: pd.DataFrame
 ) -> pd.DataFrame:
-    """The file's type rows laid over the catalogue the framework ships.
-
-    A file records only the type rows it changed, so the rows it leaves out are still
-    in force and a line may name one of them. A name in both belongs to the file, which
-    holds the edited version of it. A cell the file never carried is filled with the
-    attribute's declared default, which is what the framework's own reader puts there.
-    """
+    # A file records only the catalogue rows it edited, and the rest are still in force,
+    # so the two are combined rather than chosen between. A name in both belongs to the
+    # file. A cell the file never carried takes the declared default, which is what the
+    # framework's own reader puts there.
     shipped = standard_type_table(component_type)
-    # Emptiness is judged by index, for the reason given in `_group`.
-    if shipped.index.empty or from_file.index.empty:
+    if shipped.index.empty or from_file.index.empty:  # `index.empty`, as in `_group`
         return from_file if shipped.index.empty else shipped
     combined = pd.concat([from_file, shipped])
     combined = combined[~combined.index.duplicated(keep="first")]
@@ -144,16 +126,14 @@ def _over_the_shipped_catalogue(
 
 
 def _unregistered_groups(dataset: xr.Dataset, known: dict[str, str]) -> list[str]:
-    """Component collections the file holds that the registry does not describe."""
     found = []
     for dim in dataset.dims:
         name = str(dim)
         if not name.endswith("_i"):
             continue
         list_name = name[:-2]
-        # A per-timestep frame's columns are indexed the same way as a collection, so
-        # without the `_t_` test `generators_t_p_max_pu_i` reads as a component type
-        # called `generators_t_p_max_pu`.
+        # A per-timestep frame indexes its columns the same way, so without the `_t_`
+        # test `generators_t_p_max_pu_i` reads as a component type.
         if list_name in known or "_t_" in list_name:
             continue
         found.append(list_name)
@@ -161,7 +141,6 @@ def _unregistered_groups(dataset: xr.Dataset, known: dict[str, str]) -> list[str
 
 
 def _component_names(dataset: xr.Dataset, list_name: str) -> pd.Index:
-    """The names of the components of one type, from the index dimension."""
     dim = f"{list_name}_i"
     if dim not in dataset.dims:
         return pd.Index([], dtype=object)
@@ -174,11 +153,8 @@ class _Owned(NamedTuple):
 
 
 def _owned_variables(dataset: xr.Dataset, ordered: list[str]) -> dict[str, _Owned]:
-    """Each type's variables, found in a single walk of the file.
-
-    `ordered` is longest first, so a type whose name starts with another type's name
-    still claims its own variables.
-    """
+    # `ordered` must be longest first, so a type whose name starts with another type's
+    # name still claims its own variables.
     owned = {list_name: _Owned({}, {}) for list_name in ordered}
     for variable in dataset.data_vars:
         name = str(variable)
@@ -205,8 +181,6 @@ def _static(dataset: xr.Dataset, owned: dict[str, str], names: pd.Index) -> pd.D
 def _dynamic(
     dataset: xr.Dataset, owned: dict[str, str], snapshots: pd.Index | None
 ) -> dict[str, pd.DataFrame]:
-    """One frame per per-timestep attribute, indexed by snapshot, one column per
-    component that carries a series for it."""
     if snapshots is None:
         return {}
     frames: dict[str, pd.DataFrame] = {}
@@ -221,11 +195,8 @@ def _dynamic(
 
 
 def _defaults(registry: dict[str, Any], component_type: str) -> pd.DataFrame:
-    """What the framework declares for a type: every attribute, its default, its status.
-
-    The file says nothing about any of this. The importer needs the status to leave
-    solved outputs behind, and the default to leave out a value equal to it.
-    """
+    # The file says nothing about any of this. The importer needs the status to leave
+    # solved outputs behind, and the default to leave out a value equal to it.
     entry = registry["components"].get(component_type) or {}
     rows = entry.get("attributes", [])
     if not rows:
@@ -242,13 +213,10 @@ _TEXT_TYPES = frozenset({"string", "geometry"})
 
 
 def _default(row: dict[str, str]) -> Any:
-    """A declared default as a value, not as the text it was written in.
-
-    The importer leaves out an attribute equal to its default and compares the file's
-    value against this, so the two have to be the same kind of thing. Left as text,
-    `0.0` would never equal `"0."`. Left as a missing number, an unset string attribute
-    would never equal the empty text a file actually holds.
-    """
+    # The importer compares a file's value against this, so the two have to be the same
+    # kind of thing. Left as the text the registry holds, `0.0` would never equal `"0."`;
+    # left as a missing number, an unset string would never equal the empty text a file
+    # actually holds.
     unset = "" if row.get("type") in _TEXT_TYPES else float("nan")
     interpreted = interpret_default(row["default"])
     if interpreted is UNSET or interpreted == "NaN":
@@ -257,23 +225,16 @@ def _default(row: dict[str, str]) -> Any:
 
 
 def _text(value: Any) -> str:
-    """A name out of the file, as text.
-
-    Decoded rather than printed. A file holding its text as fixed-width characters -
-    which any writer that is not xarray may do - gives bytes back, and `str(b"bus")` is
-    `"b'bus'"`, so a bus named `bus` would arrive as `b'bus'` while a generator still
-    referenced `bus`.
-    """
+    # Decoded, not printed. A file holding text as fixed-width characters - which any
+    # writer that is not xarray may do - gives bytes back, and `str(b"bus")` is
+    # `"b'bus'"`, so a bus named `bus` would arrive under a name nothing references.
     return str(_scalar(value))
 
 
 def _scalar(value: Any) -> Any:
-    """A numpy scalar as a plain Python one, and bytes as text.
-
-    Not the framework importer's ``_to_python_scalar``, which also turns NaN into the
-    string "NaN". That happens downstream, after the importer has used ``pd.isna`` on
-    the raw value to tell an unset attribute from a set one.
-    """
+    # Not the importer's `_to_python_scalar`, which also turns NaN into the string
+    # "NaN". That happens downstream, after the importer has used `pd.isna` on the raw
+    # value to tell an unset attribute from a set one.
     item = getattr(value, "item", None)
     plain = item() if callable(item) else value
     if isinstance(plain, bytes):

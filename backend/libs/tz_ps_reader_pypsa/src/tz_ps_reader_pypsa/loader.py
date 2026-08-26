@@ -2,8 +2,8 @@
 
 Reads the file's own variables rather than handing the path to the framework. The
 framework builds its components from the definitions the installed version knows, so a
-component group written by a newer version is dropped before any of our code sees it,
-and the fidelity check cannot report what never arrived.
+group written by a newer version is dropped before any of our code sees it, and the
+fidelity check cannot report what never arrived.
 """
 
 from __future__ import annotations
@@ -22,11 +22,7 @@ _PYPSA_VERSION_ATTRIBUTE = "network_pypsa_version"
 
 
 def load_pypsa_network(path: Path | str) -> Network:
-    """Read a NetCDF file into a network-shaped object.
-
-    Satisfies the ``FileLoader`` contract: every failure is a ``NetworkLoadError``
-    carrying a ``LoadFailureReason``, with the originating exception as its cause.
-    """
+    """The ``FileLoader`` contract for PyPSA: every failure is a ``NetworkLoadError``."""
     with open_dataset(path) as dataset:
         network = project(dataset, document())
         _refuse_a_silently_empty_read(dataset, network)
