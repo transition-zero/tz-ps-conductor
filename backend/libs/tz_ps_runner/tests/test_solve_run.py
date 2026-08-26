@@ -6,8 +6,9 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Mapping
+from pathlib import Path
 
-from tz_ps_datawarehouse import InMemoryResultWarehouse, RunStore
+from tz_ps_datawarehouse import NetworkWarehouse, RunStore
 from tz_ps_models import (
     OBJECTIVE,
     JobId,
@@ -17,7 +18,8 @@ from tz_ps_models import (
     RunAttribute,
     RunResult,
 )
-from tz_ps_runner import Runner, SolveRun
+from tz_ps_ports import SolveRequest
+from tz_ps_runner import HandoverSpace, Runner, SolveRun
 from tz_ps_runner.worker import LocalSolveWorker
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
@@ -36,7 +38,8 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         return _solved(model.name)
 
 
@@ -68,12 +71,15 @@ async def _awaited(run: SolveRun) -> SolveRun:
     return await run
 
 
-def test_await_wakes_on_the_completion_event_without_polling(run_store: RunStore) -> None:
+def test_await_wakes_on_the_completion_event_without_polling(
+    run_store: RunStore, networks: NetworkWarehouse, tmp_path: Path
+) -> None:
     executor = _ThreadedExecutor()
     runner = Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
+        networks=networks,
         executor=executor,
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
     executor.worker = runner.worker
     runner.solvers.register(_Solver())
@@ -86,24 +92,27 @@ def test_await_wakes_on_the_completion_event_without_polling(run_store: RunStore
     run = asyncio.run(solve_and_await())
 
     assert run.status() is JobStatus.SUCCEEDED
-    assert run.result() == _solved("n")
+    assert run.outcome() is not None
 
 
-def test_await_survives_the_completion_landing_on_another_replica(run_store: RunStore) -> None:
+def test_await_survives_the_completion_landing_on_another_replica(
+    run_store: RunStore, networks: NetworkWarehouse, tmp_path: Path
+) -> None:
     # Two runners on one pair of stores stand in for two copies of the service
     # sharing a database. One copy submits the solve and awaits it; the "job done"
     # call arrives at the other copy, so the awaiting one never has its future set
     # and can only wake by polling the store.
-    results = InMemoryResultWarehouse()
     submitting = Runner(
         run_store=run_store,
-        result_warehouse=results,
+        networks=networks,
         executor=_RemoteQueueExecutor(),
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
     notified = Runner(
         run_store=run_store,
-        result_warehouse=results,
+        networks=networks,
         executor=_RemoteQueueExecutor(),
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
 
     async def await_while_the_other_replica_is_notified() -> SolveRun:
@@ -111,12 +120,10 @@ def test_await_survives_the_completion_landing_on_another_replica(run_store: Run
         waiting = asyncio.ensure_future(_awaited(run))
         await asyncio.sleep(0.05)
         assert not waiting.done()  # nothing has completed yet
-        results.put(run.run_id, _solved("n"))
         notified.update_job_status(notified.latest_attempt(run.run_id).job_id, Outcome.success())
         return await asyncio.wait_for(waiting, timeout=_AWAIT_TIMEOUT_SECONDS)
 
     run = asyncio.run(await_while_the_other_replica_is_notified())
 
     assert run.status() is JobStatus.SUCCEEDED
-    assert run.result() == _solved("n")
     assert not submitting._waiters  # the poll fallback left no waiter behind

@@ -11,6 +11,8 @@ from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkKey, NetworkModel
+from tz_ps_models.parameter import Parameter, ParameterType, ValueType
+from tz_ps_models.types import NetworkStatus
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -643,6 +645,216 @@ class TestRoundTrip:
         restored = NetworkModel.model_validate(n.model_dump())
         assert restored == n
         assert restored.timesteps == ("2024-01-01T00:00:00", "2024-01-01T01:00:00")
+
+
+# ---------------------------------------------------------------------------
+# Network-level metadata
+# ---------------------------------------------------------------------------
+
+
+class TestMetadata:
+    """The network-level values a solve produces — the objective and its like —
+    held by the same rule a component holds its scalars by."""
+
+    def test_a_new_network_holds_none(self, framework: Framework) -> None:
+        assert _network().metadata == {}
+
+    def test_metadata_survives_a_round_trip(self, framework: Framework) -> None:
+        network = _network(metadata={"objective": 1234.5, "solver": "highs"})
+
+        restored = NetworkModel.model_validate(network.model_dump())
+
+        assert restored.metadata == {"objective": 1234.5, "solver": "highs"}
+
+    def test_a_stored_network_without_metadata_reads_as_empty(self, framework: Framework) -> None:
+        stored = _network().model_dump()
+        del stored["metadata"]
+
+        assert NetworkModel.model_validate(stored).metadata == {}
+
+    def test_a_series_is_refused_as_a_metadata_value(self, framework: Framework) -> None:
+        # The same rule a component holds: a year of hourly values is a parameter,
+        # not metadata.
+        with pytest.raises(ValidationError):
+            _network(metadata={"objective": [1.0, 2.0]})
+
+    def test_metadata_keys_are_written_in_order(self, framework: Framework) -> None:
+        first = _network(metadata={"solver": "highs", "objective": 1.0})
+        second = _network(metadata={"objective": 1.0, "solver": "highs"})
+
+        assert first.model_dump_json(indent=2) == second.model_dump_json(indent=2)
+
+
+# ---------------------------------------------------------------------------
+# clear_results
+# ---------------------------------------------------------------------------
+
+
+def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
+    return ParameterType(
+        name=name,
+        framework_name="solving_fw",
+        value_type=ValueType.FLOAT,
+        supports_series=True,
+        display_name=name,
+        is_output_field=is_output,
+    )
+
+
+class SolvingFramework(MockFramework):
+    """Declares one component type whose ``p`` is an output and whose ``p_max_pu``
+    is not, which is the only thing clear_results needs to tell them apart."""
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return (
+            ComponentType(
+                name="generator",
+                framework_name=self._name,
+                list_name="generators",
+                parameter_types=(
+                    _parameter_type("p", is_output=True),
+                    _parameter_type("p_max_pu", is_output=False),
+                ),
+            ),
+        )
+
+
+@pytest.fixture()
+def solving_framework() -> Framework:
+    return Framework.register(SolvingFramework("solving_fw"))
+
+
+def _solved_network() -> NetworkModel:
+    network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+    generator = ComponentModel(name="gas", component_type="generator")
+    network.add_or_replace(generator)
+    capable = frozenset({"p", "p_max_pu"})
+    generator.set_parameter(Parameter(attribute="p_max_pu", values=(0.1, 0.2)), capable=capable)
+    generator.set_parameter(Parameter(attribute="p", values=(5.0, 6.0)), capable=capable)
+    network.status = NetworkStatus.SUCCEEDED
+    return network
+
+
+def _attributes_of(network: NetworkModel) -> set[str]:
+    return {parameter.attribute for parameter in network.parameters}
+
+
+class TestClearResults:
+    def test_an_output_parameter_is_dropped(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+
+        network.clear_results()
+
+        assert "p" not in _attributes_of(network)
+
+    def test_an_input_parameter_is_kept(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+
+        network.clear_results()
+
+        assert "p_max_pu" in _attributes_of(network)
+
+    def test_the_status_goes_back_to_not_run(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+
+        network.clear_results()
+
+        assert network.status is NetworkStatus.NOT_RUN
+
+    def test_the_network_level_metadata_goes_with_them(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+        network.metadata = {"objective": 1234.5}
+
+        network.clear_results()
+
+        assert network.metadata == {}
+
+    def test_clearing_a_network_that_never_ran_changes_nothing(
+        self, solving_framework: Framework
+    ) -> None:
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+        network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
+        before = network.model_dump_json(indent=2)
+
+        network.clear_results()
+
+        assert network.model_dump_json(indent=2) == before
+
+    def test_adding_a_component_clears_the_results(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+
+        network.add_or_replace(ComponentModel(name="wind", component_type="generator"))
+
+        assert "p" not in _attributes_of(network)
+        assert network.status is NetworkStatus.NOT_RUN
+
+    def test_removing_a_component_clears_the_results(self, solving_framework: Framework) -> None:
+        network = _solved_network()
+        network.add_or_replace(ComponentModel(name="wind", component_type="generator"))
+        network.status = NetworkStatus.SUCCEEDED
+
+        network.remove_if_present(_key("wind", "generator"))
+
+        assert network.status is NetworkStatus.NOT_RUN
+
+
+# ---------------------------------------------------------------------------
+# Status
+# ---------------------------------------------------------------------------
+
+
+class TestStatus:
+    def test_a_new_network_has_not_been_run(self, framework: Framework) -> None:
+        assert _network().status is NetworkStatus.NOT_RUN
+
+    def test_status_survives_a_round_trip(self, framework: Framework) -> None:
+        network = _network()
+        network.status = NetworkStatus.SUCCEEDED
+        restored = NetworkModel.model_validate(network.model_dump())
+        assert restored.status is NetworkStatus.SUCCEEDED
+
+    def test_a_stored_network_without_a_status_reads_as_not_run(self, framework: Framework) -> None:
+        # Every network stored before this field existed.
+        stored = _network().model_dump()
+        del stored["status"]
+        assert NetworkModel.model_validate(stored).status is NetworkStatus.NOT_RUN
+
+    def test_infeasible_is_spelt_as_the_failure_reason_spells_it(self) -> None:
+        assert NetworkStatus.INFEASIBLE.value == "infeasible"
+
+
+# ---------------------------------------------------------------------------
+# Deterministic serialisation
+# ---------------------------------------------------------------------------
+
+
+class TestDeterministicSerialisation:
+    """Git can only compress a version history if the same content gives the same
+    bytes, whatever order the network was assembled in."""
+
+    def test_component_order_does_not_change_the_json(self, framework: Framework) -> None:
+        first, second = _network(), _network()
+        first.set_components([_component("bus_1"), _component("bus_2")])
+        second.set_components([_component("bus_2"), _component("bus_1")])
+        assert first.model_dump_json(indent=2) == second.model_dump_json(indent=2)
+
+    def test_component_type_orders_before_name(self, framework: Framework) -> None:
+        first, second = _network(), _network()
+        first.set_components([_component("a", "generator"), _component("z", "bus")])
+        second.set_components([_component("z", "bus"), _component("a", "generator")])
+        assert first.model_dump_json(indent=2) == second.model_dump_json(indent=2)
+
+    def test_metadata_order_does_not_change_the_json(self, framework: Framework) -> None:
+        first, second = _network(), _network()
+        first.set_components([_component("bus_1", "bus", v_nom=110.0, carrier="AC")])
+        second.set_components([_component("bus_1", "bus", carrier="AC", v_nom=110.0)])
+        assert first.model_dump_json(indent=2) == second.model_dump_json(indent=2)
+
+    def test_timesteps_keep_their_given_order(self, framework: Framework) -> None:
+        # The time axis, not a set: sorting it would silently re-index every series.
+        network = _network(timesteps=("2024-01-02T00:00:00", "2024-01-01T00:00:00"))
+        assert network.timesteps == ("2024-01-02T00:00:00", "2024-01-01T00:00:00")
 
 
 def _with_timesteps(timesteps: object) -> NetworkModel:

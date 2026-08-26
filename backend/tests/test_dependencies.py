@@ -141,13 +141,30 @@ class TestGetConfig:
 
 
 class TestWarehouseKind:
-    def test_an_installed_git_does_not_change_the_backend(
+    def test_the_backend_defaults_to_keeping_every_version(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        # Selecting GIT migrates the directory, so it is opted into, never
-        # inferred from the machine the process happens to run on.
-        monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/git")
         _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "/data"}})
+
+        assert get_config(StorageConfig).warehouse_kind is WarehouseKind.GIT
+
+    def test_a_missing_git_does_not_change_the_backend(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # The backend is a deployment's choice, never inferred from the machine the
+        # process happens to run on: without git this must fail loudly at construction
+        # rather than quietly store one version per network.
+        monkeypatch.setattr(shutil, "which", lambda _name: None)
+        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "/data"}})
+
+        assert get_config(StorageConfig).warehouse_kind is WarehouseKind.GIT
+
+    def test_honours_an_explicit_non_versioned_kind(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        _use_config(
+            monkeypatch, write_config, tmp_path, {"storage": {"warehouse_kind": "NON_VERSIONED"}}
+        )
 
         assert get_config(StorageConfig).warehouse_kind is WarehouseKind.NON_VERSIONED
 

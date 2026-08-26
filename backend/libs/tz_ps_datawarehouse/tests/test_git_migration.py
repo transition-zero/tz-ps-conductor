@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound._paths import network_record
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
 PROJECT = "acme"
@@ -175,7 +176,8 @@ class TestNothingToDo:
         # Matches what the JSON adapter does with the same file: neither
         # backend passes over it, and no marker claims a finished import.
         _seed(tmp_path)
-        stray = tmp_path / "networks" / "acme-822b33ad87c1" / "stray-000000000000.json"
+        stray = network_record(tmp_path, "acme", "stray")
+        stray.parent.mkdir(parents=True, exist_ok=True)
         stray.write_text(json.dumps({"not": "a record"}), encoding="utf-8")
 
         with pytest.raises(CorruptRecordError):
