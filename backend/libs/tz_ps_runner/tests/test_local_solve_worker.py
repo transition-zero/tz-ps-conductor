@@ -271,7 +271,8 @@ class _InlineExecutor:
 
 class TestTheRunAuthorsAVersion:
     """The whole point of the fold: a solve leaves its results as a version of the
-    network it read, and that version names the run."""
+    network it read, and the run records which version that is. These run against a
+    warehouse keeping no genealogy, so the pointer runs that way only."""
 
     def _stored_network(self, networks: JsonNetworkWarehouse, root: Path) -> VersionInfo:
         projects = JsonProjectWarehouse(root, networks)
@@ -281,7 +282,7 @@ class TestTheRunAuthorsAVersion:
             title="create network",
         )
 
-    def test_a_successful_run_authors_a_version_naming_it(
+    def test_a_successful_run_records_the_version_it_authored(
         self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
     ) -> None:
         first = self._stored_network(networks, tmp_path / "warehouse")
@@ -292,7 +293,7 @@ class TestTheRunAuthorsAVersion:
 
         authored = runner.get_run(run_id).output_version_id
         assert authored is not None
-        assert networks.get_version(_KEY, version_id=authored).version.authoring_run_id == run_id
+        assert networks.get_version(_KEY, version_id=authored).version.version_id == authored
 
     def test_the_authored_version_reports_that_it_succeeded(
         self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
