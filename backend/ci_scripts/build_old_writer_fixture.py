@@ -2,8 +2,8 @@
 
 Reading a file written by a different version of the framework than the one installed
 is the case the direct reader exists for, and it cannot be produced by the installed
-PyPSA. This writes one with an old version in a throwaway environment, the same trick
-the OSeMOSYS registry generator uses for a pin that contradicts this workspace's.
+PyPSA. This writes one with an old version in a throwaway environment, so a version
+that contradicts this workspace's pins never enters the project environment.
 
 Run by hand, not in CI:
 

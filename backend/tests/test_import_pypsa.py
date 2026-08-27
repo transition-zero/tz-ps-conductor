@@ -398,9 +398,9 @@ class TestPypsaIsUnaffectedByCoordinates:
     or its wire format."""
 
     def test_a_pypsa_network_gains_no_singleton_components(self) -> None:
-        # OSeMOSYS creates one model and one time_definition component per
-        # network for data belonging to no entity. PyPSA has no such data and
-        # must gain neither.
+        # `model` and `time_definition` are the singleton components a framework
+        # creates for data that belongs to no entity. PyPSA has no such data, so
+        # a PyPSA network must gain neither.
         network = Network.import_network(FRAMEWORK_NAME, _pypsa_example_1())
 
         types = {component.component_type for component in network.model.components}

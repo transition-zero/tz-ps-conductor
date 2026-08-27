@@ -287,8 +287,8 @@ class Network:
 
         Whether the attribute may hold a series is resolved here rather than by
         the caller: a component cannot reach its framework, and a framework that
-        declares capability from a registry rather than from generated classes -
-        as OSeMOSYS does - is invisible to it.
+        declares capability from a registry rather than from generated classes is
+        invisible to it.
         """
         key = ComponentKey(component_type=component.component_type, name=component.name)
         if self._model.get(key) is not component:
