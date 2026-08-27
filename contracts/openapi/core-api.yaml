@@ -446,6 +446,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network cannot be read by this deployment's model. The problem
+            document names the record; the listing reports no networks until it is
+            repaired or removed.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:
@@ -514,6 +522,14 @@ paths:
               schema: {$ref: '#/components/schemas/Network'}
         '404':
           description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network cannot be read by this deployment's model. The problem
+            document names the record; the listing reports no networks until it is
+            repaired or removed.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

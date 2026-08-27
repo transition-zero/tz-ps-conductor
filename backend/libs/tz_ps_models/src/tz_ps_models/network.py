@@ -632,6 +632,27 @@ class NetworkModel(NamedModel):
         ]
 
 
+class NetworkMetadata(BaseModel):
+    """A stored network's identity, read without validating the rest of the document.
+
+    ``extra="ignore"`` on purpose, against the convention its siblings follow: the
+    whole point is to read three fields out of a document whose components and
+    parameters this class must not judge. A listing reports a key and a framework,
+    and validating them in full lets one network stored in a shape the current model
+    refuses hide every readable network in the same project.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    name: str
+    project_name: str
+    framework_name: str
+
+    @property
+    def network_key(self) -> NetworkKey:
+        return NetworkKey(project=self.project_name, name=self.name)
+
+
 class NetworkRecord(BaseModel):
     """A stored network's record-level facts, independent of its version history.
 

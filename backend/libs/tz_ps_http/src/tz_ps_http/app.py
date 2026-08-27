@@ -14,6 +14,7 @@ from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
+    CorruptRecordError,
     IdempotencyConflictError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
@@ -62,6 +63,13 @@ def _detail_of(exc: Exception) -> str:
     return str(exc)
 
 
+class _NamesARecord(Protocol):
+    """What ``CorruptRecordError`` carries: a path for a file-backed adapter, or the
+    record's identity for one whose records are not files."""
+
+    at: object
+
+
 class _CarriesRunId(Protocol):
     """The shape of the two errors that know which run they are about.
 
@@ -72,6 +80,13 @@ class _CarriesRunId(Protocol):
     """
 
     run_id: str
+
+
+def _unreadable_record(exc: Exception) -> str:
+    return (
+        f"the stored record for {cast(_NamesARecord, exc).at} cannot be read by this "
+        f"version of the model"
+    )
 
 
 def _no_such_run(exc: Exception) -> str:
@@ -188,6 +203,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     # disagree, and nothing the caller sent is wrong. Mapped rather than left to the
     # catch-all so the response carries the `ambiguous-component-type` slug a client can
     # match on; either way the unexpected-error handler would log the detail.
+    CorruptRecordError: Problem(
+        500,
+        "stored-network-unreadable",
+        "Stored network cannot be read",
+        _unreadable_record,
+    ),
     AmbiguousComponentTypeError: Problem(
         500, "ambiguous-component-type", "Ambiguous component type"
     ),

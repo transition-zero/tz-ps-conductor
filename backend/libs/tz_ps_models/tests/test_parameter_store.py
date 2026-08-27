@@ -529,6 +529,22 @@ class TestRoundTrip:
         assert "solar" in message, message
         assert "p_max_pu" in message, message
 
+    def test_a_wire_entry_holding_no_values_is_refused(self) -> None:
+        """Nothing this project writes can produce one.
+
+        Clearing a slot removes the entry, and a constant holding no values cannot
+        be constructed, so an empty list on the wire is a hand edit, a foreign
+        writer, or corruption. Loading it drops the entry and reports nothing,
+        which is the failure a retired key is refused to prevent.
+        """
+        network = _registered_network()
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        dumped = network.model_dump()
+        dumped["parameters"][0]["values"] = []
+
+        with pytest.raises((ValueError, ValidationError), match="p_max_pu"):
+            NetworkModel.model_validate(dumped)
+
     def test_duplicate_serialised_parameter_keys_are_rejected(self) -> None:
         network = _registered_network()
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))

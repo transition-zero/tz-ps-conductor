@@ -36,3 +36,18 @@ def test_an_ordinary_attribute_is_still_accepted() -> None:
     )
 
     assert created.attributes() == {"v_nom": 380.0}
+
+
+def test_an_unreadable_stored_record_names_the_record_rather_than_crashing() -> None:
+    """A stored network the current model refuses is a condition an operator must act
+    on, and the client should learn which network is unreadable. Left unmapped it
+    answers the generic internal error, which names nothing at all."""
+    from tz_ps_datawarehouse import CorruptRecordError
+    from tz_ps_http.app import _PROBLEM_BY_ERROR
+
+    problem = _PROBLEM_BY_ERROR[CorruptRecordError]
+
+    # 500: the stored data is wrong, and nothing the client sent is.
+    assert problem.status == 500
+    assert problem.slug == "stored-network-unreadable"
+    assert "acme/baseline" in problem.detail(CorruptRecordError("acme/baseline"))

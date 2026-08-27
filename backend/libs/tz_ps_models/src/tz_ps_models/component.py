@@ -532,7 +532,18 @@ class ComponentModel(NamedModel):
         ``body`` is one serialized parameter with its component identity already
         stripped. Rejects a second parameter on the same attribute - a duplicate
         in the payload - and trusts the write-time capability validation.
+
+        Also rejects an entry holding no values. In memory that means "clear this
+        attribute", but nothing here can write one: clearing removes the entry, and
+        a constant holding no values cannot be constructed. On the wire it is a
+        hand edit or corruption, and accepting it would drop the entry silently.
         """
+        if not body.get("values", ()):
+            raise ValueError(
+                f"parameter {body.get('attribute')!r} on component {self.name!r} of type "
+                f"{self.component_type!r} holds no values; a stored parameter holds at "
+                f"least one."
+            )
         try:
             parameter = Parameter.model_validate(body)
         except ValidationError as refused:

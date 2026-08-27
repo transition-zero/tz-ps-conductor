@@ -24,9 +24,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
 from tz_ps_models import (
     NetworkDiff,
     NetworkKey,
+    NetworkMetadata,
     NetworkModel,
     NetworkRecord,
     NetworkStatus,
@@ -53,6 +55,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 from tz_ps_datawarehouse.adapters.outbound.stored_network import summary_of
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
+    CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
     GitCommandError,
     LastVersionError,
@@ -65,12 +68,6 @@ from tz_ps_datawarehouse.errors import (
 from tz_ps_datawarehouse.warehouse import NetworkSave, NetworkWarehouse, SolveOutput
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class _StoredNaming:
-    key: NetworkKey
-    framework_name: str
 
 
 @dataclass(frozen=True)
@@ -394,29 +391,33 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         return record
 
     def _network_at(self, name_segment: str, commit_sha: str) -> NetworkModel:
-        return _git.network_in_commit(self._root, name_segment, commit_sha, self._limits)
+        try:
+            return _git.network_in_commit(self._root, name_segment, commit_sha, self._limits)
+        except ValidationError as unreadable:
+            # The same answer the file-backed adapter gives, so the port has one
+            # contract for a record the current model refuses. Named by metadata,
+            # which is readable when the rest of the document is not.
+            metadata = self._metadata_at(name_segment, commit_sha)
+            log_and_raise(
+                logger,
+                CorruptRecordError(f"{metadata.project_name}/{metadata.name}"),
+                unreadable,
+            )
+
+    def _metadata_at(self, name_segment: str, commit_sha: str) -> NetworkMetadata:
+        """The record-level fields, without validating components or parameters."""
+        content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
+        return NetworkMetadata.model_validate_json(content)
 
     def _record_at(self, name_segment: str, commit_sha: str) -> NetworkRecord:
-        naming = self._named_at(name_segment, commit_sha)
+        metadata = self._metadata_at(name_segment, commit_sha)
         return NetworkRecord(
-            key=naming.key,
-            framework_name=naming.framework_name,
+            key=metadata.network_key,
+            framework_name=metadata.framework_name,
             created_at=_git.root_commit_date(self._root, commit_sha),
             current_version=_to_version_info(
                 commit_sha, _git.read_commit_metadata(self._root, commit_sha)
             ),
-        )
-
-    def _named_at(self, name_segment: str, commit_sha: str) -> _StoredNaming:
-        """Read off the document alone: neither fact is in a series.
-
-        Building the model instead would extract and decode every partition of every
-        network a listing walks.
-        """
-        stored = self._document_at(name_segment, commit_sha)
-        return _StoredNaming(
-            key=NetworkKey(project=stored["project_name"], name=stored["name"]),
-            framework_name=str(stored["framework_name"]),
         )
 
     def _document_at(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
@@ -537,6 +538,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         three more git calls each, and none of them survive into a key."""
         name = None if project is None else project_name(project)
         tips = self._current_tips_under(name)
-        keys = sorted(self._named_at(segment, sha).key for segment, sha in tips)
+        keys = sorted(self._metadata_at(segment, sha).network_key for segment, sha in tips)
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys

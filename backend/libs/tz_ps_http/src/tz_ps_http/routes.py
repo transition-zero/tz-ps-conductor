@@ -106,7 +106,7 @@ def create_network(
     "/projects/{project}/networks",
     operation_id="list_networks",
     response_model=schemas.NetworkPage,
-    responses=schemas.problem_responses(404, 503),
+    responses=schemas.problem_responses(404, 500, 503),
     tags=["networks"],
     description="List the project's networks, newest first.",
 )
@@ -124,7 +124,7 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     "/projects/{project}/networks/{name}",
     operation_id="get_network",
     response_model=schemas.Network,
-    responses=schemas.problem_responses(404, 503),
+    responses=schemas.problem_responses(404, 500, 503),
     tags=["networks"],
 )
 def get_network(
