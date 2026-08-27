@@ -108,18 +108,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `dependencies.discover_frameworks()` loads them once per process, logging and skipping one
   that fails. A framework installed but never discovered is the failure to watch for: its
   defaults read as nothing and no error says why.
-- **Each framework is its own package.** `tz_ps_pypsa` and `tz_ps_osemosys` are siblings in the
-  import-linter layers: neither may import the other, and nothing above may name either. PyPSA
-  generates a typed class per component; OSeMOSYS keeps generic `ComponentModel`s keyed by
-  attribute and coordinates.
-- **OSeMOSYS's registry is generated from tz-osemosys and vendored**, never hand-edited. It
-  answers what a data file cannot: which entity owns a parameter, its index columns, and its
-  default. tz-osemosys pins a conflicting solver stack, so the generator runs in an ephemeral
-  environment and CI checks the artefact for drift (`make osemosys-registry-check`).
-- **Reading an OSeMOSYS model needs a configuration as well as the registry.** otoole's
-  `config.yaml` says what a data file's columns mean, and it can disagree with the registry, so
-  it is checked when loaded. Which *sets* index a parameter is compared, never their order -
-  the configuration is authoritative for order.
+- **Each framework is its own package.** Framework packages are siblings in the
+  import-linter layers: none may import another, and nothing above may name one. How a
+  package declares component capability is its own choice - PyPSA generates a typed class
+  per component, and a framework may instead keep generic `ComponentModel`s keyed by
+  attribute and coordinates and declare capability from a vendored registry.
+  `resolve_series_fields` resolves both.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
   `tz_ps_datawarehouse` beside the adapters that implement them, so a store is reached
