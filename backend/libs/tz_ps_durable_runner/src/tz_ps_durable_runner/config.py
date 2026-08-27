@@ -17,7 +17,7 @@ class RetryPolicy:
     backoff_rate: float
 
     def is_final_attempt(self, attempt: int) -> bool:
-        """``attempt`` counts from 1, so ``run_solve``'s loop is ``range(1, n + 1)``."""
+        """``attempt`` counts from 1."""
         return attempt == self.max_attempts
 
     def backoff_for(self, attempt: int) -> float:
@@ -32,12 +32,11 @@ class DurableConfig(Config):
     backoff_seconds: float = Field(default=2.0, ge=0.0)
     backoff_rate: float = Field(default=2.0, ge=1.0)
 
+    # Longer than the solve's waits above: those wait out a licence server refusing a
+    # connection, these wait out a full disk.
     storage_max_attempts: int = Field(default=3, ge=1)
     storage_backoff_seconds: float = Field(default=5.0, ge=0.0)
     storage_backoff_rate: float = Field(default=3.0, ge=1.0)
-    """A second policy, because the first describes a licence server refusing a
-    connection and this one describes a full disk. Waiting two seconds three times
-    clears the first and never clears the second."""
 
     def retry_policy(self) -> RetryPolicy:
         return RetryPolicy(self.max_attempts, self.backoff_seconds, self.backoff_rate)

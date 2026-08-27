@@ -59,7 +59,6 @@ class _ThreadedExecutor:
 
 
 def _drive(worker: LocalSolveWorker, task: SolveTask) -> None:
-    """The three steps in the order a workflow drives them."""
     attempt = worker.compute(task)
     worker.record(task.job_id, worker.publish(task.job_id, attempt))
 

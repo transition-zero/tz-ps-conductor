@@ -26,8 +26,6 @@ RuntimeFactory = Callable[..., DurableRuntime]
 
 
 class RecordingWork:
-    """Records what each step was asked to do, so a test can read the sequence back."""
-
     def __init__(self) -> None:
         self.calls: list[SolveTask] = []
         self.published: list[str] = []

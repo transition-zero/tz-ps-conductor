@@ -44,19 +44,14 @@ class HandoverSpace:
         shutil.rmtree(self.root / str(job_id), ignore_errors=True)
 
     def job_ids(self) -> list[str]:
-        """Every job holding a handover on disk."""
         if not self.root.is_dir():
             return []
         return sorted(each.name for each in self.root.iterdir() if each.is_dir())
 
 
 def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]:
-    """Delete the handovers of jobs the store no longer holds.
-
-    This collects garbage; it does not enforce a retention rule. Nothing is deleted for
-    being old, because a handover a fixed bug could still publish must not disappear on
-    a timer — only one whose job is gone entirely, as it is once its network is deleted.
-    """
+    """Do not add an age to this test. A handover a fixed bug could still publish must
+    not disappear on a timer; only one whose job is gone entirely may go."""
     orphans = [job_id for job_id in space.job_ids() if store.get_job(job_id) is None]
     for job_id in orphans:
         space.discard(job_id)

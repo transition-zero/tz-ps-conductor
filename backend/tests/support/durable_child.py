@@ -49,7 +49,6 @@ class BlockingSolver:
 
 
 def _stored() -> NetworkRef:
-    """The child solves a stored network, because a run names the version it reads."""
     from tz_ps_composer.project import Project
 
     warehouse = get_warehouse()

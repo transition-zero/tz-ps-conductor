@@ -1,10 +1,6 @@
 """LocalSolveWorker — the in-process solve use-case, in three steps a caller
 checkpoints separately: compute, publish, record.
 
-They are three rather than one because a solve can take an hour and a publish can fail
-on a full disk. Once the compute is checkpointed, a failed publish is retried against
-the parquet the solve already wrote, and the expensive step never runs again.
-
 It reports through the same inbound seam as the remote path (``mark_running`` /
 ``update_job_status``), so job completion has exactly one definition. The remote path
 is a different ``Executor`` that publishes a 'solve' event and receives a reply event
@@ -51,8 +47,8 @@ logger = logging.getLogger(__name__)
 
 
 def _no_network_outcome(task: SolveTask) -> Outcome:
-    """A network deleted between the submission and the solve. Not a storage failure:
-    nothing is wrong with the disk, and there is nothing left to solve."""
+    """Do not report a deleted network as ``STORAGE_ERROR``: nothing is wrong with the
+    disk, and a re-publish would find nothing to publish."""
     return Outcome.failure(
         FailureReason.UNKNOWN,
         detail=(
@@ -90,12 +86,9 @@ class LocalSolveWorker:
         self._handover = handover
 
     def compute(self, task: SolveTask) -> SolveAttempt:
-        """Solve, and translate the result — success or failure — into an Outcome.
-
-        Raises ``TransientSolveError`` and nothing else: the caller owns that retry, and
-        a recorded outcome would make the job terminal. Every other escape would strand
-        the job in RUNNING, which is what this outer guard is for — a solver reporting a
-        failure the vocabulary refuses reaches it rather than the caller.
+        """Do not narrow the guard below to the failures a conforming solver raises. Only
+        ``TransientSolveError`` may leave here; any other escape strands the job in
+        RUNNING.
         """
         try:
             return self._computed(task)
@@ -124,16 +117,7 @@ class LocalSolveWorker:
         return SolveAttempt(Outcome.success(), apply_results(model, results), results.series)
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
-        """Write the results as a version of the network the run read.
-
-        A version is written for a failed run too, carrying the status and no outputs, or
-        a failure would have nowhere to land. A solve of a model that was never saved has
-        no network to author, so it writes none.
-
-        A storage failure is reported rather than raised: whether to try again and
-        whether the workflow becomes ERROR are the caller's decisions, and an exception
-        crossing this seam would answer both at once.
-        """
+        """Write the results as a version of the network the run read."""
         run = self._lifecycle.run_for(job_id)
         if run.network is None or run.network.version_id is None or attempt.solved is None:
             return Published(attempt.outcome, None)
@@ -175,11 +159,8 @@ class LocalSolveWorker:
         return Published(attempt.outcome, info.version_id)
 
     def record(self, job_id: str, published: Published) -> None:
-        """Report the outcome, and only then delete the handover.
-
-        A handover the warehouse never took is what lets a fixed bug publish this work
-        instead of solving it again, so a failed publish leaves it where it is.
-        """
+        """Do not delete the handover unconditionally. One the warehouse never took is
+        what lets a fixed bug publish this work instead of solving it again."""
         try:
             self._lifecycle.update_job_status(
                 job_id, published.outcome, output_version_id=published.output_version_id
@@ -190,8 +171,6 @@ class LocalSolveWorker:
             self._handover.discard(job_id)
 
     def _model_for(self, task: SolveTask) -> NetworkModel | None:
-        """The version the run read. None when it is no longer stored, which is a fact
-        about the warehouse rather than a fault in the model."""
         try:
             return self._networks.get_version(
                 NetworkKey(project=task.network.project, name=task.network.name),

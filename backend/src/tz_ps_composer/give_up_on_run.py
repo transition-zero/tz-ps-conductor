@@ -1,7 +1,7 @@
 """Give up on a run whose results were never stored, and delete what it left behind.
 
-Nothing deletes a handover for being old: one a fixed bug could still publish must not
-disappear on a timer. This is the deliberate act that says a run is not worth publishing.
+WARNING: this deletes the parquet the solve wrote. The run can never publish its results
+after this, only solve again.
 """
 
 from __future__ import annotations
