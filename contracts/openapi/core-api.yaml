@@ -306,23 +306,21 @@ components:
           type: array
           description: |
             Each entry carries both spellings of a component type, because no
-            single rule turns one into the other across every framework:
-            PyPSA's pairs are a plain lowercase-and-pluralise (`Bus`/`buses`),
-            but OSeMOSYS's are not (`storage`/`storage`,
-            `technology`/`technologies`). `url_token` is the plural `{type}`
-            path segment, and `component_type` is the singular value a
-            request body carries.
+            single rule turns one into the other, not even within one framework.
+            PyPSA alone pairs `Bus` with `buses` and `Process` with `processes`,
+            but `StorageUnit` with `storage_units` and `TransformerType` with
+            `transformer_types`. `url_token` is the plural `{type}` path
+            segment, and `component_type` is the singular value a request body
+            carries.
           items:
             type: object
             required: [url_token, component_type]
             additionalProperties: false
             properties:
-              # Open strings, not the enums in components.gen.yaml. Those are
-              # generated from one framework's registry, while this catalogue is
-              # assembled at runtime from every framework the deployment
-              # registers - so a PyPSA + OSeMOSYS install returns 29 types
-              # against a 15-entry enum. Discovering that set is what this
-              # endpoint is for; constraining it to build time defeats it.
+              # Open strings, not the enums in components.gen.yaml: those are
+              # generated at build time from one framework's registry, and this
+              # catalogue is assembled at runtime. Discovering that set is what
+              # this endpoint is for; constraining it to build time defeats it.
               url_token:
                 type: string
                 description: The plural `{type}` path segment, e.g. `links`.
