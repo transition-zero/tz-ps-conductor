@@ -141,9 +141,9 @@ def test_model_class_for_rejects_a_component_type_with_no_generated_model() -> N
 
 
 def test_pypsa_capability_still_comes_from_its_generated_registry() -> None:
-    # A guard: OSeMOSYS declares capability from its own registry and hands it to
-    # set_parameter. PyPSA must keep getting it from its generated component
-    # classes, with no framework registered and nothing handed in.
+    # A guard: a framework may instead declare capability from its own registry and
+    # hand it to set_parameter. PyPSA must keep getting it from its generated
+    # component classes, with no framework registered and nothing handed in.
     from tz_ps_models.framework import resolve_series_fields
     from tz_ps_pypsa.models import Generator
 

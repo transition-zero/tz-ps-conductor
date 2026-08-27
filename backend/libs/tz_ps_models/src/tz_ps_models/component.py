@@ -512,9 +512,9 @@ class ComponentModel(NamedModel):
     def attribute_spelled(self, attribute: str) -> str | None:
         """How this component spells an attribute, ignoring case, or None.
 
-        A framework and a caller may disagree on case - the OSeMOSYS importer
-        stores ``CapitalCost`` while a notebook asks for ``capitalcost`` - and a
-        lookup that misses reads as "nothing held" rather than as a miss.
+        A framework and a caller may disagree on case - a stored attribute may be
+        ``CapitalCost`` while a notebook asks for ``capitalcost`` - and a lookup
+        that misses reads as "nothing held" rather than as a miss.
         """
         wanted = attribute.lower()
         for name in (*type(self).model_fields, *(self.__pydantic_extra__ or {})):
