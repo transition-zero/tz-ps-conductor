@@ -492,17 +492,6 @@ class ComponentModel(NamedModel):
                 return name
         return None
 
-    def holds_a_value(self, attribute: str) -> bool:
-        """Whether this component states anything for an attribute.
-
-        Distinct from ``effective_value``, which answers with a number and so
-        reports ``None`` for a value that is stated but is not numeric - a
-        boolean flag, a string.
-        """
-        if self.get_parameter(attribute) is not None:
-            return True
-        return getattr(self, attribute, None) is not None
-
     def remove_series(
         self,
         attribute: str,

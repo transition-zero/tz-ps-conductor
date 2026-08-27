@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from tz_ps_models.component import ComponentModel, ComponentType
 from tz_ps_models.errors import UnknownComponentTypeError, UnknownFrameworkError
 from tz_ps_models.parameter import ParameterType, ValueKind
-from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.types import NamedModel
 
 if TYPE_CHECKING:
     from tz_ps_models.network import NetworkModel
@@ -235,19 +235,6 @@ def _find_parameter_type(
             if NamedModel.normalise_name(parameter_type.name, "attribute") == wanted:
                 return parameter_type
     return None
-
-
-def resolve_default(
-    component_type: str, attribute: str, framework_name: str
-) -> ExtendedFloat | None:
-    """The framework's declared default for an attribute, or None.
-
-    Lives here rather than on the component because only something holding the
-    framework name can resolve a framework fact, and a component has no route to
-    its framework.
-    """
-    found = _find_parameter_type(component_type, attribute, framework_name)
-    return None if found is None else found.default
 
 
 def resolve_declared_kind(
