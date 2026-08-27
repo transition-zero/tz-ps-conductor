@@ -115,15 +115,15 @@ class ParameterType(NamedModel):
 
     default: ExtendedFloat | None = Field(
         default=None,
-        description="Value in force when a component states none. Never stored on a component.",
+        description="A default the framework declares for this attribute. Nothing applies it.",
     )
-    """The framework's default for this attribute.
+    """A default the framework declares for this attribute.
 
-    Sparse sources state only the values that differ from it, so a component
-    holding nothing is not missing data - it is using the default. Resolution
-    happens on read (``NetworkModel.effective_value``); nothing is written, which
-    is what keeps a 23-technology, 27-year model at hundreds of stored rows
-    rather than tens of thousands."""
+    Nothing in the composer reads it: a component holding nothing for an
+    attribute reads as ``None``, not as the default. It is ``None`` on every
+    PyPSA parameter type, because the registry generator does not carry PyPSA's
+    own defaults through into it - those stay in the vendored registry file. The
+    field is kept so a framework can declare one."""
 
 
 class Parameter(BaseModel):
@@ -135,7 +135,10 @@ class Parameter(BaseModel):
     each wire entry still says which component it belongs to.
     """
 
-    model_config = ConfigDict(frozen=True)
+    # extra="forbid" so a stored payload carrying a field this model no longer
+    # declares is refused rather than loaded with the field quietly dropped and
+    # written back without it.
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     attribute: str
     value_kind: ValueKind = ValueKind.SERIES

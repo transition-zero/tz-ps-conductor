@@ -1038,9 +1038,9 @@ def test_an_attribute_the_framework_does_not_declare_is_left_alone(
 
 
 def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
-    # The coordinate check and the default lookup both normalise case. The two
-    # reads between them did not, so a differently-cased spelling found nothing
-    # held and answered with the default instead of the stated value.
+    # `effective_value` reads under the spelling the component actually holds, so
+    # a caller asking in another case would otherwise find nothing held and be
+    # answered None instead of the stated value.
     from tz_ps_models.component import ComponentType
     from tz_ps_models.parameter import ParameterType, ValueType
 
@@ -1063,7 +1063,6 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
                             value_type=ValueType.FLOAT,
                             display_name="AvailabilityFactor",
                             is_output_field=False,
-                            default=1.0,
                         ),
                     ),
                 ),
@@ -1084,5 +1083,5 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
     for spelling in ("AvailabilityFactor", "availabilityfactor", "AVAILABILITYFACTOR"):
         assert network.effective_value(_key("b1"), spelling) == 0.85
 
-    # And an attribute it genuinely states nothing for still reads as the default.
+    # And an attribute it states nothing for reads as None; no default is resolved.
     assert network.effective_value(_key("b1"), "unstated") is None

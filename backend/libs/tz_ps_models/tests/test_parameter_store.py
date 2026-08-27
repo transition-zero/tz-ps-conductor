@@ -453,6 +453,32 @@ class TestRoundTrip:
         restored = NetworkModel.model_validate(network.model_dump())
         assert restored == network
 
+    def test_a_constant_keeps_its_kind_across_the_wire(self) -> None:
+        """A series omits `value_kind` from the wire because SERIES is the default;
+        a constant must not, or it loads back as a one-value series.
+
+        The network has three timesteps, so that mistake is observable: the
+        reloaded parameter fails `validate_values` as a series holding one value,
+        which is a network that saves and cannot be loaded.
+        """
+        from tz_ps_models.parameter import ValueKind
+
+        Framework.register(_RegisteredFramework())
+        network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0", "s1", "s2"))
+        network.set_components([_Gen(name="solar", component_type="Generator")])
+        _solar(network).set_parameter(
+            Parameter(attribute="marginal_cost", value_kind=ValueKind.CONSTANT, values=(10.0,))
+        )
+
+        dumped = network.model_dump()
+        assert dumped["parameters"][0]["value_kind"] == "constant"
+
+        restored = NetworkModel.model_validate(dumped)
+        reloaded = restored.parameters_for(_solar_key())[0]
+        assert reloaded.value_kind is ValueKind.CONSTANT
+        assert reloaded.values == (10.0,)
+        restored.validate_values()
+
     def test_duplicate_serialised_parameter_keys_are_rejected(self) -> None:
         network = _registered_network()
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
@@ -728,6 +754,13 @@ def test_a_copied_component_does_not_share_its_parameters() -> None:
         Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(1.0,))
     )
     other = renamed.model_copy(update={"name": "g2"})
+
+    # The copy inherits the original's parameters. Asserted before it writes its
+    # own, because overwriting the same attribute gives identical results whether
+    # the inherited store arrived or was empty.
+    inherited = other.get_parameter("p_max_pu")
+    assert inherited is not None and inherited.values == (1.0,)
+
     other.set_parameter(
         Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(3.0,))
     )
@@ -748,8 +781,8 @@ def test_two_spellings_of_one_attribute_are_refused() -> None:
         Parameter(attribute="CapitalCost", values=(1.0, 2.0)), check_capability=False
     )
 
-    # Coordinates already refuse two names differing only by case; an attribute
-    # is identity too, and two spellings would each hold half the data.
+    # An attribute is a parameter's whole identity, so two spellings differing
+    # only by case would each hold half the data.
     with pytest.raises(AttributeCollisionError, match="CapitalCost"):
         component.set_parameter(
             Parameter(attribute="capitalcost", values=(3.0, 4.0)), check_capability=False

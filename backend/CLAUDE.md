@@ -106,13 +106,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A framework advertises itself by entry point; the composition root discovers it.**
   Each framework package declares `[project.entry-points."tz_ps_composer.frameworks"]`, and
   `dependencies.discover_frameworks()` loads them once per process, logging and skipping one
-  that fails. A framework installed but never discovered is the failure to watch for: its
-  defaults read as nothing and no error says why.
+  that fails. A framework installed but never discovered is the failure to watch for: it
+  declares no component types, so every series a stored network attaches is refused as
+  not series-capable, and no error names the framework as the cause.
 - **Each framework is its own package.** Framework packages are siblings in the
   import-linter layers: none may import another, and nothing above may name one. How a
   package declares component capability is its own choice - PyPSA generates a typed class
   per component, and a framework may instead keep generic `ComponentModel`s keyed by
-  attribute and coordinates and declare capability from a vendored registry.
+  attribute and declare capability from a vendored registry.
   `resolve_series_fields` resolves both.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
@@ -401,23 +402,21 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
   defaults, because an empty registry is a working one. Do not read the asymmetry as an
   argument for making that one required too.
-- **A parameter is identified by its attribute *and* its coordinates.** One attribute may hold
-  several series - `CapacityFactor` is one per region and timeslice. Coordinates are canonical:
-  names lower-cased and sorted, values left as written. Two coordinate names, or two attribute
-  spellings, differing only by case are refused rather than one silently winning.
-- **A series without coordinates is encoded in its component field; every other parameter is
-  kept as an explicit `Parameter`.** At no coordinates the field and the explicit entry are
-  one logical slot: writing either empties the other, or the attribute would hold two
-  parameters with the same identity.
+- **A parameter is identified by its attribute alone.** Two attribute spellings differing
+  only by case are refused rather than one silently winning.
+- **A series is encoded in its component field; a constant is kept as an explicit
+  `Parameter`.** For any attribute the field and the explicit entry are one logical slot:
+  writing either empties the other. Occupy both and the attribute holds two parameters
+  with the same identity, which saves and then fails to load.
 - **A series holds one value per timestep, a constant exactly one, and a parameter's kind must
   match what its framework declares.** All three are checked by `NetworkModel.validate_values()`,
   called explicitly and by save and solve - not when a parameter is attached, because a
   component cannot see the network's timesteps.
-- **Framework defaults resolve on read, and are never stored**, which is what keeps a sparse
-  model sparse. Absence is asked with `holds_a_value`, never inferred from `None`. An attribute
-  held at coordinates raises rather than answering: there is no single value in force.
-- **A component cannot reach its framework.** `resolve_default` and `resolve_series_fields`
-  live in `framework.py` and take the framework name; `set_parameter` takes an optional
+- **A framework default is never resolved, and never stored.** `ParameterType.default`
+  exists so a framework can declare one, but nothing reads it: a component holding nothing
+  for an attribute reads as `None`, and so does one holding a non-numeric value.
+- **A component cannot reach its framework.** `resolve_series_fields` lives in
+  `framework.py` and takes the framework name; `set_parameter` takes an optional
   `capable` set so a caller that has already resolved capability can hand it in.
 - **Multi-port components:** PyPSA grows a Link or Process extra ports per network
   instance - `bus2`, `efficiency2`, `p2` - from a rule in its Python, not a row in
