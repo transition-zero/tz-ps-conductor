@@ -17,13 +17,12 @@ from tz_ps_models import (
     Parameter,
     RecordResult,
     RunAttribute,
-    RunId,
     RunResult,
     UnknownAttributeError,
 )
 from tz_ps_models.parameter import ValueKind
 
-RUN = RunId("run-1")
+RUN = "run-1"
 GAS = ComponentKey(name="gas", component_type="Generator")
 COAL = ComponentKey(name="coal", component_type="Generator")
 
@@ -46,7 +45,7 @@ def _results() -> RunResult:
     )
 
 
-def _stored(warehouse: ResultWarehouse, results: RunResult | None = None) -> RunId:
+def _stored(warehouse: ResultWarehouse, results: RunResult | None = None) -> str:
     warehouse.put(RUN, results or _results())
     return RUN
 
@@ -72,12 +71,12 @@ def test_a_redelivered_write_is_a_duplicate_and_the_first_stands(
 
 def test_get_raises_for_a_run_with_no_results(result_warehouse: ResultWarehouse) -> None:
     with pytest.raises(UnknownResultError):
-        result_warehouse.get(RunId("nope"))
+        result_warehouse.get("nope")
 
 
 def test_exists_answers_without_raising(result_warehouse: ResultWarehouse) -> None:
     assert result_warehouse.exists(_stored(result_warehouse))
-    assert not result_warehouse.exists(RunId("nope"))
+    assert not result_warehouse.exists("nope")
 
 
 def test_one_attribute_reads_back_by_name(result_warehouse: ResultWarehouse) -> None:
@@ -91,7 +90,7 @@ def test_an_attribute_the_run_did_not_produce_raises(result_warehouse: ResultWar
 
 def test_an_attribute_of_a_run_with_no_results_raises(result_warehouse: ResultWarehouse) -> None:
     with pytest.raises(UnknownResultError):
-        result_warehouse.attribute(RunId("nope"), OBJECTIVE)
+        result_warehouse.attribute("nope", OBJECTIVE)
 
 
 def test_the_timesteps_read_back(result_warehouse: ResultWarehouse) -> None:

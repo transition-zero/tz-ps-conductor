@@ -14,8 +14,8 @@ from tz_ps_datawarehouse import (
     RunStore,
     UnknownRunError,
 )
-from tz_ps_models import NetworkModel, NetworkRef, RecordResult, RunId, VersionId
-from tz_ps_runner import Executor, FailureReason, JobId, JobStatus, Outcome, Runner
+from tz_ps_models import NetworkModel, NetworkRef, RecordResult, VersionId
+from tz_ps_runner import Executor, FailureReason, JobStatus, Outcome, Runner
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 MODEL = NetworkModel(name="n", framework_name="pypsa")
@@ -28,11 +28,11 @@ class _RecordingExecutor:
     enqueues nothing when another dispatch already holds it."""
 
     def __init__(self, store: DurableRunStore) -> None:
-        self.calls: list[JobId] = []
+        self.calls: list[str] = []
         self._store = store
         self._lock = threading.Lock()
 
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         if self._store.record_dispatch(job_id, f"workflow-{job_id}") is not RecordResult.APPLIED:
             return
         with self._lock:
@@ -108,7 +108,7 @@ def test_concurrent_replays_of_one_submission_start_one_workflow(
     runner = _runner_dispatching_to(run_store, executor)
     barrier = threading.Barrier(_CONCURRENT_REPLAYS)
 
-    def replay() -> RunId:
+    def replay() -> str:
         barrier.wait()
         return runner.solve(MODEL, {}, network=BASELINE, idempotency_key="retry-me")
 
@@ -120,7 +120,7 @@ def test_concurrent_replays_of_one_submission_start_one_workflow(
     assert executor.calls == [runner.latest_attempt(run_ids.pop()).job_id]
 
 
-def test_the_latest_attempt_is_the_run_s_most_recent_job(runner: Runner, run_id: RunId) -> None:
+def test_the_latest_attempt_is_the_run_s_most_recent_job(runner: Runner, run_id: str) -> None:
     runner.runs.create_job(run_id)
     retried = runner.runs.create_job(run_id)
 
@@ -129,16 +129,16 @@ def test_the_latest_attempt_is_the_run_s_most_recent_job(runner: Runner, run_id:
 
 def test_reading_an_unknown_run_raises(runner: Runner) -> None:
     with pytest.raises(UnknownRunError):
-        runner.status(RunId("nope"))
+        runner.status("nope")
 
 
-def test_a_listed_run_carries_its_latest_attempt(runner: Runner, run_id: RunId) -> None:
+def test_a_listed_run_carries_its_latest_attempt(runner: Runner, run_id: str) -> None:
     retried = runner.runs.create_job(run_id)
 
     assert [view.latest_attempt.job_id for view in runner.list_runs()] == [retried]
 
 
-def test_update_job_status_records_the_outcome(runner: Runner, run_id: RunId) -> None:
+def test_update_job_status_records_the_outcome(runner: Runner, run_id: str) -> None:
     job_id = runner.runs.create_job(run_id)
 
     runner.update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
@@ -147,7 +147,7 @@ def test_update_job_status_records_the_outcome(runner: Runner, run_id: RunId) ->
     assert job.status is JobStatus.FAILED
 
 
-def test_update_job_status_is_idempotent(runner: Runner, run_id: RunId) -> None:
+def test_update_job_status_is_idempotent(runner: Runner, run_id: str) -> None:
     job_id = runner.runs.create_job(run_id)
     first = Outcome.success()
 
@@ -159,7 +159,7 @@ def test_update_job_status_is_idempotent(runner: Runner, run_id: RunId) -> None:
     assert job.outcome == first
 
 
-def test_a_successful_completion_finishes_the_run(runner: Runner, run_id: RunId) -> None:
+def test_a_successful_completion_finishes_the_run(runner: Runner, run_id: str) -> None:
     job_id = runner.runs.create_job(run_id)
 
     runner.update_job_status(job_id, Outcome.success())

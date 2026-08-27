@@ -16,7 +16,6 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStor
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
-    JobId,
     JobStatus,
     NetworkModel,
     NetworkRef,
@@ -59,7 +58,7 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         assert self._worker is not None, "no worker bound"
         self._worker.run(job_id, model, params)
 
@@ -91,7 +90,7 @@ class _RefusingTheFirstCompletion(SqliteRunStore):
         super().__init__(url)
         self._has_refused = False
 
-    def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def record_outcome(self, job_id: str, outcome: Outcome) -> RecordResult:
         if not self._has_refused:
             self._has_refused = True
             raise OSError("the database was unreachable")

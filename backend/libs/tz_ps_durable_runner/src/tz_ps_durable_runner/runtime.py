@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from dbos import DBOS, DBOSConfig, Queue
-from tz_ps_models import FailureReason, JobId, NetworkModel, Outcome, RecordResult
+from tz_ps_models import FailureReason, NetworkModel, Outcome, RecordResult
 from tz_ps_ports import TransientSolveError
 
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
@@ -31,7 +31,7 @@ _SUFFIX_LENGTH = 8
 class SolveWork(Protocol):
     """What the workflow body calls, satisfied structurally by ``LocalSolveWorker``."""
 
-    def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None: ...
+    def run(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None: ...
 
 
 class JobCompletion(Protocol):
@@ -40,7 +40,7 @@ class JobCompletion(Protocol):
     An implementer must apply the outcome *and* release whatever is waiting on it.
     """
 
-    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult: ...
+    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult: ...
 
 
 @dataclass(frozen=True)
@@ -93,7 +93,7 @@ def solve_queue() -> Queue | None:
     return _queue
 
 
-def workflow_id_for(job_id: JobId) -> str:
+def workflow_id_for(job_id: str) -> str:
     """Deliberately *not* the job id, only prefixed with it so logs stay greppable."""
     return f"{job_id}:{uuid.uuid4().hex[:_SUFFIX_LENGTH]}"
 
@@ -125,7 +125,7 @@ def _require_runtime() -> DurableRuntime:
 
 @DBOS.workflow()
 def run_solve(
-    job_id: JobId,
+    job_id: str,
     model: NetworkModel,
     params: Mapping[str, object],
     retries: RetryPolicy,
@@ -139,7 +139,7 @@ def run_solve(
 
 
 @DBOS.step()
-def _attempt_solve(job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+def _attempt_solve(job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
     """One attempt, checkpointed so a replay reads its result instead of re-running it.
 
     Step-level retries stay off: that count is in-process, so it would not survive a
@@ -149,14 +149,14 @@ def _attempt_solve(job_id: JobId, model: NetworkModel, params: Mapping[str, obje
 
 
 @DBOS.step()
-def _record_exhausted(job_id: JobId, detail: str) -> None:
+def _record_exhausted(job_id: str, detail: str) -> None:
     _require_runtime().completion.update_job_status(
         job_id, Outcome.failure(FailureReason.RETRIES_EXHAUSTED, detail=detail)
     )
 
 
 def _after_transient_failure(
-    job_id: JobId, attempt: int, failure: TransientSolveError, retries: RetryPolicy
+    job_id: str, attempt: int, failure: TransientSolveError, retries: RetryPolicy
 ) -> None:
     if retries.is_final_attempt(attempt):
         _record_exhausted(job_id, failure.detail)

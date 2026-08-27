@@ -25,7 +25,6 @@ from tz_ps_models import (
     OBJECTIVE,
     NetworkModel,
     RunAttribute,
-    RunId,
     RunResult,
     VersionId,
     VersionInfo,
@@ -221,9 +220,7 @@ def _an_objective_no_number_can_hold(client: TestClient) -> Response:
     run_id = post(client, f"{network_url()}/runs").json()["id"]
     poll_until_terminal(client, run_id)
     unbounded = InMemoryResultWarehouse()
-    unbounded.put(
-        RunId(run_id), RunResult(attributes=(RunAttribute(name=OBJECTIVE, value="Infinity"),))
-    )
+    unbounded.put(run_id, RunResult(attributes=(RunAttribute(name=OBJECTIVE, value="Infinity"),)))
     get_runner().results = unbounded
     return get(client, f"/runs/{run_id}/results")
 

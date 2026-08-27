@@ -329,6 +329,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   name. Pydantic validates the plain string out of JSON either way, so this changes no
   config file or wire format. `Literal[...]` is for discriminators (`component_type`)
   and type aliases (`ExtendedFloat`), where there is nothing to branch on.
+- **An identifier is a plain `str`, not a `NewType`.** A run id and a job id were once
+  `NewType`s, so mypy refused a job id where a run id belonged. That is real protection,
+  but it costs an import: `job.py` took `RunId` from `run.py`, so `RunView` — a `Run`
+  with its `latest_attempt`, whose subject is the run — could not sit beside `Run`
+  without a cycle. The tests cover the confusion those types guarded against, and a
+  parameter named `run_id` says which id it is. `VersionId` stays a `NewType`: it is not
+  one of a confusable pair, and nothing imports it across a module boundary that would
+  form a cycle.
 - **Errors:** each package raises its own typed errors, never a bare `ValueError`, so a
   transport can map them to status codes. The composer's live in
   `src/tz_ps_composer/errors.py` and subclass `ValueError` via `ComposerError`. An

@@ -19,7 +19,6 @@ from tz_ps_models import (
     ExtendedFloat,
     RecordResult,
     RunAttribute,
-    RunId,
     RunResult,
     UnknownAttributeError,
 )
@@ -51,7 +50,7 @@ class DuckDbResultWarehouse(ResultWarehouse):
     def __init__(self, root: Path) -> None:
         self._root = root
 
-    def put(self, run_id: RunId, results: RunResult) -> RecordResult:
+    def put(self, run_id: str, results: RunResult) -> RecordResult:
         if self.exists(run_id):
             logger.info("run %r already has results; the stored copy stands", run_id)
             return RecordResult.DUPLICATE
@@ -62,7 +61,7 @@ class DuckDbResultWarehouse(ResultWarehouse):
         finally:
             shutil.rmtree(staged, ignore_errors=True)
 
-    def _publish(self, staged: Path, run_id: RunId) -> RecordResult:
+    def _publish(self, staged: Path, run_id: str) -> RecordResult:
         """Renaming the whole directory is what leaves the previous state behind when a
         write fails partway: nothing is visible under the run until all of it is."""
         try:
@@ -74,7 +73,7 @@ class DuckDbResultWarehouse(ResultWarehouse):
         logger.info("stored results for run %r", run_id)
         return RecordResult.APPLIED
 
-    def get(self, run_id: RunId) -> RunResult:
+    def get(self, run_id: str) -> RunResult:
         self._require(run_id)
         with duckdb.connect() as connection:
             meta = _fetch(connection, self._select(run_id, _META, _META_FIELDS))
@@ -83,37 +82,37 @@ class DuckDbResultWarehouse(ResultWarehouse):
         logger.debug("read results for run %r", run_id)
         return _to_result(meta[0], attributes, parameters)
 
-    def exists(self, run_id: RunId) -> bool:
+    def exists(self, run_id: str) -> bool:
         return self._directory(run_id).is_dir()
 
-    def attribute(self, run_id: RunId, name: str) -> ExtendedFloat:
+    def attribute(self, run_id: str, name: str) -> ExtendedFloat:
         self._require(run_id)
         rows = self._query(f"{self._select(run_id, _ATTRIBUTES, 'value')} WHERE name = ?", [name])
         if not rows:
             log_and_raise(logger, UnknownAttributeError(f"run {run_id!r} produced no {name!r}"))
         return to_value(rows[0][0])
 
-    def timesteps(self, run_id: RunId) -> tuple[str, ...]:
+    def timesteps(self, run_id: str) -> tuple[str, ...]:
         self._require(run_id)
         rows = self._query(self._select(run_id, _META, _META_FIELDS))
         return tuple(rows[0][1])
 
-    def _select(self, run_id: RunId, file_name: str, fields: str) -> str:
+    def _select(self, run_id: str, file_name: str, fields: str) -> str:
         return f"SELECT {fields} FROM read_parquet('{self._file(run_id, file_name)}')"
 
     def _query(self, statement: str, arguments: Sequence[Any] | None = None) -> list[Any]:
         with duckdb.connect() as connection:
             return _fetch(connection, statement, arguments)
 
-    def _require(self, run_id: RunId) -> None:
+    def _require(self, run_id: str) -> None:
         if not self.exists(run_id):
             log_and_raise(logger, UnknownResultError(run_id))
 
-    def _directory(self, run_id: RunId) -> Path:
+    def _directory(self, run_id: str) -> Path:
         # A run id is a uuid hex, so it needs none of _paths.encode_segment's escaping.
         return self._root / run_id
 
-    def _file(self, run_id: RunId, name: str) -> str:
+    def _file(self, run_id: str, name: str) -> str:
         # as_posix, or the path carries backslashes DuckDB reads as escapes on Windows.
         return (self._directory(run_id) / name).as_posix()
 

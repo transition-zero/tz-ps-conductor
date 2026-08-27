@@ -14,7 +14,7 @@ from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
 
-from tz_ps_models import JobStatus, Outcome, RunId, RunResult
+from tz_ps_models import JobStatus, Outcome, RunResult
 
 from tz_ps_runner.runner import Runner
 
@@ -23,7 +23,7 @@ DEFAULT_POLL_SECONDS = 1.0
 
 @dataclass(frozen=True)
 class SolveRun:
-    run_id: RunId
+    run_id: str
     runner: Runner
     poll_seconds: float = DEFAULT_POLL_SECONDS
 

@@ -25,7 +25,7 @@ from tz_ps_durable_runner import (
     shutdown,
     workflows_url,
 )
-from tz_ps_models import JobStatus, NetworkModel, RunId, RunResult
+from tz_ps_models import JobStatus, NetworkModel, RunResult
 from tz_ps_runner import Runner, SolverRegistry
 
 from tests.support.durable_child import ATTEMPTS, FRAMEWORK, RUN_ID, SENTINEL
@@ -92,7 +92,7 @@ def _wait_until(predicate: Callable[[], bool]) -> None:
     raise AssertionError("condition not met within timeout")
 
 
-def _kill_child_mid_solve(state_dir: Path) -> RunId:
+def _kill_child_mid_solve(state_dir: Path) -> str:
     child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir)])
     try:
         _wait_until((state_dir / SENTINEL).exists)
@@ -100,7 +100,7 @@ def _kill_child_mid_solve(state_dir: Path) -> RunId:
         # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
         child.kill()
     child.wait(timeout=_TIMEOUT_SECONDS)
-    return RunId((state_dir / RUN_ID).read_text())
+    return (state_dir / RUN_ID).read_text()
 
 
 def test_a_solve_killed_mid_flight_completes_after_a_restart(

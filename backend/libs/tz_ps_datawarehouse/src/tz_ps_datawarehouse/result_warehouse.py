@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from tz_ps_models import ExtendedFloat, RecordResult, RunId, RunResult
+from tz_ps_models import ExtendedFloat, RecordResult, RunResult
 
 
 class ResultWarehouse(Protocol):
-    def put(self, run_id: RunId, results: RunResult) -> RecordResult:
+    def put(self, run_id: str, results: RunResult) -> RecordResult:
         """Store everything one run produced, once.
 
         APPLIED when written; DUPLICATE when this run already has results, which is
@@ -17,16 +17,16 @@ class ResultWarehouse(Protocol):
         """
         ...
 
-    def get(self, run_id: RunId) -> RunResult:
+    def get(self, run_id: str) -> RunResult:
         """Everything one run produced. Bulk export only, never a chart.
 
         Raises UnknownResultError if absent.
         """
         ...
 
-    def exists(self, run_id: RunId) -> bool: ...
+    def exists(self, run_id: str) -> bool: ...
 
-    def attribute(self, run_id: RunId, name: str) -> ExtendedFloat:
+    def attribute(self, run_id: str, name: str) -> ExtendedFloat:
         """One run-level number. Must not read any series.
 
         Raises UnknownResultError if the run has no results, and
@@ -34,6 +34,6 @@ class ResultWarehouse(Protocol):
         """
         ...
 
-    def timesteps(self, run_id: RunId) -> tuple[str, ...]:
+    def timesteps(self, run_id: str) -> tuple[str, ...]:
         """The labels the run's values are indexed by. Must not read any series."""
         ...

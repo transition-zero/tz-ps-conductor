@@ -12,7 +12,6 @@ from alembic.config import Config
 from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import JobId
 
 _PINNED = {"project": "acme", "name": "baseline", "version_id": "v1"}
 
@@ -52,7 +51,7 @@ def _runs(database_url: str) -> list[dict[str, object]]:
 def test_an_existing_job_becomes_one_run_it_attempts(database_url: str) -> None:
     _job_at_0001(database_url, network_json=json.dumps(_PINNED))
 
-    job = SqliteRunStore(database_url).get_job(JobId("job-1"))
+    job = SqliteRunStore(database_url).get_job("job-1")
 
     assert [run["run_id"] for run in _runs(database_url)] == [job.run_id]
 

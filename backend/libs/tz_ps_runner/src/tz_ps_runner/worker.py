@@ -16,12 +16,10 @@ from typing import Protocol
 from tz_ps_datawarehouse import ResultWarehouse
 from tz_ps_models import (
     FailureReason,
-    JobId,
     JobStatus,
     NetworkModel,
     Outcome,
     RecordResult,
-    RunId,
 )
 from tz_ps_ports import SolveFailure, Solver, TransientSolveError
 
@@ -34,14 +32,14 @@ logger = logging.getLogger(__name__)
 class JobLifecycle(Protocol):
     """The inbound seam the worker reports to: 'started' and 'finished'."""
 
-    def run_of(self, job_id: JobId) -> RunId:
+    def run_of(self, job_id: str) -> str:
         """Which solve this job is an attempt at; results key to that, not to the
         attempt."""
         ...
 
-    def mark_running(self, job_id: JobId) -> JobStatus: ...
+    def mark_running(self, job_id: str) -> JobStatus: ...
 
-    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult: ...
+    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult: ...
 
 
 class LocalSolveWorker:
@@ -52,7 +50,7 @@ class LocalSolveWorker:
         self._results = results
         self._lifecycle = lifecycle
 
-    def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def run(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         """Compute the solve and report its outcome.
 
         Raises ``TransientSolveError`` without recording anything: the caller owns the
@@ -74,7 +72,7 @@ class LocalSolveWorker:
         except Exception:
             logger.exception("could not record the outcome for job %r", job_id)
 
-    def _compute(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> Outcome:
+    def _compute(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> Outcome:
         """Run the solve and translate its result — success or failure — into an Outcome."""
         try:
             solver = self._get_solver(model.framework_name)

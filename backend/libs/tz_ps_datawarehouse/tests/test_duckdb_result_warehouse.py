@@ -13,9 +13,9 @@ from tz_ps_datawarehouse import RunRequest
 from tz_ps_datawarehouse.adapters.outbound import duckdb_result_warehouse
 from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import DuckDbResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import OBJECTIVE, ComponentKey, Parameter, RunAttribute, RunId, RunResult
+from tz_ps_models import OBJECTIVE, ComponentKey, Parameter, RunAttribute, RunResult
 
-RUN = RunId("run-1")
+RUN = "run-1"
 GAS = ComponentKey(name="gas", component_type="Generator")
 
 

@@ -5,14 +5,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import NewType
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from tz_ps_models.errors import UnpinnedNetworkError
+from tz_ps_models.job import Job
 from tz_ps_models.version import VersionId
-
-RunId = NewType("RunId", str)
 
 
 class NetworkRef(BaseModel):
@@ -39,10 +37,20 @@ class Run(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    run_id: RunId
+    run_id: str
     network: NetworkRef | None = None
     solve_params: Mapping[str, JsonValue] = {}
     created_at: datetime
     # Only a success stamps this, so it means the results are readable; a run whose
     # attempts all failed keeps None and reports through the latest attempt's status.
     finished_at: datetime | None = None
+
+
+class RunView(BaseModel):
+    """A run with the attempt whose status is the run's, so a caller needing both does
+    not follow the read with a lookup per run."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run: Run
+    latest_attempt: Job

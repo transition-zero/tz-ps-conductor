@@ -10,7 +10,7 @@ from collections.abc import Mapping
 import pytest
 from tz_ps_datawarehouse import InMemoryResultWarehouse, RunRequest, RunStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult, RunId
+from tz_ps_models import NetworkModel, Outcome, RecordResult
 from tz_ps_ports import Executor
 from tz_ps_runner import Runner
 
@@ -18,12 +18,12 @@ from tz_ps_runner import Runner
 class NullExecutor:
     """These suites drive ``runner.worker`` directly, so nothing needs dispatching."""
 
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         return None
 
 
 class UnreachableRunStore(SqliteRunStore):
-    def record_outcome(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def record_outcome(self, job_id: str, outcome: Outcome) -> RecordResult:
         raise RuntimeError("store unreachable")
 
 
@@ -33,7 +33,7 @@ def unreachable_run_store(database_url: str) -> UnreachableRunStore:
 
 
 @pytest.fixture
-def run_id(run_store: RunStore) -> RunId:
+def run_id(run_store: RunStore) -> str:
     """A real run: recording a success stamps the run it belongs to as finished."""
     return run_store.submit(RunRequest()).run_id
 
