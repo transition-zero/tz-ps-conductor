@@ -1,9 +1,4 @@
-"""Results as parquet under the storage root, queried with DuckDB.
-
-A run's results are written once and read back filtered, which is what a columnar file
-is for, and what any other tool can read without going through this service. Where they
-live beyond a local directory is #10 and is deliberately still open.
-"""
+"""Results as parquet under the storage root, queried with DuckDB."""
 
 from __future__ import annotations
 
@@ -109,7 +104,6 @@ class DuckDbResultWarehouse(ResultWarehouse):
             log_and_raise(logger, UnknownResultError(run_id))
 
     def _directory(self, run_id: str) -> Path:
-        # A run id is a uuid hex, so it needs none of _paths.encode_segment's escaping.
         return self._root / run_id
 
     def _file(self, run_id: str, name: str) -> str:

@@ -96,31 +96,24 @@ class Runner:
             )
 
     def latest_attempt(self, run_id: str) -> Job:
-        """The job whose state is the run's; raises UnknownRunError if there is no such
-        run."""
         return self.runs.latest_job(run_id)
 
     def get_run(self, run_id: str) -> Run:
         return self.runs.get(run_id)
 
     def list_runs(self, network: NetworkRef | None = None) -> list[RunView]:
-        """Each run with the attempt that reports its state."""
         return self.runs.list(network)
 
     def status(self, run_id: str) -> JobStatus:
-        """The current lifecycle status of a run."""
         return self.latest_attempt(run_id).status
 
     def outcome(self, run_id: str) -> Outcome | None:
-        """The terminal outcome of a run, or None until it finishes."""
         return self.latest_attempt(run_id).outcome
 
     def run_of(self, job_id: str) -> str:
-        """The inbound seam's view of which solve a job is an attempt at."""
         return self.runs.get_job(job_id).run_id
 
     def result(self, run_id: str) -> RunResult:
-        """The solved results; raises RunNotFinishedError unless the run has succeeded."""
         attempt = self.latest_attempt(run_id)
         if attempt.outcome is None or not attempt.outcome.is_success:
             raise RunNotFinishedError(run_id, attempt.status.value)

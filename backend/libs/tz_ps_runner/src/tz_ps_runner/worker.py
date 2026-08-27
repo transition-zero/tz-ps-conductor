@@ -33,8 +33,7 @@ class JobLifecycle(Protocol):
     """The inbound seam the worker reports to: 'started' and 'finished'."""
 
     def run_of(self, job_id: str) -> str:
-        """Which solve this job is an attempt at; results key to that, not to the
-        attempt."""
+        """Results key to the run, not to the attempt."""
         ...
 
     def mark_running(self, job_id: str) -> JobStatus: ...

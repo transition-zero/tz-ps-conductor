@@ -50,12 +50,9 @@ def _reject_time_varying(model: NetworkModel) -> None:
 
 
 def extract_results(model: NetworkModel, solved: pypsa.Network) -> SolvedValues:
-    """Read back only what the solve produced, driven by the framework's output fields.
-
-    Nothing from the input is copied: a component's own metadata is what the caller
+    """Nothing from the input is copied: a component's own metadata is what the caller
     already holds, and copying it would make an input and an output indistinguishable
-    once stored.
-    """
+    once stored."""
     solution = _Solution(network=solved, snapshot=_single_snapshot(solved))
     output_fields = _output_fields_by_type(model)
     # The label the solved values are indexed by. A network built without timesteps is
@@ -73,16 +70,12 @@ def extract_results(model: NetworkModel, solved: pypsa.Network) -> SolvedValues:
 
 @dataclass(frozen=True)
 class _Solution:
-    """The solved network and the one snapshot its values are read at."""
-
     network: pypsa.Network
     snapshot: Any
 
 
 @dataclass(frozen=True)
 class SolvedValues:
-    """The result parameters of one solve and the axis they are indexed by."""
-
     timesteps: tuple[str, ...]
     parameters: Mapping[ComponentKey, tuple[Parameter, ...]]
 
@@ -99,7 +92,6 @@ def _solved_outputs(
     component: ComponentModel,
     output_fields: Mapping[str, tuple[str, ...]],
 ) -> tuple[Parameter, ...]:
-    """One component's solved values, one Parameter per output field pypsa reported."""
     dynamic = solution.network.components[component.component_type].dynamic
     snapshot = solution.snapshot
     return tuple(
@@ -111,9 +103,7 @@ def _solved_outputs(
 
 def _output_fields_by_type(model: NetworkModel) -> Mapping[str, tuple[str, ...]]:
     """The framework decides what an output is; a solver reporting an extra column is
-    not enough to make one. Resolved per component type, not per component: the output
-    fields of one Generator are the output fields of every other.
-    """
+    not enough to make one."""
     framework = Framework.get(model.framework_name)
     return {
         component_type: tuple(
@@ -126,7 +116,6 @@ def _output_fields_by_type(model: NetworkModel) -> Mapping[str, tuple[str, ...]]
 
 
 def _to_value(value: Any) -> ExtendedFloat:
-    """Coerce a numpy scalar to a native float; non-finite floats become sentinels."""
     scalar = float(value.item() if hasattr(value, "item") else value)
     if math.isnan(scalar):
         return "NaN"

@@ -57,8 +57,6 @@ class Outcome(BaseModel):
 
     @classmethod
     def success(cls) -> Outcome:
-        # No results locator: the run id is the key, so a second identifier for
-        # the same results would have nothing to say.
         return cls(is_success=True)
 
     @classmethod
@@ -79,7 +77,6 @@ class Job(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    # Opaque, and correlates a submission with its later completion.
     job_id: str
     run_id: str
     status: JobStatus

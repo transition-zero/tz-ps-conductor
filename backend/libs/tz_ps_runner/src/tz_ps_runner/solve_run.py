@@ -28,15 +28,12 @@ class SolveRun:
     poll_seconds: float = DEFAULT_POLL_SECONDS
 
     def status(self) -> JobStatus:
-        """The current lifecycle status of the run."""
         return self.runner.status(self.run_id)
 
     def outcome(self) -> Outcome | None:
-        """The terminal outcome of the run, or None until it finishes."""
         return self.runner.outcome(self.run_id)
 
     def result(self) -> RunResult:
-        """The solved results; raises RunNotFinishedError unless the run has succeeded."""
         return self.runner.result(self.run_id)
 
     def __await__(self) -> Generator[Any, None, SolveRun]:

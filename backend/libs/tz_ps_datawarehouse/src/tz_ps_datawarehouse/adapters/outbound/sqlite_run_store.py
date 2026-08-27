@@ -1,9 +1,6 @@
 """Every state change is one guarded UPDATE, never a read then a write: pysqlite emits
 BEGIN before DML only, so a SELECT inside ``engine.begin()`` runs outside the
 transaction and a read-modify-write here would be last-write-wins across processes.
-
-``outcome_json`` holds the Pydantic ``Outcome`` verbatim, so ``FailureReason`` and its
-detail survive a restart intact; DBOS's own workflow status can express neither.
 """
 
 from __future__ import annotations

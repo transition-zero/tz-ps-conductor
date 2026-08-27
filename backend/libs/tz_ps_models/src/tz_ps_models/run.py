@@ -1,5 +1,5 @@
-"""Value types for a run: one solve that produced one set of results, as against a
-job, which is one attempt to execute it."""
+"""A run is one solve that produced one set of results; a job is one attempt to
+execute it."""
 
 from __future__ import annotations
 
@@ -22,11 +22,8 @@ class NetworkRef(BaseModel):
 
 
 def require_a_pinned_version(network: NetworkRef | None) -> NetworkRef | None:
-    """A run's network must name the version it solved.
-
-    ``version_id`` is optional on NetworkRef, so a solve against "latest" would record
-    no version and its results could never be tied back to the input they answer for.
-    """
+    """``version_id`` is optional on NetworkRef, so a solve against "latest" would record
+    no version and its results could never be tied back to the input they answer for."""
     if network is not None and network.version_id is None:
         raise UnpinnedNetworkError(f"network {network.name!r} is named at no version")
     return network
@@ -47,8 +44,7 @@ class Run(BaseModel):
 
 
 class RunView(BaseModel):
-    """A run with the attempt whose status is the run's, so a caller needing both does
-    not follow the read with a lookup per run."""
+    """A run with the attempt whose status is the run's."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

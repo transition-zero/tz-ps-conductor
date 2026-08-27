@@ -1,6 +1,4 @@
-"""The row form a run's results take on disk, and the conversion either way.
-
-Parquet holds doubles, so the ``ExtendedFloat`` sentinels a solver reports for a
+"""Parquet holds doubles, so the ``ExtendedFloat`` sentinels a solver reports for a
 non-finite value become real NaN and infinities on the way in and sentinels again on
 the way out.
 """
@@ -73,8 +71,7 @@ def to_value(number: float) -> ExtendedFloat:
 def parameters_by_component(
     rows: Sequence[tuple[Any, ...]],
 ) -> dict[ComponentKey, tuple[Parameter, ...]]:
-    """Rebuild one Parameter per (component, attribute, coordinates), taking the rows
-    in the timestep order the query returned them in."""
+    """Row order is timestep order: the rows must arrive as the query returned them."""
     values: dict[tuple[str, str, str, str, str], list[ExtendedFloat]] = {}
     for component_type, component_name, attribute, coordinates, value_kind, _, value in rows:
         identity = (component_type, component_name, attribute, coordinates, value_kind)

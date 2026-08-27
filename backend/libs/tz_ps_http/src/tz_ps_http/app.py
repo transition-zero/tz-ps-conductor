@@ -81,10 +81,8 @@ def _run_has_no_results(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has no results"
 
 
-def _results_did_not_survive(_exc: Exception) -> str:
-    # The ref names the emptied result store, not the run, so it would tell a client
-    # nothing it could act on.
-    return "the run succeeded, but its results were lost when the server restarted"
+def _results_cannot_be_read(_exc: Exception) -> str:
+    return "the run succeeded, but its results cannot be read"
 
 
 def _storage_is_not_writable(_exc: Exception) -> str:
@@ -170,10 +168,8 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
-    # Jobs are durable and results are not, so a restart leaves a job reading SUCCEEDED
-    # with nothing to serve. That is the normal restart path, not corruption.
     UnknownResultError: Problem(
-        409, "results-expired", "Run results are no longer available", _results_did_not_survive
+        409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),
     UnreportableObjectiveError: Problem(
         409, "objective-unreportable", "Run objective cannot be reported"
