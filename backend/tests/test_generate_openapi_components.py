@@ -202,6 +202,25 @@ class TestTheHandWrittenContract:
         assert referenced, "expected core-api.yaml to reference the generated schemas"
         assert referenced <= set(spec), f"dangling: {sorted(referenced - set(spec))}"
 
+    def test_the_component_types_explanation_matches_the_code_it_describes(self) -> None:
+        # The explanation of why both spellings are published is written twice: here,
+        # and in the docstring of the function that answers the endpoint. `make
+        # openapi-check` validates only the generated half of the contract, so one
+        # copy can be corrected and the other left asserting the opposite.
+        from tz_ps_http.vocabulary import every_spelling
+
+        core = yaml.safe_load(
+            (gen.OUTPUT_DEFAULT.parent / "core-api.yaml").read_text(encoding="utf-8")
+        )
+        described = core["components"]["schemas"]["ComponentTypesResponse"]["properties"][
+            "component_types"
+        ]["description"]
+        # Everything the contract says before it describes the two fields individually.
+        published = " ".join(described.split()).split("`url_token` is the plural")[0].strip()
+
+        assert published, "the contract no longer explains why both spellings are published"
+        assert published in " ".join(str(every_spelling.__doc__).split())
+
 
 class TestUnmappedIsPublishedOnTheReadSchemaOnly:
     """`unmapped` carries what the framework declares nothing about. It reaches a

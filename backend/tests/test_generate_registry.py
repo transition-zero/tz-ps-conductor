@@ -193,6 +193,57 @@ class TestTheSkewCheck:
         assert "1.2.4" in reported and "1.3.0" in reported
 
 
+class TestTheDriftCheck:
+    """A vendored artefact with no drift check is a file that quietly stops matching
+    its source. These cover the check itself, not the registry data it compares.
+    """
+
+    def test_a_hand_edited_artefact_fails_the_check(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        edited = _write(
+            tmp_path / "pypsa.gen.json", '{"generated": true, "and then": "edited by hand"}\n'
+        )
+        monkeypatch.setattr(generator, "OUTPUT", edited)
+
+        assert generator.check('{"generated": true}\n', "1.2.4") == 1
+        assert "out of date" in capsys.readouterr().out
+
+    def test_a_missing_artefact_fails_the_check(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setattr(generator, "OUTPUT", tmp_path / "absent.json")
+
+        assert generator.check('{"generated": true}\n', "1.2.4") == 1
+        assert "out of date" in capsys.readouterr().out
+
+    def test_a_matching_artefact_passes(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Without this the two above would also pass against a check that never
+        # reports success, which is the same blind spot from the other side.
+        body = '{"generated": true}\n'
+        monkeypatch.setattr(generator, "OUTPUT", _write(tmp_path / "pypsa.gen.json", body))
+
+        assert generator.check(body, "1.2.4") == 0
+
+    def test_the_drift_check_runs_in_ci(self) -> None:
+        import yaml
+
+        workflow = Path(__file__).parents[2] / ".github" / "workflows" / "backend.yml"
+        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+
+        job = jobs.get("pypsa-registry-drift")
+        assert job is not None, "no pypsa-registry-drift job in backend.yml"
+        assert any("registry-check" in str(step.get("run", "")) for step in job["steps"])
+
+
 class TestTheRepositoryItself:
     def test_the_shipped_artefact_and_the_solver_runtime_agree(self) -> None:
         # The scenario this whole module exists for, asserted against the real files
