@@ -1038,9 +1038,9 @@ def test_an_attribute_the_framework_does_not_declare_is_left_alone(
 
 
 def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
-    # `effective_value` reads under the spelling the component actually holds, so
-    # a caller asking in another case would otherwise find nothing held and be
-    # answered None instead of the stated value.
+    # `NetworkModel.effective_value` reads under the spelling the component actually
+    # holds, so a caller asking in another case would otherwise find nothing held and
+    # be answered None instead of the stated value.
     from tz_ps_models.component import ComponentType
     from tz_ps_models.parameter import ParameterType, ValueType
 
@@ -1063,6 +1063,10 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
                             value_type=ValueType.FLOAT,
                             display_name="AvailabilityFactor",
                             is_output_field=False,
+                            # Declared so the final assertion means something: an
+                            # unstated attribute reads as None even where a default
+                            # exists to be ignored.
+                            default=1.0,
                         ),
                     ),
                 ),

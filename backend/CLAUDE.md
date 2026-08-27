@@ -106,14 +106,18 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A framework advertises itself by entry point; the composition root discovers it.**
   Each framework package declares `[project.entry-points."tz_ps_composer.frameworks"]`, and
   `dependencies.discover_frameworks()` loads them once per process, logging and skipping one
-  that fails. A framework installed but never discovered is the failure to watch for: it
-  declares no component types, so every series a stored network attaches is refused as
-  not series-capable, and no error names the framework as the cause.
+  that fails. A framework installed but never discovered is the failure to watch for.
+  Creating a network against it is refused by name (422 `unknown-framework`), but one
+  already stored loads with its series intact, because the restore path trusts the
+  validation done when they were written. What breaks is quieter: every component
+  degrades to a generic `ComponentModel`, `validate_values` stops checking value kinds
+  because nothing declares one, and a later series write is refused as not
+  series-capable without naming the framework as the cause.
 - **Each framework is its own package.** Framework packages are siblings in the
   import-linter layers: none may import another, and nothing above may name one. How a
   package declares component capability is its own choice - PyPSA generates a typed class
-  per component, and a framework may instead keep generic `ComponentModel`s keyed by
-  attribute and declare capability from a vendored registry.
+  per component, and a framework may instead keep generic `ComponentModel`s, holding
+  their parameters keyed by attribute, and declare capability from a vendored registry.
   `resolve_series_fields` resolves both.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `JobStore`, `ResultStore`) live in
@@ -406,8 +410,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   only by case are refused rather than one silently winning.
 - **A series is encoded in its component field; a constant is kept as an explicit
   `Parameter`.** For any attribute the field and the explicit entry are one logical slot:
-  writing either empties the other. Occupy both and the attribute holds two parameters
-  with the same identity, which saves and then fails to load.
+  writing either empties the other, and a series holding no values clears the slot
+  rather than occupying it. Occupy both and the attribute holds two parameters with the
+  same identity, which saves and then fails to load.
 - **A series holds one value per timestep, a constant exactly one, and a parameter's kind must
   match what its framework declares.** All three are checked by `NetworkModel.validate_values()`,
   called explicitly and by save and solve - not when a parameter is attached, because a
@@ -415,8 +420,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A framework default is never resolved, and never stored.** `ParameterType.default`
   exists so a framework can declare one, but nothing reads it: a component holding nothing
   for an attribute reads as `None`, and so does one holding a non-numeric value.
-- **A component cannot reach its framework.** `resolve_series_fields` lives in
-  `framework.py` and takes the framework name; `set_parameter` takes an optional
+- **A component cannot reach its framework.** `resolve_series_fields` and
+  `resolve_declared_kind` live in `framework.py` and take the framework name;
+  `set_parameter` takes an optional
   `capable` set so a caller that has already resolved capability can hand it in.
 - **Multi-port components:** PyPSA grows a Link or Process extra ports per network
   instance - `bus2`, `efficiency2`, `p2` - from a rule in its Python, not a row in

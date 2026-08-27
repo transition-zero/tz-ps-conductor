@@ -179,8 +179,11 @@ class Parameter(BaseModel):
 
     @model_serializer(mode="wrap")
     def _serialize_model(self, handler: Any) -> dict[str, Any]:
-        """Omit the value kind from the wire when it is the default."""
+        """Omit the value kind from the wire when it carries the field's default."""
         data: dict[str, Any] = handler(self)
-        if self.value_kind is ValueKind.SERIES:
+        # Read from the field rather than restating SERIES: changing the default
+        # would otherwise make this omit a non-default value, and a series would
+        # load back as whatever the new default is.
+        if self.value_kind is type(self).model_fields["value_kind"].default:
             data.pop("value_kind", None)
         return data
