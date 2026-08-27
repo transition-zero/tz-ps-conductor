@@ -21,13 +21,11 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     FailureReason,
-    JobId,
     JobStatus,
     NetworkModel,
     Outcome,
     RecordResult,
     Run,
-    RunId,
     SolvedSeriesSet,
     VersionId,
 )
@@ -44,19 +42,18 @@ logger = logging.getLogger(__name__)
 class JobLifecycle(Protocol):
     """The inbound seam the worker reports to: 'started' and 'finished'."""
 
-    def run_of(self, job_id: JobId) -> RunId:
-        """Which solve this job is an attempt at; results key to that, not to the
-        attempt."""
+    def run_of(self, job_id: str) -> str:
+        """Results key to the run, not to the attempt."""
         ...
 
-    def run_for(self, job_id: JobId) -> Run:
+    def run_for(self, job_id: str) -> Run:
         """The solve this job is an attempt at, with the network and version it read."""
         ...
 
-    def mark_running(self, job_id: JobId) -> JobStatus: ...
+    def mark_running(self, job_id: str) -> JobStatus: ...
 
     def update_job_status(
-        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
     ) -> RecordResult: ...
 
 
@@ -88,7 +85,7 @@ class LocalSolveWorker:
         self._lifecycle = lifecycle
         self._handover = handover
 
-    def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def run(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         """Compute the solve and report its outcome.
 
         Raises ``TransientSolveError`` without recording anything: the caller owns the
@@ -118,9 +115,7 @@ class LocalSolveWorker:
             # what lets a fixed bug publish this work instead of solving it again.
             self._handover.discard(job_id)
 
-    def _compute(
-        self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]
-    ) -> _Computed:
+    def _compute(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> _Computed:
         """Run the solve and translate its result — success or failure — into an Outcome."""
         try:
             solver = self._get_solver(model.framework_name)
@@ -138,7 +133,7 @@ class LocalSolveWorker:
                 Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}"), None
             )
 
-    def _author(self, job_id: JobId, model: NetworkModel, computed: _Computed) -> _Authored:
+    def _author(self, job_id: str, model: NetworkModel, computed: _Computed) -> _Authored:
         """Write the results as a version of the network the run read.
 
         A version is written for a failed run too, carrying the status and no outputs, or

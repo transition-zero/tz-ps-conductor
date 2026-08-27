@@ -1,13 +1,9 @@
 """Hand-written value types shared by the generated component models."""
 
 from enum import StrEnum
-from typing import Literal, NewType, TypeAlias
+from typing import Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-
-RunId = NewType("RunId", str)
-"""One solve. Here rather than in run.py, which imports VersionId, so that
-version.py can name the run that authored a version without a cycle."""
 
 ExtendedFloat: TypeAlias = float | Literal["Infinity", "-Infinity", "NaN"]
 """A numeric field that can also carry an unbounded or unset sentinel.

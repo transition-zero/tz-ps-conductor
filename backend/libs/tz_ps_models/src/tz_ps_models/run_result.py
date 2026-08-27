@@ -1,6 +1,4 @@
-"""What one solve produced: run-level numbers and the values it wrote per component.
-
-Not a copy of the solved network. A stored result holds only output fields, so an
+"""Not a copy of the solved network. A stored result holds only output fields, so an
 input and an output stay distinguishable once written.
 """
 
@@ -60,8 +58,6 @@ class RunResult(BaseModel):
         }
 
     def attribute(self, name: str) -> ExtendedFloat:
-        """Raises UnknownAttributeError rather than answering None, which a caller
-        could not tell from an attribute whose value is absent."""
         for attribute in self.attributes:
             if attribute.name == name:
                 return attribute.value

@@ -17,7 +17,6 @@ from tz_ps_models import (
     NetworkStatus,
     Outcome,
     Run,
-    RunId,
     VersionId,
     VersionInfo,
 )
@@ -417,7 +416,7 @@ def list_runs(runner: RunnerDep) -> list[schemas.Run]:
     tags=["runs"],
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
-    return _to_run(runner.get_run(RunId(run_id)), runner.latest_attempt(RunId(run_id)))
+    return _to_run(runner.get_run(run_id), runner.latest_attempt(run_id))
 
 
 @router.get(
@@ -428,7 +427,7 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     tags=["runs"],
 )
 def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResults:
-    result = runner.result(RunId(run_id))
+    result = runner.result(run_id)
     return schemas.RunResults(
         run_id=run_id,
         objective=objective_of(result, run_id),

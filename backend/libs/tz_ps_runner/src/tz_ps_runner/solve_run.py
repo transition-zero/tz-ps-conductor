@@ -14,7 +14,7 @@ from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
 
-from tz_ps_models import JobStatus, Outcome, RunId, RunResult
+from tz_ps_models import JobStatus, Outcome, RunResult
 
 from tz_ps_runner.runner import Runner
 
@@ -23,20 +23,17 @@ DEFAULT_POLL_SECONDS = 1.0
 
 @dataclass(frozen=True)
 class SolveRun:
-    run_id: RunId
+    run_id: str
     runner: Runner
     poll_seconds: float = DEFAULT_POLL_SECONDS
 
     def status(self) -> JobStatus:
-        """The current lifecycle status of the run."""
         return self.runner.status(self.run_id)
 
     def outcome(self) -> Outcome | None:
-        """The terminal outcome of the run, or None until it finishes."""
         return self.runner.outcome(self.run_id)
 
     def result(self) -> RunResult:
-        """The solved results; raises RunNotFinishedError unless the run has succeeded."""
         return self.runner.result(self.run_id)
 
     def __await__(self) -> Generator[Any, None, SolveRun]:

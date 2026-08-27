@@ -16,7 +16,6 @@ from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import (
     ComponentKey,
     ExtendedFloat,
-    JobId,
     NetworkModel,
     Parameter,
     RunAttribute,
@@ -109,7 +108,7 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         assert self._worker is not None, "no worker bound"
         self._worker.run(job_id, model, params)
 

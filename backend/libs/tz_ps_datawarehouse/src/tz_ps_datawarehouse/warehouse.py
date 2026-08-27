@@ -27,7 +27,6 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkVersion,
     ProjectModel,
-    RunId,
     SolvedSeriesSet,
     VersionId,
     VersionInfo,
@@ -48,7 +47,7 @@ class NetworkSave:
 class SolveOutput:
     network: NetworkModel
     title: str
-    run_id: RunId
+    run_id: str
 
     parent_version_id: VersionId
     """The version the run read. Required, never defaulted: defaulting it to the tip

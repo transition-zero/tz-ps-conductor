@@ -28,13 +28,12 @@ from tz_ps_models import (
     NetworkStatus,
     Parameter,
     ProjectModel,
-    RunId,
     SolvedSeriesSet,
     VersionId,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
-RUN = RunId("run-1")
+RUN = "run-1"
 
 
 def _network() -> NetworkModel:
@@ -185,9 +184,7 @@ class TestOneVersionPerRun:
         # Read the parent again: an adapter keeping one version has moved it on.
         now = stored.get_version(KEY).version
         second = stored.add_run_version(
-            SolveOutput(
-                _network(), "results", run_id=RunId("run-2"), parent_version_id=now.version_id
-            )
+            SolveOutput(_network(), "results", run_id="run-2", parent_version_id=now.version_id)
         )
 
         assert second.version_id != first.version_id

@@ -11,10 +11,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Protocol
 
-from tz_ps_models import JobId, NetworkModel
+from tz_ps_models import NetworkModel
 
 
 class Executor(Protocol):
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         """Schedule the solve for this job off the caller's thread and return."""
         ...

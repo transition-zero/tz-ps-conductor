@@ -5,7 +5,7 @@ from typing import NewType
 
 from pydantic import BaseModel, ConfigDict
 
-from tz_ps_models.types import NetworkStatus, RunId
+from tz_ps_models.types import NetworkStatus
 
 VersionId = NewType("VersionId", str)
 
@@ -23,7 +23,7 @@ class VersionInfo(BaseModel):
     created_at: datetime
     parent_version_id: VersionId | None = None
 
-    authoring_run_id: RunId | None = None
+    authoring_run_id: str | None = None
     """The run that wrote this version, or None when a person saved it."""
 
     status: NetworkStatus = NetworkStatus.NOT_RUN

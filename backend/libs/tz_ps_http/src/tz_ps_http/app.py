@@ -86,8 +86,8 @@ def _network_has_no_results(exc: Exception) -> str:
     return str(exc)
 
 
-def _results_are_absent(_exc: Exception) -> str:
-    return "the run succeeded, but the results it produced cannot be read"
+def _results_cannot_be_read(_exc: Exception) -> str:
+    return "the run succeeded, but its results cannot be read"
 
 
 def _storage_is_not_writable(_exc: Exception) -> str:
@@ -174,7 +174,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
     UnknownResultError: Problem(
-        409, "results-expired", "Run results are no longer available", _results_are_absent
+        409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),
     NetworkNotSolvedError: Problem(
         409, "network-not-solved", "Network has no results", _network_has_no_results

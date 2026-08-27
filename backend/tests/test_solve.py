@@ -12,7 +12,6 @@ from tz_ps_ports import SolveRequest
 from tz_ps_runner import (
     FailureReason,
     HandoverSpace,
-    JobId,
     JobStatus,
     Runner,
     SolveFailure,
@@ -47,7 +46,7 @@ class _Solver:
 
 
 class _RaisingExecutor:
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         raise RuntimeError("broker unavailable")
 
 

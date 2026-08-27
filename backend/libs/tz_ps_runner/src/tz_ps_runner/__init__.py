@@ -5,7 +5,6 @@ from __future__ import annotations
 from tz_ps_models import (
     FailureReason,
     Job,
-    JobId,
     JobStatus,
     NetworkRef,
     Outcome,
@@ -22,7 +21,6 @@ from tz_ps_runner.worker import LocalSolveWorker
 
 __all__ = [
     "Job",
-    "JobId",
     "JobStatus",
     "NetworkRef",
     "RecordResult",

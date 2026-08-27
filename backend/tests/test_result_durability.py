@@ -19,7 +19,6 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     Framework,
-    JobId,
     JobStatus,
     NetworkKey,
     NetworkModel,
@@ -113,7 +112,7 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         assert self._worker is not None, "no worker bound"
         self._worker.run(job_id, model, params)
 
@@ -150,7 +149,7 @@ class _RefusingTheFirstCompletion(SqliteRunStore):
         self._has_refused = False
 
     def record_outcome(
-        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
     ) -> RecordResult:
         if not self._has_refused:
             self._has_refused = True

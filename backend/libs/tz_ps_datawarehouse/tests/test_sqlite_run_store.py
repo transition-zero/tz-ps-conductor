@@ -29,17 +29,15 @@ from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,
-    JobId,
     JobStatus,
     NetworkRef,
     Outcome,
     RecordResult,
-    RunId,
     VersionId,
 )
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
-RUN = RunId("run-1")
+RUN = "run-1"
 
 _CONCURRENT_DISPATCHES = 8
 
@@ -154,7 +152,7 @@ _NEWER_REASON = "preempted"
 _NEWER_OUTCOME = f'{{"is_success":false,"failure_reason":"{_NEWER_REASON}","detail":"gave up"}}'
 
 
-def _overwrite_outcome(database_url: str, job_id: JobId, outcome_json: str) -> None:
+def _overwrite_outcome(database_url: str, job_id: str, outcome_json: str) -> None:
     with create_engine(database_url).begin() as connection:
         connection.execute(
             JOBS.update().where(JOBS.c.job_id == job_id).values(outcome_json=outcome_json)
@@ -253,7 +251,7 @@ def test_a_recorded_dispatch_survives_reopening(database_url: str) -> None:
 def test_recording_a_dispatch_for_an_unknown_job_raises(run_store: DurableRunStore) -> None:
     """A job that vanished must not swallow the workflow id silently."""
     with pytest.raises(UnknownJobError):
-        run_store.record_dispatch(JobId("nope"), "workflow-1")
+        run_store.record_dispatch("nope", "workflow-1")
 
 
 def test_a_second_dispatch_is_refused_and_the_first_workflow_stands(
@@ -289,7 +287,7 @@ def test_concurrent_writers_do_not_lose_outcomes(run_store: DurableRunStore) -> 
     job_ids = [run_store.create_job(RUN) for _ in range(20)]
     barrier = threading.Barrier(len(job_ids))
 
-    def record(job_id: JobId) -> None:
+    def record(job_id: str) -> None:
         barrier.wait()
         run_store.record_outcome(job_id, Outcome.success())
 

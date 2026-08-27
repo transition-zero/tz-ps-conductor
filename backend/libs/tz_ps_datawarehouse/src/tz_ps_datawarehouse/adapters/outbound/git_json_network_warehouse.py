@@ -33,7 +33,6 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkVersion,
     ProjectModel,
-    RunId,
     VersionId,
     VersionInfo,
 )
@@ -114,7 +113,7 @@ def _to_version_info(commit_sha: str, meta: _git.CommitMetadata) -> VersionInfo:
         description=meta.description,
         created_at=meta.created_at,
         parent_version_id=VersionId(meta.parent_sha) if meta.parent_sha else None,
-        authoring_run_id=RunId(meta.authoring_run_id) if meta.authoring_run_id else None,
+        authoring_run_id=meta.authoring_run_id if meta.authoring_run_id else None,
         status=NetworkStatus(meta.status),
     )
 
@@ -322,7 +321,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             return None
         return SolvedHandover(solved.series.location, self._limits, self._placement)
 
-    def _version_this_run_wrote(self, run_id: RunId) -> VersionInfo | None:
+    def _version_this_run_wrote(self, run_id: str) -> VersionInfo | None:
         """One ref lookup rather than a scan of every version, which is what makes a
         replayed publish cheap enough to do on every call."""
         commit_sha = _git.resolve_ref(self._root, _run_ref(str(run_id)))

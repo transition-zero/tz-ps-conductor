@@ -31,7 +31,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import network_record, project_record
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, RunId, VersionId
+from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionId
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -528,7 +528,7 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
             SolveOutput(
                 _network(),
                 "results of R1",
-                run_id=RunId("R1"),
+                run_id="R1",
                 parent_version_id=solved_input.version_id,
             )
         )
@@ -546,7 +546,7 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
             SolveOutput(
                 _network(),
                 "results of R1",
-                run_id=RunId("R1"),
+                run_id="R1",
                 parent_version_id=solved_input.version_id,
             )
         )
@@ -561,7 +561,7 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
             SolveOutput(
                 _network(),
                 "results of R1",
-                run_id=RunId("R1"),
+                run_id="R1",
                 parent_version_id=solved_input.version_id,
             )
         )
@@ -580,9 +580,7 @@ class TestTheRunRefGoesWithTheVersion:
         projects.create(ProjectModel(name="acme"))
         first = projects.add_network(_network(), title="create network")
         warehouse.add_run_version(
-            SolveOutput(
-                _network(), "results", run_id=RunId(run), parent_version_id=first.version_id
-            )
+            SolveOutput(_network(), "results", run_id=run, parent_version_id=first.version_id)
         )
         return warehouse
 
@@ -604,9 +602,7 @@ class TestTheRunRefGoesWithTheVersion:
     def test_deleting_the_version_takes_it(self, tmp_path: Path) -> None:
         warehouse = self._authored(tmp_path)
         key = _network().network_key
-        results = next(
-            info for info in warehouse.get_history(key) if info.authoring_run_id == RunId("R1")
-        )
+        results = next(info for info in warehouse.get_history(key) if info.authoring_run_id == "R1")
 
         warehouse.delete_version(key, results.version_id)
 

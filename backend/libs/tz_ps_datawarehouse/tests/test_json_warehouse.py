@@ -31,7 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     network_records,
     project_records,
 )
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, RunId, VersionId
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, VersionId
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -890,7 +890,7 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
 
         results = network_warehouse.add_run_version(
             SolveOutput(
-                _network(), "results of R1", run_id=RunId("R1"), parent_version_id=first.version_id
+                _network(), "results of R1", run_id="R1", parent_version_id=first.version_id
             )
         )
 
@@ -911,7 +911,7 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
             SolveOutput(
                 _network(),
                 "results of R1",
-                run_id=RunId("R1"),
+                run_id="R1",
                 parent_version_id=solved_input.version_id,
             )
         )

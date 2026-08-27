@@ -8,17 +8,17 @@ import pytest
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import fail_stranded_jobs
-from tz_ps_models import FailureReason, JobId, JobStatus, Outcome, RecordResult, RunId
+from tz_ps_models import FailureReason, JobStatus, Outcome, RecordResult
 
-RUN = RunId("run-1")
+RUN = "run-1"
 
 
 class RecordingCompletion:
     def __init__(self, store: SqliteRunStore) -> None:
         self._store = store
-        self.failed: list[JobId] = []
+        self.failed: list[str] = []
 
-    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult:
         self.failed.append(job_id)
         return self._store.record_outcome(job_id, outcome)
 

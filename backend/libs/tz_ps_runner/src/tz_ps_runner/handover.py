@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tz_ps_datawarehouse import DuckdbLimits
-from tz_ps_models import JobId
 from tz_ps_ports import SeriesDestination
 
 
@@ -29,14 +28,14 @@ class HandoverSpace:
     def under(cls, root: Path) -> HandoverSpace:
         return cls(root, DuckdbLimits.under(root))
 
-    def destination_for(self, job_id: JobId) -> SeriesDestination:
+    def destination_for(self, job_id: str) -> SeriesDestination:
         return SeriesDestination(
             location=self.root / str(job_id),
             memory_limit_bytes=self.limits.memory_limit_bytes,
             temp_directory=self.limits.temp_directory,
         )
 
-    def discard(self, job_id: JobId) -> None:
+    def discard(self, job_id: str) -> None:
         """Only ever called once the results are published, so nothing that could still
         be published is deleted."""
         shutil.rmtree(self.root / str(job_id), ignore_errors=True)
