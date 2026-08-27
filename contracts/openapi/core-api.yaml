@@ -305,13 +305,13 @@ components:
         component_types:
           type: array
           description: |
-            Each entry carries both spellings of a component type, because no
-            single rule turns one into the other, not even within one framework.
-            PyPSA alone pairs `Bus` with `buses` and `Process` with `processes`,
-            but `StorageUnit` with `storage_units` and `TransformerType` with
-            `transformer_types`. `url_token` is the plural `{type}` path
-            segment, and `component_type` is the singular value a request body
-            carries.
+            Each entry carries both spellings of a component type. PyPSA's own
+            pairs happen to follow one rule, snake_case the type name and
+            pluralise it, but that is PyPSA's business rather than the API's: a
+            framework may pair them any way it likes, and a client must not have
+            to implement a pluralisation rule to address a collection.
+            `url_token` is the plural `{type}` path segment, and
+            `component_type` is the singular value a request body carries.
           items:
             type: object
             required: [url_token, component_type]

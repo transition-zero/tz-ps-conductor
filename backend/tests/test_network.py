@@ -606,3 +606,31 @@ class TestSetParameter:
                     values=(10.0,),
                 ),
             )
+
+    def _with_a_generic_generator(self) -> tuple[Network, ComponentModel]:
+        """A network holding a `Generator` as a plain `ComponentModel`.
+
+        Deliberately not the generated `Generator` class, whose own
+        `series_fields` already lists `p_max_pu`: on that class both tests below
+        would pass with the framework capability resolution removed.
+        """
+        network = Network(name="here", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ("2025", "2026")
+        generic = network.add_component(ComponentModel(component_type="Generator", name="gen_1"))
+        assert not type(generic).series_fields
+        return network, generic
+
+    def test_a_series_the_framework_declares_capable_is_attached(self) -> None:
+        network, generic = self._with_a_generic_generator()
+
+        network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
+
+        held = generic.get_parameter("p_max_pu")
+        assert held is not None and held.values == (0.4, 0.5)
+        network.model.validate_values()
+
+    def test_a_series_on_an_attribute_the_framework_calls_static_is_refused(self) -> None:
+        network, generic = self._with_a_generic_generator()
+
+        with pytest.raises(ValueError, match="p_nom"):
+            network.set_parameter(generic, Parameter(attribute="p_nom", values=(1.0, 2.0)))
