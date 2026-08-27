@@ -1,10 +1,4 @@
-# Lazily expanded (`=`, not `:=`): this shells out to read pyproject.toml, and
-# with `:=` it would run on every make invocation, including from a directory
-# where pyproject.toml is absent - where it expands to empty and the recipe
-# silently becomes `--with tz-osemosys==`.
-OSEMOSYS_PIN = $(shell python3 -c "import tomllib,pathlib;print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['tool']['tz-ps']['codegen-pins']['tz-osemosys'])")
-
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check osemosys-registry osemosys-registry-check openapi openapi-check models models-check serve
+.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check openapi openapi-check models models-check serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -47,16 +41,6 @@ registry:
 
 registry-check:
 	uv run python ci_scripts/generate_registry.py --check
-
-# tz-osemosys pins a solver stack that conflicts with this workspace's, so the
-# generator runs in an ephemeral environment holding nothing of ours.
-osemosys-registry:
-	uv run --isolated --with tz-osemosys==$(OSEMOSYS_PIN) --no-project \
-		python ci_scripts/generate_osemosys_registry.py
-
-osemosys-registry-check:
-	uv run --isolated --with tz-osemosys==$(OSEMOSYS_PIN) --no-project \
-		python ci_scripts/generate_osemosys_registry.py --check
 
 openapi:
 	uv run --group codegen python ci_scripts/generate_openapi_components.py
