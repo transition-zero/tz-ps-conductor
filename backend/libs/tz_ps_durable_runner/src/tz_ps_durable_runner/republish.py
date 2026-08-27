@@ -1,8 +1,6 @@
-"""Publishing results a solve already computed, without solving again.
-
-A publish that failed for the last time leaves its handover on disk and its workflow in
-ERROR. Once the reason is fixed, forking each workflow from its publish step reuses the
-recorded solve: the expensive step reads its checkpoint instead of running.
+"""A publish that failed for the last time leaves its handover on disk and its workflow
+in ERROR. Forking that workflow from its publish step replays the solve step from its
+checkpoint rather than running it, so the hour the solve took is not spent again.
 """
 
 from __future__ import annotations
@@ -23,17 +21,12 @@ logger = logging.getLogger(__name__)
 class Republished:
     job_id: JobId
     workflow_id: str
-    """The fork, not the original: a fork makes a new workflow and the original keeps
-    its ERROR status for ever."""
+    """The fork's id, not the original's: a fork makes a new workflow."""
 
 
 def republish_failed_stores(store: DurableRunStore) -> list[Republished]:
-    """Fork every workflow whose publish failed, from the step that failed.
-
-    The store is the guard, not the ERROR list: the original workflow stays ERROR
-    however often it is forked, so a second call would repeat the same runs. A job whose
-    outcome is no longer ``STORAGE_ERROR`` has been published and is left alone.
-    """
+    """Do not drop the store check and fork every ERROR workflow: forking leaves the
+    original ERROR, so each call would fork the same runs again."""
     forked = [
         republished
         for status in _failed_workflows()
@@ -61,8 +54,7 @@ def _republished(store: DurableRunStore, status: WorkflowStatus) -> Republished 
 
 
 def _job_of(status: WorkflowStatus) -> JobId | None:
-    """The job the workflow was enqueued for, read off its recorded arguments rather
-    than parsed out of the workflow id, which only carries it as a prefix for logs."""
+    """Do not parse the job id out of the workflow id: it is there as a log prefix only."""
     recorded = status.input
     if recorded is None or not recorded.get("args"):
         return None
@@ -77,8 +69,8 @@ def _awaits_a_publish(store: DurableRunStore, job_id: JobId) -> bool:
 
 
 def _publish_step_of(workflow_id: str) -> int | None:
-    """Found by name, never by a fixed position: a job that retried the solve has more
-    recorded steps before the publish."""
+    """Do not replace this with a fixed step position: a job that retried the solve has
+    more recorded steps before the publish."""
     for step in DBOS.list_workflow_steps(workflow_id):
         if step["function_name"].endswith(PUBLISH_STEP):
             return int(step["function_id"])

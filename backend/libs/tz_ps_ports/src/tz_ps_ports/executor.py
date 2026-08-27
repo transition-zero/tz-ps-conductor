@@ -18,7 +18,7 @@ class Executor(Protocol):
     def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
         """Schedule the solve for this job off the caller's thread and return.
 
-        The network is named rather than carried: the implementer reads the version it
-        names, so a whole network is not written into a durable queue per job.
+        The implementer reads the version ``network`` names; a whole network must not
+        be written into a durable queue per job.
         """
         ...

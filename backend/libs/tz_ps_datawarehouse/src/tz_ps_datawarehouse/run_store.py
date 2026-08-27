@@ -135,10 +135,9 @@ class RunStore(Protocol):
         refused — a genuine fault the adapter logs, which an out-of-process caller
         should alert on and ack, never retry. Raises UnknownJobError if absent.
 
-        One terminal outcome is replaceable: a ``STORAGE_ERROR``. The results were
-        computed and could not be stored, and publishing them later is what the
-        re-publish command does, so the run has to be able to report the success that
-        follows. Every other terminal outcome stands.
+        One terminal outcome is replaceable, and only one: a ``STORAGE_ERROR``, whose
+        results were computed and can still be published later. Every other terminal
+        outcome stands.
         """
         ...
 

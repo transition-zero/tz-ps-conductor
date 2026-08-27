@@ -57,7 +57,7 @@ class Runner:
         self.solvers: SolverRegistry = solvers or SolverRegistry()
         self._waiters: dict[JobId, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
-        # Public because the durable runtime takes it as the workflow's SolveWork.
+        # Public because the durable runtime takes it as the workflow's SolveSteps.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
         self.worker = LocalSolveWorker(self.solvers, self.networks, self, handover)

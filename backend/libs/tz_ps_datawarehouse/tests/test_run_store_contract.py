@@ -331,9 +331,6 @@ def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write(
 
 
 class TestAStorageFailureIsReplaceable:
-    """The results were computed and could not be stored. Publishing them later is what
-    the re-publish command does, so the run has to be able to report what follows."""
-
     def test_a_later_success_is_applied(self, run_store: RunStore) -> None:
         job_id = run_store.create_job(RUN)
         run_store.record_outcome(job_id, Outcome.failure(FailureReason.STORAGE_ERROR))
@@ -342,8 +339,7 @@ class TestAStorageFailureIsReplaceable:
 
         assert run_store.get_job(job_id).status is JobStatus.SUCCEEDED
 
-    def test_the_run_finishes_when_it_does(self, run_store: RunStore) -> None:
-        """A failed run never stamped finished_at, so the success can still stamp it."""
+    def test_the_replacing_success_stamps_finished_at(self, run_store: RunStore) -> None:
         submission = run_store.submit(RunRequest())
         run_store.record_outcome(submission.job_id, Outcome.failure(FailureReason.STORAGE_ERROR))
 

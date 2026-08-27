@@ -25,8 +25,8 @@ class DbosExecutor(Executor):
             # Another dispatch holds the job; enqueueing would run one job twice.
             return
         with SetWorkflowID(workflow_id):
-            # Both policies are resolved here and enqueued with the workflow, so a
-            # replay keeps the policies the job started with.
+            # Do not read either policy from config inside the workflow: a replay must
+            # use the policies the job started with.
             DBOS.enqueue_workflow(
                 QUEUE_NAME,
                 run_solve,

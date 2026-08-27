@@ -15,12 +15,8 @@ class SystemDatabaseMismatchError(RuntimeError):
 
 
 class PublishFailedError(RuntimeError):
-    """Raised by the workflow body once the storage retries are spent.
-
-    It escapes on purpose: the outcome is recorded by the step before it, so DBOS marks
-    the workflow ERROR and the run appears in the list of work another attempt can
-    still publish.
-    """
+    """Do not catch this inside the workflow: the escape is what marks the workflow ERROR,
+    which is the list a re-publish reads."""
 
     def __init__(self, job_id: str, detail: str) -> None:
         super().__init__(f"could not publish the results of job {job_id!r}: {detail}")

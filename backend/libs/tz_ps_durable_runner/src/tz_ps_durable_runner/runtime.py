@@ -36,7 +36,6 @@ QUEUE_NAME = "tz-ps-solve"
 APPLICATION_VERSION = "3"
 
 PUBLISH_STEP = "_publish"
-"""The step a re-publish forks from, found by name rather than by position."""
 
 _SUFFIX_LENGTH = 8
 
@@ -138,11 +137,9 @@ def run_solve(
     retries: RetryPolicy,
     storage_retries: RetryPolicy,
 ) -> None:
-    """Solve, publish, record — each one checkpointed, in that order.
-
-    Publishing before recording is what makes ``finished_at`` mean the results are
-    readable. A storage failure records its outcome and then raises, so the ERROR list
-    holds the runs another attempt can still help.
+    """Do not record before publishing, and do not drop the raise. The order is what
+    makes ``finished_at`` mean the results are readable, and the raise is what puts the
+    workflow in the ERROR list a re-publish reads.
     """
     solved = _solve_until_it_answers(job_id, network, params, retries)
     published = _publish_until_it_stores(job_id, solved, storage_retries)
