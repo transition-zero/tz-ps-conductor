@@ -242,6 +242,9 @@ class TestTheDriftCheck:
         job = jobs.get("pypsa-registry-drift")
         assert job is not None, "no pypsa-registry-drift job in backend.yml"
         assert any("registry-check" in str(step.get("run", "")) for step in job["steps"])
+        # Declared is not the same as reachable: a job-level `if` can switch it off
+        # while leaving everything above this line true.
+        assert "if" not in job, "the drift job is declared but conditionally disabled"
 
 
 class TestTheRepositoryItself:
