@@ -90,14 +90,6 @@ target-version = "py311"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
-# Versions the code generators must run against. Inert data, not a dependency
-# group: tz-osemosys pins a solver stack that contradicts this workspace's PyPSA
-# pins, and uv resolves groups even when they are never installed - so pinning it
-# here and installing it into an ephemeral environment is the only way both can
-# coexist. Bump deliberately; the artefact is only reproducible against a known input.
-[tool.tz-ps.codegen-pins]
-tz-osemosys = "0.4.0"
-
 [tool.mypy]
 strict = true
 # Each source root is a package base so files map to their real import names

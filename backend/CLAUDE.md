@@ -34,8 +34,6 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
-| `make osemosys-registry` | Regenerate the OSeMOSYS registry in an ephemeral environment. |
-| `make osemosys-registry-check` | Verify the committed OSeMOSYS registry matches its pinned source. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_example.py`.
 
