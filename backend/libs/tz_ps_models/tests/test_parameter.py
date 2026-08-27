@@ -138,10 +138,17 @@ def test_a_retired_field_on_the_wire_is_refused() -> None:
     """
     from tz_ps_models.parameter import Parameter
 
-    with pytest.raises(ValidationError, match="coordinates"):
+    # Asserted on the error's structure, not by matching text: pydantic echoes the
+    # input into its message, so a text match could be satisfied by the word
+    # appearing in the payload rather than by the key being refused.
+    with pytest.raises(ValidationError) as refused:
         Parameter.model_validate(
             {"attribute": "p_max_pu", "values": [0.5, 0.6], "coordinates": {"region": "R1"}}
         )
+
+    (error,) = refused.value.errors()
+    assert error["type"] == "extra_forbidden"
+    assert error["loc"] == ("coordinates",)
 
 
 def test_the_current_wire_shape_still_loads() -> None:

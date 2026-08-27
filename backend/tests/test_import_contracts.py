@@ -95,8 +95,9 @@ def _framework_distributions(root: Path) -> list[str]:
 @pytest.mark.parametrize("deployment", ["Dockerfile", "scripts/serve.sh"])
 def test_every_framework_package_is_installed_by_the_deployment(deployment: str) -> None:
     """A framework installed but never discovered reads as having no component
-    types at all: every series a stored network attaches is refused as not
-    series-capable, and no error names the framework as the cause.
+    types at all. A stored network still loads, because the restore path trusts
+    write-time validation, but every component degrades to a generic one and a
+    later series write is refused without naming the framework as the cause.
 
     CI syncs every extra, so it cannot catch a framework a deployment does not
     install. This reads what the deployment actually runs.

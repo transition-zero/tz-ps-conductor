@@ -2,7 +2,8 @@
 
 A series shares a slot with the component field, so attaching one records the
 scalar it displaced in `_static_behind_series`. That record is not serialized, so
-an edited component and its reloaded copy hold the same data and compare unequal.
+without `ComponentModel.__eq__` excluding it, an edited component and its reloaded
+copy would hold the same data and still compare unequal.
 """
 
 from __future__ import annotations

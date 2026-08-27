@@ -9,6 +9,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
+    ValidationError,
     ValidationInfo,
     field_serializer,
     model_validator,
@@ -390,9 +391,11 @@ class ComponentModel(NamedModel):
         if holds_a_series:
             self._release_explicit_slot(parameter.attribute)
             self._store_series(parameter.attribute, parameter.values)
-        else:
+        elif parameter.value_kind is ValueKind.CONSTANT:
             # A constant cannot live in the component field, which carries values
-            # alone with nowhere to record that they are not a series.
+            # alone with nowhere to record that they are not a series. Its `values`
+            # is non-empty because `Parameter` validates a constant as holding
+            # exactly one value.
             self._explicit_parameters[parameter.attribute] = parameter
             # The component field is the other half of this slot: empty it,
             # remembering the scalar it held so removal can revert to it.
@@ -400,6 +403,10 @@ class ComponentModel(NamedModel):
                 parameter.attribute, getattr(self, parameter.attribute, None)
             )
             self._write_field(parameter.attribute, None)
+        else:
+            # Tested on the kind rather than on "not a series" so that a kind added
+            # later fails here instead of being stored as though it were a constant.
+            raise ValueError(f"no store for value kind {parameter.value_kind!r}")
         return displaced
 
     def _reject_a_second_spelling(self, attribute: str) -> None:
@@ -526,7 +533,17 @@ class ComponentModel(NamedModel):
         stripped. Rejects a second parameter on the same attribute - a duplicate
         in the payload - and trusts the write-time capability validation.
         """
-        parameter = Parameter.model_validate(body)
+        try:
+            parameter = Parameter.model_validate(body)
+        except ValidationError as refused:
+            # The identity was stripped before `body` got here, so pydantic's own
+            # error names only the offending key. A stored network holds hundreds
+            # of these, and there is no migration path: without the component and
+            # attribute the operator cannot tell which entry to repair.
+            raise ValueError(
+                f"parameter {body.get('attribute')!r} on component {self.name!r} of type "
+                f"{self.component_type!r} was refused: {refused}"
+            ) from refused
         if self.get_parameter(parameter.attribute) is not None:
             raise ValueError(
                 f"duplicate parameter for attribute {parameter.attribute!r} on "

@@ -51,6 +51,17 @@ class _RegisteredFramework(Framework):
                         supports_series=True,
                         is_output_field=False,
                     ),
+                    # Declared static, so a constant on it is legal. Stated rather
+                    # than left absent: the constant round-trip test needs an
+                    # attribute this framework does not call a series.
+                    ParameterType(
+                        name="marginal_cost",
+                        framework_name="regfw",
+                        value_type=ValueType.FLOAT,
+                        display_name="marginal_cost",
+                        supports_series=False,
+                        is_output_field=False,
+                    ),
                 ),
             ),
         )
@@ -457,9 +468,11 @@ class TestRoundTrip:
         """A series omits `value_kind` from the wire because SERIES is the default;
         a constant must not, or it loads back as a one-value series.
 
-        The network has three timesteps, so that mistake is observable: the
-        reloaded parameter fails `validate_values` as a series holding one value,
-        which is a network that saves and cannot be loaded.
+        The load itself would still succeed - nothing validates value counts on
+        load - so the network would save, reload wrong, and fail its next save or
+        solve. The assertions below pin the kind on both sides of the wire, which
+        is what catches it; the timestep count only makes `validate_values` a
+        second witness.
         """
         from tz_ps_models.parameter import ValueKind
 
@@ -478,6 +491,43 @@ class TestRoundTrip:
         assert reloaded.value_kind is ValueKind.CONSTANT
         assert reloaded.values == (10.0,)
         restored.validate_values()
+
+    def test_an_empty_series_clears_an_attribute_held_as_a_constant(self) -> None:
+        # The other slot has to be released, not just the field cleared. Without
+        # that, "clear this attribute" leaves the constant in place and reads back
+        # as though nothing was asked.
+        from tz_ps_models.parameter import ValueKind
+
+        network = _registered_network()
+        solar = _solar(network)
+        solar.set_parameter(
+            Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(7.0,))
+        )
+        assert solar.get_parameter("p_max_pu") is not None
+
+        solar.set_parameter(Parameter(attribute="p_max_pu", values=()))
+
+        assert solar.get_parameter("p_max_pu") is None
+
+    def test_a_refused_parameter_names_the_component_that_held_it(self) -> None:
+        """A stored network holds hundreds of parameters across dozens of components.
+
+        Pydantic names only the offending key, and the component identity is
+        stripped from the entry before `Parameter` ever sees it, so on its own the
+        refusal cannot say which entry to edit.
+        """
+        network = _registered_network()
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        dumped = network.model_dump()
+        dumped["parameters"][0]["coordinates"] = {"region": "R1"}
+
+        with pytest.raises((ValueError, ValidationError)) as refused:
+            NetworkModel.model_validate(dumped)
+
+        message = str(refused.value)
+        assert "coordinates" in message
+        assert "solar" in message, message
+        assert "p_max_pu" in message, message
 
     def test_duplicate_serialised_parameter_keys_are_rejected(self) -> None:
         network = _registered_network()
