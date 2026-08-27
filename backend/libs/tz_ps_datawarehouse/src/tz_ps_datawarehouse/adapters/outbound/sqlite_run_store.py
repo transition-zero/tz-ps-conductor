@@ -318,9 +318,6 @@ def _close_the_run_of(
 
 
 def _advance(connection: Connection, job_id: str, values: dict[str, str | None]) -> bool:
-    """A terminal job is never overwritten, with one exception: a publish that could not
-    store its results. That outcome is what the re-publish command exists to replace, and
-    the run it belongs to never stamped ``finished_at``, so closing it still works."""
     return bool(
         connection.execute(
             JOBS.update()
@@ -334,8 +331,6 @@ def _advance(connection: Connection, job_id: str, values: dict[str, str | None])
 
 
 def _failed_to_store() -> Any:
-    """json_extract is SQLite's own; a Postgres store will spell this its own way, and
-    a LIKE over the whole document would tie the guard to the field order."""
     return func.json_extract(JOBS.c.outcome_json, "$.failure_reason") == (
         FailureReason.STORAGE_ERROR.value
     )

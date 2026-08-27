@@ -50,7 +50,6 @@ def unreachable_run_store(database_url: str) -> UnreachableRunStore:
 
 @pytest.fixture
 def stored_network(networks: JsonNetworkWarehouse, tmp_path: Path) -> NetworkRef:
-    """One saved network: a run names the version it reads, and the worker reads it."""
     projects = JsonProjectWarehouse(tmp_path / "warehouse", networks)
     projects.create(ProjectModel(name="acme"))
     version = projects.add_network(

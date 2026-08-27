@@ -75,7 +75,6 @@ def _handover_of(root: Path, job_id: str) -> Path:
 
 
 def _drive(runner: Runner, job_id: str, network: NetworkRef) -> None:
-    """The three steps in the order a workflow drives them."""
     attempt = runner.worker.compute(SolveTask(job_id, network, {}, 1))
     published = runner.worker.publish(job_id, attempt)
     runner.worker.record(job_id, published)
@@ -93,8 +92,6 @@ def _run(runner: Runner, run_id: str, behaviour: str, network: NetworkRef) -> tu
 def test_a_run_whose_network_was_deleted_fails_rather_than_solves(
     runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
-    """Deleted between the submission and the solve. There is nothing to read and
-    nowhere to write, which is a fact about the warehouse, not a fault in the model."""
     runner.networks.delete(NetworkKey(project="acme", name="baseline"))
 
     outcome, _ = _run(runner, run_id, "ok", stored_network)
@@ -413,8 +410,6 @@ class TestTheRunAuthorsAVersion:
     def test_a_run_whose_network_went_missing_authors_nothing(
         self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
     ) -> None:
-        """The reference is well formed but nothing answers it, so there is nothing to
-        read and nowhere to write."""
         runner = _solving_runner(run_store, networks, tmp_path)
         reference = NetworkRef(project="acme", name="ghost", version_id=VersionId("v1"))
 

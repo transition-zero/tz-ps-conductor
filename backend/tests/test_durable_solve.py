@@ -39,14 +39,12 @@ _SOLVE_TIMEOUT_SECONDS = 30.0
 
 
 def _run_store(root: Path) -> SqliteRunStore:
-    """The durable store, which is what a re-publish reads job outcomes from."""
     return SqliteRunStore(StorageConfig(root_path=str(root)).jobs_url())
 
 
 def _republished(root: Path) -> list[Republished]:
-    """DBOS marks a workflow ERROR after the step that recorded the outcome has
-    committed, so a republish asked for as soon as the run reports its failure can find
-    no failed workflow yet."""
+    """Do not ask once: DBOS marks the workflow ERROR after the step that recorded the
+    outcome commits, so the failed workflow is not listed the moment the run reports."""
     forked: list[Republished] = []
 
     def _asked_for_one() -> bool:
@@ -73,8 +71,7 @@ def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         json.dumps(
             {
                 "storage": {"root_path": str(tmp_path)},
-                # A publish that fails waits five seconds and then fifteen by default,
-                # which is right for a full disk and far too long for a test.
+                # The five- then fifteen-second default waits are far too long here.
                 "durable": {"storage_backoff_seconds": 0.01, "storage_backoff_rate": 1.0},
             }
         ),
@@ -143,7 +140,6 @@ def test_the_run_record_outlives_the_runner(
 
 @pytest.fixture
 def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
-    """The same network over three snapshots, with a load that varies across them."""
     warehouse = get_warehouse()
     Project.using(warehouse).create("acme")
     filed = dispatch_model.model_copy(deep=True)
@@ -159,8 +155,6 @@ def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
 def test_a_time_resolved_solve_reads_back_one_value_per_snapshot(
     durable_runner: Runner, stored_time_resolved: NetworkRef
 ) -> None:
-    """End to end: the solver writes the dispatch to parquet, the warehouse copies it
-    into the version, and reading the run gives the numbers pypsa produced."""
     run_id = durable_runner.solve(stored_time_resolved, {})
 
     _wait_until(lambda: durable_runner.outcome(run_id) is not None)
@@ -209,11 +203,7 @@ def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
 
 class TestAFailedPublishCanBeRepublished:
-    """The parquet a solve wrote is a durable checkpoint: once the reason the storage
-    failed is fixed, the work is published rather than solved again."""
-
     def _refusing_warehouse(self, runner: Runner) -> Callable[[], None]:
-        """Make every publish fail, and hand back the way to stop it failing."""
         real = runner.networks
 
         class _Refusing:
@@ -245,7 +235,6 @@ class TestAFailedPublishCanBeRepublished:
     def test_the_handover_stays_on_disk(
         self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
     ) -> None:
-        """Deleting it here would leave nothing to publish but the solve itself."""
         run_id = self._failed_run(durable_runner, stored_dispatch)
 
         job_id = durable_runner.latest_attempt(run_id).job_id
@@ -265,8 +254,6 @@ class TestAFailedPublishCanBeRepublished:
     def test_a_second_republish_asks_for_nothing(
         self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
     ) -> None:
-        """A fork makes a new workflow and the original keeps ERROR for ever, so the
-        store has to be the guard or every call would repeat the same runs."""
         run_id = self._failed_run(durable_runner, stored_dispatch)
         _republished(tmp_path)
         _wait_until(lambda: durable_runner.get_run(run_id).output_version_id is not None)
