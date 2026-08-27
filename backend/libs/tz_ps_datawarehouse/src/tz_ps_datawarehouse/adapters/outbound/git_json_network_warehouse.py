@@ -394,8 +394,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         """The segments in a ref are one-way, so names come from the stored network."""
         content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
         stored = json.loads(content)
-        # The document is asked first, so a version whose series are all inline — which
-        # is every version written before parquet, and most since — costs no git call.
         if not holds_a_partition(stored):
             return NetworkModel.model_validate(restore_long_series(stored, ()))
         with tempfile.TemporaryDirectory() as scratch:

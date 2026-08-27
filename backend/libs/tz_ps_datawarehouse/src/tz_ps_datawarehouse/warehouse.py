@@ -175,14 +175,10 @@ class NetworkWarehouse(Protocol):
     def add_run_version(self, solved: SolveOutput) -> VersionInfo:
         """Append a version a run produced, and do not move the current version.
 
-        That last part is the whole point: a solve reads one version and writes
-        another, and a person editing the network while it runs must keep the
-        latest version. An implementer that keeps only one version has nowhere
-        to put the distinction and replaces its one version instead.
-
-        A separate method rather than a flag on ``update`` — an argument that
-        decides whether the tip moves is exactly the boolean flag argument the
-        coding rules refuse.
+        A solve reads one version and writes another, and a person editing the
+        network while it runs must keep the latest version. An implementer that
+        keeps only one version has nowhere to put the distinction and replaces
+        its one version instead.
 
         An adapter that keeps version genealogy answers with a version naming
         ``solved.run_id`` as its author and ``solved.parent_version_id`` as its

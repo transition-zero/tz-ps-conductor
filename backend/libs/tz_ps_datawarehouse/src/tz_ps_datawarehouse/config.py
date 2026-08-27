@@ -55,10 +55,7 @@ class StorageConfig(Config):
 
     duckdb_memory_limit_bytes: int = DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES
     """How much memory a query over a version's parquet may use before it writes to
-    disk instead.
-
-    A property of the machine this deployment runs on, which is why it sits beside
-    ``kind``. Lower it on a small machine; a query then takes longer rather than
+    disk instead. Lower it on a small machine; a query then takes longer rather than
     failing."""
 
     def series_placement(self) -> LengthThreshold:
@@ -79,10 +76,7 @@ class StorageConfig(Config):
     def handover_path(self) -> Path:
         """Where a solve writes its bulk series before the warehouse takes them.
 
-        Derived from ``root_path`` and configured by nobody: a path an operator has to
-        set is a way to get a deployment wrong, and no remote solver needs one yet.
-        This is durable state, not a temporary directory - a publish that failed leaves
-        its handover here so the work can be published again without solving again.
+        Derived from ``root_path`` and configured by nobody.
         """
         return self.resolved_root_path() / HANDOVER_DIRECTORY
 

@@ -109,7 +109,6 @@ def project_records(root: Path) -> list[Path]:
 
 
 def network_records(root: Path, project: str | None = None) -> list[Path]:
-    """Every network document, under one project or under all of them."""
     if project is not None:
         holders = [project_directory(root, project) / NETWORKS_DIRECTORY]
     else:

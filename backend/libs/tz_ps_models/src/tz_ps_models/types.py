@@ -88,9 +88,7 @@ class NamedModel(BaseModel):
 class NetworkStatus(StrEnum):
     """What the last solve made of a network.
 
-    A copy of the run's outcome, held on the network so a version answers for
-    itself without its run being read. ``INFEASIBLE`` is spelt as
-    ``FailureReason.INFEASIBLE`` already spells it.
+    ``INFEASIBLE`` is spelt as ``FailureReason.INFEASIBLE`` already spells it.
     """
 
     NOT_RUN = "not_run"

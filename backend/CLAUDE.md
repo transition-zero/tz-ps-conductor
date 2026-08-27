@@ -611,8 +611,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** Being a deployment
-  decision is not the test: `Runner`'s four collaborators all are. `run_store`,
-  `result_warehouse` and `executor` are required because the composition root picks each of
+  decision is not the test: `Runner`'s five collaborators all are. `run_store`,
+  `networks`, `executor` and `handover` are required because the composition root picks each of
   them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
   defaults, because an empty registry is a working one. Do not read the asymmetry as an
   argument for making that one required too.

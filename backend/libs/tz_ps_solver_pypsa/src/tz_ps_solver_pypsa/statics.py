@@ -47,11 +47,8 @@ def export_pypsa_network(model: NetworkModel) -> pypsa.Network:
 
 
 def _inputs_of(component: ComponentModel) -> dict[str, Any]:
-    """A component's scalars, plus each series it holds as a list beside them.
-
-    A series at coordinates is left out: it names a slice no pypsa attribute has, and
-    passing it would reach pypsa as an attribute nothing declares.
-    """
+    """A series at coordinates is left out: it names a slice no pypsa attribute has, and
+    passing it would reach pypsa as an attribute nothing declares."""
     inputs: dict[str, Any] = dict(component.metadata)
     for parameter in component.parameters:
         if parameter.has_coordinates:
@@ -67,10 +64,6 @@ def extract_results(
     model: NetworkModel, solved: pypsa.Network, destination: SeriesDestination
 ) -> SolvedValues:
     """Read back only what the solve produced, driven by the framework's output fields.
-
-    Nothing from the input is copied: a component's own metadata is what the caller
-    already holds, and copying it would make an input and an output indistinguishable
-    once stored.
 
     The per-snapshot values never become Python objects: each solved frame goes to
     parquet at ``destination`` as pypsa holds it, and only the location comes back.
@@ -89,17 +82,12 @@ def extract_results(
 
 @dataclass(frozen=True)
 class SolvedValues:
-    """The result parameters of one solve, the axis they are indexed by, and where the
-    per-snapshot values were written."""
-
     timesteps: tuple[str, ...]
     parameters: Mapping[ComponentKey, tuple[Parameter, ...]]
     series: SolvedSeriesSet | None = None
 
 
 def _component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
-    """Resolved per component type, not per component: what one Generator declares as an
-    output is what every other Generator declares."""
     framework = Framework.get(model.framework_name)
     return {
         name: framework.require_component_type(name)
@@ -112,8 +100,7 @@ def _whole_horizon_outputs(
     solved: pypsa.Network,
     component: ComponentModel,
 ) -> tuple[Parameter, ...]:
-    """One component's values covering every snapshot, such as the capacity an
-    expansion chose. About 7,500 of them for a large network, so they stay values."""
+    """About 7,500 of them for a large network, so they stay values."""
     reader = _OutputReader(
         frames=solved.components[component.component_type],
         component_type=declared_types[component.component_type],
@@ -124,14 +111,11 @@ def _whole_horizon_outputs(
 
 @dataclass(frozen=True)
 class _OutputReader:
-    """One component's frames in a solved network, and what counts as its output."""
-
     frames: Components
     component_type: ComponentType
     name: str
 
     def whole_horizon(self) -> Iterator[Parameter]:
-        """The values covering every snapshot, such as the capacity an expansion chose."""
         static = self.frames.static
         if self.name not in static.index:
             return
@@ -165,8 +149,7 @@ def _write_solved_series(
     solved: pypsa.Network,
     destination: SeriesDestination,
 ) -> SolvedSeriesSet | None:
-    """Every solved per-snapshot frame as parquet, one file per component type and
-    attribute. None when the solve produced no per-snapshot value at all."""
+    """None when the solve produced no per-snapshot value at all."""
     frames = list(_solved_frames(declared_types, solved))
     if not frames:
         return None
@@ -219,8 +202,6 @@ def _indexed(frame: DataFrame) -> DataFrame:
 
 
 def _connected(destination: SeriesDestination) -> Any:
-    """Left alone, DuckDB may take about 80% of the machine's memory; with a limit and
-    nowhere to spill, a query that exceeds it fails instead of slowing down."""
     import duckdb
 
     destination.temp_directory.mkdir(parents=True, exist_ok=True)
@@ -231,12 +212,9 @@ def _connected(destination: SeriesDestination) -> Any:
 
 
 def _as_number(value: Any) -> ExtendedFloat | None:
-    """Coerce a numpy scalar to a native float; non-finite floats become sentinels.
-
-    None where the solved value is not a number at all: pypsa's static frame marks
+    """None where the solved value is not a number at all: pypsa's static frame marks
     ``control`` an output and holds the word ``Slack`` in it, and a result parameter
-    carries numbers.
-    """
+    carries numbers."""
     scalar = value.item() if hasattr(value, "item") else value
     if isinstance(scalar, bool) or not isinstance(scalar, (int, float)):
         return None

@@ -1,13 +1,6 @@
 """Turning a git warehouse into a NON_VERSIONED one.
 
-Deliberately a step someone takes, not something a write pays for. The git adapter
-used to write both forms on every commit so a switch back would find records already
-on disk; that made two writers of one fact, and they drifted three times before this
-replaced them.
-
-Needs git, because only git can read what a git warehouse holds. A deployment without
-it has to install it to convert, which is the honest answer rather than a copy kept
-warm for a switch that may never happen.
+Needs git, because only git can read what a git warehouse holds.
 """
 
 from __future__ import annotations

@@ -50,11 +50,7 @@ class JobLifecycle(Protocol):
         ...
 
     def run_for(self, job_id: JobId) -> Run:
-        """The solve this job is an attempt at, with the network and version it read.
-
-        The worker needs both to write the results as a version of that network, and
-        one read answers for them together.
-        """
+        """The solve this job is an attempt at, with the network and version it read."""
         ...
 
     def mark_running(self, job_id: JobId) -> JobStatus: ...

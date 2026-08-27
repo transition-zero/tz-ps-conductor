@@ -194,9 +194,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
 
     def add_run_version(self, solved: SolveOutput) -> VersionInfo:
         """A run's results replace the stored network, so an edit made while the solve
-        ran is overwritten. ``run_id`` and ``parent_version_id`` are accepted because
-        the Protocol requires them and neither is stored: this adapter keeps no version
-        genealogy, so nothing here can say which run authored a record."""
+        ran is overwritten."""
         key = solved.network.network_key
         with self._existing(key) as path:
             # The record's creation time is carried forward, not restamped.

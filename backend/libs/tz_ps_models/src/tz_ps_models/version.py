@@ -29,7 +29,6 @@ class VersionInfo(BaseModel):
     status: NetworkStatus = NetworkStatus.NOT_RUN
     """What the solve that wrote this version made of it.
 
-    The same fact as ``NetworkModel.status``, held here as well because a listing and a
-    version history carry a VersionInfo and no model. Set once, by the adapter storing
-    the network, from that network - so the two cannot be written apart.
+    The same fact as ``NetworkModel.status``. Set once, by the adapter storing the
+    network, from that network, so the two cannot be written apart.
     """

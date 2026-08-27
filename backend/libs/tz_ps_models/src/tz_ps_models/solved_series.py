@@ -23,12 +23,6 @@ solver and a warehouse agree on a parquet file without either naming the other.
 @dataclass(frozen=True)
 class SolvedSeriesSet:
     """A directory of parquet, one row per solved number, columns in SERIES_COLUMNS
-    order.
-
-    Parquet is the contract; a writer is not. A reader reads the directory and never
-    asks which tool wrote it, so a solver may produce these files any way it likes.
-
-    The type exists rather than a bare Path because the type states that contract.
-    """
+    order."""
 
     location: Path

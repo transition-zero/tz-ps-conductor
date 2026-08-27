@@ -27,7 +27,6 @@ class HandoverSpace:
 
     @classmethod
     def under(cls, root: Path) -> HandoverSpace:
-        """The handover directory a deployment gets when it says nothing about DuckDB."""
         return cls(root, DuckdbLimits.under(root))
 
     def destination_for(self, job_id: JobId) -> SeriesDestination:

@@ -133,14 +133,10 @@ class Runner:
         return self.runs.get_job(job_id).run_id
 
     def run_for(self, job_id: JobId) -> Run:
-        """The solve this job attempts, with the network and version it read."""
         return self.runs.get(self.run_of(job_id))
 
     def result(self, run_id: RunId) -> RunResult:
         """The solved results, read out of the version the run authored.
-
-        There is no second store: a result is a value on a component, so the version
-        holding it is the record of what the solve produced.
 
         Raises RunNotFinishedError unless the run has succeeded.
         """
