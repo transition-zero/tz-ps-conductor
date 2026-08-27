@@ -95,6 +95,16 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure type reads "/problems/invalid-component-attributes"
     And the failure lists "body.bus02", "body.nonsense" as the fields that failed
 
+  # `unmapped` holds what a framework declares nothing about, and an import fills it.
+  # A client that could send it would store unvalidated data under a name nothing
+  # declares - the same thing the 422 for an undeclared attribute refuses, reached by
+  # nesting it one level down.
+  Scenario: A body naming the import-only field is refused
+    Given an API to send failing requests to
+    When the request that provokes a body naming the import-only field is sent
+    Then the failure is 422
+    And the failure lists "body.unmapped" as the field that failed
+
   # Two requests read one network and both write it. The second must be refused rather
   # than overwrite the first, and told so - not told the version it read is missing.
   Scenario: A write against a superseded version is 409 version-conflict

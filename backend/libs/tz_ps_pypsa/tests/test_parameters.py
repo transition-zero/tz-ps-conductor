@@ -39,7 +39,7 @@ def test_input_parameters_are_exactly_the_non_identity_model_fields(
     fw = PyPSAFramework()
     result = fw.parameters_by_type(fw.require_component_type(type_name))
     input_names = {p.name for p in result if not p.is_output_field}
-    assert input_names == set(model_cls.model_fields) - {"name", "component_type"}
+    assert input_names == set(model_cls.model_fields) - {"name", "component_type", "unmapped"}
 
 
 def test_includes_solver_outputs_flagged_as_output() -> None:
@@ -72,7 +72,11 @@ def test_falls_back_to_field_reflection_when_no_generated_parameter_types() -> N
     bare = ComponentType(name="Bus", framework_name=FRAMEWORK_NAME, list_name="buses")
     assert bare.parameter_types == ()
     result = parameters_for_component_type(bare)
-    assert {p.name for p in result} == set(Bus.model_fields) - {"name", "component_type"}
+    assert {p.name for p in result} == set(Bus.model_fields) - {
+        "name",
+        "component_type",
+        "unmapped",
+    }
     assert all(p.is_output_field is False for p in result)
 
 

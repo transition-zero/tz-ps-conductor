@@ -293,6 +293,21 @@ def _unmapped(client: TestClient) -> Response:
     return get(client, networks_url())
 
 
+def _a_body_naming_the_import_only_field(client: TestClient) -> Response:
+    """`unmapped` is filled by an import, never by a client. Nesting values inside it
+    would otherwise be a way past the refusal an undeclared attribute already gets."""
+    store_dispatch_network(client)
+    return post(
+        client,
+        components_url("buses"),
+        {
+            "component_type": "Bus",
+            "name": "zone_9",
+            "unmapped": {"country": "DE"},
+        },
+    )
+
+
 _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "an unknown project": _unknown_project,
     "an unknown network": _unknown_network,
@@ -304,6 +319,7 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "an attribute of the wrong type": _an_attribute_of_the_wrong_type,
     "a component missing a required attribute": _a_missing_required_attribute,
     "two undeclared port attributes": _two_undeclared_port_attributes,
+    "a body naming the import-only field": _a_body_naming_the_import_only_field,
     "a component already in the network": _duplicate_component,
     "a component write": _a_component_write,
     "a network name already in the project": _duplicate_network,

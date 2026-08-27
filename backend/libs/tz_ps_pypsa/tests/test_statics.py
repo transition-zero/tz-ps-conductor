@@ -6,7 +6,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
-from tz_ps_models import Framework, NetworkModel
+import pytest
+from tz_ps_models import ComponentKey, Framework, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus
 from tz_ps_pypsa.statics import classify_types
@@ -23,6 +24,7 @@ def _mock_components(
     defaults: dict[str, Any],
     rows: dict[str, dict[str, Any]],
     status: dict[str, str] | None = None,
+    undeclared: dict[str, dict[str, Any]] | None = None,
 ) -> SimpleNamespace:
     """Build a duck-typed stand-in for a pypsa.Components table, without depending
     on pypsa itself: `defaults` is the registry-default value per attribute, and
@@ -30,7 +32,8 @@ def _mock_components(
     their default, mirroring how pypsa.Network.add() fills in the static table).
     `status` optionally mirrors the registry's per-attribute "status" column
     (e.g. "Input" vs "Output"), used to exercise the Output-filtering in
-    _read_component_defaults."""
+    _read_component_defaults. `undeclared` adds static columns that appear in no
+    defaults row, as a file written by a fork of the framework carries."""
     defaults_data: dict[str, Any] = {"default": defaults}
     if status is not None:
         defaults_data["status"] = status
@@ -42,6 +45,8 @@ def _mock_components(
         },
         orient="index",
     )
+    for column, by_name in (undeclared or {}).items():
+        static_df[column] = [by_name.get(name) for name in static_df.index]
     return SimpleNamespace(empty=False, name=component_type, defaults=defaults_df, static=static_df)
 
 
@@ -326,8 +331,20 @@ class TestCheckNonDefaultEdgeCases:
 # --- FakeNetwork: a pypsa-free stand-in whose *fresh* instances carry a standard
 # type set, so type(instance)() reconstructs it exactly as type(pypsa.Network)()
 # would. This exercises the real import seam (Steps 3-5) without importing pypsa.
-_STD_LINE_TYPES = pd.DataFrame({"r_per_length": {STD_LINE: 0.642, STD_LINE_ALT: 0.306}})
-_STD_TRAFO_TYPES = pd.DataFrame({"s_nom": {STD_TRAFO: 25.0}})
+def _catalogue_rows(component_type: str, column: str, names: list[str]) -> pd.DataFrame:
+    """A slice of the catalogue the importer compares against, taken from the registry.
+
+    Written out by hand these drifted: one value was 0.306 where the shipped catalogue
+    says 0.194, so a row that is pristine read as edited the moment the real catalogue
+    became authoritative.
+    """
+    from tz_ps_pypsa.registry import standard_type_table
+
+    return standard_type_table(component_type).loc[names, [column]].copy()
+
+
+_STD_LINE_TYPES = _catalogue_rows("LineType", "r_per_length", [STD_LINE, STD_LINE_ALT])
+_STD_TRAFO_TYPES = _catalogue_rows("TransformerType", "s_nom", [STD_TRAFO])
 
 
 def _defaults_for(static: pd.DataFrame) -> dict[Any, Any]:
@@ -351,8 +368,10 @@ def _type_col(refs: dict[str, str] | None) -> pd.DataFrame:
 
 
 class FakeNetwork:
-    """Default-constructible: FakeNetwork() carries only the standard type sets,
-    so type(instance)() rebuilds them — the exact contract the importer needs."""
+    """A stand-in for a loaded network, carrying its own type tables.
+
+    It no longer has to be constructible without arguments: the catalogue the importer
+    compares against comes from the registry, not from a second network of this class."""
 
     def __init__(
         self,
@@ -464,3 +483,308 @@ class TestImportHandlesOneShotComponents:
         net = SimpleNamespace(name="gen-net", components=(g for g in [bus]))
         result = _import(net)
         assert {c.name for c in result.of_type("Bus")} == {"b0"}
+
+
+class TestUndeclaredStaticColumns:
+    """A file may carry columns the installed framework does not declare - a fork
+    adding its own inputs, or a newer version. They were dropped without a trace,
+    because the import walks the declared defaults and never sees the rest.
+    """
+
+    @staticmethod
+    def _bus_network(undeclared: dict[str, dict[str, Any]]) -> SimpleNamespace:
+        buses = _mock_components(
+            "Bus",
+            defaults={"v_nom": 1.0, "carrier": "AC"},
+            rows={"z1": {"v_nom": 380.0}},
+            undeclared=undeclared,
+        )
+        return SimpleNamespace(name="n", components=[buses], snapshots=None)
+
+    @staticmethod
+    def _bus(model: NetworkModel) -> Any:
+        component = model.get(ComponentKey("z1", "Bus"))
+        assert component is not None
+        return component
+
+    def test_an_undeclared_column_is_carried(self) -> None:
+        model = _import(self._bus_network({"min_self_sufficiency": {"z1": 0.6}}))
+
+        assert self._bus(model).unmapped == {"min_self_sufficiency": 0.6}
+
+    def test_a_text_column_is_carried_too(self) -> None:
+        # The reason these travel in a field rather than as parameters: a parameter
+        # holds numbers, and a framework's own columns are not all numeric.
+        model = _import(self._bus_network({"country": {"z1": "DE"}}))
+
+        assert self._bus(model).unmapped == {"country": "DE"}
+
+    def test_the_component_keeps_its_typed_model(self) -> None:
+        # Putting the value in the component body instead would fail the typed
+        # model's extra="forbid" and drop the component to a generic one, which
+        # trades away validation for the very values being rescued.
+        model = _import(self._bus_network({"min_self_sufficiency": {"z1": 0.6}}))
+
+        assert isinstance(self._bus(model), Bus)
+
+    def test_a_null_value_is_not_carried(self) -> None:
+        # A column present for one component type but empty for this row means the
+        # row has no value, not a value of NaN.
+        model = _import(self._bus_network({"min_self_sufficiency": {"z1": None}}))
+
+        assert self._bus(model).unmapped == {}
+
+    def test_it_is_not_reported_as_an_attribute(self) -> None:
+        # Nothing declares these, so they must not read as attributes of the type.
+        model = _import(self._bus_network({"country": {"z1": "DE"}}))
+
+        assert "country" not in self._bus(model).metadata
+
+    def test_the_carried_values_survive_validation(self) -> None:
+        model = _import(self._bus_network({"min_self_sufficiency": {"z1": 0.6}}))
+
+        model.validate_values()
+
+
+class TestRowsWithNoName:
+    """A framework may write a row whose name is empty as its placeholder for
+    "unset" - PyPSA does, as the Carrier that `carrier=''` points at. A component
+    needs a name, so the row is skipped rather than failing the whole import.
+    """
+
+    @staticmethod
+    def _carrier_network(rows: dict[str, dict[str, Any]]) -> SimpleNamespace:
+        carriers = _mock_components(
+            "Carrier",
+            defaults={"co2_emissions": 0.0, "nice_name": ""},
+            rows=rows,
+        )
+        return SimpleNamespace(name="n", components=[carriers], snapshots=None)
+
+    def test_the_rest_of_the_file_still_imports(self) -> None:
+        model = _import(self._carrier_network({"": {}, "coal": {"co2_emissions": 0.3}}))
+
+        assert {c.name for c in model.components} == {"coal"}
+
+    def test_a_blank_name_is_skipped_the_same_as_an_empty_one(self) -> None:
+        model = _import(self._carrier_network({"   ": {}, "coal": {}}))
+
+        assert {c.name for c in model.components} == {"coal"}
+
+    def test_skipping_a_row_that_held_nothing_is_reported_quietly(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Every value equal to its default means the row carried no information, so
+        # there is nothing to lose and nothing to alarm anyone about.
+        with caplog.at_level("WARNING"):
+            _import(self._carrier_network({"": {}, "coal": {}}))
+
+        assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+
+    def test_skipping_a_row_that_held_data_is_warned_about(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # A non-default value on an unnamed row is real data going missing, which is
+        # the one case worth interrupting someone for.
+        with caplog.at_level("WARNING"):
+            _import(self._carrier_network({"": {"co2_emissions": 0.9}, "coal": {}}))
+
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert any("Carrier" in message for message in warnings)
+        assert any("co2_emissions" in message for message in warnings)
+
+
+class TestTheGenericFallback:
+    """A component the registry cannot validate is stored as a generic one rather than
+    failing the import. That is a gap in the registry, so it has to leave a trace: the
+    projection check counts it after the fact, and this is the signal at the time.
+    """
+
+    @staticmethod
+    def _network_with_a_bad_row() -> SimpleNamespace:
+        # A declared attribute holding a value of the wrong type is what the typed model
+        # refuses; the generic model accepts any scalar.
+        buses = _mock_components(
+            "Bus",
+            defaults={"v_nom": 1.0},
+            rows={"z1": {"v_nom": "not-a-number"}},
+        )
+        return SimpleNamespace(name="n", components=[buses], snapshots=None)
+
+    def test_the_component_is_still_imported(self) -> None:
+        model = _import(self._network_with_a_bad_row())
+
+        assert model.get(ComponentKey("z1", "Bus")) is not None
+
+    def test_falling_back_is_warned_about(self, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level("WARNING"):
+            _import(self._network_with_a_bad_row())
+
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert any("Bus" in message and "z1" in message for message in warnings)
+
+    def test_a_component_the_registry_validates_is_not_warned_about(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        good = _mock_components("Bus", defaults={"v_nom": 1.0}, rows={"z1": {"v_nom": 380.0}})
+        with caplog.at_level("WARNING"):
+            _import(SimpleNamespace(name="n", components=[good], snapshots=None))
+
+        assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+
+
+class TestUndeclaredColumnsThatAreAwkward:
+    """Undeclared columns come from forks and newer versions, which is exactly where
+    odd names and odd types live. The field exists so an import loses nothing, so
+    neither may be dropped without saying so.
+    """
+
+    @staticmethod
+    def _bus_network(undeclared: dict[str, Any]) -> SimpleNamespace:
+        static = pd.DataFrame({"v_nom": [380.0]}, index=["z1"])
+        for column, value in undeclared.items():
+            static[column] = [value]
+        buses = SimpleNamespace(
+            empty=False,
+            name="Bus",
+            defaults=pd.DataFrame({"default": {"v_nom": 1.0}}),
+            static=static,
+        )
+        return SimpleNamespace(name="n", components=[buses], snapshots=None)
+
+    def test_a_column_name_that_is_not_an_identifier_is_still_carried(self) -> None:
+        # itertuples renames a column it cannot make an attribute of, so reading the
+        # value off the row by name silently missed these.
+        model = _import(self._bus_network({"x-coord": 1.0, "2020_cap": 2.0}))
+
+        carried = model.get(ComponentKey("z1", "Bus"))
+        assert carried is not None
+        assert carried.unmapped == {"x-coord": 1.0, "2020_cap": 2.0}
+
+    def test_a_value_the_field_cannot_hold_does_not_fail_the_import(self) -> None:
+        # The generic fallback validates `unmapped` too, so a value it refuses used to
+        # raise a second time from inside the handler and take the whole file with it.
+        model = _import(self._bus_network({"commissioned": pd.Timestamp("2020-01-01")}))
+
+        assert model.get(ComponentKey("z1", "Bus")) is not None
+
+    def test_a_value_the_field_cannot_hold_is_warned_about(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level("WARNING"):
+            _import(self._bus_network({"commissioned": pd.Timestamp("2020-01-01")}))
+
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert any("commissioned" in message for message in warnings)
+
+    def test_the_rest_of_the_row_survives_a_value_that_cannot_be_held(self) -> None:
+        model = _import(
+            self._bus_network({"commissioned": pd.Timestamp("2020-01-01"), "region": "north"})
+        )
+
+        carried = model.get(ComponentKey("z1", "Bus"))
+        assert carried is not None
+        assert carried.unmapped == {"region": "north"}
+
+
+class TestTheStandardCatalogueComesFromTheRegistry:
+    """Deciding which type rows to keep needs the catalogue PyPSA ships, and that used
+    to mean building a second network of the same class. The registry carries it now,
+    so importing needs nothing constructible and nothing running.
+    """
+
+    class _NotConstructible(SimpleNamespace):
+        def __init__(self, **kwargs: Any) -> None:
+            if not kwargs:
+                raise RuntimeError("this class cannot be built without its data")
+            super().__init__(**kwargs)
+
+    def test_importing_does_not_rebuild_the_network_class(self) -> None:
+        # The object carries its own data and its class refuses to be constructed
+        # empty, which is what a reader projecting a file will hand over.
+        network = self._NotConstructible(
+            name="n",
+            components=[
+                _mock_components("Bus", defaults={"v_nom": 1.0}, rows={"z1": {"v_nom": 380.0}})
+            ],
+            snapshots=None,
+        )
+
+        model = _import(network)
+
+        assert {c.name for c in model.components} == {"z1"}
+
+    def test_the_catalogue_is_the_one_the_registry_carries(self) -> None:
+        from tz_ps_pypsa.registry import standard_type_table
+
+        table = standard_type_table("LineType")
+
+        assert len(table) == 59
+        assert "NAYY 4x50 SE" in table.index
+
+    def test_a_type_the_catalogue_does_not_name_is_user_defined(self) -> None:
+        from tz_ps_pypsa.registry import standard_type_table
+
+        assert "my_hvdc_type" not in standard_type_table("LineType").index
+
+    def test_a_component_type_with_no_catalogue_answers_empty(self) -> None:
+        # Only two component types have one, and asking about a third must not raise.
+        from tz_ps_pypsa.registry import standard_type_table
+
+        assert standard_type_table("Generator").empty
+
+
+class TestASpellingThatDiffersOnlyByCase:
+    """A file may hold `v_nom` and `V_nom` on the same component.
+
+    The registry says which spelling it declares, so the declared one becomes an
+    attribute and the other is carried in `unmapped`. Neither is dropped: the framework
+    keeps both as separate columns too, and nothing here can know the second is a
+    mis-spelling of the first rather than a quantity of its own. What it must not do is
+    stay quiet, because asking a component whether it holds `v_nom` does not look in
+    `unmapped`, so half the answer sits where the question does not reach.
+    """
+
+    @staticmethod
+    def _network() -> SimpleNamespace:
+        components = _mock_components(
+            "Bus",
+            defaults={"v_nom": 1.0},
+            rows={"b1": {"v_nom": 380.0}},
+            undeclared={"V_nom": {"b1": 999.0}},
+        )
+        return SimpleNamespace(name="n", components=[components], snapshots=None)
+
+    def test_the_declared_spelling_becomes_an_attribute(self) -> None:
+        model = _import(self._network())
+
+        assert model.components[0].metadata["v_nom"] == 380.0
+
+    def test_the_other_spelling_is_kept_rather_than_dropped(self) -> None:
+        model = _import(self._network())
+
+        assert model.components[0].unmapped["V_nom"] == 999.0
+
+    def test_the_clash_is_reported(self, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level("WARNING"):
+            _import(self._network())
+
+        reported = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert any("V_nom" in m and "v_nom" in m for m in reported), reported
+
+    def test_an_ordinary_undeclared_column_is_not_reported(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Undeclared columns are the normal case and already travel in `unmapped`.
+        # Warning about every one would bury the clash this exists to surface.
+        components = _mock_components(
+            "Bus",
+            defaults={"v_nom": 1.0},
+            rows={"b1": {"v_nom": 380.0}},
+            undeclared={"x_coord": {"b1": 12.0}},
+        )
+
+        with caplog.at_level("WARNING"):
+            _import(SimpleNamespace(name="n", components=[components], snapshots=None))
+
+        assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == []

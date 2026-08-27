@@ -131,7 +131,7 @@ def test_a_replayed_idempotency_key_solves_once(
     second = network.solve(runner=runner, idempotency_key="retry-me")
 
     assert second.run_id == first.run_id
-    assert len(runner.list_jobs()) == 1
+    assert len(runner.runs.list_jobs()) == 1
 
 
 def test_solve_does_not_change_what_the_network_holds(

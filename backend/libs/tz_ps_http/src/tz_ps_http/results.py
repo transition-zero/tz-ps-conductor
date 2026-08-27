@@ -12,7 +12,14 @@ import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from tz_ps_models import OBJECTIVE, ComponentKey, Parameter, RunResult, UnknownAttributeError
+from tz_ps_models import (
+    OBJECTIVE,
+    ComponentKey,
+    ComponentType,
+    Parameter,
+    RunResult,
+    UnknownAttributeError,
+)
 from tz_ps_models.parameter import ValueKind
 
 from tz_ps_http.errors import UnreportableObjectiveError
@@ -45,7 +52,7 @@ def objective_of(result: RunResult, run_id: str) -> float:
         value = result.attribute(OBJECTIVE)
     except UnknownAttributeError:
         raise UnreportableObjectiveError(run_id, "the run never produced") from None
-    if _is_non_finite(value) or isinstance(value, str):
+    if _is_non_finite(value):
         raise UnreportableObjectiveError(run_id, "no number can hold")
     return float(value)
 
@@ -61,30 +68,52 @@ def _solved_series(result: RunResult) -> list[SolvedSeries]:
         # deployment that no longer registers the framework can still report the run's
         # objective and snapshots.
         return []
+    projections = _projections_by_type(vocabulary, result)
     return [
         series
         for key, parameters in result.result_parameters.items()
-        for series in _series_of(vocabulary, key, parameters, len(result.timesteps))
+        if (projection := projections.get(key.component_type)) is not None
+        for series in _series_of(projection, key, parameters)
     ]
 
 
+@dataclass(frozen=True)
+class _Projection:
+    """How one component type's parameters reach the wire."""
+
+    component_type: ComponentType
+    snapshot_count: int
+
+    @property
+    def url_token(self) -> str:
+        return self.component_type.list_name
+
+    def names_an_output(self, attribute: str) -> bool:
+        return self.component_type.names_an_output(attribute)
+
+
+def _projections_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, _Projection]:
+    """Resolved per component type, not per component: what a Generator reports is what
+    every other generator reports."""
+    snapshot_count = len(result.timesteps)
+    return {
+        type_name: _Projection(declared, snapshot_count)
+        for type_name in {key.component_type for key in result.result_parameters}
+        if (declared := vocabulary.declared_type_named(type_name)) is not None
+    }
+
+
 def _series_of(
-    vocabulary: Vocabulary,
-    key: ComponentKey,
-    parameters: Sequence[Parameter],
-    snapshot_count: int,
+    projection: _Projection, key: ComponentKey, parameters: Sequence[Parameter]
 ) -> Iterator[SolvedSeries]:
-    component_type = vocabulary.declared_type_named(key.component_type)
-    if component_type is None:
-        return
     for parameter in parameters:
-        if parameter.has_coordinates or not component_type.names_an_output(parameter.attribute):
+        if parameter.has_coordinates or not projection.names_an_output(parameter.attribute):
             continue
-        values = _aligned(parameter, snapshot_count)
+        values = _aligned(parameter, projection.snapshot_count)
         if not values:
-            _log_non_finite(parameter, component_type.list_name, key.name)
+            _log_non_finite(parameter, projection.url_token, key.name)
             continue
-        yield SolvedSeries(component_type.list_name, parameter.attribute, key.name, values)
+        yield SolvedSeries(projection.url_token, parameter.attribute, key.name, values)
 
 
 def _log_non_finite(parameter: Parameter, component_type: str, component_name: str) -> None:
@@ -105,9 +134,10 @@ def _is_non_finite(value: object) -> bool:
     return isinstance(value, float) and not math.isfinite(value)
 
 
-def _aligned(parameter: Parameter, snapshot_count: int) -> list[float] | None:
-    """None where any value is non-finite, which is left out rather than widening the
-    contract's numeric series."""
+def _aligned(parameter: Parameter, snapshot_count: int) -> list[float]:
+    """Empty where there is nothing to report: the parameter holds no values, or one of
+    them is non-finite, which is left out rather than widening the contract's numeric
+    series."""
     values = (
         parameter.values * snapshot_count
         if parameter.value_kind is ValueKind.CONSTANT
@@ -117,7 +147,7 @@ def _aligned(parameter: Parameter, snapshot_count: int) -> list[float] | None:
     for each in values:
         number = _number_of(each)
         if number is None:
-            return None
+            return []
         numbers.append(number)
     return numbers
 

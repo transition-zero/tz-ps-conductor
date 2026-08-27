@@ -256,6 +256,17 @@ def test_a_retried_run_is_listed_once(
     assert [run["id"] for run in runs] == [run_id]
 
 
+def test_a_listed_run_reports_its_latest_attempt(
+    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+) -> None:
+    client = make_client(solving_runner)
+    _store_network(warehouse)
+    run_id = _settle(solving_runner, _submit(client))
+    solving_runner.runs.create_job(RunId(run_id))
+
+    assert [run["status"] for run in client.get("/runs").json()] == ["queued"]
+
+
 def test_a_retried_run_reports_its_latest_attempt(
     make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
 ) -> None:

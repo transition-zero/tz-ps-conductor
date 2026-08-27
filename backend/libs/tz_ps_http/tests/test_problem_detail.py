@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from tz_ps_http.app import _detail_of
+from tz_ps_http.schemas import ComponentCreate
 
 from tz_ps_composer import ProjectMismatchError, ProjectNotFoundError
 
@@ -27,3 +28,11 @@ def test_an_ambiguous_component_type_is_reported_rather_than_swallowed() -> None
     # 500, because the deployment is misconfigured and nothing the client sent is wrong.
     assert problem.status == 500
     assert problem.slug == "ambiguous-component-type"
+
+
+def test_an_ordinary_attribute_is_still_accepted() -> None:
+    created = ComponentCreate.model_validate(
+        {"name": "b1", "component_type": "Bus", "v_nom": 380.0}
+    )
+
+    assert created.attributes() == {"v_nom": 380.0}

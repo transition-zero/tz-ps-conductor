@@ -193,7 +193,7 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_objective(
     solved: _Solved,
 ) -> None:
     restarted = _runner(solved.root)
-    run_id = restarted.list_runs()[0].run_id
+    run_id = restarted.list_runs()[0].run.run_id
 
     assert restarted.result(run_id).attribute(OBJECTIVE) == 1500.0
 
@@ -202,18 +202,18 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_parameters(
     solved: _Solved,
 ) -> None:
     restarted = _runner(solved.root)
-    run_id = restarted.list_runs()[0].run_id
+    run_id = restarted.list_runs()[0].run.run_id
 
     assert restarted.result(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
 
 
 def test_the_network_a_run_solved_survives_a_restart(solved: _Solved) -> None:
-    assert _runner(solved.root).list_runs(solved.network)[0].network == solved.network
+    assert _runner(solved.root).list_runs(solved.network)[0].run.network == solved.network
 
 
 def test_a_run_is_finished_only_once_its_results_are_readable(solved: _Solved) -> None:
     restarted = _runner(solved.root)
-    run = restarted.list_runs()[0]
+    run = restarted.list_runs()[0].run
 
     assert run.finished_at is not None
     assert restarted.get_run(run.run_id).output_version_id is not None
@@ -241,8 +241,8 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
 def test_one_entry_per_solve_however_many_attempts_it_took(solved: _Solved) -> None:
     """A retry is a second job against the same run, not a second run."""
     restarted = _runner(solved.root)
-    run_id = restarted.list_runs()[0].run_id
+    run_id = restarted.list_runs()[0].run.run_id
     restarted.runs.create_job(run_id)
 
-    assert [each.run_id for each in restarted.list_runs(solved.network)] == [run_id]
+    assert [each.run.run_id for each in restarted.list_runs(solved.network)] == [run_id]
     assert len(restarted.runs.list_jobs(run_id)) == 2

@@ -21,6 +21,7 @@ from tz_ps_models.job import (
     JobStatus,
     Outcome,
     RecordResult,
+    RunView,
 )
 from tz_ps_models.network import (
     NetworkDiff,
@@ -85,6 +86,7 @@ __all__ = [
     "Job",
     "Run",
     "RunId",
+    "RunView",
     "NetworkRef",
     "resolve_series_fields",
 ]

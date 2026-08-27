@@ -283,7 +283,7 @@ components:
         items:
           type: array
           items:
-            $ref: './components.gen.yaml#/ComponentInput'
+            $ref: './components.gen.yaml#/Component'
           description: Concrete typed records for the requested {type}.
 
     ComponentTypesResponse:
@@ -672,7 +672,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: './components.gen.yaml#/ComponentInput'
+                $ref: './components.gen.yaml#/Component'
         '404':
           description: Project or network not found.
           content:

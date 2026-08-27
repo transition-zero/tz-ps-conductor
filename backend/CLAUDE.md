@@ -152,6 +152,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   nothing has to guess by taking the most recent row. Results key to the run, which is
   also what the API's `/runs/{id}` carries. The run's most recent attempt is what
   `Runner.status`/`outcome` report.
+- **A run is read with the attempt that reports its state.** `RunStore.latest_job`
+  answers one run's most recent attempt in one statement, and `RunStore.list` answers
+  `RunView` (tz_ps_models: a `Run` with its `latest_attempt`) rather than `Run`. Both
+  exist because a run's reported state is its latest attempt's, so a read answering runs
+  alone is always followed by a read per run — which is what `Runner.latest_attempt` and
+  the `/runs` listing each did, one per poll and one over the whole jobs table. The
+  listing does not keep a `Run`-only sibling, for the same reason `NetworkWarehouse` has
+  no plain `get`.
 - **What a run-authored version guarantees depends on whether the backend keeps
   genealogy.** A versioned adapter answers `add_run_version` with a version naming the
   run and its parent, readable by its own id, and writes one version per run however

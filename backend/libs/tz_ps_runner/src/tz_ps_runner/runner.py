@@ -11,7 +11,6 @@ from pydantic import JsonValue
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
-    RunNotFoundError,
     RunRequest,
     RunStore,
     UnknownResultError,
@@ -29,6 +28,7 @@ from tz_ps_models import (
     Run,
     RunId,
     RunResult,
+    RunView,
     VersionId,
 )
 from tz_ps_ports import Executor
@@ -109,25 +109,16 @@ class Runner:
             )
 
     def latest_attempt(self, run_id: RunId) -> Job:
-        """The job whose state is the run's; a retry makes a later one authoritative.
-
-        Raises RunNotFoundError if there is no such run.
-        """
-        attempts = self.runs.list_jobs(run_id)
-        if not attempts:
-            # submit creates a run and its first job together, so no attempt means no run.
-            raise RunNotFoundError(run_id)
-        return attempts[-1]
+        """The job whose state is the run's; raises RunNotFoundError if there is no such
+        run."""
+        return self.runs.latest_job(run_id)
 
     def get_run(self, run_id: RunId) -> Run:
         return self.runs.get(run_id)
 
-    def list_runs(self, network: NetworkRef | None = None) -> list[Run]:
+    def list_runs(self, network: NetworkRef | None = None) -> list[RunView]:
+        """Each run with the attempt that reports its state."""
         return self.runs.list(network)
-
-    def list_jobs(self) -> list[Job]:
-        """Every attempt, in creation order, so a caller can index them by run."""
-        return self.runs.list_jobs()
 
     def status(self, run_id: RunId) -> JobStatus:
         """The current lifecycle status of a run."""

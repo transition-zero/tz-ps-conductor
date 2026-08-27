@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import shutil
 import time
@@ -19,6 +20,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_models import Config, NetworkKey, NetworkModel, ProjectModel
+from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 from tz_ps_runner import Runner
 
 from tz_ps_composer import dependencies
@@ -511,3 +513,34 @@ def test_logging_is_configured_before_frameworks_are_discovered(
     getattr(dependencies, entry_point)()
 
     assert order == ["configure_logging", "discover"]
+
+
+def test_a_file_loader_whose_runtime_is_missing_chains_the_cause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The registered case that still fails: the importer package is installed but the
+    # runtime it needs is not, which is the one path with a cause worth chaining.
+    from tz_ps_composer import dependencies
+
+    class _Refusing:
+        name = "pypsa"
+
+        def load(self) -> object:
+            raise ModuleNotFoundError("No module named 'pypsa'", name="pypsa")
+
+    real = importlib.metadata.entry_points
+
+    def only_the_loader_group(*, group: str) -> object:
+        # Scoped to the one group: other callers, logging_config among them, read their
+        # own groups during this test and need the real entries.
+        if group == FILE_LOADER_ENTRY_POINT_GROUP:
+            return [_Refusing()]
+        return real(group=group)
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", only_the_loader_group)
+
+    with pytest.raises(ImportError) as raised:
+        dependencies.get_file_loader("pypsa")
+
+    assert "pypsa" in str(raised.value)
+    assert isinstance(raised.value.__cause__, ModuleNotFoundError)

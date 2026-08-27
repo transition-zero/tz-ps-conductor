@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, JsonValue
 
 from tz_ps_models.errors import UnpinnedNetworkError
 from tz_ps_models.types import RunId
@@ -48,8 +48,3 @@ class Run(BaseModel):
     # version, so naming it costs no scan of the network's history. None until the
     # run reaches a terminal outcome, and for a solve of a model never saved.
     output_version_id: VersionId | None = None
-
-    @model_validator(mode="after")
-    def _a_named_network_pins_its_version(self) -> Run:
-        require_a_pinned_version(self.network)
-        return self

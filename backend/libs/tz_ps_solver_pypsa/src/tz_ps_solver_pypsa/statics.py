@@ -75,14 +75,15 @@ def extract_results(
     The per-snapshot values never become Python objects: each solved frame goes to
     parquet at ``destination`` as pypsa holds it, and only the location comes back.
     """
+    declared_types = _component_types_by_name(model)
     return SolvedValues(
         timesteps=tuple(str(snapshot) for snapshot in solved.snapshots),
         parameters={
             ComponentKey(name=component.name, component_type=component.component_type): outputs
             for component in model.components
-            if (outputs := _whole_horizon_outputs(model, solved, component))
+            if (outputs := _whole_horizon_outputs(declared_types, solved, component))
         },
-        series=_write_solved_series(model, solved, destination),
+        series=_write_solved_series(declared_types, solved, destination),
     )
 
 
@@ -96,18 +97,26 @@ class SolvedValues:
     series: SolvedSeriesSet | None = None
 
 
-def _component_type_of(model: NetworkModel, name: str) -> ComponentType:
-    return Framework.get(model.framework_name).require_component_type(name)
+def _component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
+    """Resolved per component type, not per component: what one Generator declares as an
+    output is what every other Generator declares."""
+    framework = Framework.get(model.framework_name)
+    return {
+        name: framework.require_component_type(name)
+        for name in {component.component_type for component in model.components}
+    }
 
 
 def _whole_horizon_outputs(
-    model: NetworkModel, solved: pypsa.Network, component: ComponentModel
+    declared_types: Mapping[str, ComponentType],
+    solved: pypsa.Network,
+    component: ComponentModel,
 ) -> tuple[Parameter, ...]:
     """One component's values covering every snapshot, such as the capacity an
     expansion chose. About 7,500 of them for a large network, so they stay values."""
     reader = _OutputReader(
         frames=solved.components[component.component_type],
-        component_type=_component_type_of(model, component.component_type),
+        component_type=declared_types[component.component_type],
         name=component.name,
     )
     return tuple(reader.whole_horizon())
@@ -152,11 +161,13 @@ class _SolvedFrame:
 
 
 def _write_solved_series(
-    model: NetworkModel, solved: pypsa.Network, destination: SeriesDestination
+    declared_types: Mapping[str, ComponentType],
+    solved: pypsa.Network,
+    destination: SeriesDestination,
 ) -> SolvedSeriesSet | None:
     """Every solved per-snapshot frame as parquet, one file per component type and
     attribute. None when the solve produced no per-snapshot value at all."""
-    frames = list(_solved_frames(model, solved))
+    frames = list(_solved_frames(declared_types, solved))
     if not frames:
         return None
     destination.location.mkdir(parents=True, exist_ok=True)
@@ -166,13 +177,14 @@ def _write_solved_series(
     return SolvedSeriesSet(location=destination.location)
 
 
-def _solved_frames(model: NetworkModel, solved: pypsa.Network) -> Iterator[_SolvedFrame]:
+def _solved_frames(
+    declared_types: Mapping[str, ComponentType], solved: pypsa.Network
+) -> Iterator[_SolvedFrame]:
     """A component type's dynamic frames hold its inputs as well as its outputs, so the
     framework is asked which is which."""
-    for name in sorted({component.component_type for component in model.components}):
-        declared = _component_type_of(model, name)
+    for name in sorted(declared_types):
         dynamic = solved.components[name].dynamic
-        for attribute in outputs_among(declared, dynamic):
+        for attribute in outputs_among(declared_types[name], dynamic):
             frame = dynamic[attribute]
             if not frame.empty:
                 yield _SolvedFrame(name, attribute, frame)

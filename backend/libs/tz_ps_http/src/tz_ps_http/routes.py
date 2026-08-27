@@ -372,8 +372,8 @@ def _require_matching_type(declared: ComponentType, discriminator: str) -> None:
 
 def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schemas.ComponentBody:
     """A component stored under a different casing (`bus`) still goes out under the
-    declared spelling (`Bus`), so a body that is read back can be written back
-    unchanged - the write path compares the discriminator exactly."""
+    declared spelling (`Bus`), because the write path compares the discriminator
+    exactly."""
     declared = vocabulary.declared_type_for(component.component_type)
     return {**component.to_wire(), "component_type": declared.name}
 
@@ -406,10 +406,7 @@ def create_run(
 
 @router.get("/runs", operation_id="list_runs", response_model=list[schemas.Run], tags=["runs"])
 def list_runs(runner: RunnerDep) -> list[schemas.Run]:
-    # Two reads, not one per run: a run's state is its most recent attempt's, and
-    # the attempts arrive in creation order, so the last one written wins.
-    attempts = {job.run_id: job for job in runner.list_jobs()}
-    return [_to_run(run, attempts.get(run.run_id)) for run in runner.list_runs()]
+    return [_to_run(view.run, view.latest_attempt) for view in runner.list_runs()]
 
 
 @router.get(
@@ -448,22 +445,14 @@ _RUN_STATUS_BY_JOB_STATUS = {
 }
 
 
-def _to_run(run: Run, attempt: Job | None) -> schemas.Run:
-    """``attempt`` is None only for a run nothing has been dispatched for yet, which
-    reads the same as one still queued."""
+def _to_run(run: Run, attempt: Job) -> schemas.Run:
     return schemas.Run(
         id=run.run_id,
-        status=_run_status_of(attempt),
-        error=_error_of(attempt) if attempt else None,
+        status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
+        error=_error_of(attempt),
         network=run.network,
         output_version_id=run.output_version_id,
     )
-
-
-def _run_status_of(attempt: Job | None) -> schemas.RunStatus:
-    if attempt is None:
-        return schemas.RunStatus.QUEUED
-    return _RUN_STATUS_BY_JOB_STATUS[attempt.status]
 
 
 def _error_of(job: Job) -> str | None:

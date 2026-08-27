@@ -47,8 +47,7 @@ def _is_stranded(store: DurableRunStore, pending: Job) -> bool:
 
 
 def _has_finished(store: DurableRunStore, job_id: JobId) -> bool:
-    job = store.get_job(job_id)
-    return job is not None and job.outcome is not None
+    return store.get_job(job_id).outcome is not None
 
 
 def _is_recoverable(status: WorkflowStatus) -> bool:

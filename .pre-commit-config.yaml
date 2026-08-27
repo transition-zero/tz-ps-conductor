@@ -74,7 +74,7 @@ repos:
       # backend's environment to type-check.
       - id: mypy-notebooks
         name: mypy on notebooks (strict, via nbqa)
-        entry: bash -c 'cd backend && exec uv run nbqa mypy --disable-error-code=top-level-await test_book.ipynb ../docs/examples/osemosys/atlantis/atlantis.ipynb'
+        entry: bash -c 'cd backend && exec uv run nbqa mypy --disable-error-code=top-level-await test_book.ipynb ../docs/examples/osemosys/atlantis/atlantis.ipynb ../docs/examples/pypsa/example-3/import_a_preconstructed_model.ipynb'
         language: system
         files: ^(backend|docs)/.*\.ipynb$
         pass_filenames: false
