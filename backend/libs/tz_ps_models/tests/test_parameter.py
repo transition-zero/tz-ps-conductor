@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -116,52 +116,6 @@ def test_framework_raises_for_unregistered_framework() -> None:
     p = _parameter_type(framework_name="unknown")
     with pytest.raises(UnknownFrameworkError, match="not registered"):
         _ = p.framework
-
-
-def test_coordinates_identify_a_parameter_regardless_of_how_they_were_written() -> None:
-    from tz_ps_models.parameter import coordinates_key, normalise_coordinates
-
-    written_plainly = normalise_coordinates({"region": "R1", "fuel": "NG"})
-    reordered = normalise_coordinates({"fuel": "NG", "region": "R1"})
-    upper_cased_names = normalise_coordinates({"REGION": "R1", "FUEL": "NG"})
-    lower_cased_value = normalise_coordinates({"region": "R1", "fuel": "ng"})
-
-    assert coordinates_key(written_plainly) == coordinates_key(reordered)
-    assert coordinates_key(written_plainly) == coordinates_key(upper_cased_names)
-    # Values are meaningful as written: NG and ng may be different fuels.
-    assert coordinates_key(written_plainly) != coordinates_key(lower_cased_value)
-
-
-def test_coordinate_names_that_collide_on_case_are_refused() -> None:
-    from tz_ps_models.errors import CoordinateCollisionError
-    from tz_ps_models.parameter import normalise_coordinates
-
-    with pytest.raises(CoordinateCollisionError, match="region"):
-        normalise_coordinates({"region": "R1", "REGION": "R2"})
-
-
-def test_a_coordinate_value_that_is_not_a_string_is_refused() -> None:
-    from tz_ps_models.errors import CoordinateCollisionError
-    from tz_ps_models.parameter import normalise_coordinates
-
-    # str(None) would make a missing value into the real coordinate "None", and
-    # a row genuinely naming "None" would then collide with it.
-    # cast: the annotation forbids this, but wire data is not type-checked and
-    # a missing value is exactly what arrives from a sparse source.
-    with pytest.raises((CoordinateCollisionError, ValueError), match="region"):
-        normalise_coordinates(cast(Any, {"region": None}))
-
-
-def test_model_copy_normalises_coordinates_it_is_given() -> None:
-    # model_copy(update=...) is how this project updates a frozen model, so a
-    # caller reaching for it must not end up with a parameter whose coordinates
-    # disagree with the key it is stored under.
-    from tz_ps_models.parameter import Parameter
-
-    original = Parameter(attribute="CapitalCost", values=(1.0,), coordinates=(("region", "R1"),))
-    copied = original.model_copy(update={"coordinates": (("REGION", "R1"),)})
-
-    assert copied.coordinates == (("region", "R1"),)
 
 
 def test_a_constant_holding_other_than_one_value_is_refused() -> None:

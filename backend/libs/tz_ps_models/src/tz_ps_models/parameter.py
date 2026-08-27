@@ -1,7 +1,7 @@
 """The Parameter value type: one attribute's values, attached to a component.
 
 A Parameter carries one attribute's values for one component; within its
-component it is identified by that attribute and its coordinates.
+component it is identified by that attribute alone.
 
 ``ValueKind`` says whether those values vary: a series aligns to the network's
 timesteps, a constant is a single value. A repeating daily or weekly profile
@@ -12,12 +12,10 @@ Framework-neutral: no pandas/pypsa import.
 
 from __future__ import annotations
 
-import json
 import math
-from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any
 
 from pydantic import (
     BaseModel,
@@ -29,7 +27,7 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.errors import CoordinateCollisionError, ValueCountError
+from tz_ps_models.errors import ValueCountError
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
 if TYPE_CHECKING:
@@ -56,47 +54,6 @@ def _finite_or_sentinel(value: Any) -> Any:
     if number == -math.inf:
         return "-Infinity"
     return value
-
-
-Coordinates: TypeAlias = tuple[tuple[str, str], ...]
-CoordinatesInput: TypeAlias = "Mapping[str, str] | Iterable[tuple[str, str]] | None"
-
-
-def normalise_coordinates(value: CoordinatesInput) -> Coordinates:
-    """Coordinates in canonical form: names lower-cased, pairs sorted by name.
-
-    Values keep the case they were written in. A region code or a fuel name is
-    meaningful as written - ``NG`` and ``ng`` may be different fuels - whereas a
-    coordinate name is not, so ``REGION`` and ``region`` are the same coordinate.
-    """
-    if value is None:
-        return ()
-    pairs = value.items() if isinstance(value, Mapping) else value
-    normalised = []
-    for name, member in pairs:
-        if member is None:
-            # str(None) would turn a missing value into the real coordinate
-            # "None", which a row genuinely naming "None" would then collide with.
-            raise CoordinateCollisionError(f"coordinate {str(name).lower()!r} has no value")
-        normalised.append((str(name).lower(), str(member)))
-    collisions = sorted(
-        name for name, count in Counter(name for name, _ in normalised).items() if count > 1
-    )
-    if collisions:
-        raise CoordinateCollisionError(
-            f"coordinate name(s) {', '.join(collisions)} given more than once, "
-            f"differing only by case"
-        )
-    return tuple(sorted(normalised))
-
-
-def coordinates_key(coordinates: Coordinates) -> str:
-    """A canonical string for a coordinate set, usable as a lookup key.
-
-    Compact JSON with sorted keys, so two coordinate sets written in a different
-    order produce the same key and can be compared or stored as one.
-    """
-    return json.dumps(dict(coordinates), sort_keys=True, separators=(",", ":"))
 
 
 class ValueKind(StrEnum):
@@ -181,14 +138,8 @@ class Parameter(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     attribute: str
-    coordinates: Coordinates = ()
     value_kind: ValueKind = ValueKind.SERIES
     values: tuple[ExtendedFloat, ...]
-
-    @field_validator("coordinates", mode="before")
-    @classmethod
-    def _normalise_coordinates(cls, value: Any) -> Any:
-        return normalise_coordinates(value)
 
     @model_validator(mode="after")
     def _a_constant_holds_exactly_one_value(self) -> Parameter:
@@ -209,14 +160,6 @@ class Parameter(BaseModel):
             return super().model_copy(deep=deep)
         return type(self).model_validate({**dict(self), **dict(update)})
 
-    @property
-    def has_coordinates(self) -> bool:
-        return bool(self.coordinates)
-
-    @property
-    def coordinates_key(self) -> str:
-        return coordinates_key(self.coordinates)
-
     @field_validator("values", mode="before")
     @classmethod
     def _coerce_non_finite_values(cls, value: Any) -> Any:
@@ -233,10 +176,8 @@ class Parameter(BaseModel):
 
     @model_serializer(mode="wrap")
     def _serialize_model(self, handler: Any) -> dict[str, Any]:
-        """Omit coordinates and value kind from the wire when they are the default."""
+        """Omit the value kind from the wire when it is the default."""
         data: dict[str, Any] = handler(self)
-        if not self.has_coordinates:
-            data.pop("coordinates", None)
         if self.value_kind is ValueKind.SERIES:
             data.pop("value_kind", None)
         return data

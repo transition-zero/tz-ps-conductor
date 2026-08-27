@@ -28,7 +28,7 @@ from tz_ps_models.component import (
     ComponentType,
     component_type_name,
 )
-from tz_ps_models.errors import NoSingleValueError, ValueCountError, ValueKindError
+from tz_ps_models.errors import ValueCountError, ValueKindError
 from tz_ps_models.framework import Framework, resolve_declared_kind, resolve_default
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import ExtendedFloat, NamedModel, require_addressable_name
@@ -448,15 +448,14 @@ class NetworkModel(NamedModel):
 
     @staticmethod
     def _describe_value_count(key: ComponentKey, parameter: Parameter, expected: int) -> str:
-        where = f" at {dict(parameter.coordinates)}" if parameter.has_coordinates else ""
         if parameter.value_kind is ValueKind.CONSTANT:
             return (
                 f"{key.component_type} {key.name!r} holds {len(parameter.values)} values for "
-                f"constant {parameter.attribute!r}{where}, but a constant holds exactly one"
+                f"constant {parameter.attribute!r}, but a constant holds exactly one"
             )
         return (
             f"{key.component_type} {key.name!r} holds {len(parameter.values)} values for "
-            f"{parameter.attribute!r}{where}, but the network has {expected} timesteps"
+            f"{parameter.attribute!r}, but the network has {expected} timesteps"
         )
 
     def parameters_for(self, key: ComponentKey) -> list[Parameter]:
@@ -484,31 +483,14 @@ class NetworkModel(NamedModel):
         component because only something holding the framework name can resolve a
         framework fact.
 
-        Raises ``NoSingleValueError`` when the attribute is held at coordinates:
-        there is no one value to answer with, and ``None`` would be
-        indistinguishable from holding nothing.
         """
         component = self._components.get(key)
         if component is None:
             return None
-        # Matched the way resolve_default matches below, or a differently-cased
-        # spelling would skip this and fall through to the default.
-        wanted = NamedModel.normalise_name(attribute, "attribute")
-        at_coordinates = [
-            p
-            for p in component.parameters
-            if p.has_coordinates and NamedModel.normalise_name(p.attribute, "attribute") == wanted
-        ]
-        if at_coordinates:
-            raise NoSingleValueError(
-                f"{key.component_type} {key.name!r} holds {attribute!r} at "
-                f"{len(at_coordinates)} coordinate combination(s), so no single value is "
-                f"in force; read them with parameters_for."
-            )
-        # Read under the spelling the component actually holds. The coordinate
-        # check above and the default lookup below both normalise case, so a
-        # caller asking in another case would otherwise find nothing held and be
-        # answered with the default instead of the value that is there.
+        # Read under the spelling the component actually holds. The default lookup
+        # below normalises case, so a caller asking in another case would
+        # otherwise find nothing held and be answered with the default instead of
+        # the value that is there.
         held_as = component.attribute_spelled(attribute)
         if held_as is not None and component.holds_a_value(held_as):
             return component.effective_value(held_as)
