@@ -616,5 +616,11 @@ class TestSetParameter:
     def test_a_series_on_an_attribute_the_framework_calls_static_is_refused(self) -> None:
         network, generic = self._with_a_generic_generator()
 
-        with pytest.raises(ValueError, match="p_nom"):
+        with pytest.raises(ValueError, match="not series-capable"):
             network.set_parameter(generic, Parameter(attribute="p_nom", values=(1.0, 2.0)))
+
+        # The framework's own classification is what refuses, not a resolution that
+        # refuses everything: the same component takes a series on the attribute
+        # PyPSA does declare as series-capable.
+        network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
+        assert generic.get_parameter("p_max_pu") is not None
