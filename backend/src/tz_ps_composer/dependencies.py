@@ -128,11 +128,11 @@ def discover_frameworks() -> None:
                 logger.exception("skipping framework plugin %r", entry_point.name)
         if not found:
             # A plugin that fails to load is logged by the except above. One that
-            # was never installed reaches neither, and the symptom is the same:
-            # every default resolves to nothing and the value-kind check stops.
+            # was never installed reaches neither, and the symptom is the same: no
+            # component types, so nothing declares a value kind and that check stops.
             logger.warning(
                 "no framework packages found under %r: a network naming one will "
-                "resolve its defaults to nothing",
+                "declare no component types",
                 FRAMEWORK_ENTRY_POINT_GROUP,
             )
         _frameworks_discovered = True

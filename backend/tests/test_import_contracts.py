@@ -95,7 +95,8 @@ def _framework_distributions(root: Path) -> list[str]:
 @pytest.mark.parametrize("deployment", ["Dockerfile", "scripts/serve.sh"])
 def test_every_framework_package_is_installed_by_the_deployment(deployment: str) -> None:
     """A framework installed but never discovered reads as having no component
-    types at all: defaults resolve to nothing and no error says why.
+    types at all: every series a stored network attaches is refused as not
+    series-capable, and no error names the framework as the cause.
 
     CI syncs every extra, so it cannot catch a framework a deployment does not
     install. This reads what the deployment actually runs.

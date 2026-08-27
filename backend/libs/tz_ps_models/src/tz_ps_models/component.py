@@ -36,15 +36,6 @@ if TYPE_CHECKING:
 _NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 
 
-def _is_plain_series(parameter: Parameter) -> bool:
-    """Whether a component field can represent this parameter directly.
-
-    A field carrying a series carries the values alone, with nowhere to record a
-    kind.
-    """
-    return parameter.value_kind is ValueKind.SERIES
-
-
 _EXTENDED_FLOAT_SENTINELS = ("Infinity", "-Infinity", "NaN")
 
 
@@ -137,10 +128,10 @@ class ComponentModel(NamedModel):
     series overwrote has nowhere to be written down. A reloaded network reverts
     to nothing rather than to the scalar the original started with.
 
-    A series and a static scalar share one field slot, so
-    attaching one displaces any scalar there. Remembering it lets ``remove_series`` revert
-    the field to that scalar (its default behaviour) instead of leaving it unset.
-    Recorded once, when the first series overwrites a scalar."""
+    A series and a static scalar share one field slot, so attaching one displaces
+    any scalar there. Remembering it lets ``remove_series`` revert the field to
+    that scalar (its default behaviour) instead of leaving it unset. Recorded
+    once, when the first series overwrites a scalar."""
 
     _explicit_parameters: dict[str, Parameter] = PrivateAttr(default_factory=dict)
     """Parameters kept as explicit ``Parameter`` objects, keyed by attribute.
@@ -364,9 +355,9 @@ class ComponentModel(NamedModel):
         """Attach a parameter, replacing any on the same attribute.
 
         Returns the displaced parameter, or None. A series goes in the component
-        field; anything else is kept as an explicit
-        parameter, unless it holds no values, which removes it. Refuses an
-        attribute a held one differs from only by case.
+        field, and a series holding no values clears it; a constant is kept as an
+        explicit parameter. Refuses an attribute a held one differs from only by
+        case.
 
         ``check_capability`` rejects a series on an attribute this component's own
         ``series_fields`` does not list - the same local check ``__setattr__``
@@ -385,27 +376,24 @@ class ComponentModel(NamedModel):
         that absence as a denial would refuse a legitimate write.
         """
         self._reject_a_second_spelling(parameter.attribute)
-        governs_this = parameter.value_kind is ValueKind.SERIES
+        holds_a_series = parameter.value_kind is ValueKind.SERIES
         allowed = type(self).series_fields if capable is None else capable
         # The union of the two, not one instead of the other. A resolved set is
         # incomplete rather than exhaustive for a type whose ports expand per
         # network instance: nothing can enumerate `efficiency2`.
         accepted = parameter.attribute in allowed or type(self).accepts_series(parameter.attribute)
-        if check_capability and governs_this and not accepted:
+        if check_capability and holds_a_series and not accepted:
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
             )
         displaced = self.get_parameter(parameter.attribute)
-        if _is_plain_series(parameter):
+        if holds_a_series:
             self._release_explicit_slot(parameter.attribute)
             self._store_series(parameter.attribute, parameter.values)
         else:
-            # An empty series means "no series" in the component field too, so it
-            # removes the entry rather than storing a parameter holding nothing.
-            if parameter.values:
-                self._explicit_parameters[parameter.attribute] = parameter
-            else:
-                self._explicit_parameters.pop(parameter.attribute, None)
+            # A constant cannot live in the component field, which carries values
+            # alone with nowhere to record that they are not a series.
+            self._explicit_parameters[parameter.attribute] = parameter
             # The component field is the other half of this slot: empty it,
             # remembering the scalar it held so removal can revert to it.
             self._remember_displaced_static(

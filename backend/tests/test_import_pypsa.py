@@ -433,9 +433,9 @@ class TestPypsaIsUnaffectedByValueKinds:
         """The storage half of the same guarantee.
 
         A series is held in the component's own field, so reading the attribute
-        returns it. Route it to the explicit store instead
-        and the wire is unchanged - only the attribute goes quiet, which is how
-        this would reach a caller.
+        returns it. Route it to the explicit store instead and the wire is
+        unchanged - only the attribute goes quiet, which is how this would reach
+        a caller.
         """
         network = Network.import_network(FRAMEWORK_NAME, _pypsa_with_a_series())
 

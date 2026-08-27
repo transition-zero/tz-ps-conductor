@@ -1,9 +1,8 @@
 """A component edited in memory must equal the same component reloaded.
 
-A series shares a slot with the component field, so
-attaching one records the scalar it displaced in `_static_behind_series`. That
-record is not serialized, so an edited component and its reloaded copy hold the
-same data and compare unequal.
+A series shares a slot with the component field, so attaching one records the
+scalar it displaced in `_static_behind_series`. That record is not serialized, so
+an edited component and its reloaded copy hold the same data and compare unequal.
 """
 
 from __future__ import annotations
