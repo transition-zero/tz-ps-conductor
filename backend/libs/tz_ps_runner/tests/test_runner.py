@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -14,13 +14,16 @@ from tz_ps_datawarehouse import (
     RunStore,
     UnknownRunError,
 )
-from tz_ps_models import NetworkModel, NetworkRef, RecordResult, VersionId
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_models import Job, NetworkModel, NetworkRef, RecordResult, VersionId
 from tz_ps_runner import Executor, FailureReason, JobStatus, Outcome, Runner
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 MODEL = NetworkModel(name="n", framework_name="pypsa")
 
 _CONCURRENT_REPLAYS = 8
+_BLOCKED_COMPLETION_SECONDS = 0.2
+_TIMEOUT_SECONDS = 5.0
 
 
 class _RecordingExecutor:
@@ -37,6 +40,27 @@ class _RecordingExecutor:
             return
         with self._lock:
             self.calls.append(job_id)
+
+
+class _CompletingDuringTheRead(SqliteRunStore):
+    """Completes the job from a second thread while ``latest_job`` is answering, which is
+    the window a waiter registered after the read would be lost in."""
+
+    def __init__(self, url: str) -> None:
+        super().__init__(url)
+        self.complete: Callable[[], None] = lambda: None
+        self._has_completed = False
+
+    def latest_job(self, run_id: str) -> Job:
+        attempt = super().latest_job(run_id)
+        if not self._has_completed:
+            self._has_completed = True
+            completion = threading.Thread(target=self.complete)
+            completion.start()
+            # Bounded: with the read inside the lock the completion cannot get past the
+            # waiters it notifies until this call's caller has registered one.
+            completion.join(timeout=_BLOCKED_COMPLETION_SECONDS)
+        return attempt
 
 
 def _runner_dispatching_to(run_store: RunStore, executor: Executor) -> Runner:
@@ -165,3 +189,32 @@ def test_a_successful_completion_finishes_the_run(runner: Runner, run_id: str) -
     runner.update_job_status(job_id, Outcome.success())
 
     assert runner.get_run(run_id).finished_at is not None
+
+
+def test_a_completion_during_the_read_still_resolves_the_waiter(database_url: str) -> None:
+    """A completion landing between the store read and the registration would resolve
+    nothing, and the caller would block until its own timeout."""
+    store = _CompletingDuringTheRead(database_url)
+    runner = _runner_dispatching_to(store, _RecordingExecutor(store))
+    submission = store.submit(RunRequest())
+
+    def complete() -> None:
+        runner.update_job_status(submission.job_id, Outcome.success())
+
+    store.complete = complete
+
+    completion = runner.completion_of(submission.run_id)
+
+    assert completion.future.result(timeout=_TIMEOUT_SECONDS) == Outcome.success()
+
+
+def test_discarding_a_waiter_drops_the_attempt_it_was_keyed_on(runner: Runner, run_id: str) -> None:
+    """A discard that re-read the run would pop the newer attempt's key and leave the
+    original waiter for a completion nothing awaits."""
+    completion = runner.completion_of(run_id)
+    runner.runs.create_job(run_id)
+
+    runner.discard_waiter(completion.job_id)
+    runner.update_job_status(completion.job_id, Outcome.success())
+
+    assert not completion.future.done()

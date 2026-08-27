@@ -6,6 +6,7 @@ import logging
 import threading
 from collections.abc import Mapping
 from concurrent.futures import Future
+from typing import NamedTuple
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import (
@@ -32,6 +33,13 @@ from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.worker import LocalSolveWorker
 
 logger = logging.getLogger(__name__)
+
+
+class AttemptCompletion(NamedTuple):
+    """A future resolved with a run's terminal outcome, and the attempt it is keyed on."""
+
+    job_id: str
+    future: Future[Outcome]
 
 
 class Runner:
@@ -114,29 +122,30 @@ class Runner:
         return self.runs.get_job(job_id).run_id
 
     def result(self, run_id: str) -> RunResult:
-        attempt = self.latest_attempt(run_id)
-        if attempt.outcome is None or not attempt.outcome.is_success:
-            raise RunNotFinishedError(run_id, attempt.status.value)
+        # Results are stored against the run, so a further attempt must not hide them.
+        if self.get_run(run_id).finished_at is None:
+            raise RunNotFinishedError(run_id, self.status(run_id).value)
         return self.results.get(run_id)
 
-    def terminal_future(self, run_id: str) -> Future[Outcome]:
+    def completion_of(self, run_id: str) -> AttemptCompletion:
         """A thread-safe future resolved with the run's terminal outcome by the
         completion seam (``update_job_status``); pre-resolved if it already finished.
 
-        Keyed by the attempt, because that is what a completion reports.
+        Keyed by the attempt, because that is what a completion reports. The store read
+        is inside the lock, which is what stops a completion landing between the read and
+        the registration and resolving nothing.
         """
-        attempt = self.latest_attempt(run_id)
         with self._waiters_lock:
+            attempt = self.latest_attempt(run_id)
             if attempt.outcome is None:
-                return self._waiters.setdefault(attempt.job_id, Future())
-        resolved: Future[Outcome] = Future()
-        resolved.set_result(attempt.outcome)
-        return resolved
+                waiter = self._waiters.setdefault(attempt.job_id, Future())
+                return AttemptCompletion(attempt.job_id, waiter)
+        return AttemptCompletion(attempt.job_id, _resolved(attempt.outcome))
 
-    def discard_waiter(self, run_id: str) -> None:
+    def discard_waiter(self, job_id: str) -> None:
         """Drop a waiter the poll fallback, not the completion event, woke."""
         with self._waiters_lock:
-            self._waiters.pop(self.latest_attempt(run_id).job_id, None)
+            self._waiters.pop(job_id, None)
 
     def _notify_waiter(self, job_id: str) -> None:
         with self._waiters_lock:
@@ -158,3 +167,9 @@ class Runner:
         record_result = self.runs.record_outcome(job_id, outcome)
         self._notify_waiter(job_id)
         return record_result
+
+
+def _resolved(outcome: Outcome) -> Future[Outcome]:
+    future: Future[Outcome] = Future()
+    future.set_result(outcome)
+    return future

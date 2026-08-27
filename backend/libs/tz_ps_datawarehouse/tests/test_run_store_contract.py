@@ -113,6 +113,19 @@ def test_listing_by_network_distinguishes_versions(run_store: RunStore) -> None:
     assert [view.run.run_id for view in run_store.list(BASELINE)] == [wanted]
 
 
+def test_listing_by_a_network_at_no_version_spans_every_version(run_store: RunStore) -> None:
+    """A filter narrows by what it is given, unlike submit, which must record the one
+    version a run's results answer for."""
+    first = run_store.submit(RunRequest(network=BASELINE)).run_id
+    second = run_store.submit(
+        RunRequest(network=BASELINE.model_copy(update={"version_id": "v2"}))
+    ).run_id
+
+    listed = run_store.list(NetworkRef(project=BASELINE.project, name=BASELINE.name))
+
+    assert {view.run.run_id for view in listed} == {first, second}
+
+
 def test_a_replayed_idempotency_key_returns_the_first_run(run_store: RunStore) -> None:
     request = RunRequest(network=BASELINE)
 

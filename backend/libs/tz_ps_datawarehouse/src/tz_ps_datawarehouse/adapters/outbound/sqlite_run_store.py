@@ -245,7 +245,10 @@ def _runs_with_their_latest_job() -> Select[Any]:
 
 
 def _columns_naming(network: NetworkRef) -> list[ColumnElement[bool]]:
-    return [RUNS.c[column] == value for column, value in _network_columns(network).items()]
+    """A reference that pins no version filters on the network alone: a predicate for
+    None renders as IS NULL, and every stored run pins a version."""
+    named = _network_columns(network)
+    return [RUNS.c[column] == value for column, value in named.items() if value is not None]
 
 
 def _insert_run(

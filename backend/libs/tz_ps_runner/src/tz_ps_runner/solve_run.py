@@ -40,12 +40,13 @@ class SolveRun:
         return self._wait_until_terminal().__await__()
 
     async def _wait_until_terminal(self) -> SolveRun:
-        completion = asyncio.wrap_future(self.runner.terminal_future(self.run_id))
+        attempt = self.runner.completion_of(self.run_id)
+        completion = asyncio.wrap_future(attempt.future)
         try:
             # The store is the truth: guarding on the outcome covers a completion
             # event that woke a different process.
             while self.outcome() is None:
                 await asyncio.wait({completion}, timeout=self.poll_seconds)
         finally:
-            self.runner.discard_waiter(self.run_id)
+            self.runner.discard_waiter(attempt.job_id)
         return self

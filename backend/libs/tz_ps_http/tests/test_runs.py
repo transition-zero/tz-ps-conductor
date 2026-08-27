@@ -69,7 +69,7 @@ def _build_solving_runner(build: BuildDurableRunner, behaviour: str = "ok") -> R
 
 def _settle(runner: Runner, run_id: str) -> str:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    runner.terminal_future(run_id).result(timeout=_TIMEOUT_SECONDS)
+    runner.completion_of(run_id).future.result(timeout=_TIMEOUT_SECONDS)
     return run_id
 
 

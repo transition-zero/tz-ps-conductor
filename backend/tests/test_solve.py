@@ -60,7 +60,7 @@ def _durable_runner(build: BuildDurableRunner, behaviour: str = "ok") -> Runner:
 
 def _settled(job: SolveRun) -> SolveRun:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    job.runner.terminal_future(job.run_id).result(timeout=_TIMEOUT_SECONDS)
+    job.runner.completion_of(job.run_id).future.result(timeout=_TIMEOUT_SECONDS)
     return job
 
 
