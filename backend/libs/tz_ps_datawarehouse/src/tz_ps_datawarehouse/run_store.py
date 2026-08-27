@@ -145,6 +145,10 @@ class RunStore(Protocol):
         """Runs paired with their most recent attempt, newest first, optionally only
         those for one stored network.
 
+        A ``network`` that pins no ``version_id`` matches that network at every version.
+        Unlike ``submit``, which must record the one version a run's results answer for,
+        a filter narrows by what it is given.
+
         Pairing here rather than in the caller is what keeps a listing one read: a run's
         reported state is its latest attempt's, so a listing that answered runs alone
         would be followed by one read per run.

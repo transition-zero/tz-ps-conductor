@@ -236,6 +236,16 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
     assert _authored_by(run_id) is not None
 
 
+def test_a_further_attempt_does_not_hide_the_results_the_run_holds(solved: _Solved) -> None:
+    """Results key to the run, so a run that finished still answers with them once a
+    later attempt is its most recent."""
+    restarted = _runner(solved.root)
+    run_id = restarted.list_runs()[0].run.run_id
+    restarted.runs.create_job(run_id)
+
+    assert restarted.result(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
+
+
 def test_one_entry_per_solve_however_many_attempts_it_took(solved: _Solved) -> None:
     """A retry is a second job against the same run, not a second run."""
     restarted = _runner(solved.root)
