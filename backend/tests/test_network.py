@@ -14,7 +14,7 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
-from tz_ps_models.parameter import Parameter
+from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NetworkStatus
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
@@ -585,3 +585,24 @@ class TestSetParameterClearsTheResults:
 
 class _SeriesBus(ComponentModel):
     series_fields = frozenset({"p_max_pu"})
+
+
+class TestSetParameter:
+    def test_a_parameter_on_a_component_this_network_does_not_hold_is_refused(self) -> None:
+        # The parameter would attach to a detached object, and the caller would see
+        # nothing wrong until the network came back without it.
+        network = Network(name="here", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ("2025",)
+        other = Network(name="elsewhere", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        other.add("Bus", "zone_1")
+        stray = other.add("Generator", "gen_1", bus="zone_1")
+
+        with pytest.raises(ValueError, match="gen_1"):
+            network.set_parameter(
+                stray,
+                Parameter(
+                    attribute="marginal_cost",
+                    value_kind=ValueKind.CONSTANT,
+                    values=(10.0,),
+                ),
+            )
