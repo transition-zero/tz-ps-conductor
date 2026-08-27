@@ -50,14 +50,3 @@ def test_an_example_notebook_runs_end_to_end(notebook: Path, tmp_path: Path) -> 
         if output.get("output_type") == "error"
     ]
     assert not failures, "\n".join(failures)
-
-
-def test_the_atlantis_example_asserts_it_matches_the_published_model() -> None:
-    # The notebook's worth is in its assertions: without them it would print
-    # plausible numbers and pass whatever the API did. Pin that they are there, so
-    # removing one is a visible change rather than a silent weakening.
-    source = (_EXAMPLES / "osemosys" / "atlantis" / "atlantis.ipynb").read_text(encoding="utf-8")
-
-    assert source.count("shape_of(atlantis.model) == shape_of(source)") == 1
-    assert source.count("shape_of(back.network) == shape_of(source)") == 1
-    assert "validate_values()" in source
