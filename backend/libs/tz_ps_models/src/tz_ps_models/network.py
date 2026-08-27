@@ -29,7 +29,7 @@ from tz_ps_models.component import (
     component_type_name,
 )
 from tz_ps_models.errors import ValueCountError, ValueKindError
-from tz_ps_models.framework import Framework, resolve_declared_kind, resolve_default
+from tz_ps_models.framework import Framework, resolve_declared_kind
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import (
     ExtendedFloat,
@@ -560,24 +560,16 @@ class NetworkModel(NamedModel):
     ) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
         """The value in force for a component attribute.
 
-        In order: the component's series, its static scalar, then the framework's
-        declared default. ``None`` when the component is absent or nothing
-        declares a default. The default is resolved here rather than on the
-        component because only something holding the framework name can resolve a
-        framework fact.
-
+        In order: the component's series, then its static scalar. ``None`` when
+        the component is absent or holds neither.
         """
         component = self._components.get(key)
         if component is None:
             return None
-        # Read under the spelling the component actually holds. The default lookup
-        # below normalises case, so a caller asking in another case would
-        # otherwise find nothing held and be answered with the default instead of
-        # the value that is there.
+        # Read under the spelling the component actually holds: a caller asking in
+        # another case would otherwise find nothing held and be answered with None.
         held_as = component.attribute_spelled(attribute)
-        if held_as is not None and component.holds_a_value(held_as):
-            return component.effective_value(held_as)
-        return resolve_default(component.component_type, attribute, self.framework_name)
+        return None if held_as is None else component.effective_value(held_as)
 
     def remove_if_present(self, key: ComponentKey) -> ComponentModel | None:
         """Remove an attached component from the network if present.
