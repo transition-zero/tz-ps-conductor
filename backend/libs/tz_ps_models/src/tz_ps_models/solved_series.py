@@ -9,7 +9,6 @@ SERIES_COLUMNS = (
     "component_type",
     "component_name",
     "attribute",
-    "coordinates",
     "timestep_index",
     "value",
 )
@@ -17,10 +16,6 @@ SERIES_COLUMNS = (
 
 A writer must emit every column, and a reader may rely on the order: it is what lets a
 solver and a warehouse agree on a parquet file without either naming the other.
-
-``coordinates`` is ``Parameter.coordinates_key`` - compact JSON with sorted keys - or the
-empty string at no coordinates. A flatter spelling is not injective, and two coordinate
-sets that collide store as one series that no read can take apart again.
 """
 
 

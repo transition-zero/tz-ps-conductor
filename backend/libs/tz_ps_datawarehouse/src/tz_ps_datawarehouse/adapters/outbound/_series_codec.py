@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Iterator, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
@@ -11,7 +10,6 @@ from shutil import rmtree
 from typing import TYPE_CHECKING, Any
 
 from tz_ps_models import SERIES_COLUMNS, SolvedSeriesSet
-from tz_ps_models.parameter import coordinates_key
 
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -31,23 +29,22 @@ _COLUMN_TYPES = {
     "component_type": "VARCHAR",
     "component_name": "VARCHAR",
     "attribute": "VARCHAR",
-    "coordinates": "VARCHAR",
     "timestep_index": "INTEGER",
     "value": "DOUBLE",
 }
 
 _PARTITION_BY = ("component_type", "attribute")
 
-_IDENTITY_COLUMNS = ("component_type", "component_name", "attribute", "coordinates")
+_IDENTITY_COLUMNS = ("component_type", "component_name", "attribute")
 
 _READ_CHUNK_ROWS = 100_000
 """Rows per fetch. Whole-result fetchall built about four times the memory of the
 values it produced, and nothing needs the rows at once."""
 
-Row = tuple[str, str, str, str, int, float]
+Row = tuple[str, str, str, int, float]
 
-SeriesIdentity = tuple[str, str, str, str]
-"""Component type, component name, attribute and coordinates: what names one series."""
+SeriesIdentity = tuple[str, str, str]
+"""Component type, component name and attribute: what names one series."""
 
 
 @dataclass(frozen=True)
@@ -110,26 +107,12 @@ def _rows_of(parameter: dict[str, Any], values: Sequence[Any]) -> Iterable[Row]:
     return ((*identity, index, float(value)) for index, value in enumerate(values))
 
 
-def _identity_of(parameter: dict[str, Any]) -> tuple[str, str, str, str]:
+def _identity_of(parameter: dict[str, Any]) -> SeriesIdentity:
     return (
         str(parameter.get("component_type", "")),
         str(parameter.get("component_name", "")),
         str(parameter["attribute"]),
-        _coordinates_key(parameter.get("coordinates") or []),
     )
-
-
-def _coordinates_key(coordinates: Any) -> str:
-    pairs = [(str(name), str(value)) for name, value in coordinates]
-    return coordinates_key(tuple(pairs)) if pairs else ""
-
-
-def _coordinates_of(key: str) -> list[list[str]]:
-    """The inverse of ``_coordinates_key``, for a series that arrives as parquet rather
-    than as a document."""
-    if not key:
-        return []
-    return [[name, value] for name, value in json.loads(key).items()]
 
 
 def holds_a_partition(document: dict[str, Any]) -> bool:
@@ -146,7 +129,7 @@ class IncompleteSeriesError(ValueError):
     """
 
     def __init__(self, identity: SeriesIdentity, expected: int, found: int) -> None:
-        component_type, component_name, attribute, _ = identity
+        component_type, component_name, attribute = identity
         super().__init__(
             f"series {attribute!r} of {component_type} {component_name!r} stored "
             f"{expected} value(s); the partitions hold {found}"
@@ -178,9 +161,9 @@ def _values_restored_to(
 
 
 def _values_by_identity(rows: Iterable[Row]) -> dict[SeriesIdentity, list[float]]:
-    held: dict[tuple[str, str, str, str], list[tuple[int, float]]] = {}
-    for component_type, component_name, attribute, coordinates, index, value in rows:
-        identity = (component_type, component_name, attribute, coordinates)
+    held: dict[SeriesIdentity, list[tuple[int, float]]] = {}
+    for component_type, component_name, attribute, index, value in rows:
+        identity = (component_type, component_name, attribute)
         held.setdefault(identity, []).append((index, value))
     return {identity: [value for _, value in sorted(indexed)] for identity, indexed in held.items()}
 
@@ -236,12 +219,11 @@ class SeriesDataset:
                 [f"{self.location.as_posix()}/**/*.parquet"],
             )
             while chunk := found.fetchmany(_READ_CHUNK_ROWS):
-                for component_type, name, attribute, coordinates, index, value in chunk:
+                for component_type, name, attribute, index, value in chunk:
                     yield (
                         str(component_type),
                         str(name),
                         str(attribute),
-                        str(coordinates),
                         int(index),
                         float(value),
                     )
@@ -331,7 +313,7 @@ class SolvedHandover:
                 f"FROM read_parquet({_sql_literal(f'{self.location.as_posix()}/*.parquet')}) "
                 "GROUP BY ALL"
             ).fetchall()
-        return {(str(a), str(b), str(c), str(d)): int(length) for a, b, c, d, length in found}
+        return {(str(a), str(b), str(c)): int(length) for a, b, c, length in found}
 
     def values_of(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, list[float]]:
         """The numbers of the series that go back into the document, in timestep order."""
@@ -342,8 +324,8 @@ class SolvedHandover:
             _declare_wanted(connection, identities)
             found = connection.execute(f"{_wanted_rows_at(self.location)} ORDER BY timestep_index")
             while chunk := found.fetchmany(_READ_CHUNK_ROWS):
-                for component_type, name, attribute, coordinates, _, value in chunk:
-                    identity = (str(component_type), str(name), str(attribute), str(coordinates))
+                for component_type, name, attribute, _, value in chunk:
+                    identity = (str(component_type), str(name), str(attribute))
                     held.setdefault(identity, []).append(float(value))
         return held
 
@@ -371,15 +353,12 @@ def add_solved_series(split: SplitDocument, handover: SolvedHandover | None) -> 
 def _solved_parameter(
     identity: SeriesIdentity, length: int, values: list[float] | None
 ) -> dict[str, Any]:
-    component_type, component_name, attribute, coordinates = identity
+    component_type, component_name, attribute = identity
     parameter: dict[str, Any] = {
         "component_type": component_type,
         "component_name": component_name,
         "attribute": attribute,
     }
-    decoded = _coordinates_of(coordinates)
-    if decoded:
-        parameter["coordinates"] = decoded
     if values is None:
         parameter[_FORM] = _PARQUET
         parameter[_LENGTH] = length

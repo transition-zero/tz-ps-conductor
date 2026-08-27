@@ -53,7 +53,7 @@ class RunResult(BaseModel):
         """The order a component's parameters come in carries no meaning, so it is
         canonical here rather than left to whatever a store happens to return."""
         return {
-            key: tuple(sorted(each, key=lambda one: (one.attribute, one.coordinates_key)))
+            key: tuple(sorted(each, key=lambda one: one.attribute))
             for key, each in parameters.items()
         }
 

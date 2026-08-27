@@ -1298,59 +1298,6 @@ def test_resolving_a_default_writes_nothing_to_the_component(framework: Framewor
     assert getattr(component, "availability_factor", None) is None
 
 
-def test_reading_an_attribute_held_at_coordinates_does_not_answer_none(
-    framework: Framework,
-) -> None:
-    # None means "nothing in force". A component holding six series for an
-    # attribute is not that, and answering None makes it indistinguishable from
-    # a component holding nothing at all.
-    from tz_ps_models.errors import NoSingleValueError
-    from tz_ps_models.parameter import Parameter, normalise_coordinates
-
-    network = _network(timesteps=("2025", "2030"))
-    component = _SeriesComponent(name="g1", component_type="bus")
-    for region in ("R1", "R2"):
-        component.set_parameter(
-            Parameter(
-                attribute="p_max_pu",
-                coordinates=normalise_coordinates({"region": region}),
-                values=(0.6, 0.4),
-            )
-        )
-    network.add_or_replace(component)
-
-    with pytest.raises(NoSingleValueError, match="p_max_pu"):
-        network.effective_value(_key("g1"), "p_max_pu")
-
-    # An attribute it states nothing for still reads as nothing.
-    assert network.effective_value(_key("g1"), "availability_factor") is None
-
-
-def test_reading_an_attribute_at_coordinates_is_refused_whatever_its_case(
-    framework: Framework,
-) -> None:
-    # The default lookup normalises case, so a differently-cased spelling would
-    # skip the refusal and fall through to the default - the silent answer this
-    # guard exists to replace.
-    from tz_ps_models.errors import NoSingleValueError
-    from tz_ps_models.parameter import Parameter, normalise_coordinates
-
-    network = _network(timesteps=("2025", "2030"))
-    component = _SeriesComponent(name="g1", component_type="bus")
-    component.set_parameter(
-        Parameter(
-            attribute="p_max_pu",
-            coordinates=normalise_coordinates({"region": "R1"}),
-            values=(0.6, 0.4),
-        )
-    )
-    network.add_or_replace(component)
-
-    for spelling in ("p_max_pu", "P_MAX_PU", "P_max_pu"):
-        with pytest.raises(NoSingleValueError):
-            network.effective_value(_key("g1"), spelling)
-
-
 def test_a_kind_the_framework_contradicts_is_refused() -> None:
     # A constant on an attribute the framework says varies loses the axis, and
     # exports a row with an empty year cell that only fails for whoever reads it.

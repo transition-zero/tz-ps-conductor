@@ -47,12 +47,8 @@ def export_pypsa_network(model: NetworkModel) -> pypsa.Network:
 
 
 def _inputs_of(component: ComponentModel) -> dict[str, Any]:
-    """A series at coordinates is left out: it names a slice no pypsa attribute has, and
-    passing it would reach pypsa as an attribute nothing declares."""
     inputs: dict[str, Any] = dict(component.metadata)
     for parameter in component.parameters:
-        if parameter.has_coordinates:
-            continue
         if parameter.value_kind is ValueKind.CONSTANT:
             inputs[parameter.attribute] = parameter.values[0]
         else:
@@ -178,7 +174,6 @@ def _projection_of(solved_frame: _SolvedFrame) -> str:
         "component_type": _sql_literal(solved_frame.component_type),
         "component_name": "name",
         "attribute": _sql_literal(solved_frame.attribute),
-        "coordinates": "''",
         "timestep_index": _TIMESTEP_INDEX,
         "value": "value",
     }

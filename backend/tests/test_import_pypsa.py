@@ -392,10 +392,9 @@ def _pypsa_with_a_series() -> pypsa.Network:
     return n
 
 
-class TestPypsaIsUnaffectedByCoordinates:
-    """PyPSA parameters carry no coordinates and no explicit value kind, so
-    nothing the coordinates and value-kind machinery adds may reach its behaviour
-    or its wire format."""
+class TestPypsaIsUnaffectedByValueKinds:
+    """PyPSA parameters carry no explicit value kind, so nothing the value-kind
+    machinery adds may reach its behaviour or its wire format."""
 
     def test_a_pypsa_network_gains_no_singleton_components(self) -> None:
         # `model` and `time_definition` are the singleton components a framework
@@ -419,24 +418,22 @@ class TestPypsaIsUnaffectedByCoordinates:
         assert len(reloaded.components) == len(network.model.components)
         assert reloaded.timesteps == network.model.timesteps
 
-    def test_a_pypsa_parameter_leaves_the_new_fields_at_their_defaults(self) -> None:
+    def test_a_pypsa_parameter_leaves_its_value_kind_at_the_default(self) -> None:
         from tz_ps_models.parameter import ValueKind
 
         network = Network.import_network(FRAMEWORK_NAME, _pypsa_with_a_series())
         parameters = [p for c in network.model.components for p in c.parameters]
         assert parameters, "the fixture carries at least one series"
 
-        assert all(p.coordinates == () for p in parameters)
         assert all(p.value_kind is ValueKind.SERIES for p in parameters)
         wire = network.model.model_dump()["parameters"]
-        assert all("coordinates" not in entry for entry in wire)
         assert all("value_kind" not in entry for entry in wire)
 
     def test_a_pypsa_series_stays_readable_through_its_own_attribute(self) -> None:
         """The storage half of the same guarantee.
 
-        A series with no coordinates is held in the component's own field, so
-        reading the attribute returns it. Route it to the explicit store instead
+        A series is held in the component's own field, so reading the attribute
+        returns it. Route it to the explicit store instead
         and the wire is unchanged - only the attribute goes quiet, which is how
         this would reach a caller.
         """
