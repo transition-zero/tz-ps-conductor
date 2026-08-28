@@ -139,12 +139,17 @@ class CorruptRecordError(RuntimeError):
     report a corrupted file as "not found" instead of surfacing the problem.
     """
 
-    def __init__(self, at: Path | str) -> None:
+    def __init__(self, at: Path | str, *, identity: str | None = None) -> None:
         super().__init__(f"corrupt record at {at}")
         self.at = at
         self.path = at
-        """Retained under both names: a file-backed adapter names a path, while a
-        git-backed one has only the record's identity to name."""
+        """What could not be read. A file-backed adapter names a path; a git-backed
+        one has only the record's own identity to name. Log-only: a filesystem path
+        is server layout and must not reach a client."""
+
+        self.identity = identity
+        """The record's key, when the adapter knows it, safe to publish. ``None``
+        when the only thing nameable is storage layout."""
 
 
 class StorageUnwritableError(RuntimeError):

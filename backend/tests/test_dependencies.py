@@ -357,7 +357,7 @@ class TestStorageConfig:
 
 
 def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> None:
-    """The importer's dropped-parameter warning is the only signal that data was
+    """A framework package's own warnings are the only signal that data was
     discarded, and the framework-load traceback the only signal a framework is
     missing. Both must reach the configured sink, not Python's lastResort stderr.
     """

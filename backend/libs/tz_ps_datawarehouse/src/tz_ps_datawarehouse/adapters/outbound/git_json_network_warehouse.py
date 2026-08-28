@@ -394,20 +394,28 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         try:
             return _git.network_in_commit(self._root, name_segment, commit_sha, self._limits)
         except ValidationError as unreadable:
-            # The same answer the file-backed adapter gives, so the port has one
-            # contract for a record the current model refuses. Named by metadata,
-            # which is readable when the rest of the document is not.
+            # Named from the metadata, which is readable when only the components or
+            # parameters were refused. When an identity field is what failed, this
+            # call raises the corrupt-record error itself, already logged.
             metadata = self._metadata_at(name_segment, commit_sha)
-            log_and_raise(
-                logger,
-                CorruptRecordError(f"{metadata.project_name}/{metadata.name}"),
-                unreadable,
-            )
+            key = f"{metadata.project_name}/{metadata.name}"
+            log_and_raise(logger, CorruptRecordError(key, identity=key), unreadable)
 
     def _metadata_at(self, name_segment: str, commit_sha: str) -> NetworkMetadata:
-        """The record-level fields, without validating components or parameters."""
+        """The record-level fields, without validating components or parameters.
+
+        Raises CorruptRecordError when even these are unreadable, naming the blob:
+        there is no identity left to name it by, and the ref segments are one-way.
+        """
         content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
-        return NetworkMetadata.model_validate_json(content)
+        try:
+            return NetworkMetadata.model_validate_json(content)
+        except ValidationError as unreadable:
+            log_and_raise(
+                logger,
+                CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
+                unreadable,
+            )
 
     def _record_at(self, name_segment: str, commit_sha: str) -> NetworkRecord:
         metadata = self._metadata_at(name_segment, commit_sha)
