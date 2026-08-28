@@ -12,8 +12,11 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultStore, StorageConfig
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
+    DuckDbResultWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
     DurableConfig,
@@ -22,10 +25,10 @@ from tz_ps_durable_runner import (
     shutdown,
     workflows_url,
 )
-from tz_ps_models import JobId, JobStatus, NetworkModel, SolveResult
+from tz_ps_models import JobStatus, NetworkModel, RunResult
 from tz_ps_runner import Runner, SolverRegistry
 
-from tests.support.durable_child import ATTEMPTS, FRAMEWORK, SENTINEL
+from tests.support.durable_child import ATTEMPTS, FRAMEWORK, RUN_ID, SENTINEL
 
 _CHILD = Path(__file__).parent / "support" / "durable_child.py"
 _TIMEOUT_SECONDS = 60.0
@@ -44,10 +47,10 @@ class CompletingSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("recovered\n")
-        return SolveResult(network=model, objective=0.0)
+        return RunResult(framework_name=model.framework_name)
 
 
 @pytest.fixture
@@ -58,13 +61,13 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         solvers = SolverRegistry()
         solvers.register(CompletingSolver(tmp_path))
         storage = StorageConfig(root_path=str(tmp_path))
-        jobs = SqliteJobStore(storage.jobs_url())
+        runs = SqliteRunStore(storage.jobs_url())
         config = DurableConfig()
         runner = Runner(
-            job_store=jobs,
-            result_store=InMemoryResultStore(),
+            run_store=runs,
+            result_warehouse=DuckDbResultWarehouse(storage.results_path()),
             solvers=solvers,
-            executor=DbosExecutor(jobs, config.retry_policy()),
+            executor=DbosExecutor(runs, config.retry_policy()),
         )
         launch(
             DurableRuntime(
@@ -89,7 +92,7 @@ def _wait_until(predicate: Callable[[], bool]) -> None:
     raise AssertionError("condition not met within timeout")
 
 
-def _kill_child_mid_solve(state_dir: Path) -> JobId:
+def _kill_child_mid_solve(state_dir: Path) -> str:
     child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir)])
     try:
         _wait_until((state_dir / SENTINEL).exists)
@@ -97,28 +100,28 @@ def _kill_child_mid_solve(state_dir: Path) -> JobId:
         # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
         child.kill()
     child.wait(timeout=_TIMEOUT_SECONDS)
-    return JobId((state_dir / "job_id.txt").read_text())
+    return (state_dir / RUN_ID).read_text()
 
 
 def test_a_solve_killed_mid_flight_completes_after_a_restart(
     tmp_path: Path, relaunch: Callable[[], Runner]
 ) -> None:
-    job_id = _kill_child_mid_solve(tmp_path)
-    assert SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).get(job_id) is not None
+    run_id = _kill_child_mid_solve(tmp_path)
+    assert SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).exists(run_id)
 
     runner = relaunch()
 
-    _wait_until(lambda: runner.outcome(job_id) is not None)
-    assert runner.status(job_id) is JobStatus.SUCCEEDED, runner.outcome(job_id)
+    _wait_until(lambda: runner.outcome(run_id) is not None)
+    assert runner.status(run_id) is JobStatus.SUCCEEDED, runner.outcome(run_id)
 
 
 def test_the_recovered_solve_is_a_second_attempt(
     tmp_path: Path, relaunch: Callable[[], Runner]
 ) -> None:
-    job_id = _kill_child_mid_solve(tmp_path)
+    run_id = _kill_child_mid_solve(tmp_path)
 
     runner = relaunch()
-    _wait_until(lambda: runner.outcome(job_id) is not None)
+    _wait_until(lambda: runner.outcome(run_id) is not None)
 
     # Two entries means the solver itself ran again, not that a stale record was
     # re-read.
@@ -126,10 +129,10 @@ def test_the_recovered_solve_is_a_second_attempt(
 
 
 def test_the_job_survives_the_kill_as_non_terminal(tmp_path: Path) -> None:
-    job_id = _kill_child_mid_solve(tmp_path)
+    run_id = _kill_child_mid_solve(tmp_path)
+    jobs_url = StorageConfig(root_path=str(tmp_path)).jobs_url()
 
-    job = SqliteJobStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).get(job_id)
+    attempt = SqliteRunStore(jobs_url).latest_job(run_id)
 
-    assert job is not None
-    assert job.status is not JobStatus.SUCCEEDED
-    assert job.outcome is None
+    assert attempt.status is not JobStatus.SUCCEEDED
+    assert attempt.outcome is None

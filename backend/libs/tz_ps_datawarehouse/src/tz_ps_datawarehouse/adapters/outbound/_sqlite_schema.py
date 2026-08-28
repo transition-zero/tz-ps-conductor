@@ -1,13 +1,39 @@
-"""``outcome_json`` holds the Pydantic ``Outcome`` verbatim, so ``FailureReason`` and
-``ResultRef`` survive a restart intact; DBOS's own workflow status can express
+"""``outcome_json`` holds the Pydantic ``Outcome`` verbatim, so ``FailureReason``
+and its detail survive a restart intact; DBOS's own workflow status can express
 neither.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import Column, Integer, MetaData, String, Table, Text
+from sqlalchemy import Column, Index, Integer, MetaData, String, Table, Text
 
 METADATA = MetaData()
+
+RUNS = Table(
+    "runs",
+    METADATA,
+    # Insertion order for list(). The primary key because only an integer one
+    # autoincrements on SQLite.
+    Column("sequence", Integer, primary_key=True, autoincrement=True),
+    Column("run_id", String, nullable=False, unique=True),
+    # Which stored network and version the solve is for, spelled out rather than kept
+    # as a serialized NetworkRef: listing a network's runs compares these, and against
+    # JSON that comparison would stop matching every stored row the day NetworkRef
+    # gains a field. All three are set together, or all three are null for a model
+    # that was never saved.
+    Column("network_project", String, nullable=True),
+    Column("network_name", String, nullable=True),
+    Column("network_version_id", String, nullable=True),
+    Column("solve_params_json", Text, nullable=False),
+    Column("created_at", String, nullable=False),
+    # Set once the results are readable, so this being present is what says a run
+    # produced results.
+    Column("finished_at", String, nullable=True),
+    # Unique, so two concurrent claims on one key are settled by the database rather
+    # than by a lock only one process holds.
+    Column("idempotency_key", String, nullable=True, unique=True),
+    Index("ix_runs_network", "network_project", "network_name"),
+)
 
 JOBS = Table(
     "jobs",
@@ -16,13 +42,12 @@ JOBS = Table(
     # autoincrements on SQLite.
     Column("sequence", Integer, primary_key=True, autoincrement=True),
     Column("job_id", String, nullable=False, unique=True),
+    # The run this job is one attempt at. Not a foreign key: SQLite enforces those
+    # only with a per-connection pragma, so the constraint would hold or not depending
+    # on how the database was opened.
+    Column("run_id", String, nullable=False, index=True),
     Column("status", String, nullable=False),
     Column("outcome_json", Text, nullable=True),
-    # Which stored network the run is for; null for a model that was never saved.
-    Column("network_json", Text, nullable=True),
-    # Unique, so two concurrent claims on one key are settled by the database rather
-    # than by a lock only one process holds.
-    Column("idempotency_key", String, nullable=True, unique=True),
     Column("created_at", String, nullable=False),
     # The workflow currently carrying this job. Distinct from job_id because a
     # re-dispatch forks a new workflow, and DBOS chooses the forked id.

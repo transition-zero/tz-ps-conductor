@@ -10,10 +10,10 @@ from tz_ps_models import (
     ComponentType,
     Framework,
     Job,
-    JobId,
     JobStatus,
     NetworkRecord,
     Outcome,
+    Run,
     VersionInfo,
 )
 from tz_ps_runner import Runner
@@ -22,7 +22,7 @@ from tz_ps_composer import ComposerWarehouse, Network, Project, get_runner, get_
 from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
 from tz_ps_http.errors import ComponentTypeMismatchError
-from tz_ps_http.results import outputs_of
+from tz_ps_http.results import objective_of, outputs_of
 from tz_ps_http.vocabulary import Vocabulary, every_spelling
 
 
@@ -252,15 +252,14 @@ def create_run(
     idempotency_key: IdempotencyKey = None,
 ) -> schemas.Run:
     network = _network_in(project, name, warehouse)
-    job = network.solve(runner=runner, idempotency_key=idempotency_key)
-    response.headers["Location"] = _path_of("runs", job.job_id)
-
-    return _to_run(runner.get_job(job.job_id))
+    submitted = network.solve(runner=runner, idempotency_key=idempotency_key)
+    response.headers["Location"] = _path_of("runs", submitted.run_id)
+    return _to_run(runner.get_run(submitted.run_id), runner.latest_attempt(submitted.run_id))
 
 
 @router.get("/runs", operation_id="list_runs", response_model=list[schemas.Run], tags=["runs"])
 def list_runs(runner: RunnerDep) -> list[schemas.Run]:
-    return [_to_run(job) for job in runner.list_jobs()]
+    return [_to_run(view.run, view.latest_attempt) for view in runner.list_runs()]
 
 
 @router.get(
@@ -271,7 +270,7 @@ def list_runs(runner: RunnerDep) -> list[schemas.Run]:
     tags=["runs"],
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
-    return _to_run(runner.get_job(JobId(run_id)))
+    return _to_run(runner.get_run(run_id), runner.latest_attempt(run_id))
 
 
 @router.get(
@@ -282,12 +281,12 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     tags=["runs"],
 )
 def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResults:
-    result = runner.result(JobId(run_id))
+    result = runner.result(run_id)
     return schemas.RunResults(
         run_id=run_id,
-        objective=result.objective,
-        snapshots=list(result.network.timesteps),
-        outputs=outputs_of(result.network),
+        objective=objective_of(result, run_id),
+        snapshots=list(result.timesteps),
+        outputs=outputs_of(result),
     )
 
 
@@ -299,12 +298,12 @@ _RUN_STATUS_BY_JOB_STATUS = {
 }
 
 
-def _to_run(job: Job) -> schemas.Run:
+def _to_run(run: Run, attempt: Job) -> schemas.Run:
     return schemas.Run(
-        id=job.job_id,
-        status=_RUN_STATUS_BY_JOB_STATUS[job.status],
-        error=_error_of(job),
-        network=job.network,
+        id=run.run_id,
+        status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
+        error=_error_of(attempt),
+        network=run.network,
     )
 
 

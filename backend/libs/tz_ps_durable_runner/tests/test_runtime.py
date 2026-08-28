@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from dbos import DBOS
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
     DbosExecutor,
@@ -15,7 +15,7 @@ from tz_ps_durable_runner import (
     shutdown,
 )
 from tz_ps_durable_runner.runtime import QUEUE_NAME, solve_queue
-from tz_ps_models import JobId, NetworkModel
+from tz_ps_models import NetworkModel, RecordResult
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -24,11 +24,11 @@ _TIMEOUT_SECONDS = 30.0
 WorkFactory = Any
 
 
-class DiscardedDispatches(SqliteJobStore):
+class DiscardedDispatches(SqliteRunStore):
     """Nothing here reconciles, so the dispatch log is not read back."""
 
-    def record_dispatch(self, job_id: JobId, workflow_id: str) -> None:
-        pass
+    def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
+        return RecordResult.APPLIED
 
 
 def test_launching_twice_is_harmless(runtime_for: Any, recording_work: WorkFactory) -> None:
@@ -49,7 +49,7 @@ def test_a_second_launch_rebinds_the_worker(
     launch(runtime_for(rebuilt))
     try:
         DbosExecutor(DiscardedDispatches(jobs_url), DurableConfig().retry_policy()).solve(
-            JobId("job-rebind"), network, {}
+            "job-rebind", network, {}
         )
         assert rebuilt.called.wait(timeout=_TIMEOUT_SECONDS)
         assert stale.calls == []

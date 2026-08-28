@@ -17,17 +17,21 @@ from typing import TypeVar, cast
 
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
-    DurableJobStore,
+    DurableRunStore,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
+    ResultWarehouse,
     StorageConfig,
     WarehouseKind,
 )
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
+from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
+    DuckDbResultWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
@@ -194,7 +198,8 @@ def build_runner() -> Runner:
     return start_durable_runner(
         DurableRunnerRequest(
             storage=storage,
-            jobs=build_job_store(storage),
+            runs=build_run_store(storage),
+            results=build_result_warehouse(storage),
             solvers=build_solvers(),
             config=get_config(DurableConfig),
         )
@@ -207,10 +212,15 @@ def build_solvers() -> SolverRegistry:
     return solvers
 
 
-def build_job_store(storage: StorageConfig) -> DurableJobStore:
+def build_run_store(storage: StorageConfig) -> DurableRunStore:
     """The one place a storage backend is named; `kind` gains a branch when a
     second one exists."""
-    return SqliteJobStore(storage.jobs_url())
+    return SqliteRunStore(storage.jobs_url())
+
+
+def build_result_warehouse(storage: StorageConfig) -> ResultWarehouse:
+    """The one place the results backend is named."""
+    return DuckDbResultWarehouse(storage.results_path())
 
 
 def build_warehouse() -> ComposerWarehouse:

@@ -5,18 +5,17 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import tz_ps_pypsa
-from tz_ps_datawarehouse import InMemoryResultStore
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
-from tz_ps_models import NetworkModel, SolveResult
+from tz_ps_datawarehouse import InMemoryResultWarehouse
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunResult
 from tz_ps_runner import (
     FailureReason,
-    JobId,
     JobStatus,
     Runner,
     SolveFailure,
     SolverRegistry,
 )
-from tz_ps_runner.solve_job import SolveJob
+from tz_ps_runner.solve_run import SolveRun
 from tz_ps_testing.fixtures import BuildDurableRunner
 
 from tz_ps_composer.network import Network
@@ -33,14 +32,17 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
-        return SolveResult(network=model, objective=1.23)
+        return RunResult(
+            framework_name=model.framework_name,
+            attributes=(RunAttribute(name=OBJECTIVE, value=1.23),),
+        )
 
 
 class _RaisingExecutor:
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         raise RuntimeError("broker unavailable")
 
 
@@ -56,9 +58,9 @@ def _durable_runner(build: BuildDurableRunner, behaviour: str = "ok") -> Runner:
     return build(solvers)
 
 
-def _settled(job: SolveJob) -> SolveJob:
+def _settled(job: SolveRun) -> SolveRun:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    job.runner.terminal_future(job.job_id).result(timeout=_TIMEOUT_SECONDS)
+    job.runner.completion_of(job.run_id).future.result(timeout=_TIMEOUT_SECONDS)
     return job
 
 
@@ -82,7 +84,7 @@ def test_successful_solve_reads_back_results_through_the_job(
     job = _settled(_network().solve(runner=_durable_runner(build_durable_runner)))
 
     assert job.status() is JobStatus.SUCCEEDED
-    assert job.result() == SolveResult(network=_network().model, objective=1.23)
+    assert job.result().attribute(OBJECTIVE) == 1.23
 
 
 def test_job_failure_is_a_failed_job_not_an_exception(
@@ -96,11 +98,13 @@ def test_job_failure_is_a_failed_job_not_an_exception(
     assert outcome.failure_reason is FailureReason.INFEASIBLE
 
 
-def test_dispatch_failure_records_a_failed_job(job_store: SqliteJobStore) -> None:
+def test_dispatch_failure_records_a_failed_job(run_store: SqliteRunStore) -> None:
     # The executor cannot even accept the work; solve() records DISPATCH_ERROR and
     # returns rather than propagating, so this one is terminal without waiting.
     runner = Runner(
-        job_store=job_store, result_store=InMemoryResultStore(), executor=_RaisingExecutor()
+        run_store=run_store,
+        result_warehouse=InMemoryResultWarehouse(),
+        executor=_RaisingExecutor(),
     )
 
     job = _network().solve(runner=runner)
@@ -120,8 +124,8 @@ def test_a_replayed_idempotency_key_solves_once(
     first = _settled(network.solve(runner=runner, idempotency_key="retry-me"))
     second = network.solve(runner=runner, idempotency_key="retry-me")
 
-    assert second.job_id == first.job_id
-    assert len(runner.list_jobs()) == 1
+    assert second.run_id == first.run_id
+    assert len(runner.runs.list_jobs()) == 1
 
 
 def test_solve_does_not_mutate_the_network(build_durable_runner: BuildDurableRunner) -> None:

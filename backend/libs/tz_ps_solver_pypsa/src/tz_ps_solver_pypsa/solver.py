@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import importlib.util
+import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from tz_ps_models import FailureReason, NetworkModel, SolveResult
+from tz_ps_models import (
+    OBJECTIVE,
+    SOLVE_TIME,
+    FailureReason,
+    NetworkModel,
+    RunAttribute,
+    RunResult,
+)
 from tz_ps_ports import SolveFailure, Solver
 from tz_ps_pypsa import FRAMEWORK_NAME
 
@@ -34,14 +42,20 @@ class PyPSASolver(Solver):
     def is_provisioned(self) -> bool:
         return _pypsa_is_importable()
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
-        from tz_ps_solver_pypsa.statics import export_pypsa_network, extract_solution
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+        from tz_ps_solver_pypsa.statics import export_pypsa_network, extract_results
 
         pypsa_network = export_pypsa_network(model)
-        self._optimize(pypsa_network)
-        return SolveResult(
-            network=extract_solution(model, pypsa_network),
-            objective=self._objective_of(pypsa_network),
+        seconds = self._optimize(pypsa_network)
+        solved = extract_results(model, pypsa_network)
+        return RunResult(
+            framework_name=model.framework_name,
+            timesteps=solved.timesteps,
+            attributes=(
+                RunAttribute(name=OBJECTIVE, value=self._objective_of(pypsa_network)),
+                RunAttribute(name=SOLVE_TIME, value=seconds),
+            ),
+            result_parameters=solved.parameters,
         )
 
     def _objective_of(self, pypsa_network: pypsa.Network) -> float:
@@ -53,10 +67,13 @@ class PyPSASolver(Solver):
             )
         return float(objective)
 
-    def _optimize(self, pypsa_network: pypsa.Network) -> None:
+    def _optimize(self, pypsa_network: pypsa.Network) -> float:
+        """Returns the wall-clock seconds the solve took, which nothing else reports."""
         # TODO(#39): let params select the solver and pass its options; defaults to HiGHS.
+        started = time.monotonic()
         status, condition = pypsa_network.optimize(include_objective_constant=False)
         if status != _OPTIMAL_STATUS:
             raise SolveFailure(
                 _failure_reason(condition), detail=f"pypsa solve {status}: {condition}"
             )
+        return time.monotonic() - started

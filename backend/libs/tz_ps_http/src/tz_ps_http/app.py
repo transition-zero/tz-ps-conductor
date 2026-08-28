@@ -18,12 +18,12 @@ from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     StorageUnwritableError,
-    UnknownJobError,
     UnknownResultError,
+    UnknownRunError,
     VersionConflictError,
 )
 from tz_ps_models import UnknownComponentTypeError, UnknownFrameworkError
-from tz_ps_runner import JobNotFinishedError
+from tz_ps_runner import RunNotFinishedError
 
 from tz_ps_composer import (
     DuplicateComponentError,
@@ -38,7 +38,11 @@ from tz_ps_composer import (
     stop_runner,
 )
 from tz_ps_http.correlation import CorrelationIdMiddleware, correlation_id_of
-from tz_ps_http.errors import AmbiguousComponentTypeError, ComponentTypeMismatchError
+from tz_ps_http.errors import (
+    AmbiguousComponentTypeError,
+    ComponentTypeMismatchError,
+    UnreportableObjectiveError,
+)
 from tz_ps_http.routes import router
 from tz_ps_http.schemas import PROBLEM_JSON, FieldError, problem_schemas
 
@@ -57,30 +61,28 @@ def _detail_of(exc: Exception) -> str:
     return str(exc)
 
 
-class _CarriesJobId(Protocol):
+class _CarriesRunId(Protocol):
     """The shape of the two errors that know which run they are about.
 
     An exception handler is only ever handed a plain ``Exception``, so the two functions
-    below cannot read ``job_id`` off it without help. Both ``UnknownJobError`` and
-    ``JobNotFinishedError`` set ``job_id`` in their ``__init__`` and are the only errors
+    below cannot read ``run_id`` off it without help. Both ``UnknownRunError`` and
+    ``RunNotFinishedError`` set ``run_id`` in their ``__init__`` and are the only errors
     routed to those functions, so the cast below is always safe.
     """
 
-    job_id: str
+    run_id: str
 
 
 def _no_such_run(exc: Exception) -> str:
-    return f"no run with id {cast(_CarriesJobId, exc).job_id!r}"
+    return f"no run with id {cast(_CarriesRunId, exc).run_id!r}"
 
 
 def _run_has_no_results(exc: Exception) -> str:
-    return f"run {cast(_CarriesJobId, exc).job_id!r} has no results"
+    return f"run {cast(_CarriesRunId, exc).run_id!r} has no results"
 
 
-def _results_did_not_survive(_exc: Exception) -> str:
-    # The ref names the emptied result store, not the run, so it would tell a client
-    # nothing it could act on.
-    return "the run succeeded, but its results were lost when the server restarted"
+def _results_cannot_be_read(_exc: Exception) -> str:
+    return "the run succeeded, but its results cannot be read"
 
 
 def _storage_is_not_writable(_exc: Exception) -> str:
@@ -158,18 +160,19 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownProjectError: Problem(404, "project-not-found", "Project not found"),
     UnknownVersionError: Problem(404, "version-not-found", "Version not found"),
     UnknownComponentError: Problem(404, "component-not-found", "Component not found"),
-    UnknownJobError: Problem(404, "run-not-found", "Run not found", _no_such_run),
+    UnknownRunError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     DuplicateComponentError: Problem(409, "component-exists", "Component already exists"),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
     ProjectMismatchError: Problem(409, "project-mismatch", "Network belongs to another project"),
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
-    JobNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
-    # Jobs are durable and results are not, so a restart leaves a job reading SUCCEEDED
-    # with nothing to serve. That is the normal restart path, not corruption.
+    RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
     UnknownResultError: Problem(
-        409, "results-expired", "Run results are no longer available", _results_did_not_survive
+        409, "results-expired", "Run results are no longer available", _results_cannot_be_read
+    ),
+    UnreportableObjectiveError: Problem(
+        409, "objective-unreportable", "Run objective cannot be reported"
     ),
     InvalidComponentAttributesError: Problem(
         422,

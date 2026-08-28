@@ -3,24 +3,23 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_runner import FailureReason, JobStatus, Outcome, ResultRef
+from tz_ps_runner import FailureReason, JobStatus, Outcome
 
 
-def test_success_outcome_carries_a_reference_not_a_payload() -> None:
-    ref = ResultRef(key="results/abc")
-    outcome = Outcome.success(ref)
+def test_a_success_carries_no_reason() -> None:
+    """It names no results either: the run id is the key, so a second identifier
+    for the same results would have nothing to say."""
+    outcome = Outcome.success()
 
     assert outcome.is_success is True
-    assert outcome.result_ref == ref
     assert outcome.failure_reason is None
     assert outcome.status is JobStatus.SUCCEEDED
 
 
-def test_failure_outcome_carries_a_reason_and_no_reference() -> None:
+def test_failure_outcome_carries_a_reason() -> None:
     outcome = Outcome.failure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
 
     assert outcome.is_success is False
-    assert outcome.result_ref is None
     assert outcome.failure_reason is FailureReason.INFEASIBLE
     assert outcome.detail == "no feasible dispatch"
     assert outcome.status is JobStatus.FAILED

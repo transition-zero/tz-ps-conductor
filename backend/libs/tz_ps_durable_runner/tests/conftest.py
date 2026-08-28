@@ -18,7 +18,7 @@ from tz_ps_durable_runner import (
     launch,
     shutdown,
 )
-from tz_ps_models import JobId, NetworkModel, Outcome, RecordResult
+from tz_ps_models import NetworkModel, Outcome, RecordResult
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -27,10 +27,10 @@ RuntimeFactory = Callable[..., DurableRuntime]
 
 class RecordingWork:
     def __init__(self) -> None:
-        self.calls: list[tuple[JobId, NetworkModel, Mapping[str, object]]] = []
+        self.calls: list[tuple[str, NetworkModel, Mapping[str, object]]] = []
         self.called = threading.Event()
 
-    def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def run(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         self.calls.append((job_id, model, params))
         self.called.set()
 
@@ -40,7 +40,7 @@ class BlockingWork:
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def run(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         self.started.set()
         self.release.wait(timeout=_TIMEOUT_SECONDS)
 
@@ -68,7 +68,7 @@ def jobs_url(tmp_path: Path) -> str:
 class NullCompletion:
     """Nothing in this suite waits on a job, so completions are dropped."""
 
-    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult:
         return RecordResult.APPLIED
 
 

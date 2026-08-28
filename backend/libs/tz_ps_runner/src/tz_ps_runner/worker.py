@@ -13,8 +13,14 @@ import logging
 from collections.abc import Mapping
 from typing import Protocol
 
-from tz_ps_datawarehouse import ResultStore
-from tz_ps_models import FailureReason, JobId, JobStatus, NetworkModel, Outcome, RecordResult
+from tz_ps_datawarehouse import ResultWarehouse
+from tz_ps_models import (
+    FailureReason,
+    JobStatus,
+    NetworkModel,
+    Outcome,
+    RecordResult,
+)
 from tz_ps_ports import SolveFailure, Solver, TransientSolveError
 
 from tz_ps_runner.errors import UnknownSolverError
@@ -26,20 +32,24 @@ logger = logging.getLogger(__name__)
 class JobLifecycle(Protocol):
     """The inbound seam the worker reports to: 'started' and 'finished'."""
 
-    def mark_running(self, job_id: JobId) -> JobStatus: ...
+    def run_of(self, job_id: str) -> str:
+        """Results key to the run, not to the attempt."""
+        ...
 
-    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult: ...
+    def mark_running(self, job_id: str) -> JobStatus: ...
+
+    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult: ...
 
 
 class LocalSolveWorker:
     def __init__(
-        self, solvers: SolverRegistry, results: ResultStore, lifecycle: JobLifecycle
+        self, solvers: SolverRegistry, results: ResultWarehouse, lifecycle: JobLifecycle
     ) -> None:
         self._solvers = solvers
         self._results = results
         self._lifecycle = lifecycle
 
-    def run(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def run(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         """Compute the solve and report its outcome.
 
         Raises ``TransientSolveError`` without recording anything: the caller owns the
@@ -61,13 +71,14 @@ class LocalSolveWorker:
         except Exception:
             logger.exception("could not record the outcome for job %r", job_id)
 
-    def _compute(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> Outcome:
+    def _compute(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> Outcome:
         """Run the solve and translate its result — success or failure — into an Outcome."""
         try:
             solver = self._get_solver(model.framework_name)
             self._lifecycle.mark_running(job_id)
             results = solver.solve(model, params)
-            return Outcome.success(self._results.put(results))
+            self._results.put(self._lifecycle.run_of(job_id), results)
+            return Outcome.success()
         except TransientSolveError:
             raise
         except SolveFailure as failure:

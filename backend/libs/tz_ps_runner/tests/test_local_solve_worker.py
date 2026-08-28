@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultStore, JobStore
-from tz_ps_models import NetworkModel, SolveResult
+from tz_ps_datawarehouse import InMemoryResultWarehouse, RunRequest, RunStore
+from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunResult
 from tz_ps_ports import Executor, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
@@ -26,85 +26,100 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return self._behaviour != "unprovisioned"
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "boom":
             raise RuntimeError("solver crashed")
         if self._behaviour == "transient":
             raise TransientSolveError("licence server refused the connection")
-        return SolveResult(network=model, objective=1.0)
+        return RunResult(
+            framework_name=model.framework_name,
+            attributes=(RunAttribute(name=OBJECTIVE, value=1.0),),
+        )
 
 
-def _run(runner: Runner, behaviour: str) -> Outcome:
+def _run(runner: Runner, run_id: str, behaviour: str) -> tuple[Outcome, str]:
     runner.solvers.register(_Solver(behaviour))
-    job_id = runner.jobs.create().job_id
+    job_id = runner.runs.create_job(run_id)
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
-    job = runner.jobs.get(job_id)
-    assert job is not None
+    job = runner.runs.get_job(job_id)
     assert job.outcome is not None
-    return job.outcome
+    return job.outcome, job_id
 
 
-def test_success_stores_results_and_succeeds(runner: Runner) -> None:
-    outcome = _run(runner, "ok")
+def test_success_stores_results_and_succeeds(runner: Runner, run_id: str) -> None:
+    outcome, job_id = _run(runner, run_id, "ok")
     assert outcome.is_success is True
-    assert outcome.result_ref is not None
-    result = runner.results.get(outcome.result_ref)
-    assert isinstance(result, SolveResult)
-    assert result.network.name == "n"
+    # Keyed by the run, not the attempt: a retry answers for the same solve.
+    result = runner.results.get(runner.run_of(job_id))
+    assert isinstance(result, RunResult)
+    assert result.attribute(OBJECTIVE) == 1.0
 
 
-def test_solve_failure_maps_its_reason(runner: Runner) -> None:
-    outcome = _run(runner, "infeasible")
+def test_a_redelivered_success_is_recorded_although_the_results_are_stored(
+    runner: Runner, run_id: str
+) -> None:
+    """A completion that published its results and then failed to record them arrives
+    again; the redelivery must finish the run rather than read as already done."""
+    runner.results.put(run_id, RunResult(framework_name="faux"))
+
+    outcome, _ = _run(runner, run_id, "ok")
+
+    assert outcome.is_success is True
+    assert runner.runs.get(run_id).finished_at is not None
+
+
+def test_solve_failure_maps_its_reason(runner: Runner, run_id: str) -> None:
+    outcome, _ = _run(runner, run_id, "infeasible")
     assert outcome.failure_reason is FailureReason.INFEASIBLE
     assert outcome.detail == "no feasible dispatch"
 
 
-def test_unexpected_exception_is_recorded_as_solver_error(runner: Runner) -> None:
-    outcome = _run(runner, "boom")
+def test_unexpected_exception_is_recorded_as_solver_error(runner: Runner, run_id: str) -> None:
+    outcome, _ = _run(runner, run_id, "boom")
     assert outcome.failure_reason is FailureReason.SOLVER_ERROR
     assert "RuntimeError" in (outcome.detail or "")
 
 
-def test_unprovisioned_solver_fails_cleanly(runner: Runner) -> None:
-    outcome = _run(runner, "unprovisioned")
+def test_unprovisioned_solver_fails_cleanly(runner: Runner, run_id: str) -> None:
+    outcome, _ = _run(runner, run_id, "unprovisioned")
     assert outcome.failure_reason is FailureReason.SOLVER_NOT_PROVISIONED
 
 
-def test_no_solver_for_framework_is_no_solver_found(runner: Runner) -> None:
-    job_id = runner.jobs.create().job_id
+def test_no_solver_for_framework_is_no_solver_found(runner: Runner, run_id: str) -> None:
+    job_id = runner.runs.create_job(run_id)
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="unregistered"), {})
-    job = runner.jobs.get(job_id)
-    assert job is not None
+    job = runner.runs.get_job(job_id)
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
 
-def test_a_transient_failure_escapes_the_worker(runner: Runner) -> None:
+def test_a_transient_failure_escapes_the_worker(runner: Runner, run_id: str) -> None:
     runner.solvers.register(_Solver("transient"))
-    job_id = runner.jobs.create().job_id
+    job_id = runner.runs.create_job(run_id)
 
     with pytest.raises(TransientSolveError):
         runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
 
 
-def test_a_transient_failure_records_no_outcome(runner: Runner) -> None:
+def test_a_transient_failure_records_no_outcome(runner: Runner, run_id: str) -> None:
     # Recording here would make the job terminal and there would be nothing left to
     # retry.
     runner.solvers.register(_Solver("transient"))
-    job_id = runner.jobs.create().job_id
+    job_id = runner.runs.create_job(run_id)
 
     with pytest.raises(TransientSolveError):
         runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
 
-    job = runner.jobs.get(job_id)
-    assert job is not None
+    job = runner.runs.get_job(job_id)
     assert job.outcome is None
     assert job.status is not JobStatus.FAILED
 
 
-def test_a_malformed_solve_failure_still_reaches_a_terminal_state(runner: Runner) -> None:
+def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
+    runner: Runner, run_id: str
+) -> None:
     # worker.run raises only TransientSolveError; every other escape would leave the
     # job in RUNNING for good. A SolveFailure carrying UNKNOWN with no detail is
     # rejected at construction now, so fake the shape a non-conforming solver could
@@ -119,30 +134,30 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(runner: Runner
         def is_provisioned(self) -> bool:
             return True
 
-        def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+        def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
             raise malformed
 
     runner.solvers.register(_Malformed())
-    job_id = runner.jobs.create().job_id
+    job_id = runner.runs.create_job(run_id)
 
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
 
-    job = runner.jobs.get(job_id)
-    assert job is not None
+    job = runner.runs.get_job(job_id)
     assert job.status is JobStatus.FAILED
     assert job.outcome is not None
     assert job.outcome.failure_reason is FailureReason.SOLVER_ERROR
 
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(
-    unreachable_job_store: JobStore, runner_executor: Executor
+    unreachable_run_store: RunStore, runner_executor: Executor
 ) -> None:
     runner = Runner(
-        job_store=unreachable_job_store,
-        result_store=InMemoryResultStore(),
+        run_store=unreachable_run_store,
+        result_warehouse=InMemoryResultWarehouse(),
         executor=runner_executor,
     )
+    run_id = unreachable_run_store.submit(RunRequest()).run_id
     runner.solvers.register(_Solver("ok"))
-    job_id = runner.jobs.create().job_id
+    job_id = runner.runs.create_job(run_id)
 
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})  # must not raise

@@ -5,9 +5,15 @@ from collections.abc import Callable, Mapping
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from tz_ps_datawarehouse import InMemoryResultStore
-from tz_ps_datawarehouse.adapters.outbound.sqlite_job_store import SqliteJobStore
-from tz_ps_models import FailureReason, JobId, NetworkModel, SolveResult
+from tz_ps_datawarehouse import InMemoryResultWarehouse
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_models import (
+    OBJECTIVE,
+    FailureReason,
+    NetworkModel,
+    RunAttribute,
+    RunResult,
+)
 from tz_ps_ports import SolveFailure
 from tz_ps_runner import Runner, SolverRegistry
 from tz_ps_testing.fixtures import BuildDurableRunner
@@ -32,16 +38,26 @@ class _StubSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> SolveResult:
+    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "infeasible without a detail":
             raise SolveFailure(FailureReason.INFEASIBLE)
-        return SolveResult(network=model, objective=1.23)
+        if self._behaviour == "an unbounded objective":
+            return RunResult(
+                framework_name=model.framework_name,
+                attributes=(RunAttribute(name=OBJECTIVE, value="Infinity"),),
+            )
+        if self._behaviour == "no objective":
+            return RunResult(framework_name=model.framework_name)
+        return RunResult(
+            framework_name=model.framework_name,
+            attributes=(RunAttribute(name=OBJECTIVE, value=1.23),),
+        )
 
 
 class _NoopExecutor:
-    def solve(self, job_id: JobId, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
         return None
 
 
@@ -53,7 +69,7 @@ def _build_solving_runner(build: BuildDurableRunner, behaviour: str = "ok") -> R
 
 def _settle(runner: Runner, run_id: str) -> str:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    runner.terminal_future(JobId(run_id)).result(timeout=_TIMEOUT_SECONDS)
+    runner.completion_of(run_id).future.result(timeout=_TIMEOUT_SECONDS)
     return run_id
 
 
@@ -68,8 +84,12 @@ def make_solving_runner(build_durable_runner: BuildDurableRunner) -> Callable[[s
 
 
 @pytest.fixture
-def noop_runner(job_store: SqliteJobStore) -> Runner:
-    return Runner(job_store=job_store, result_store=InMemoryResultStore(), executor=_NoopExecutor())
+def noop_runner(run_store: SqliteRunStore) -> Runner:
+    return Runner(
+        run_store=run_store,
+        result_warehouse=InMemoryResultWarehouse(),
+        executor=_NoopExecutor(),
+    )
 
 
 def _store_network(
@@ -216,6 +236,43 @@ def test_list_runs_returns_every_submitted_run(
     assert all(run["status"] == "succeeded" for run in runs)
 
 
+def test_a_retried_run_is_listed_once(
+    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+) -> None:
+    """The reason a run is not a job: a second attempt at one solve is still one
+    entry, so a caller never has to guess which row to read."""
+    client = make_client(solving_runner)
+    _store_network(warehouse)
+    run_id = _settle(solving_runner, _submit(client))
+    solving_runner.runs.create_job(run_id)
+
+    runs = client.get("/runs").json()
+
+    assert [run["id"] for run in runs] == [run_id]
+
+
+def test_a_listed_run_reports_its_latest_attempt(
+    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+) -> None:
+    client = make_client(solving_runner)
+    _store_network(warehouse)
+    run_id = _settle(solving_runner, _submit(client))
+    solving_runner.runs.create_job(run_id)
+
+    assert [run["status"] for run in client.get("/runs").json()] == ["queued"]
+
+
+def test_a_retried_run_reports_its_latest_attempt(
+    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+) -> None:
+    client = make_client(solving_runner)
+    _store_network(warehouse)
+    run_id = _settle(solving_runner, _submit(client))
+    solving_runner.runs.create_job(run_id)
+
+    assert client.get(f"/runs/{run_id}").json()["status"] == "queued"
+
+
 def test_a_failed_run_reports_its_error(
     make_client: MakeClient,
     warehouse: ComposerWarehouse,
@@ -274,6 +331,41 @@ def test_results_of_a_failed_run_is_409(
     run_id = _settle(runner, _submit(client))
 
     assert client.get(f"/runs/{run_id}/results").status_code == 409
+
+
+def test_results_whose_objective_is_not_finite_is_409(
+    make_client: MakeClient,
+    warehouse: ComposerWarehouse,
+    make_solving_runner: Callable[[str], Runner],
+) -> None:
+    """The contract types the objective as a number, and the encoder refuses infinity,
+    so the failure is a problem document rather than a 500."""
+    runner = make_solving_runner("an unbounded objective")
+    client = make_client(runner)
+    _store_network(warehouse)
+
+    run_id = _settle(runner, _submit(client))
+
+    response = client.get(f"/runs/{run_id}/results")
+    assert response.status_code == 409
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["type"] == "/problems/objective-unreportable"
+
+
+def test_results_of_a_run_that_produced_no_objective_is_409(
+    make_client: MakeClient,
+    warehouse: ComposerWarehouse,
+    make_solving_runner: Callable[[str], Runner],
+) -> None:
+    runner = make_solving_runner("no objective")
+    client = make_client(runner)
+    _store_network(warehouse)
+
+    run_id = _settle(runner, _submit(client))
+
+    response = client.get(f"/runs/{run_id}/results")
+    assert response.status_code == 409
+    assert response.json()["type"] == "/problems/objective-unreportable"
 
 
 def test_an_unknown_run_is_404(make_client: MakeClient, noop_runner: Runner) -> None:
