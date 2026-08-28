@@ -86,9 +86,10 @@ class ParameterType(NamedModel):
 
     The first-class type behind a Parameter's ``attribute`` (its ``name`` is the
     attribute, e.g. ``p_max_pu``). ``value_type`` is the scalar data type;
-    ``supports_series`` marks a static-or-series field that may also carry a
-    per-timestep series (so a field's series capability is derivable from its
-    parameter types rather than a separate list).
+    ``supports_series`` marks a field that may carry a per-timestep series (so a
+    field's series capability is derivable from its parameter types rather than a
+    separate list). ``requires_series`` narrows that to a field that may carry
+    nothing else.
     """
 
     framework_name: str = Field(description="Name of the defining framework")
@@ -106,6 +107,18 @@ class ParameterType(NamedModel):
         default=False,
         description="Whether this parameter may also carry a per-timestep series",
     )
+
+    requires_series: bool = Field(
+        default=False,
+        description="Whether this parameter may carry nothing but a per-timestep series",
+    )
+    """Whether a series is the only kind this parameter may hold.
+
+    Distinct from ``supports_series``, which says a series is *permitted*. A
+    framework declaring an attribute as either static or series has no opinion to
+    contradict, and a single bool cannot say that: it reads as "must be a series"
+    and refuses a static value the framework allows.
+    """
 
     display_name: str = Field(description="Friendly display name of the parameter type")
 

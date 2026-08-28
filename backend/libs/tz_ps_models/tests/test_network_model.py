@@ -1180,7 +1180,9 @@ def test_a_constant_holds_one_value_whatever_the_timestep_count(framework: Frame
 
 
 def test_a_kind_the_framework_contradicts_is_refused() -> None:
-    # A constant on an attribute the framework says varies loses the axis, and
+    # A constant on an attribute the framework says *must* vary loses the axis, and
+    # `requires_series` is what says that. `supports_series` alone means either kind
+    # is legal, which is no opinion to contradict.
     # exports a row with an empty year cell that only fails for whoever reads it.
     from tz_ps_models.component import ComponentType
     from tz_ps_models.errors import ValueKindError
@@ -1206,6 +1208,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
                             display_name="varies",
                             is_output_field=False,
                             supports_series=True,
+                            requires_series=True,
                         ),
                         ParameterType(
                             name="fixed",

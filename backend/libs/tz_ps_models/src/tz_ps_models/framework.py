@@ -256,12 +256,20 @@ def resolve_declared_kind(
 ) -> ValueKind | None:
     """The kind a framework says an attribute has, or None if it says nothing.
 
-    ``None`` is the answer for an attribute the framework does not declare - it
-    cannot contradict what it has no opinion about - and is why this is separate
-    from ``resolve_series_fields``, where "not capable" and "not declared" are
-    the same empty answer.
+    ``None`` is the answer in two cases, and both mean the framework has no
+    opinion to contradict: an attribute it does not declare at all, and one it
+    declares as either static or series. That second case is why this is
+    three-valued rather than a bool - reading "may be a series" as "must be a
+    series" refuses a static value the framework permits.
+
+    Separate from ``resolve_series_fields``, where "not capable" and "not
+    declared" are the same empty answer.
     """
     found = _find_parameter_type(component_type, attribute, framework_name)
     if found is None:
         return None
-    return ValueKind.SERIES if found.supports_series else ValueKind.CONSTANT
+    if found.requires_series:
+        return ValueKind.SERIES
+    if found.supports_series:
+        return None
+    return ValueKind.CONSTANT

@@ -236,11 +236,15 @@ def _parameter_type_literal(attr: Attribute) -> str:
 
     ``is_output_field`` marks a solver output (known to the metamodel but never
     imported); ``supports_series`` marks a series-valued field, whether an input
-    static-or-series or a per-timestep output. ``display_name`` and ``description``
-    mirror the model field, so these projected ParameterTypes are the framework's
-    single source of truth for a component type's parameters.
+    static-or-series or a per-timestep output. ``requires_series`` narrows that to
+    one PyPSA types as `series` alone, which may hold nothing else - the difference
+    between "a series is allowed here" and "a series is the only thing allowed".
+    ``display_name`` and ``description`` mirror the model field, so these projected
+    ParameterTypes are the framework's single source of truth for a component
+    type's parameters.
     """
     supports_series = attr.type in _SERIES_TYPES
+    requires_series = attr.type is FieldType.SERIES
     output_field = not attr.is_input
     lines = [
         "ParameterType(",
@@ -254,6 +258,7 @@ def _parameter_type_literal(attr: Attribute) -> str:
         lines += _parameter_description_lines(description)
     lines += [
         f"    supports_series={supports_series},",
+        f"    requires_series={requires_series},",
         f"    is_output_field={output_field},",
         ")",
     ]

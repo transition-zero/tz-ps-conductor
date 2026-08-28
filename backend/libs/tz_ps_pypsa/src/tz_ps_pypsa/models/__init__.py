@@ -73,6 +73,7 @@ component_types = (
                 display_name="V Nom",
                 description="Nominal voltage [kV]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -82,6 +83,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for bus type. Not implemented.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -93,6 +95,7 @@ component_types = (
                     "Longitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -104,6 +107,7 @@ component_types = (
                     "Latitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -113,6 +117,7 @@ component_types = (
                 display_name="Carrier",
                 description='Carrier, such as "AC", "DC", "heat" or "gas".',
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -126,6 +131,7 @@ component_types = (
                     "influence any PyPSA functions."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -138,6 +144,7 @@ component_types = (
                     "but can be used for aggregation with `n.statistics`."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -151,6 +158,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -163,6 +171,7 @@ component_types = (
                     "attribute not currently used by any functions. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -175,6 +184,7 @@ component_types = (
                     "attribute not currently used by any functions. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -189,6 +199,7 @@ component_types = (
                     "by hand."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -198,6 +209,7 @@ component_types = (
                 display_name="Generator",
                 description="Name of slack generator attached to slack bus.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -211,6 +223,7 @@ component_types = (
                     "by hand."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -220,6 +233,7 @@ component_types = (
                 display_name="P",
                 description="active power at bus (positive if net generation at bus) [MW]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -229,6 +243,7 @@ component_types = (
                 display_name="Q",
                 description="reactive power (positive if net generation at bus) [MVar]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -238,6 +253,7 @@ component_types = (
                 display_name="V Mag Pu",
                 description="Voltage magnitude, per unit of `v_nom` [per unit]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -247,6 +263,7 @@ component_types = (
                 display_name="V Ang",
                 description="Voltage angle [radians]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -256,6 +273,7 @@ component_types = (
                 display_name="Marginal Price",
                 description="Shadow price from energy balance constraint [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
         ),
@@ -276,6 +294,7 @@ component_types = (
                     "0.2 tCO~2~/MWh~thermal~). [tonnes/MWh]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -289,6 +308,7 @@ component_types = (
                     'or hexadecimal color codes like "#AB9812")'
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -301,6 +321,7 @@ component_types = (
                     '"Natural Gas" for carrier `gas`)'
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -310,6 +331,7 @@ component_types = (
                 display_name="Max Growth",
                 description="Maximum new installed capacity per investment period [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -321,6 +343,7 @@ component_types = (
                     "Maximum capacity ratio for new installed capacity per investment period [nan]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
         ),
@@ -338,6 +361,7 @@ component_types = (
                 display_name="Bus",
                 description="Name of bus to which generator is attached",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -350,6 +374,7 @@ component_types = (
                     '"Slack". Only relevant for "AC" and "DC" buses.'
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -359,6 +384,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for generator type. Not implemented.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -371,6 +397,7 @@ component_types = (
                     "`p_nom_extendable=True`. [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -383,6 +410,7 @@ component_types = (
                     "nuclear power plant). Introduces integer variables if set. [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -392,6 +420,7 @@ component_types = (
                 display_name="P Nom Extendable",
                 description=("Switch to allow capacity `p_nom` to be extended in optimization."),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -403,6 +432,7 @@ component_types = (
                     "If `p_nom` is extendable in optimization, set its minimum value. [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -415,6 +445,7 @@ component_types = (
                     "(e.g. limited by technical potential). [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -424,6 +455,7 @@ component_types = (
                 display_name="P Nom Set",
                 description="If `p_nom` is extendable in optimization, set its value. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -440,6 +472,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -455,6 +488,7 @@ component_types = (
                     "with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -468,6 +502,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -480,6 +515,7 @@ component_types = (
                     "the very first snapshot (for optimisation) [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -491,6 +527,7 @@ component_types = (
                     "The minimum total energy produced during a single optimization horizon. [MWh]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -502,6 +539,7 @@ component_types = (
                     "The maximum total energy produced during a single optimization horizon. [MWh]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -514,6 +552,7 @@ component_types = (
                     "scalar, or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -526,6 +565,7 @@ component_types = (
                     "positive for generation, negative for consumption)."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -539,6 +579,7 @@ component_types = (
                     "optimisation"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -551,6 +592,7 @@ component_types = (
                     "scalar, or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -564,6 +606,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -573,6 +616,7 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimization or not",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -582,6 +626,7 @@ component_types = (
                 display_name="Build Year",
                 description="Build year of the generator. [year]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -591,6 +636,7 @@ component_types = (
                 display_name="Lifetime",
                 description="Lifetime of the generator. [years]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -604,6 +650,7 @@ component_types = (
                     "`overnight_cost` is specified. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -617,6 +664,7 @@ component_types = (
                     "precedence over `capital_cost`. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -630,6 +678,7 @@ component_types = (
                     "unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -642,6 +691,7 @@ component_types = (
                     "annuitized investment cost. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -656,6 +706,7 @@ component_types = (
                     "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -665,6 +716,7 @@ component_types = (
                 display_name="Committable",
                 description="Apply unit commitment constraints.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -676,6 +728,7 @@ component_types = (
                     "Cost to start up the generator. Only used if `committable=True`. [currency]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -687,6 +740,7 @@ component_types = (
                     "Cost to shut down the generator. Only used if `committable=True`. [currency]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -701,6 +755,7 @@ component_types = (
                     "with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -714,6 +769,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -727,6 +783,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -741,6 +798,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -755,6 +813,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -769,6 +828,7 @@ component_types = (
                     "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -783,6 +843,7 @@ component_types = (
                     "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -796,6 +857,7 @@ component_types = (
                     "[per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -809,6 +871,7 @@ component_types = (
                     "[per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -818,6 +881,7 @@ component_types = (
                 display_name="Weight",
                 description="Weighting of a generator. Only used for network clustering.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -827,6 +891,7 @@ component_types = (
                 display_name="P",
                 description="Active power at bus (positive if net generation) [MW]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -836,6 +901,7 @@ component_types = (
                 display_name="Q",
                 description="Reactive power (positive if net generation) [MVar]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -845,6 +911,7 @@ component_types = (
                 display_name="P Nom Opt",
                 description="Optimised nominal capacity. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -857,6 +924,7 @@ component_types = (
                     "`committable=True`."
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -869,6 +937,7 @@ component_types = (
                     "no). Only returned if `committable=True`."
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -881,6 +950,7 @@ component_types = (
                     "no).  Only returned if `committable=True`."
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -890,6 +960,7 @@ component_types = (
                 display_name="Mu Upper",
                 description="Shadow price of upper `p_nom` limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -899,6 +970,7 @@ component_types = (
                 display_name="Mu Lower",
                 description="Shadow price of lower `p_nom` limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -908,6 +980,7 @@ component_types = (
                 display_name="Mu P Set",
                 description="Shadow price of fixed power generation `p_set` [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -917,6 +990,7 @@ component_types = (
                 display_name="Mu Ramp Limit Up",
                 description="Shadow price of upper ramp up limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -926,6 +1000,7 @@ component_types = (
                 display_name="Mu Ramp Limit Down",
                 description="Shadow price of lower ramp down limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
         ),
@@ -948,6 +1023,7 @@ component_types = (
                     '"transmission_expansion_cost_limit")'
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -961,6 +1037,7 @@ component_types = (
                     "together."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -974,6 +1051,7 @@ component_types = (
                     "applies to all buses."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -987,6 +1065,7 @@ component_types = (
                     "`n.carriers`."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -996,6 +1075,7 @@ component_types = (
                 display_name="Sense",
                 description="Constraint sense; must be one of <=, == or >=",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1008,6 +1088,7 @@ component_types = (
                     "period. For a CO~2~ constraint, this would be tonnes of CO~2~."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1017,6 +1098,7 @@ component_types = (
                 display_name="Mu",
                 description="Shadow price of global constraint [currency/constant]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
         ),
@@ -1034,6 +1116,7 @@ component_types = (
                 display_name="Bus0",
                 description="Name of origin bus to which branch is attached.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1043,6 +1126,7 @@ component_types = (
                 display_name="Bus1",
                 description="Name of destination bus to which branch is attached.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1059,6 +1143,7 @@ component_types = (
                     "`x`, etc. are taken."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1075,6 +1160,7 @@ component_types = (
                     "[Ohm]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1089,6 +1175,7 @@ component_types = (
                     "defined. [Ohm]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1098,6 +1185,7 @@ component_types = (
                 display_name="G",
                 description=("Shunt conductivity. Shunt admittance is $y = g + jb$. [Siemens]"),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1112,6 +1200,7 @@ component_types = (
                     "[Siemens]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1124,6 +1213,7 @@ component_types = (
                     "direction. Ignored if `s_nom_extendable=True`. [MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1136,6 +1226,7 @@ component_types = (
                     "rating of added circuit). Introduces integer variables. [MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1145,6 +1236,7 @@ component_types = (
                 display_name="S Nom Extendable",
                 description=("Switch to allow capacity `s_nom` to be extended in optimisation."),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1156,6 +1248,7 @@ component_types = (
                     "If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`. [MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1167,6 +1260,7 @@ component_types = (
                     "If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`. [MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1178,6 +1272,7 @@ component_types = (
                     "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`. [MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1194,6 +1289,7 @@ component_types = (
                     "with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1208,6 +1304,7 @@ component_types = (
                     "be included. [currency/MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1221,6 +1318,7 @@ component_types = (
                     "precedence over `capital_cost`. [currency/MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1234,6 +1332,7 @@ component_types = (
                     "unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1246,6 +1345,7 @@ component_types = (
                     "annuitized investment cost. [currency/MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1255,6 +1355,7 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimisation or not",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1264,6 +1365,7 @@ component_types = (
                 display_name="Build Year",
                 description="Build year of line. [year]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1273,6 +1375,7 @@ component_types = (
                 display_name="Lifetime",
                 description="Lifetime of line. [years]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1285,6 +1388,7 @@ component_types = (
                     "calculating `capital_cost`. [km]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1294,6 +1398,7 @@ component_types = (
                 display_name="Carrier",
                 description='Type of current. "AC" is the only valid value for lines.',
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1306,6 +1411,7 @@ component_types = (
                     "calculation. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1318,6 +1424,7 @@ component_types = (
                     'also be fractional. If `type` is empty "" this value is ignored.'
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1330,6 +1437,7 @@ component_types = (
                     "attribute not currently used. [degrees]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1342,6 +1450,7 @@ component_types = (
                     "attribute not currently used. [degrees]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1354,6 +1463,7 @@ component_types = (
                     "`n.determine_network_topology()`. Do not set by hand."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1366,6 +1476,7 @@ component_types = (
                     "from `bus0`). [MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1378,6 +1489,7 @@ component_types = (
                     "power from `bus0`). [MVar]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1390,6 +1502,7 @@ component_types = (
                     "from `bus1`). [MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1402,6 +1515,7 @@ component_types = (
                     "power from `bus1`). [MVar]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1415,6 +1529,7 @@ component_types = (
                     "[per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1428,6 +1543,7 @@ component_types = (
                     "[per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1441,6 +1557,7 @@ component_types = (
                     "[per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1454,6 +1571,7 @@ component_types = (
                     "[per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1467,6 +1585,7 @@ component_types = (
                     "`n.buses.v_nom` [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1480,6 +1599,7 @@ component_types = (
                     "`n.buses.v_nom` [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1489,6 +1609,7 @@ component_types = (
                 display_name="S Nom Opt",
                 description="Optimised nominal capacity for apparent power. [MVA]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1501,6 +1622,7 @@ component_types = (
                     "non-negative. [currency/MVA]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -1513,6 +1635,7 @@ component_types = (
                     "non-negative. [currency/MVA]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
         ),
@@ -1530,6 +1653,7 @@ component_types = (
                 display_name="F Nom",
                 description="Nominal frequency [Hz]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1539,6 +1663,7 @@ component_types = (
                 display_name="R Per Length",
                 description="Series resistance per length [Ohm per km]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1548,6 +1673,7 @@ component_types = (
                 display_name="X Per Length",
                 description="Series reactance per length [Ohm per km]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1557,6 +1683,7 @@ component_types = (
                 display_name="C Per Length",
                 description="Shunt capacitance per length [nF per km]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1566,6 +1693,7 @@ component_types = (
                 display_name="I Nom",
                 description="Nominal current [kA]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1575,6 +1703,7 @@ component_types = (
                 display_name="Mounting",
                 description='Can be "ol" for overhead line or "cs" for cable',
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1584,6 +1713,7 @@ component_types = (
                 display_name="Cross Section",
                 description="Wire cross-section [mm2]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1593,6 +1723,7 @@ component_types = (
                 display_name="References",
                 description="References for electrical parameters",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
         ),
@@ -1611,6 +1742,7 @@ component_types = (
                 display_name="Bus0",
                 description="Name of origin bus to which link is attached.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1624,6 +1756,7 @@ component_types = (
                     "expanded as needed."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1633,6 +1766,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for link type. Not implemented.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1645,6 +1779,7 @@ component_types = (
                     "electrolyser, HVDC link)."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1661,6 +1796,7 @@ component_types = (
                     "scalar, or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1670,6 +1806,7 @@ component_types = (
                 display_name="Active",
                 description=("Whether to consider the component in basic functionality or not"),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1679,6 +1816,7 @@ component_types = (
                 display_name="Build Year",
                 description="Build year [year]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1688,6 +1826,7 @@ component_types = (
                 display_name="Lifetime",
                 description="Lifetime [years]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1700,6 +1839,7 @@ component_types = (
                     "Ignored if `p_nom_extendable=True`. [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1709,6 +1849,7 @@ component_types = (
                 display_name="P Nom Mod",
                 description="Unit size of link module (e.g. fixed blocks of 100 MW). [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1718,6 +1859,7 @@ component_types = (
                 display_name="P Nom Extendable",
                 description="Switch to allow capacity `p_nom` to be extended.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1727,6 +1869,7 @@ component_types = (
                 display_name="P Nom Min",
                 description="If `p_nom_extendable=True`, set its minimum value. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1736,6 +1879,7 @@ component_types = (
                 display_name="P Nom Max",
                 description="If `p_nom_extendable=True`, set its maximum value. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1745,6 +1889,7 @@ component_types = (
                 display_name="P Nom Set",
                 description="If `p_nom` is extendable in optimization, set its value. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1758,6 +1903,7 @@ component_types = (
                     "with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1770,6 +1916,7 @@ component_types = (
                     "the very first snapshot (for optimisation) [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1783,6 +1930,7 @@ component_types = (
                     "series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1796,6 +1944,7 @@ component_types = (
                     "series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1810,6 +1959,7 @@ component_types = (
                     "be included. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1823,6 +1973,7 @@ component_types = (
                     "`lifetime`. Takes precedence over `capital_cost`. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1836,6 +1987,7 @@ component_types = (
                     "unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1848,6 +2000,7 @@ component_types = (
                     "`bus0`), added to annuitized investment cost. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1862,6 +2015,7 @@ component_types = (
                     "a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1875,6 +2029,7 @@ component_types = (
                     "one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1889,6 +2044,7 @@ component_types = (
                     "with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1901,6 +2057,7 @@ component_types = (
                     "HVDC connections. [km]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1913,6 +2070,7 @@ component_types = (
                     "`length`. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1922,6 +2080,7 @@ component_types = (
                 display_name="Committable",
                 description="Apply unit commitment constraints.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1933,6 +2092,7 @@ component_types = (
                     "Cost to start up the link. Only used if `committable=True`. [currency]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1944,6 +2104,7 @@ component_types = (
                     "Cost to shut down the link. Only used if `committable=True`. [currency]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1957,6 +2118,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1970,6 +2132,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1984,6 +2147,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -1998,6 +2162,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2012,6 +2177,7 @@ component_types = (
                     "value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2026,6 +2192,7 @@ component_types = (
                     "value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2038,6 +2205,7 @@ component_types = (
                     "`committable=True`. Ignored if NaN. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2050,6 +2218,7 @@ component_types = (
                     "`committable=True`. Ignored if NaN. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2066,6 +2235,7 @@ component_types = (
                     "[snapshot weighting units]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2081,6 +2251,7 @@ component_types = (
                     "additional ports."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2090,6 +2261,7 @@ component_types = (
                 display_name="P",
                 description=("Internal power (positive if link is withdrawing from `bus0`). [MW]"),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2099,6 +2271,7 @@ component_types = (
                 display_name="P0",
                 description=("Power at `bus0` (positive if link is withdrawing from `bus0`). [MW]"),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2108,6 +2281,7 @@ component_types = (
                 display_name="P1",
                 description=("Power at `bus1` (positive if link is withdrawing from `bus1`). [MW]"),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2117,6 +2291,7 @@ component_types = (
                 display_name="P Nom Opt",
                 description="Optimised nominal capacity. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2129,6 +2304,7 @@ component_types = (
                     "`committable=True`."
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2141,6 +2317,7 @@ component_types = (
                     "no). Only returned if `committable=True`."
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2153,6 +2330,7 @@ component_types = (
                     "no).  Only returned if `committable=True`."
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2165,6 +2343,7 @@ component_types = (
                     "non-negative. [currency/MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2177,6 +2356,7 @@ component_types = (
                     "non-negative. [currency/MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2186,6 +2366,7 @@ component_types = (
                 display_name="Mu P Set",
                 description="Shadow price of fixed dispatch `p_set` [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2195,6 +2376,7 @@ component_types = (
                 display_name="Mu Ramp Limit Up",
                 description="Shadow price of upper ramp up limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2204,6 +2386,7 @@ component_types = (
                 display_name="Mu Ramp Limit Down",
                 description="Shadow price of lower ramp down limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
         ),
@@ -2221,6 +2404,7 @@ component_types = (
                 display_name="Bus",
                 description="Name of bus to which load is attached.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2230,6 +2414,7 @@ component_types = (
                 display_name="Carrier",
                 description="Carrier of the load.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2239,6 +2424,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for load type. Not implemented.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2252,6 +2438,7 @@ component_types = (
                     "value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2265,6 +2452,7 @@ component_types = (
                     "per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2274,6 +2462,7 @@ component_types = (
                 display_name="Sign",
                 description="Sign (opposite sign to generator)",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2283,6 +2472,7 @@ component_types = (
                 display_name="P",
                 description="Active power at bus (positive if net load) [MW]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2292,6 +2482,7 @@ component_types = (
                 display_name="Q",
                 description="Reactive power (positive if net load) [MVar]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2301,6 +2492,7 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimisation or not.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
         ),
@@ -2319,6 +2511,7 @@ component_types = (
                 display_name="Bus0",
                 description="Name of first bus to which process is attached.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2331,6 +2524,7 @@ component_types = (
                     "(`bus2`, `bus3`, etc.) are automatically expanded as needed."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2340,6 +2534,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for process type. Not implemented.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2352,6 +2547,7 @@ component_types = (
                     "boiler, electrolyser, HVDC process)."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2368,6 +2564,7 @@ component_types = (
                     "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2384,6 +2581,7 @@ component_types = (
                     "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2393,6 +2591,7 @@ component_types = (
                 display_name="Active",
                 description=("Whether to consider the component in basic functionality or not"),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2402,6 +2601,7 @@ component_types = (
                 display_name="Build Year",
                 description="Build year [year]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2411,6 +2611,7 @@ component_types = (
                 display_name="Lifetime",
                 description="Lifetime [years]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2425,6 +2626,7 @@ component_types = (
                     "`bus0`). Ignored if `p_nom_extendable=True`. [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2434,6 +2636,7 @@ component_types = (
                 display_name="P Nom Mod",
                 description=("Unit size of process module (e.g. fixed blocks of 100 MW). [MW]"),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2443,6 +2646,7 @@ component_types = (
                 display_name="P Nom Extendable",
                 description="Switch to allow capacity `p_nom` to be extended.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2452,6 +2656,7 @@ component_types = (
                 display_name="P Nom Min",
                 description="If `p_nom_extendable=True`, set its minimum value. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2461,6 +2666,7 @@ component_types = (
                 display_name="P Nom Max",
                 description="If `p_nom_extendable=True`, set its maximum value. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2470,6 +2676,7 @@ component_types = (
                 display_name="P Nom Set",
                 description="If `p_nom` is extendable in optimization, set its value. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2483,6 +2690,7 @@ component_types = (
                     "with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2495,6 +2703,7 @@ component_types = (
                     "the very first snapshot (for optimisation) [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2508,6 +2717,7 @@ component_types = (
                     "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2521,6 +2731,7 @@ component_types = (
                     "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2535,6 +2746,7 @@ component_types = (
                     "factor must already be included. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2549,6 +2761,7 @@ component_types = (
                     "`capital_cost`. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2562,6 +2775,7 @@ component_types = (
                     "unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2575,6 +2789,7 @@ component_types = (
                     "[currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2590,6 +2805,7 @@ component_types = (
                     "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2603,6 +2819,7 @@ component_types = (
                     "one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2617,6 +2834,7 @@ component_types = (
                     "with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2629,6 +2847,7 @@ component_types = (
                     "HVDC connections. [km]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2641,6 +2860,7 @@ component_types = (
                     "`length`. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2650,6 +2870,7 @@ component_types = (
                 display_name="Committable",
                 description="Apply unit commitment constraints.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2661,6 +2882,7 @@ component_types = (
                     "Cost to start up the process. Only used if `committable=True`. [currency]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2672,6 +2894,7 @@ component_types = (
                     "Cost to shut down the process. Only used if `committable=True`. [currency]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2685,6 +2908,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2698,6 +2922,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2712,6 +2937,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2726,6 +2952,7 @@ component_types = (
                     "[snapshots]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2740,6 +2967,7 @@ component_types = (
                     "value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2754,6 +2982,7 @@ component_types = (
                     "value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2766,6 +2995,7 @@ component_types = (
                     "`committable=True`. Ignored if NaN. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2778,6 +3008,7 @@ component_types = (
                     "`committable=True`. Ignored if NaN. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2794,6 +3025,7 @@ component_types = (
                     "weighting units]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2809,6 +3041,7 @@ component_types = (
                     "additional ports."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2825,6 +3058,7 @@ component_types = (
                     "weighting units]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2840,6 +3074,7 @@ component_types = (
                     "additional ports."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2849,6 +3084,7 @@ component_types = (
                 display_name="P",
                 description="Power in component. [MW]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2860,6 +3096,7 @@ component_types = (
                     "Power at `bus0` (positive if process is withdrawing from `bus0`). [MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2871,6 +3108,7 @@ component_types = (
                     "Power at `bus1` (positive if process is withdrawing from `bus1`). [MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2880,6 +3118,7 @@ component_types = (
                 display_name="P Nom Opt",
                 description="Optimised nominal capacity. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2892,6 +3131,7 @@ component_types = (
                     "`committable=True`."
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2904,6 +3144,7 @@ component_types = (
                     "no). Only returned if `committable=True`."
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2916,6 +3157,7 @@ component_types = (
                     "no).  Only returned if `committable=True`."
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2928,6 +3170,7 @@ component_types = (
                     "non-negative. [currency/MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2940,6 +3183,7 @@ component_types = (
                     "non-negative. [currency/MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2949,6 +3193,7 @@ component_types = (
                 display_name="Mu P Set",
                 description="Shadow price of fixed dispatch `p_set` [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2958,6 +3203,7 @@ component_types = (
                 display_name="Mu Ramp Limit Up",
                 description="Shadow price of upper ramp up limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -2967,6 +3213,7 @@ component_types = (
                 display_name="Mu Ramp Limit Down",
                 description="Shadow price of lower ramp down limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
         ),
@@ -2984,6 +3231,7 @@ component_types = (
                 display_name="Geometry",
                 description="Geometry WKT geometry string.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -2993,6 +3241,7 @@ component_types = (
                 display_name="Component",
                 description="Component type",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3002,6 +3251,7 @@ component_types = (
                 display_name="Idx",
                 description="Name of the component in index.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3011,6 +3261,7 @@ component_types = (
                 display_name="Type",
                 description="Type of geometry",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
         ),
@@ -3028,6 +3279,7 @@ component_types = (
                 display_name="Bus",
                 description="Name of bus to which shunt impedance is attached.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3037,6 +3289,7 @@ component_types = (
                 display_name="G",
                 description="Shunt conductivity. [Siemens]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3046,6 +3299,7 @@ component_types = (
                 display_name="B",
                 description="Shunt susceptance. [Siemens]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3055,6 +3309,7 @@ component_types = (
                 display_name="Sign",
                 description=("Power sign (sign convention so that `g>0` withdraws `p` from bus)"),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3064,6 +3319,7 @@ component_types = (
                 display_name="P",
                 description="Active power at bus (positive if net load) [MW]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3073,6 +3329,7 @@ component_types = (
                 display_name="Q",
                 description="Reactive power (positive if net generation) [MVar]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3082,6 +3339,7 @@ component_types = (
                 display_name="G Pu",
                 description="Calculated from `g` and `n.buses.v_nom` [per unit]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3091,6 +3349,7 @@ component_types = (
                 display_name="B Pu",
                 description="Calculated from `b` and `n.buses.v_nom` [per unit]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3100,6 +3359,7 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component as active component or not",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
         ),
@@ -3117,6 +3377,7 @@ component_types = (
                 display_name="Bus",
                 description="Name of bus to which storage unit is attached.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3126,6 +3387,7 @@ component_types = (
                 display_name="Control",
                 description=('P,Q,V control strategy for PF, must be "PQ", "PV" or "Slack".'),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3135,6 +3397,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for storage unit type. Not yet implemented.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3147,6 +3410,7 @@ component_types = (
                     "`p_nom_extendable=True`. [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3159,6 +3423,7 @@ component_types = (
                     "variables if set. [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3168,6 +3433,7 @@ component_types = (
                 display_name="P Nom Extendable",
                 description=("Switch to allow capacity `p_nom` to be extended in optimisation."),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3179,6 +3445,7 @@ component_types = (
                     "If `p_nom_extendable=True`, set the minimum value of `p_nom_opt`. [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3190,6 +3457,7 @@ component_types = (
                     "If `p_nom_extendable=True`, set the maximum value of `p_nom_opt`. [MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3199,6 +3467,7 @@ component_types = (
                 display_name="P Nom Set",
                 description=("If `p_nom_extendable=True`, set the value of `p_nom_opt`. [MW]"),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3213,6 +3482,7 @@ component_types = (
                     "series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3227,6 +3497,7 @@ component_types = (
                     "series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3241,6 +3512,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3253,6 +3525,7 @@ component_types = (
                     "scalar, or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3266,6 +3539,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3279,6 +3553,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3288,6 +3563,7 @@ component_types = (
                 display_name="Sign",
                 description="Sign denoting the orientation of the dispatch variable.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3301,6 +3577,7 @@ component_types = (
                     "optimisation"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3313,6 +3590,7 @@ component_types = (
                     "per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3326,6 +3604,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3339,6 +3618,7 @@ component_types = (
                     "one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3352,6 +3632,7 @@ component_types = (
                     "one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3365,6 +3646,7 @@ component_types = (
                     "specified. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3378,6 +3660,7 @@ component_types = (
                     "precedence over `capital_cost`. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3391,6 +3674,7 @@ component_types = (
                     "unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3403,6 +3687,7 @@ component_types = (
                     "annuitized investment cost. [currency/MW]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3412,6 +3697,7 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimisation or not",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3421,6 +3707,7 @@ component_types = (
                 display_name="Build Year",
                 description="Build year [year]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3430,6 +3717,7 @@ component_types = (
                 display_name="Lifetime",
                 description="Lifetime [years]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3439,6 +3727,7 @@ component_types = (
                 display_name="State Of Charge Initial",
                 description=("State of charge before the snapshots in the optimisation. [MWh]"),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3451,6 +3740,7 @@ component_types = (
                     "investment period is set to `state_of_charge_initial`."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3464,6 +3754,7 @@ component_types = (
                     "per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3478,6 +3769,7 @@ component_types = (
                     "soc[len(snapshots)-1]`)."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3490,6 +3782,7 @@ component_types = (
                     "investment period separately."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3502,6 +3795,7 @@ component_types = (
                     "output power capacity `p_nom` [hours]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3515,6 +3809,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3528,6 +3823,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3540,6 +3836,7 @@ component_types = (
                     "or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3553,6 +3850,7 @@ component_types = (
                     "one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3562,6 +3860,7 @@ component_types = (
                 display_name="P",
                 description="Active power at bus (positive if net generation) [MW]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3571,6 +3870,7 @@ component_types = (
                 display_name="P Dispatch",
                 description="Active power dispatch at bus [MW]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3580,6 +3880,7 @@ component_types = (
                 display_name="P Store",
                 description="Active power charging at bus [MW]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3589,6 +3890,7 @@ component_types = (
                 display_name="Q",
                 description="Reactive power (positive if net generation) [MVar]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3598,6 +3900,7 @@ component_types = (
                 display_name="State Of Charge",
                 description="State of charge as calculated by the optimisation. [MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3610,6 +3913,7 @@ component_types = (
                     "over the spillway without generating electricity). [MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3619,6 +3923,7 @@ component_types = (
                 display_name="P Nom Opt",
                 description="Optimised nominal power. [MW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3628,6 +3933,7 @@ component_types = (
                 display_name="Mu Upper",
                 description="Shadow price of upper p_nom limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3637,6 +3943,7 @@ component_types = (
                 display_name="Mu Lower",
                 description="Shadow price of lower p_nom limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3648,6 +3955,7 @@ component_types = (
                     "Shadow price of fixed state of charge state_of_charge_set [currency/MWh]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -3657,6 +3965,7 @@ component_types = (
                 display_name="Mu Energy Balance",
                 description="Shadow price of storage consistency equations [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
         ),
@@ -3674,6 +3983,7 @@ component_types = (
                 display_name="Bus",
                 description="Name of bus to which store is attached.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3683,6 +3993,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for store type. Not yet implemented.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3692,6 +4003,7 @@ component_types = (
                 display_name="Carrier",
                 description="Carrier of the store.",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3704,6 +4016,7 @@ component_types = (
                     "`e_nom_extendable=True`. [MWh]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3716,6 +4029,7 @@ component_types = (
                     "variables if set. [MWh]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3725,6 +4039,7 @@ component_types = (
                 display_name="E Nom Extendable",
                 description=("Switch to allow capacity `e_nom` to be extended in optimisation."),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3736,6 +4051,7 @@ component_types = (
                     "If `e_nom_extendable=True`, set the minimum value of `e_nom_opt`. [MWh]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3747,6 +4063,7 @@ component_types = (
                     "If `e_nom_extendable=True`, set the maximum value of `e_nom_opt`. [MWh]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3756,6 +4073,7 @@ component_types = (
                 display_name="E Nom Set",
                 description=("If `e_nom_extendable=True`, set the value of `e_nom_opt`. [MWh]"),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3769,6 +4087,7 @@ component_types = (
                     "value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3782,6 +4101,7 @@ component_types = (
                     "value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3791,6 +4111,7 @@ component_types = (
                 display_name="E Initial",
                 description="Energy before the snapshots in the optimisation. [MWh]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3803,6 +4124,7 @@ component_types = (
                     "`e` is set to `e_initial`."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3816,6 +4138,7 @@ component_types = (
                     "the optimisation."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3828,6 +4151,7 @@ component_types = (
                     "investment period separately."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3841,6 +4165,7 @@ component_types = (
                     "timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3853,6 +4178,7 @@ component_types = (
                     "scalar, or a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3866,6 +4192,7 @@ component_types = (
                     "per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3875,6 +4202,7 @@ component_types = (
                 display_name="Sign",
                 description="Sign denoting orientation of the energy variable (`e`).",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3888,6 +4216,7 @@ component_types = (
                     "one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3901,6 +4230,7 @@ component_types = (
                     "series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3914,6 +4244,7 @@ component_types = (
                     "one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3927,6 +4258,7 @@ component_types = (
                     "`overnight_cost` is specified. [currency/MWh]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3940,6 +4272,7 @@ component_types = (
                     "precedence over `capital_cost`. [currency/MWh]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3953,6 +4286,7 @@ component_types = (
                     "unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3965,6 +4299,7 @@ component_types = (
                     "annuitized investment cost. [currency/MWh]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3977,6 +4312,7 @@ component_types = (
                     "a per-timestep series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3986,6 +4322,7 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimisation or not",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -3995,6 +4332,7 @@ component_types = (
                 display_name="Build Year",
                 description="Build year [year]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4004,6 +4342,7 @@ component_types = (
                 display_name="Lifetime",
                 description="Lifetime [years]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4013,6 +4352,7 @@ component_types = (
                 display_name="P",
                 description="Power at bus (positive if net supply) [MW]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4022,6 +4362,7 @@ component_types = (
                 display_name="Q",
                 description="Reactive power (positive if net supply) [MVar]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4031,6 +4372,7 @@ component_types = (
                 display_name="E",
                 description=("Energy level of store as calculated by the optimisation. [MWh]"),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4040,6 +4382,7 @@ component_types = (
                 display_name="E Nom Opt",
                 description=("Optimised nominal energy capacity outputed by optimisation. [MWh]"),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4049,6 +4392,7 @@ component_types = (
                 display_name="Mu Upper",
                 description="Shadow price of upper `e_nom` limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4058,6 +4402,7 @@ component_types = (
                 display_name="Mu Lower",
                 description="Shadow price of lower `e_nom` limit [currency/MWh]",
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4070,6 +4415,7 @@ component_types = (
                     "values) [currency/MWh]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
         ),
@@ -4090,6 +4436,7 @@ component_types = (
                     "transformer is attached."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4102,6 +4449,7 @@ component_types = (
                     "transformer is attached."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4118,6 +4466,7 @@ component_types = (
                     "empty, values manually provided for `r`, `x`, etc. are taken."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4130,6 +4479,7 @@ component_types = (
                     'to "t" following physics and DIgSILENT PowerFactory'
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4145,6 +4495,7 @@ component_types = (
                     "[per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4160,6 +4511,7 @@ component_types = (
                     "[per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4172,6 +4524,7 @@ component_types = (
                     "`v_nom` as base voltage). Ignored if type defined. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4184,6 +4537,7 @@ component_types = (
                     "`v_nom` as base voltage). Ignored if type defined. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4196,6 +4550,7 @@ component_types = (
                     "direction. Ignored if `s_nom_extendable=True`. [MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4208,6 +4563,7 @@ component_types = (
                     "Introduces integer variables. [MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4217,6 +4573,7 @@ component_types = (
                 display_name="S Nom Extendable",
                 description=("Switch to allow capacity `s_nom` to be extended in optimisation."),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4228,6 +4585,7 @@ component_types = (
                     "If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`. [MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4239,6 +4597,7 @@ component_types = (
                     "If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`. [MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4250,6 +4609,7 @@ component_types = (
                     "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`. [MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4263,6 +4623,7 @@ component_types = (
                     "series with one value per timestep."
                 ),
                 supports_series=True,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4276,6 +4637,7 @@ component_types = (
                     "`overnight_cost` is specified. [currency/MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4289,6 +4651,7 @@ component_types = (
                     "precedence over `capital_cost`. [currency/MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4302,6 +4665,7 @@ component_types = (
                     "unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4314,6 +4678,7 @@ component_types = (
                     "annuitized investment cost. [currency/MVA]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4327,6 +4692,7 @@ component_types = (
                     "ignored."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4339,6 +4705,7 @@ component_types = (
                     "if type defined. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4353,6 +4720,7 @@ component_types = (
                     "defined."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4368,6 +4736,7 @@ component_types = (
                     "obtained when `tap_position == tap_neutral`."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4377,6 +4746,7 @@ component_types = (
                 display_name="Phase Shift",
                 description="Voltage phase angle shift. Ignored if type defined. [Degrees]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4386,6 +4756,7 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimisation or not",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4395,6 +4766,7 @@ component_types = (
                 display_name="Build Year",
                 description="Build year of transformer. [year]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4404,6 +4776,7 @@ component_types = (
                 display_name="Lifetime",
                 description="Lifetime of transformer. [years]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4416,6 +4789,7 @@ component_types = (
                     "transformer.Placeholder attribute not currently used. [Degrees]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4428,6 +4802,7 @@ component_types = (
                     "transformer.Placeholder attribute not currently used. [Degrees]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4441,6 +4816,7 @@ component_types = (
                     "hand."
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4453,6 +4829,7 @@ component_types = (
                     "from `bus0`). [MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4465,6 +4842,7 @@ component_types = (
                     "power from `bus0`). [MVar]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4477,6 +4855,7 @@ component_types = (
                     "from `bus1`). [MW]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4489,6 +4868,7 @@ component_types = (
                     "power from `bus1`). [MVar]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4502,6 +4882,7 @@ component_types = (
                     "s_nom`. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4515,6 +4896,7 @@ component_types = (
                     "s_nom`. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4528,6 +4910,7 @@ component_types = (
                     "s_nom`. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4541,6 +4924,7 @@ component_types = (
                     "s_nom`. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4554,6 +4938,7 @@ component_types = (
                     "`tap_ratio` via `x_pu_eff = x_pu * tap_ratio`. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4567,6 +4952,7 @@ component_types = (
                     "`tap_ratio` via `r_pu_eff = r_pu * tap_ratio`. [per unit]"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4576,6 +4962,7 @@ component_types = (
                 display_name="S Nom Opt",
                 description="Optimised nominal capacity for apparent power. [MVA]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4587,6 +4974,7 @@ component_types = (
                     "Shadow price of lower `s_nom` limit. Always non-negative. [currency/MVA]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
             ParameterType(
@@ -4598,6 +4986,7 @@ component_types = (
                     "Shadow price of upper `s_nom` limit. Always non-negative. [currency/MVA]"
                 ),
                 supports_series=True,
+                requires_series=True,
                 is_output_field=True,
             ),
         ),
@@ -4615,6 +5004,7 @@ component_types = (
                 display_name="F Nom",
                 description="Nominal frequency [Hz]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4624,6 +5014,7 @@ component_types = (
                 display_name="S Nom",
                 description="Rated apparent power [MVA]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4633,6 +5024,7 @@ component_types = (
                 display_name="V Nom 0",
                 description="Nominal voltage on high voltage side [kV]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4642,6 +5034,7 @@ component_types = (
                 display_name="V Nom 1",
                 description="Nominal voltage on low voltage side [kV]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4651,6 +5044,7 @@ component_types = (
                 display_name="Vsc",
                 description="Short circuit voltage [Percent]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4660,6 +5054,7 @@ component_types = (
                 display_name="Vscr",
                 description="Real part of short circuit voltage [Percent]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4669,6 +5064,7 @@ component_types = (
                 display_name="Pfe",
                 description="No load (open circuit) iron losses [kW]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4678,6 +5074,7 @@ component_types = (
                 display_name="I0",
                 description="No load (open circuit) current [Percent]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4687,6 +5084,7 @@ component_types = (
                 display_name="Phase Shift",
                 description="Phase shift angle [Degrees]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4700,6 +5098,7 @@ component_types = (
                     "voltage) (must be 0 or 1, defaults to 0)"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4712,6 +5111,7 @@ component_types = (
                     "corresponds to the ratio of the rated voltages"
                 ),
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4721,6 +5121,7 @@ component_types = (
                 display_name="Tap Min",
                 description="Minimum tap position",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4730,6 +5131,7 @@ component_types = (
                 display_name="Tap Max",
                 description="Maximum tap position",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4739,6 +5141,7 @@ component_types = (
                 display_name="Tap Step",
                 description="Tap step size in percentage of voltage change [Percent]",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
             ParameterType(
@@ -4748,6 +5151,7 @@ component_types = (
                 display_name="References",
                 description="References for electrical parameters",
                 supports_series=False,
+                requires_series=False,
                 is_output_field=False,
             ),
         ),
