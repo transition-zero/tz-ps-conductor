@@ -17,6 +17,7 @@ stored body, which is where listing reads it from.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
 from tz_ps_models import (
@@ -24,11 +25,46 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    SolvedSeriesSet,
     VersionId,
     VersionInfo,
 )
+
+
+@dataclass(frozen=True)
+class NetworkSave:
+    network: NetworkModel
+    title: str
+    description: str = ""
+
+    parent_version_id: VersionId | None = None
+    """Which existing version this save branches from, or the current one when None."""
+
+
+@dataclass(frozen=True)
+class SolveOutput:
+    network: NetworkModel
+    title: str
+    run_id: str
+
+    attempt_id: str
+    """The attempt this version answers for. A replayed publish repeats it; a retry of
+    the same run does not, so a retry can still author where its predecessor failed."""
+
+    parent_version_id: VersionId
+    """The version the run read. Required, never defaulted: defaulting it to the tip
+    would attach the results to an edit made while the solve ran."""
+
+    description: str = ""
+
+    series: SolvedSeriesSet | None = None
+    """Where the solve wrote its bulk series, or None for a solver that writes none.
+
+    The location crosses this port, not the numbers: an implementer reads the parquet
+    itself and never asks the caller to materialise it."""
 
 
 class ProjectWarehouse(Protocol):
@@ -45,21 +81,21 @@ class ProjectWarehouse(Protocol):
         Only ``description`` changes; ``name`` is the record's identity, so
         renaming is out of scope (create a new project instead).
 
-        Raises UnknownProjectError if ``project.name`` does not exist.
+        Raises ProjectNotFoundError if ``project.name`` does not exist.
         """
         ...
 
     def get(self, name: str) -> ProjectModel:
         """Load a project record by name.
 
-        Raises UnknownProjectError if absent.
+        Raises ProjectNotFoundError if absent.
         """
         ...
 
     def delete(self, name: str) -> None:
         """Delete a project record.
 
-        Raises UnknownProjectError if absent. Raises ProjectHasNetworksError
+        Raises ProjectNotFoundError if absent. Raises ProjectHasNetworksError
         if any networks still exist under this project — a concrete adapter
         is responsible for making that check itself; this Protocol makes no
         assumption about how it accesses NetworkWarehouse state.
@@ -75,7 +111,7 @@ class ProjectWarehouse(Protocol):
     ) -> VersionInfo:
         """Create the first version of a network filed under ``network.project``.
 
-        Raises UnknownProjectError if ``network.project`` does not exist as a
+        Raises ProjectNotFoundError if ``network.project`` does not exist as a
         Project record (an empty ``network.project`` will never satisfy this,
         since "" is never a valid, created project name). Raises
         NetworkAlreadyExistsError if ``network.network_key`` already exists.
@@ -85,7 +121,7 @@ class ProjectWarehouse(Protocol):
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         """All network keys filed under this project (by name or ProjectModel).
 
-        Raises UnknownProjectError if the project does not exist. A concrete
+        Raises ProjectNotFoundError if the project does not exist. A concrete
         adapter is responsible for accessing NetworkWarehouse state itself,
         as with the ``delete()`` precondition check above. Raises TypeError
         if ``project`` is not a str or ProjectModel.
@@ -112,42 +148,61 @@ class NetworkWarehouse(Protocol):
     Protocol's — a network cannot exist without a project, so that's where
     the project-existence check naturally lives."""
 
-    def update(
-        self,
-        network: NetworkModel,
-        *,
-        title: str,
-        description: str = "",
-        parent_version_id: VersionId | None = None,
-    ) -> VersionInfo:
+    def update(self, save: NetworkSave) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``parent_version_id`` selects which existing version this save
-        branches from. If omitted (the default), it attaches to the current
-        latest version for ``network.network_key`` — i.e. today's linear
-        "append to the tip" behaviour is unchanged unless a caller opts into
+        ``save.parent_version_id`` selects which existing version this save
+        branches from. If omitted, it attaches to the current latest version, so
+        the linear "append to the tip" behaviour holds unless a caller opts into
         branching by passing an explicit parent.
 
         For an adapter that keeps version genealogy (the git-backed one), the
         write is guarded on what the record held when this call read it, so a
-        caller never overwrites a version another writer committed in between:
-        an implementer must make the guard and the write one step, since
-        checking the version and then writing it is last-write-wins however
-        each half is locked. Raises UnknownVersionError there if
-        ``parent_version_id`` is given but does not exist for this network, or
-        VersionConflictError if the record moved on while the write was being
-        prepared — an adapter keeping one version reports a stale
-        ``parent_version_id`` this way too, since for it the two are the same
-        fact.
+        caller never overwrites a version another writer committed in between.
+        An implementer must make the guard and the write one step: checking the
+        version and then writing it is last-write-wins however each half is
+        locked.
 
         An adapter with no version genealogy at all (``NON_VERSIONED``) still
-        accepts ``parent_version_id`` — the Protocol requires it — but does not
-        validate it: there is nothing stored to compare it against, so the
-        write proceeds regardless and is last-write-wins for that backend, with
-        neither UnknownVersionError nor VersionConflictError raised from it.
+        accepts ``save.parent_version_id`` — the Protocol requires it — but does
+        not validate it: there is nothing stored to compare it against, so the
+        write proceeds regardless and is last-write-wins for that backend.
 
-        Raises UnknownNetworkError if ``network.network_key`` does not exist,
-        on every adapter.
+        Raises NetworkNotFoundError if the network key does not exist, on every
+        adapter. A versioned adapter also raises VersionNotFoundError when
+        ``save.parent_version_id`` names no version of this network, and
+        VersionConflictError when the record moved on while the write was being
+        prepared.
+        """
+        ...
+
+    def add_run_version(self, solved: SolveOutput) -> VersionInfo:
+        """Append a version a run produced, and do not move the current version.
+
+        A solve reads one version and writes another, and a person editing the
+        network while it runs must keep the latest version. An implementer that
+        keeps only one version has nowhere to put the distinction and replaces
+        its one version instead.
+
+        An adapter that keeps version genealogy answers with a version naming
+        ``solved.run_id`` as its author and ``solved.parent_version_id`` as its
+        parent, readable afterwards by its own id, and it raises
+        VersionNotFoundError when that parent names no version of this network.
+        It also writes one version per ``solved.attempt_id``: a replayed publish
+        answers with the version the first call wrote rather than appending a
+        second, while a retry of the same run authors its own.
+
+        An adapter with no version genealogy (``NON_VERSIONED``) accepts
+        ``run_id``, ``attempt_id`` and ``parent_version_id`` because this
+        Protocol requires them, and stores none of them — the same rule
+        ``update`` follows for ``title``, ``description`` and
+        ``parent_version_id``. Its answer names no run and no parent, it
+        validates no parent, and a replayed publish rewrites the one version
+        rather than answering with an earlier one. Only the results themselves
+        survive, as the stored network.
+
+        Raises NetworkNotFoundError if the network key does not exist, on every
+        adapter.
         """
         ...
 
@@ -160,8 +215,22 @@ class NetworkWarehouse(Protocol):
         One pass over the stored record: a caller that has to know which version it
         loaded must not have to follow up with ``get_history``.
 
-        Raises UnknownNetworkError if key is absent, or UnknownVersionError if
+        Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
         version_id does not exist for a known key.
+        """
+        ...
+
+    def get_summary(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkSummary:
+        """What one version says about itself, without the values it holds.
+
+        Every fact is read off the stored document, so an implementer must not build a
+        ``NetworkModel``, extract a series, or decode a partition to answer: a caller
+        reporting a network's status and metadata must not pay for its numbers.
+
+        Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
+        version_id does not exist for a known key — the same two ``get_version`` raises.
         """
         ...
 
@@ -169,8 +238,8 @@ class NetworkWarehouse(Protocol):
         """Diff ``network`` against a stored version of the same network_key:
         the latest by default, or a specific version_id.
 
-        Raises UnknownNetworkError if ``network.network_key`` does not exist,
-        or UnknownVersionError if version_id does not exist for a known key.
+        Raises NetworkNotFoundError if ``network.network_key`` does not exist,
+        or VersionNotFoundError if version_id does not exist for a known key.
         """
         ...
 
@@ -180,28 +249,28 @@ class NetworkWarehouse(Protocol):
         ``created_at`` is when the record was first written and never moves, whether or
         not the adapter keeps version history.
 
-        Raises UnknownNetworkError if absent.
+        Raises NetworkNotFoundError if absent.
         """
         ...
 
     def get_history(self, key: NetworkKey) -> list[VersionInfo]:
         """All versions for a network, oldest first.
 
-        Raises UnknownNetworkError if absent.
+        Raises NetworkNotFoundError if absent.
         """
         ...
 
     def delete(self, key: NetworkKey) -> None:
         """Delete a network record and all its version history.
 
-        Raises UnknownNetworkError if absent.
+        Raises NetworkNotFoundError if absent.
         """
         ...
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         """Delete a single version from a network's history.
 
-        Raises UnknownNetworkError if key is absent. Raises UnknownVersionError
+        Raises NetworkNotFoundError if key is absent. Raises VersionNotFoundError
         if version_id does not exist for this network. Raises
         VersionHasDerivedVersionsError if any other version's
         parent_version_id references this version_id — deleting it would

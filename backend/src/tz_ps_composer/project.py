@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from tz_ps_datawarehouse import NetworkSave
 from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel, VersionId, VersionInfo
 
 from tz_ps_composer.dependencies import ComposerWarehouse, get_warehouse
@@ -88,10 +89,12 @@ class Project:
                 network.model, title=title, description=description
             )
         return self._warehouse.networks.update(
-            network.model,
-            title=title,
-            description=description,
-            parent_version_id=network.version,
+            NetworkSave(
+                network=network.model,
+                title=title,
+                description=description,
+                parent_version_id=network.version,
+            )
         )
 
 

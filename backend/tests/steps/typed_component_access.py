@@ -9,7 +9,7 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel
 from tz_ps_pypsa.models import Bus
 
-from tz_ps_composer.errors import DuplicateComponentError, UnknownComponentError
+from tz_ps_composer.errors import ComponentNotFoundError, DuplicateComponentError
 from tz_ps_composer.network import Network
 
 _BUS = "zone_1"
@@ -134,7 +134,7 @@ def when_the_bus_is_attached(typed_access_context: TypedAccessContext, name: str
 def when_the_bus_is_removed_by_its_class(
     typed_access_context: TypedAccessContext, name: str
 ) -> None:
-    with pytest.raises(UnknownComponentError) as raised:
+    with pytest.raises(ComponentNotFoundError) as raised:
         _network_of(typed_access_context).remove_component(Bus(name=name))
     typed_access_context.errors.append(raised.value)
 

@@ -31,7 +31,13 @@ from tz_ps_models.component import (
 from tz_ps_models.errors import NoSingleValueError, ValueCountError, ValueKindError
 from tz_ps_models.framework import Framework, resolve_declared_kind, resolve_default
 from tz_ps_models.parameter import Parameter, ValueKind
-from tz_ps_models.types import ExtendedFloat, NamedModel, require_addressable_name
+from tz_ps_models.types import (
+    ExtendedFloat,
+    NamedModel,
+    NetworkStatus,
+    require_addressable_name,
+)
+from tz_ps_models.values import MetadataValue, is_metadata_value
 from tz_ps_models.version import VersionInfo
 
 
@@ -74,6 +80,28 @@ class NetworkModel(NamedModel):
     project_name: str = Field(
         default="", description="Name of the project this network belongs to."
     )
+
+    status: NetworkStatus = Field(
+        default=NetworkStatus.NOT_RUN,
+        description="What the last solve made of this network.",
+    )
+
+    metadata: dict[str, MetadataValue] = Field(
+        default_factory=dict,
+        description="Network-level values the last solve produced, such as the objective.",
+    )
+    """Scalars only, by the same rule a component splits its own values by: a series
+    belongs in a ``Parameter``, because a year of hourly values does not belong here."""
+
+    @field_validator("metadata")
+    @classmethod
+    def _refuse_a_series_as_metadata(cls, metadata: dict[str, Any]) -> dict[str, Any]:
+        for name, value in metadata.items():
+            if not is_metadata_value(value):
+                raise ValueError(
+                    f"network metadata {name!r} is not a supported value type ({type(value)})"
+                )
+        return dict(sorted(metadata.items()))
 
     @field_validator("project_name")
     @classmethod
@@ -285,7 +313,9 @@ class NetworkModel(NamedModel):
             else:
                 raise TypeError(f"components entries must be dict or ComponentModel, got {type(c)}")
 
-        result.set_components(components)
+        # Not set_components: reading a stored network is not an edit, and clearing
+        # its results is what an edit does.
+        result._install_components(components)
         # Restore series last, once the components they attach to exist, routing
         # each onto its owning component.
         result._restore_parameters(raw_parameters)
@@ -330,10 +360,21 @@ class NetworkModel(NamedModel):
     @computed_field  # type: ignore
     @property
     def components(self) -> tuple[ComponentModel, ...]:
-        """All components in insertion order."""
-        return tuple(self._components.values())
+        """All components, ordered by key.
+
+        Not insertion order: two networks holding the same components have to
+        serialize to the same bytes, or git cannot compress a version history.
+        """
+        return tuple(component for _, component in self._components_by_key())
+
+    def _components_by_key(self) -> list[tuple[ComponentKey, ComponentModel]]:
+        return sorted(self._components.items(), key=lambda item: item[0])
 
     def set_components(self, components: list[ComponentModel]) -> None:
+        self._install_components(components)
+        self.clear_results()
+
+    def _install_components(self, components: list[ComponentModel]) -> None:
         new_components: dict[ComponentKey, ComponentModel] = {
             c.component_key: c for c in components
         }
@@ -366,12 +407,12 @@ class NetworkModel(NamedModel):
     def parameters(self) -> tuple[Parameter, ...]:
         """Every attached parameter, assembled across components (a read view).
 
-        Deterministic order: component insertion order, then each component's own
-        attribute order. The parameters carry no component identity; the wire form
-        adds that (see ``_serialize_model``)."""
+        Deterministic order: component key, then each component's own attribute
+        order. The parameters carry no component identity; the wire form adds
+        that (see ``_serialize_model``)."""
         return tuple(
             parameter
-            for component in self._components.values()
+            for _, component in self._components_by_key()
             for parameter in component.parameters
         )
 
@@ -385,7 +426,7 @@ class NetworkModel(NamedModel):
         data: dict[str, Any] = handler(self)
         data["parameters"] = [
             {"component_type": key.component_type, "component_name": key.name, **body}
-            for key, component in self._components.items()
+            for key, component in self._components_by_key()
             for body in component.parameter_wire_bodies()
         ]
         return data
@@ -414,7 +455,51 @@ class NetworkModel(NamedModel):
         key = component.component_key
         result = self._components.get(key)
         self._components[key] = component
+        self.clear_results()
         return result
+
+    # -- results ------------------------------------------------------------
+
+    def clear_results(self) -> None:
+        """Drop every value the last solve produced, and report as never run.
+
+        Called by each edit the network owns, so a model can never be stored
+        claiming results for inputs it no longer has. What counts as an output is
+        asked of the ``ComponentType``, which is the one place that rule lives.
+
+        A solve records itself in the status and the metadata, so those two answer
+        for the outputs. A network that holds an output while its status reads
+        NOT_RUN cannot be reached through this API.
+        """
+        if self.status is NetworkStatus.NOT_RUN and not self.metadata:
+            return
+        for component in self._components.values():
+            self._drop_outputs_of(component)
+        self.metadata = {}
+        self.status = NetworkStatus.NOT_RUN
+
+    def _drop_outputs_of(self, component: ComponentModel) -> None:
+        component_type = self.component_type_named(component.component_type)
+        if component_type is None:
+            return
+        for parameter in component.parameters:
+            if component_type.names_an_output(parameter.attribute):
+                component.remove_series(parameter.attribute, coordinates=parameter.coordinates)
+
+    def component_type_named(self, name: str) -> ComponentType | None:
+        """The component type this network's framework declares under ``name``, or None.
+
+        None when the framework is not registered, or declares no such type: an edit
+        must still work, and nothing can be called an output without it.
+
+        Matched exactly, as ``Framework.component_type_named`` matches. The HTTP
+        vocabulary's ``declared_type_named`` lowercases first and is a different rule.
+        """
+        from tz_ps_models.framework import Framework
+
+        if not Framework.is_registered(self.framework_name):
+            return None
+        return self.framework.component_type_named(name)
 
     # -- parameters ---------------------------------------------------------
 
@@ -521,7 +606,10 @@ class NetworkModel(NamedModel):
         component. Any parameters attached to it are removed with it - they ride
         on the component, so orphaning is structurally impossible.
         """
-        return self._components.pop(key, None)
+        removed = self._components.pop(key, None)
+        if removed is not None:
+            self.clear_results()
+        return removed
 
     @overload
     def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
@@ -586,6 +674,22 @@ class NetworkRecord(BaseModel):
     framework_name: str
     created_at: datetime
     current_version: VersionInfo
+
+
+class NetworkSummary(BaseModel):
+    """What one stored version says about itself, without the values it holds.
+
+    Every field is read off the stored document, and none of them is in a series, so a
+    network holding a year of hourly results answers this as cheaply as an empty one.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    key: NetworkKey
+    framework_name: str
+    version: VersionInfo
+    status: NetworkStatus = NetworkStatus.NOT_RUN
+    metadata: dict[str, MetadataValue] = {}
 
 
 class NetworkVersion(BaseModel):

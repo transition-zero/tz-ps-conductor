@@ -29,6 +29,7 @@ Common tasks are exposed via the `Makefile`:
 | `make coverage`    | Run the test suite with coverage reporting. |
 | `make maintainability` | Score each source file's maintainability index and fail if any drops below grade A. |
 | `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
+| `make convert-warehouse` | Write a git warehouse's current versions where `NON_VERSIONED` reads them. |
 
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
@@ -47,6 +48,43 @@ and ignores the rest; a key no package claims is ignored.
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
+
+### Where a time series is stored
+
+A series longer than `storage.max_inline_series_length` (512 by default) is written as
+parquet beside the network document; anything shorter stays inline, where it still
+diffs. Lower it to send more to parquet:
+
+```json
+{"storage": {"max_inline_series_length": 64}}
+```
+
+The setting is read when a network is saved, never when one is read, so changing it
+disturbs nothing already stored — each series takes the new form the next time its
+network is written.
+
+### Choosing a warehouse backend
+
+`storage.warehouse_kind` is `GIT` by default and keeps every version of each network.
+It needs the `git` binary on PATH; without it the process fails at start-up rather than
+quietly storing less.
+
+`NON_VERSIONED` keeps one version instead. That matters once a network is solved. A solve
+writes its results as a new version hanging off the version it read, and that version
+deliberately does not become the latest one, so an edit made while the solve was running
+stays the current model. `NON_VERSIONED` has no second version to put the results in: it
+replaces its one version whatever `parent_version_id` names, so a solve that raced an edit
+overwrites that edit. Choose `GIT` if concurrent editing during a solve must not lose work.
+
+Going back is a conversion rather than a setting:
+
+```bash
+make convert-warehouse
+```
+
+That writes every network's current version where `NON_VERSIONED` reads it, reports how
+many versions it left in git, and changes nothing in git. Set `warehouse_kind` afterwards.
+It needs git, because only git reads what a git warehouse holds.
 
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:
@@ -153,7 +191,7 @@ backend/
 - `tz_ps_models` — the base layer: network, component, framework, and run/job/result models; imports no sibling package.
 - `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
-- `tz_ps_datawarehouse` — persistence for networks, projects, runs, jobs and results: the `NetworkWarehouse`, `ProjectWarehouse`, `ResultWarehouse` and `RunStore` contracts plus their JSON, SQLite, parquet and in-memory adapters.
+- `tz_ps_datawarehouse` — persistence for networks, projects, runs and jobs: the `NetworkWarehouse`, `ProjectWarehouse` and `RunStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
 - `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to a solver via the registry, and records outcomes; ships the in-process executor.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
@@ -216,7 +254,14 @@ reason `retries_exhausted`.
   future webhook or queue consumer reporting outcomes need not share that database.
 - **Results are parquet files under the storage root**, one directory per run, read
   with DuckDB. A run that finished before a restart still answers for its objective
-  and its result parameters afterwards.
+  and its result parameters afterwards. A storage failure fails the job with reason
+  `storage_error`, which is what tells an operator the disk is full rather than the
+  network being wrong.
+- **A solve that ran before migration 0002 keeps no results.** Results lived in memory
+  before that revision, so upgrading a live database gives every earlier solve a run
+  with no parquet directory and no `finished_at`. The job still reads `succeeded`, and
+  `GET /runs/{id}/results` answers 409 `results-expired`. Run those solves again if the
+  numbers are still wanted.
 - **The application version is pinned, and bumping it is a deliberate act.** DBOS
   recovers a workflow only when its executor id *and* application version match the
   current process. Left derived, that version is a hash of the workflow source, so

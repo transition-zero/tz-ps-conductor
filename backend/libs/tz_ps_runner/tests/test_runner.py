@@ -10,9 +10,9 @@ import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
     InMemoryResultWarehouse,
+    RunNotFoundError,
     RunRequest,
     RunStore,
-    UnknownRunError,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import Job, NetworkModel, NetworkRef, RecordResult, VersionId
@@ -152,7 +152,7 @@ def test_the_latest_attempt_is_the_run_s_most_recent_job(runner: Runner, run_id:
 
 
 def test_reading_an_unknown_run_raises(runner: Runner) -> None:
-    with pytest.raises(UnknownRunError):
+    with pytest.raises(RunNotFoundError):
         runner.status("nope")
 
 

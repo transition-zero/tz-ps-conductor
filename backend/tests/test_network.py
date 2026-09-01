@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
-from tz_ps_datawarehouse import UnknownProjectError
+from tz_ps_datawarehouse import ProjectNotFoundError
 from tz_ps_models import (
     ComponentModel,
     Framework,
@@ -495,7 +495,7 @@ class TestSave:
     ) -> None:
         n = Network(name="n", framework="acme-fw")
         n.project_name = "ghost"
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             n.save(title="v1")
 
     def test_saves_by_default_with_no_project_assigned(
