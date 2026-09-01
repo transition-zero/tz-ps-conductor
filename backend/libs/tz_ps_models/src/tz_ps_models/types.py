@@ -1,5 +1,6 @@
 """Hand-written value types shared by the generated component models."""
 
+from enum import StrEnum
 from typing import Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -78,3 +79,16 @@ class NamedModel(BaseModel):
         if tidied_name == "":
             raise ValueError(f"Invalid {label} '{name}' - must not be empty")
         return tidied_name
+
+
+class NetworkStatus(StrEnum):
+    """What the last solve made of a network.
+
+    ``INFEASIBLE`` is spelt as ``FailureReason.INFEASIBLE`` already spells it.
+    """
+
+    NOT_RUN = "not_run"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    INVALID = "invalid"
+    INFEASIBLE = "infeasible"

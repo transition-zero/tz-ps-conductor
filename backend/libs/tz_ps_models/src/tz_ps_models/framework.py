@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import ComponentModel, ComponentType
@@ -115,6 +116,19 @@ class Framework(Protocol):
         :return: NetworkModel of the network
         """
         raise NotImplementedError("`import_network` method is not implemented")
+
+    def component_type_named(self, name: str) -> ComponentType | None:
+        """The declared type whose name matches exactly, or None.
+
+        Exact, unlike ``require_component_type``, which normalises first: this answers
+        for a name read back off a stored network, where the spelling is the one that
+        was written.
+        """
+        return self._types_by_exact_name.get(name)
+
+    @cached_property
+    def _types_by_exact_name(self) -> dict[str, ComponentType]:
+        return {each.name: each for each in self.component_types}
 
     def require_component_type(self, type_name: str) -> ComponentType:
         """The ComponentType this framework declares for ``type_name``.

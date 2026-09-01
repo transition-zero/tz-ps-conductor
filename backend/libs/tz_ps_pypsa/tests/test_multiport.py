@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models import ComponentModel, ComponentType
+from tz_ps_models import ComponentType
 from tz_ps_pypsa.models import Link, Process, component_types
 
 
@@ -247,28 +247,21 @@ class TestTheExpandedOutputPattern:
     def _link_type(self) -> ComponentType:
         return next(each for each in component_types if each.name == "Link")
 
-    def test_a_multi_port_type_declares_one(self) -> None:
-        assert self._link_type().expanded_output_pattern is not None
-
     def test_a_single_port_type_declares_none(self) -> None:
         generator = next(each for each in component_types if each.name == "Generator")
         assert generator.expanded_output_pattern is None
 
-    def test_a_solved_port_flow_is_named(self) -> None:
-        link = ComponentModel(component_type="Link", name="electrolyser", **_PORTS)
-        link.p2 = -2.9
+    def test_a_solved_port_flow_is_an_output_of_the_type(self) -> None:
+        # p2 is grown per instance and p1 is a declared ParameterType, so the two
+        # halves of the rule answer for one each.
+        link_type = self._link_type()
 
-        assert self._link_type().expanded_output_fields(link) == ["p2"]
+        assert link_type.names_an_output("p2") is True
+        assert link_type.names_an_output("p1") is True
 
-    def test_an_input_port_attribute_is_not_named(self) -> None:
+    def test_an_input_port_attribute_is_not_an_output(self) -> None:
         # bus2 and efficiency2 are what a caller writes, not what a solve reports.
-        link = Link(name="l", bus0="a", bus1="b", bus2="c", efficiency2=0.2)  # type: ignore[call-arg]
+        link_type = self._link_type()
 
-        assert self._link_type().expanded_output_fields(link) == []
-
-    def test_the_unsuffixed_output_is_left_to_the_parameter_types(self) -> None:
-        # p1 is a declared ParameterType, so matching it here would report it twice.
-        link = ComponentModel(component_type="Link", name="l", **_PORTS)
-        link.p1 = -10.0
-
-        assert self._link_type().expanded_output_fields(link) == []
+        assert link_type.names_an_output("bus2") is False
+        assert link_type.names_an_output("efficiency2") is False

@@ -17,7 +17,8 @@ from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     atomic_write,
-    project_segment,
+    project_record,
+    project_records,
     record_lock,
     record_lock_if_present,
 )
@@ -29,7 +30,7 @@ from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNet
 from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    UnknownProjectError,
+    ProjectNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 
@@ -38,11 +39,11 @@ logger = logging.getLogger(__name__)
 
 class JsonProjectWarehouse(ProjectWarehouse):
     def __init__(self, root: Path, networks: JsonNetworkWarehouse) -> None:
-        self._root = root / "projects"
+        self._root = root
         self._networks = networks
 
     def _path_for(self, name: str) -> Path:
-        return self._root / f"{project_segment(name)}.json"
+        return project_record(self._root, name)
 
     def create(self, project: ProjectModel) -> None:
         path = self._path_for(project.name)
@@ -61,7 +62,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         path = self._path_for(name)
         with record_lock_if_present(path) as found:
             if not found:
-                log_and_raise(logger, UnknownProjectError(name))
+                log_and_raise(logger, ProjectNotFoundError(name))
             yield path
 
     def update(self, project: ProjectModel) -> None:
@@ -76,7 +77,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 logger.debug("read project %r", name)
                 return self._read(path)
             if name != "":
-                log_and_raise(logger, UnknownProjectError(name))
+                log_and_raise(logger, ProjectNotFoundError(name))
         return self._materialize_unassigned(path)
 
     def _materialize_unassigned(self, path: Path) -> ProjectModel:
@@ -137,7 +138,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         if not self._root.is_dir():
             logger.debug("listed projects: 0 found (no root dir)")
             return []
-        projects = [self._read(file) for file in self._root.glob("*.json")]
+        projects = [self._read(file) for file in project_records(self._root)]
         sorted_projects = sorted(projects, key=lambda project: project.name)
         logger.debug("listed projects: %d found", len(sorted_projects))
         return sorted_projects

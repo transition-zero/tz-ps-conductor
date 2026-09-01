@@ -10,7 +10,7 @@ from collections.abc import Mapping
 import pytest
 from tz_ps_datawarehouse import InMemoryResultWarehouse, RunRequest, RunStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import NetworkModel, Outcome, RecordResult
+from tz_ps_models import NetworkModel, Outcome, RecordResult, VersionId
 from tz_ps_ports import Executor
 from tz_ps_runner import Runner
 
@@ -23,7 +23,9 @@ class NullExecutor:
 
 
 class UnreachableRunStore(SqliteRunStore):
-    def record_outcome(self, job_id: str, outcome: Outcome) -> RecordResult:
+    def record_outcome(
+        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+    ) -> RecordResult:
         raise RuntimeError("store unreachable")
 
 
