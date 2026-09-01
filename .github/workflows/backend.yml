@@ -41,6 +41,7 @@ jobs:
   # Python version: bumping it moves the lint job and the test matrix together.
   versions:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     outputs:
@@ -62,6 +63,7 @@ jobs:
   lint:
     needs: versions
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -85,6 +87,7 @@ jobs:
   test:
     needs: versions
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
@@ -120,6 +123,7 @@ jobs:
   pypsa-registry-drift:
     needs: versions
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -143,6 +147,7 @@ jobs:
   osemosys-registry-drift:
     needs: versions
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -166,6 +171,7 @@ jobs:
   maintainability:
     needs: versions
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: write
