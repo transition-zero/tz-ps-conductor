@@ -284,7 +284,7 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
     result = runner.result(run_id)
     return schemas.RunResults(
         run_id=run_id,
-        objective=objective_of(result, run_id),
+        objective=objective_of(result, f"run {run_id!r}"),
         snapshots=list(result.timesteps),
         outputs=outputs_of(result),
     )

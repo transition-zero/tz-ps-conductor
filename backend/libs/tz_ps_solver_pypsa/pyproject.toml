@@ -10,12 +10,17 @@ requires-python = ">=3.11,<3.14"
 # extract_solution reads solved values out of pypsa's own frames. A lower bound, not a
 # pin: nothing is generated from it, unlike the exact pypsa pin the registry artefact is
 # built against.
+# duckdb writes the solved series to parquet. It is declared here rather than reached
+# through tz-ps-datawarehouse's `parquet` extra: the two are siblings in the layers
+# contract, so neither may import the other, and one version resolves across the
+# workspace.
 dependencies = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-pypsa",
     "pypsa==1.2.4",
     "xarray>=2023.1",
+    "duckdb>=1.1",
 ]
 
 # Enables this solver by mere installation: the runner's registry discovers this

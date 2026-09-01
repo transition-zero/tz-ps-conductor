@@ -141,13 +141,23 @@ class TestGetConfig:
 
 
 class TestWarehouseKind:
-    def test_an_installed_git_does_not_change_the_backend(
+    def test_a_missing_git_does_not_change_the_backend(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        # Selecting GIT migrates the directory, so it is opted into, never
-        # inferred from the machine the process happens to run on.
-        monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/git")
+        # The backend is a deployment's choice, never inferred from the machine the
+        # process happens to run on: without git this must fail loudly at construction
+        # rather than quietly store one version per network.
+        monkeypatch.setattr(shutil, "which", lambda _name: None)
         _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "/data"}})
+
+        assert get_config(StorageConfig).warehouse_kind is WarehouseKind.GIT
+
+    def test_honours_an_explicit_non_versioned_kind(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        _use_config(
+            monkeypatch, write_config, tmp_path, {"storage": {"warehouse_kind": "NON_VERSIONED"}}
+        )
 
         assert get_config(StorageConfig).warehouse_kind is WarehouseKind.NON_VERSIONED
 
@@ -185,10 +195,15 @@ class TestInvalidConfig:
         with pytest.raises(InvalidConfigError):
             get_config(StorageConfig)
 
-    def test_rejects_a_value_that_is_neither_json_nor_a_readable_path(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    def test_rejects_a_readable_file_that_does_not_hold_json(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"nope": 1}})
+        # A readable path, unlike the test above, so the failure is the parse of what
+        # it holds rather than the read of the file.
+        broken = tmp_path / "config.json"
+        broken.write_text("{not valid json", encoding="utf-8")
+        monkeypatch.setenv(ENV_VAR, str(broken))
+        reset_dependencies()
 
         with pytest.raises(InvalidConfigError):
             get_config(StorageConfig)

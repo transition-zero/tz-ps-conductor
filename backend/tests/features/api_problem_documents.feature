@@ -40,7 +40,18 @@ Feature: Every API error is an RFC 9457 problem document
       | a framework name of only spaces         | 422    | validation-failed      |
       | a path with no route                    | 404    | not-found              |
       | a method the path does not serve        | 405    | method-not-allowed     |
-      | storage that refuses its lock file      | 503    | storage-unavailable    |
+
+  # The record lock is the JSON adapter's. The default warehouse is git-backed, which
+  # reads through refs and opens no lock file, so this case names its adapter.
+  Scenario: storage that refuses its lock file is reported as 503 storage-unavailable
+    Given an API whose warehouse is file-backed
+    When the request that provokes storage that refuses its lock file is sent
+    Then the failure is 503
+    And the failure is served as application/problem+json
+    And the failure carries a type, title, status and detail
+    And the failure type reads "/problems/storage-unavailable"
+    And the failure status in the body is 503
+    And the failure instance is a urn:uuid
 
   # The git adapter is a second implementation behind the same routes, and its create
   # path answers from a ref guard rather than from an exists check. A duplicate has to

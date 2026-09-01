@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import importlib.metadata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 import pytest
-from tz_ps_models import NetworkModel, RunResult
+from tz_ps_models import RunResult
+from tz_ps_ports import SolveRequest
 from tz_ps_runner import SolverRegistry, UnknownSolverError
 from tz_ps_runner.registry import ENTRY_POINT_GROUP
 
@@ -18,7 +19,8 @@ class _Stub:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         return RunResult(framework_name=model.framework_name)
 
 

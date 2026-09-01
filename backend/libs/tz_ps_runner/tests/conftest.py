@@ -6,13 +6,19 @@ across them picks up a different package's conftest.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultWarehouse, RunRequest, RunStore
+from tz_ps_datawarehouse import (
+    JsonNetworkWarehouse,
+    NetworkWarehouse,
+    RunRequest,
+    RunStore,
+)
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import NetworkModel, Outcome, RecordResult, VersionId
 from tz_ps_ports import Executor
-from tz_ps_runner import Runner
+from tz_ps_runner import HandoverSpace, Runner
 
 
 class NullExecutor:
@@ -46,9 +52,22 @@ def runner_executor() -> Executor:
 
 
 @pytest.fixture
-def runner(run_store: RunStore, runner_executor: Executor) -> Runner:
+def networks(tmp_path: Path) -> JsonNetworkWarehouse:
+    """A real adapter over a throwaway root: the worker writes a version through it, so
+    a stub would have to grow the whole contract to stay honest."""
+    return JsonNetworkWarehouse(tmp_path / "warehouse")
+
+
+@pytest.fixture
+def runner(
+    run_store: RunStore,
+    runner_executor: Executor,
+    networks: NetworkWarehouse,
+    tmp_path: Path,
+) -> Runner:
     return Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
+        networks=networks,
         executor=runner_executor,
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )

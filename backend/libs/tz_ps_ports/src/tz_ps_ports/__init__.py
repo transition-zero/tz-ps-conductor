@@ -10,10 +10,12 @@ from tz_ps_ports.errors import (
 )
 from tz_ps_ports.executor import Executor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
-from tz_ps_ports.solver import Solver
+from tz_ps_ports.solver import SeriesDestination, Solver, SolveRequest
 
 __all__ = [
     "Solver",
+    "SolveRequest",
+    "SeriesDestination",
     "Executor",
     "FileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
