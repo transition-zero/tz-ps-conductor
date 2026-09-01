@@ -15,7 +15,7 @@ from tz_ps_durable_runner import (
     shutdown,
 )
 from tz_ps_durable_runner.runtime import QUEUE_NAME, solve_queue
-from tz_ps_models import JobId, NetworkRef, RecordResult
+from tz_ps_models import NetworkRef, RecordResult
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -27,7 +27,7 @@ WorkFactory = Any
 class DiscardedDispatches(SqliteRunStore):
     """Nothing here reconciles, so the dispatch log is not read back."""
 
-    def record_dispatch(self, job_id: JobId, workflow_id: str) -> RecordResult:
+    def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
         return RecordResult.APPLIED
 
 
@@ -52,7 +52,7 @@ def test_a_second_launch_rebinds_the_worker(
             DiscardedDispatches(jobs_url),
             DurableConfig().retry_policy(),
             DurableConfig().storage_retry_policy(),
-        ).solve(JobId("job-rebind"), network, {})
+        ).solve("job-rebind", network, {})
         assert rebuilt.called.wait(timeout=_TIMEOUT_SECONDS)
         assert stale.calls == []
     finally:

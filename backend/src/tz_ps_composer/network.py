@@ -52,11 +52,7 @@ def _attribute_in(location: tuple[int | str, ...], component_type: str) -> str:
 
 
 UNFILED_PROJECT = "unfiled"
-"""Where a solve files a network that names no project of its own.
-
-Solving stores the network first, because a run writes its results as a version of it,
-and a network naming no project has nowhere to be stored.
-"""
+"""Where a solve files a network that names no project of its own."""
 
 
 class Network:

@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tz_ps_datawarehouse import DuckdbLimits, RunStore
-from tz_ps_models import JobId
 from tz_ps_ports import SeriesDestination
 
 logger = logging.getLogger(__name__)
@@ -30,28 +29,27 @@ class HandoverSpace:
 
     @classmethod
     def under(cls, root: Path) -> HandoverSpace:
-        """The handover directory a deployment gets when it says nothing about DuckDB."""
         return cls(root, DuckdbLimits.under(root))
 
-    def destination_for(self, job_id: JobId, attempt: int) -> SeriesDestination:
+    def destination_for(self, job_id: str, attempt: int) -> SeriesDestination:
         return SeriesDestination(
             location=self.root / str(job_id) / str(attempt),
             memory_limit_bytes=self.limits.memory_limit_bytes,
             temp_directory=self.limits.temp_directory,
         )
 
-    def discard(self, job_id: JobId) -> None:
+    def discard(self, job_id: str) -> None:
         """Only ever called once the results are published, or once a person gives up on
         the run, so nothing that could still be published is deleted."""
         shutil.rmtree(self.root / str(job_id), ignore_errors=True)
 
-    def job_ids(self) -> list[JobId]:
+    def job_ids(self) -> list[str]:
         if not self.root.is_dir():
             return []
-        return sorted(JobId(each.name) for each in self.root.iterdir() if each.is_dir())
+        return sorted(each.name for each in self.root.iterdir() if each.is_dir())
 
 
-def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[JobId]:
+def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]:
     """Do not add an age to this test. A handover a fixed bug could still publish must
     not disappear on a timer; only one whose job is gone entirely may go."""
     orphans = [job_id for job_id in space.job_ids() if store.get_job(job_id) is None]

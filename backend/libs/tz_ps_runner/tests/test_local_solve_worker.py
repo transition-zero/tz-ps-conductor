@@ -22,7 +22,6 @@ from tz_ps_models import (
     NetworkStatus,
     ProjectModel,
     RunAttribute,
-    RunId,
     RunResult,
     VersionId,
     VersionInfo,
@@ -31,7 +30,6 @@ from tz_ps_ports import Executor, SolveRequest, SolveTask, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
     HandoverSpace,
-    JobId,
     JobStatus,
     LocalSolveWorker,
     Outcome,
@@ -64,15 +62,13 @@ class _Solver:
         )
 
 
-def _drive(runner: Runner, job_id: JobId, network: NetworkRef) -> None:
+def _drive(runner: Runner, job_id: str, network: NetworkRef) -> None:
     attempt = runner.worker.compute(SolveTask(job_id, network, {}, 1))
     published = runner.worker.publish(job_id, attempt)
     runner.worker.record(job_id, published)
 
 
-def _run(
-    runner: Runner, run_id: RunId, behaviour: str, network: NetworkRef
-) -> tuple[Outcome, JobId]:
+def _run(runner: Runner, run_id: str, behaviour: str, network: NetworkRef) -> tuple[Outcome, str]:
     runner.solvers.register(_Solver(behaviour))
     job_id = runner.runs.create_job(run_id)
     _drive(runner, job_id, network)
@@ -82,7 +78,7 @@ def _run(
 
 
 def test_a_run_whose_network_was_deleted_fails_rather_than_solves(
-    runner: Runner, run_id: RunId, stored_network: NetworkRef
+    runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
     runner.networks.delete(NetworkKey(project="acme", name="baseline"))
 
@@ -93,7 +89,7 @@ def test_a_run_whose_network_was_deleted_fails_rather_than_solves(
 
 
 def test_a_redelivered_success_is_recorded(
-    runner: Runner, run_id: RunId, stored_network: NetworkRef
+    runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
     """A completion that wrote its version and then failed to record it arrives again;
     the redelivery must finish the run rather than read as already done."""
@@ -104,7 +100,7 @@ def test_a_redelivered_success_is_recorded(
 
 
 def test_solve_failure_maps_its_reason(
-    runner: Runner, run_id: RunId, stored_network: NetworkRef
+    runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
     outcome, _ = _run(runner, run_id, "infeasible", stored_network)
     assert outcome.failure_reason is FailureReason.INFEASIBLE
@@ -112,7 +108,7 @@ def test_solve_failure_maps_its_reason(
 
 
 def test_unexpected_exception_is_recorded_as_solver_error(
-    runner: Runner, run_id: RunId, stored_network: NetworkRef
+    runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
     outcome, _ = _run(runner, run_id, "boom", stored_network)
     assert outcome.failure_reason is FailureReason.SOLVER_ERROR
@@ -120,14 +116,14 @@ def test_unexpected_exception_is_recorded_as_solver_error(
 
 
 def test_unprovisioned_solver_fails_cleanly(
-    runner: Runner, run_id: RunId, stored_network: NetworkRef
+    runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
     outcome, _ = _run(runner, run_id, "unprovisioned", stored_network)
     assert outcome.failure_reason is FailureReason.SOLVER_NOT_PROVISIONED
 
 
 def test_no_solver_for_framework_is_no_solver_found(
-    runner: Runner, run_id: RunId, stored_network: NetworkRef
+    runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
     job_id = runner.runs.create_job(run_id)
     _drive(runner, job_id, stored_network)
@@ -137,7 +133,7 @@ def test_no_solver_for_framework_is_no_solver_found(
 
 
 def test_a_transient_failure_escapes_the_worker(
-    runner: Runner, run_id: RunId, stored_network: NetworkRef
+    runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
     runner.solvers.register(_Solver("transient"))
     job_id = runner.runs.create_job(run_id)
@@ -147,7 +143,7 @@ def test_a_transient_failure_escapes_the_worker(
 
 
 def test_a_transient_failure_records_no_outcome(
-    runner: Runner, run_id: RunId, stored_network: NetworkRef
+    runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
     # Recording here would make the job terminal and there would be nothing left to
     # retry.
@@ -163,7 +159,7 @@ def test_a_transient_failure_records_no_outcome(
 
 
 def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
-    runner: Runner, run_id: RunId, stored_network: NetworkRef
+    runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
     # compute raises only TransientSolveError; every other escape would leave the
     # job in RUNNING for good. A SolveFailure carrying UNKNOWN with no detail is
@@ -294,7 +290,7 @@ class _InlineExecutor:
     def bind(self, worker: LocalSolveWorker) -> None:
         self._worker = worker
 
-    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None
         attempt = self._worker.compute(SolveTask(job_id, network, params, 1))
         published = self._worker.publish(job_id, attempt)

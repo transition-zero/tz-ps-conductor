@@ -12,7 +12,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import JobId
+from tz_ps_models import FailureReason
 
 _PINNED = {"project": "acme", "name": "baseline", "version_id": "v1"}
 
@@ -32,13 +32,16 @@ def _job_at_0001(database_url: str, **columns: str | None) -> None:
         "network_json": None,
         "idempotency_key": None,
         "created_at": "2020-01-01T00:00:00+00:00",
+        "outcome_json": None,
         **columns,
     }
     with create_engine(database_url).begin() as connection:
         connection.execute(
             text(
-                "INSERT INTO jobs (job_id, status, network_json, idempotency_key, created_at) "
-                "VALUES (:job_id, :status, :network_json, :idempotency_key, :created_at)"
+                "INSERT INTO jobs "
+                "(job_id, status, network_json, idempotency_key, created_at, outcome_json) "
+                "VALUES (:job_id, :status, :network_json, :idempotency_key, :created_at, "
+                ":outcome_json)"
             ),
             values,
         )
@@ -52,7 +55,7 @@ def _runs(database_url: str) -> list[dict[str, object]]:
 def test_an_existing_job_becomes_one_run_it_attempts(database_url: str) -> None:
     _job_at_0001(database_url, network_json=json.dumps(_PINNED))
 
-    job = SqliteRunStore(database_url).get_job(JobId("job-1"))
+    job = SqliteRunStore(database_url).get_job("job-1")
 
     assert [run["run_id"] for run in _runs(database_url)] == [job.run_id]
 
@@ -106,6 +109,49 @@ def test_a_migrated_run_has_not_finished(database_url: str) -> None:
     SqliteRunStore(database_url)
 
     assert _runs(database_url)[0]["finished_at"] is None
+
+
+def test_a_failure_recorded_at_0001_keeps_its_reason(database_url: str) -> None:
+    """0001 wrote a ``result_ref`` key on every outcome, and the current Outcome forbids
+    an unknown field: an outcome that kept it would read as absent and the reason the
+    solve failed would be lost."""
+    _job_at_0001(
+        database_url,
+        status="failed",
+        outcome_json=json.dumps(
+            {
+                "is_success": False,
+                "result_ref": None,
+                "failure_reason": "infeasible",
+                "detail": "no feasible dispatch",
+            }
+        ),
+    )
+
+    outcome = SqliteRunStore(database_url).get_job("job-1").outcome
+
+    assert outcome is not None
+    assert outcome.failure_reason is FailureReason.INFEASIBLE
+    assert outcome.detail == "no feasible dispatch"
+
+
+def test_a_success_recorded_at_0001_still_reads_as_a_success(database_url: str) -> None:
+    _job_at_0001(
+        database_url,
+        outcome_json=json.dumps(
+            {
+                "is_success": True,
+                "result_ref": {"key": "run-1"},
+                "failure_reason": None,
+                "detail": None,
+            }
+        ),
+    )
+
+    outcome = SqliteRunStore(database_url).get_job("job-1").outcome
+
+    assert outcome is not None
+    assert outcome.is_success
 
 
 def test_the_downgrade_refuses_before_it_changes_anything(database_url: str) -> None:

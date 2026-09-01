@@ -33,7 +33,6 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkVersion,
     ProjectModel,
-    RunId,
     VersionId,
     VersionInfo,
 )
@@ -114,7 +113,7 @@ def _to_version_info(commit_sha: str, meta: _git.CommitMetadata) -> VersionInfo:
         description=meta.description,
         created_at=meta.created_at,
         parent_version_id=VersionId(meta.parent_sha) if meta.parent_sha else None,
-        authoring_run_id=RunId(meta.authoring_run_id) if meta.authoring_run_id else None,
+        authoring_run_id=meta.authoring_run_id if meta.authoring_run_id else None,
         status=NetworkStatus(meta.status),
     )
 
@@ -322,7 +321,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             return None
         return SolvedHandover(solved.series.location, self._limits, self._placement)
 
-    def _version_this_run_wrote(self, run_id: RunId) -> VersionInfo | None:
+    def _version_this_run_wrote(self, run_id: str) -> VersionInfo | None:
         """One ref lookup rather than a scan of every version, which is what makes a
         replayed publish cheap enough to do on every call."""
         commit_sha = _git.resolve_ref(self._root, _run_ref(str(run_id)))
@@ -394,8 +393,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         """The segments in a ref are one-way, so names come from the stored network."""
         content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
         stored = json.loads(content)
-        # The document is asked first, so a version whose series are all inline — which
-        # is every version written before parquet, and most since — costs no git call.
         if not holds_a_partition(stored):
             return NetworkModel.model_validate(restore_long_series(stored, ()))
         with tempfile.TemporaryDirectory() as scratch:

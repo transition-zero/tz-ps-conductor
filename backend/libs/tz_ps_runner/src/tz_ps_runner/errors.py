@@ -9,8 +9,7 @@ from __future__ import annotations
 
 
 class RunNotFinishedError(ValueError):
-    """Raised when results are read from a run whose latest attempt has no
-    successful outcome."""
+    """Raised when results are read from a run that has not finished."""
 
     def __init__(self, run_id: str, status: str) -> None:
         super().__init__(f"run {run_id!r} has no results (status {status})")

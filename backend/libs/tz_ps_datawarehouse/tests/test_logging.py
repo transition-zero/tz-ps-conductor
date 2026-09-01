@@ -28,15 +28,13 @@ from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import UnusableSqliteU
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,
-    JobId,
     NetworkModel,
     Outcome,
     ProjectModel,
-    RunId,
     VersionId,
 )
 
-RUN = RunId("run-1")
+RUN = "run-1"
 
 _NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_network_warehouse"
 _PROJECT_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_project_warehouse"
@@ -449,7 +447,7 @@ class TestRunStoreLogging:
             caplog.at_level(logging.WARNING, logger=_RUN_STORE_LOGGER),
             pytest.raises(UnknownJobError),
         ):
-            run_store.mark_running(JobId("nope"))
+            run_store.mark_running("nope")
         assert [record.levelno for record in caplog.records] == [logging.WARNING]
 
     def test_a_refused_conflicting_outcome_stays_at_error(

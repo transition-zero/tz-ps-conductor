@@ -1,9 +1,4 @@
-"""Folding what a solve produced back onto the network it solved.
-
-The ``Solver`` contract does not change: a solver returns the values it computed and
-knows nothing about storage. This is the persistence boundary, where those values become
-a network again so they can be stored as a version of it.
-"""
+"""Folding what a solve produced back onto the network it solved."""
 
 from __future__ import annotations
 
@@ -53,8 +48,7 @@ def apply_results(network: NetworkModel, result: RunResult) -> NetworkModel:
 def results_of(network: NetworkModel) -> RunResult:
     """What a version a run authored reports as that run's results.
 
-    The inverse of ``apply_results``, so a caller reads results out of the network
-    rather than out of a second store. What counts as an output is asked of the
+    The inverse of ``apply_results``. What counts as an output is asked of the
     ``ComponentType``, the same question the fold and the clear ask.
     """
     return RunResult(

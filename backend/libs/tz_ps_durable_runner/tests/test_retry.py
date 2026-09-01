@@ -10,10 +10,10 @@ from typing import Any
 import pytest
 from tz_ps_durable_runner import DurableConfig, RetryPolicy, launch, shutdown
 from tz_ps_durable_runner.runtime import run_solve
-from tz_ps_models import FailureReason, JobId, NetworkRef, Outcome, RecordResult
+from tz_ps_models import FailureReason, NetworkRef, Outcome, RecordResult
 from tz_ps_ports import Published, SolveAttempt, SolveTask, TransientSolveError
 
-_JOB_ID = JobId("job-1")
+_JOB_ID = "job-1"
 
 
 class FlakyWork:
@@ -29,10 +29,10 @@ class FlakyWork:
             raise TransientSolveError(f"attempt {self.calls} failed")
         return SolveAttempt(Outcome.success(), None)
 
-    def publish(self, job_id: JobId, attempt: SolveAttempt) -> Published:
+    def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         return Published(attempt.outcome, None)
 
-    def record(self, job_id: JobId, published: Published) -> None:
+    def record(self, job_id: str, published: Published) -> None:
         return None
 
 
@@ -40,7 +40,7 @@ class RecordingCompletion:
     def __init__(self) -> None:
         self.outcomes: list[Outcome] = []
 
-    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult:
         self.outcomes.append(outcome)
         return RecordResult.APPLIED
 

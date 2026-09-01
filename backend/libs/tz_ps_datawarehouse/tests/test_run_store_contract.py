@@ -19,12 +19,10 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     FailureReason,
-    JobId,
     JobStatus,
     NetworkRef,
     Outcome,
     RecordResult,
-    RunId,
     UnpinnedNetworkError,
     VersionId,
 )
@@ -34,7 +32,7 @@ EXPANSION = NetworkRef(project="acme", name="expansion", version_id=VersionId("v
 
 # A job names the run it is an attempt at; no adapter checks that the run exists,
 # because SQLite enforces a foreign key only with a per-connection pragma.
-RUN = RunId("run-1")
+RUN = "run-1"
 
 
 def test_a_new_run_has_not_finished(run_store: RunStore) -> None:
@@ -70,12 +68,12 @@ def test_a_network_at_no_version_is_refused(run_store: RunStore) -> None:
 
 def test_get_raises_for_an_unknown_run(run_store: RunStore) -> None:
     with pytest.raises(RunNotFoundError):
-        run_store.get(RunId("nope"))
+        run_store.get("nope")
 
 
 def test_exists_answers_without_raising(run_store: RunStore) -> None:
     assert run_store.exists(run_store.submit(RunRequest()).run_id)
-    assert not run_store.exists(RunId("nope"))
+    assert not run_store.exists("nope")
 
 
 def test_a_submission_creates_the_first_attempt_at_the_run(run_store: RunStore) -> None:
@@ -113,6 +111,19 @@ def test_listing_by_network_distinguishes_versions(run_store: RunStore) -> None:
     run_store.submit(RunRequest(network=BASELINE.model_copy(update={"version_id": "v2"})))
 
     assert [view.run.run_id for view in run_store.list(BASELINE)] == [wanted]
+
+
+def test_listing_by_a_network_at_no_version_spans_every_version(run_store: RunStore) -> None:
+    """A filter narrows by what it is given, unlike submit, which must record the one
+    version a run's results answer for."""
+    first = run_store.submit(RunRequest(network=BASELINE)).run_id
+    second = run_store.submit(
+        RunRequest(network=BASELINE.model_copy(update={"version_id": "v2"}))
+    ).run_id
+
+    listed = run_store.list(NetworkRef(project=BASELINE.project, name=BASELINE.name))
+
+    assert {view.run.run_id for view in listed} == {first, second}
 
 
 def test_a_replayed_idempotency_key_returns_the_first_run(run_store: RunStore) -> None:
@@ -179,7 +190,7 @@ def test_concurrent_claims_on_one_idempotency_key_create_one_run(run_store: RunS
     request = RunRequest(network=BASELINE)
     start = threading.Barrier(8)
 
-    def claim() -> RunId:
+    def claim() -> str:
         start.wait()
         return run_store.submit(request, idempotency_key="retry-me").run_id
 
@@ -217,12 +228,12 @@ def test_mark_running_advances_a_live_job(run_store: RunStore) -> None:
 
 def test_get_job_raises_for_an_unknown_job(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
-        run_store.get_job(JobId("nope"))
+        run_store.get_job("nope")
 
 
 def test_job_exists_answers_without_raising(run_store: RunStore) -> None:
     assert run_store.job_exists(run_store.create_job(RUN))
-    assert not run_store.job_exists(JobId("nope"))
+    assert not run_store.job_exists("nope")
 
 
 def test_the_job_listing_is_empty_for_a_fresh_store(run_store: RunStore) -> None:
@@ -238,7 +249,7 @@ def test_the_job_listing_returns_every_created_job(run_store: RunStore) -> None:
 
 def test_listing_by_run_returns_only_that_run_s_attempts(run_store: RunStore) -> None:
     retried = [run_store.create_job(RUN), run_store.create_job(RUN)]
-    run_store.create_job(RunId("run-2"))
+    run_store.create_job("run-2")
 
     assert [job.job_id for job in run_store.list_jobs(RUN)] == retried
 
@@ -271,7 +282,7 @@ def test_the_latest_job_is_the_most_recent_attempt(run_store: RunStore) -> None:
 
 def test_the_latest_job_of_an_unknown_run_raises(run_store: RunStore) -> None:
     with pytest.raises(RunNotFoundError):
-        run_store.latest_job(RunId("nope"))
+        run_store.latest_job("nope")
 
 
 def test_a_listed_run_carries_its_only_attempt(run_store: RunStore) -> None:
@@ -291,12 +302,12 @@ def test_a_listed_run_carries_its_most_recent_attempt(run_store: RunStore) -> No
 
 def test_mark_running_on_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
-        run_store.mark_running(JobId("nope"))
+        run_store.mark_running("nope")
 
 
 def test_record_outcome_on_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
-        run_store.record_outcome(JobId("nope"), Outcome.success())
+        run_store.record_outcome("nope", Outcome.success())
 
 
 def test_a_late_mark_running_does_not_resurrect_a_succeeded_job(run_store: RunStore) -> None:

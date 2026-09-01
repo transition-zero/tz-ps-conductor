@@ -21,9 +21,8 @@ from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import (
 )
 from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import METADATA
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import RunId
 
-RUN = RunId("run-1")
+RUN = "run-1"
 
 
 def test_migrating_to_head_leaves_nothing_for_autogenerate_to_do(database_url: str) -> None:

@@ -11,10 +11,8 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStor
 from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
-    JobId,
     NetworkRef,
     RunAttribute,
-    RunId,
     RunResult,
 )
 from tz_ps_ports import SolveFailure, SolveRequest
@@ -61,7 +59,7 @@ class _StubSolver:
 
 
 class _NoopExecutor:
-    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         return None
 
 
@@ -73,7 +71,7 @@ def _build_solving_runner(build: BuildDurableRunner, behaviour: str = "ok") -> R
 
 def _settle(runner: Runner, run_id: str) -> str:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    runner.terminal_future(RunId(run_id)).result(timeout=_TIMEOUT_SECONDS)
+    runner.completion_of(run_id).future.result(timeout=_TIMEOUT_SECONDS)
     return run_id
 
 
@@ -249,7 +247,7 @@ def test_a_retried_run_is_listed_once(
     client = make_client(solving_runner)
     _store_network(warehouse)
     run_id = _settle(solving_runner, _submit(client))
-    solving_runner.runs.create_job(RunId(run_id))
+    solving_runner.runs.create_job(run_id)
 
     runs = client.get("/runs").json()
 
@@ -262,7 +260,7 @@ def test_a_listed_run_reports_its_latest_attempt(
     client = make_client(solving_runner)
     _store_network(warehouse)
     run_id = _settle(solving_runner, _submit(client))
-    solving_runner.runs.create_job(RunId(run_id))
+    solving_runner.runs.create_job(run_id)
 
     assert [run["status"] for run in client.get("/runs").json()] == ["queued"]
 
@@ -273,7 +271,7 @@ def test_a_retried_run_reports_its_latest_attempt(
     client = make_client(solving_runner)
     _store_network(warehouse)
     run_id = _settle(solving_runner, _submit(client))
-    solving_runner.runs.create_job(RunId(run_id))
+    solving_runner.runs.create_job(run_id)
 
     assert client.get(f"/runs/{run_id}").json()["status"] == "queued"
 

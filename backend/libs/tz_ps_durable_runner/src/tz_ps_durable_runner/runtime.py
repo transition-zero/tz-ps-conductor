@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from dbos import DBOS, DBOSConfig, Queue
-from tz_ps_models import FailureReason, JobId, NetworkRef, Outcome, RecordResult
+from tz_ps_models import FailureReason, NetworkRef, Outcome, RecordResult
 from tz_ps_ports import (
     Published,
     SolveAttempt,
@@ -46,7 +46,7 @@ class JobCompletion(Protocol):
     An implementer must apply the outcome *and* release whatever is waiting on it.
     """
 
-    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult: ...
+    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult: ...
 
 
 @dataclass(frozen=True)
@@ -99,8 +99,12 @@ def solve_queue() -> Queue | None:
     return _queue
 
 
-def workflow_id_for(job_id: JobId) -> str:
-    """Deliberately *not* the job id, only prefixed with it so logs stay greppable."""
+def workflow_id_for(job_id: str) -> str:
+    """Deliberately *not* the job id, only prefixed with it so logs stay greppable.
+
+    Reusing the job id would make a re-dispatch a no-op, since DBOS treats an assigned
+    id as an idempotency key.
+    """
     return f"{job_id}:{uuid.uuid4().hex[:_SUFFIX_LENGTH]}"
 
 
@@ -131,7 +135,7 @@ def _require_runtime() -> DurableRuntime:
 
 @DBOS.workflow()
 def run_solve(
-    job_id: JobId,
+    job_id: str,
     network: NetworkRef,
     params: Mapping[str, object],
     retries: RetryPolicy,
@@ -149,7 +153,7 @@ def run_solve(
 
 
 def _solve_until_it_answers(
-    job_id: JobId, network: NetworkRef, params: Mapping[str, object], retries: RetryPolicy
+    job_id: str, network: NetworkRef, params: Mapping[str, object], retries: RetryPolicy
 ) -> SolveAttempt:
     attempt = 0
     while True:
@@ -160,9 +164,7 @@ def _solve_until_it_answers(
             _after_transient_failure(job_id, attempt, failure, retries)
 
 
-def _publish_until_it_stores(
-    job_id: JobId, solved: SolveAttempt, retries: RetryPolicy
-) -> Published:
+def _publish_until_it_stores(job_id: str, solved: SolveAttempt, retries: RetryPolicy) -> Published:
     attempt = 0
     while True:
         attempt += 1
@@ -184,24 +186,24 @@ def _attempt_solve(task: SolveTask) -> SolveAttempt:
 
 
 @DBOS.step()
-def _publish(job_id: JobId, solved: SolveAttempt) -> Published:
+def _publish(job_id: str, solved: SolveAttempt) -> Published:
     return _require_runtime().work.publish(job_id, solved)
 
 
 @DBOS.step()
-def _record(job_id: JobId, published: Published) -> None:
+def _record(job_id: str, published: Published) -> None:
     _require_runtime().work.record(job_id, published)
 
 
 @DBOS.step()
-def _record_exhausted(job_id: JobId, detail: str) -> None:
+def _record_exhausted(job_id: str, detail: str) -> None:
     _require_runtime().completion.update_job_status(
         job_id, Outcome.failure(FailureReason.RETRIES_EXHAUSTED, detail=detail)
     )
 
 
 def _after_transient_failure(
-    job_id: JobId, attempt: int, failure: TransientSolveError, retries: RetryPolicy
+    job_id: str, attempt: int, failure: TransientSolveError, retries: RetryPolicy
 ) -> None:
     if retries.is_final_attempt(attempt):
         _record_exhausted(job_id, failure.detail)

@@ -18,8 +18,6 @@ hourly values, which is 8760."""
 
 @dataclass(frozen=True)
 class HeldSeries:
-    """One series, and whose it is."""
-
     attribute: str
     component_type: str
     component_name: str
@@ -35,8 +33,7 @@ class SeriesPlacement(Protocol):
     """An implementer decides on the way in and is never asked on the way out.
 
     ``network`` is the document the series will be stored in, so a heuristic can weigh
-    one series against the whole model rather than only against itself. It is the
-    document as it stands, already in memory, so reading it costs nothing.
+    one series against the whole model rather than only against itself.
 
     A constant is never offered: one number is not a series. ``series.values`` is None
     when a solve wrote the numbers to a file, so an implementer that needs them must say
@@ -48,12 +45,6 @@ class SeriesPlacement(Protocol):
 
 @dataclass(frozen=True)
 class LengthThreshold:
-    """Anything longer than ``longer_than`` values goes to parquet.
-
-    The threshold decides more than size: below it a changed number is a one-line diff,
-    and above it the numbers are in a binary file that does not diff at all.
-    """
-
     longer_than: int = DEFAULT_MAX_INLINE_SERIES_LENGTH
 
     def belongs_in_parquet(self, series: HeldSeries, network: Mapping[str, Any]) -> bool:

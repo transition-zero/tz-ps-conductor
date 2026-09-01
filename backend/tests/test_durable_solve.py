@@ -20,7 +20,6 @@ from tz_ps_models import (
     JobStatus,
     NetworkModel,
     NetworkRef,
-    RunId,
     RunResult,
 )
 from tz_ps_runner import Runner
@@ -217,7 +216,7 @@ class TestAFailedPublishCanBeRepublished:
         runner.worker._networks = _Refusing()  # type: ignore[assignment]
         return lambda: setattr(runner.worker, "_networks", real)
 
-    def _failed_run(self, runner: Runner, network: NetworkRef) -> RunId:
+    def _failed_run(self, runner: Runner, network: NetworkRef) -> str:
         stop_failing = self._refusing_warehouse(runner)
         run_id = runner.solve(network, {})
         _wait_until(lambda: runner.outcome(run_id) is not None)

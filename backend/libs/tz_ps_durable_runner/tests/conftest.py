@@ -17,7 +17,7 @@ from tz_ps_durable_runner import (
     launch,
     shutdown,
 )
-from tz_ps_models import JobId, NetworkRef, Outcome, RecordResult, VersionId
+from tz_ps_models import NetworkRef, Outcome, RecordResult, VersionId
 from tz_ps_ports import Published, SolveAttempt, SolveSteps, SolveTask
 
 _TIMEOUT_SECONDS = 30.0
@@ -28,7 +28,7 @@ RuntimeFactory = Callable[..., DurableRuntime]
 class RecordingWork:
     def __init__(self) -> None:
         self.calls: list[SolveTask] = []
-        self.published: list[JobId] = []
+        self.published: list[str] = []
         self.recorded: list[Published] = []
         self.called = threading.Event()
 
@@ -37,11 +37,11 @@ class RecordingWork:
         self.called.set()
         return SolveAttempt(Outcome.success(), None)
 
-    def publish(self, job_id: JobId, attempt: SolveAttempt) -> Published:
+    def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         self.published.append(job_id)
         return Published(attempt.outcome, None)
 
-    def record(self, job_id: JobId, published: Published) -> None:
+    def record(self, job_id: str, published: Published) -> None:
         self.recorded.append(published)
 
 
@@ -55,10 +55,10 @@ class BlockingWork:
         self.release.wait(timeout=_TIMEOUT_SECONDS)
         return SolveAttempt(Outcome.success(), None)
 
-    def publish(self, job_id: JobId, attempt: SolveAttempt) -> Published:
+    def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         return Published(attempt.outcome, None)
 
-    def record(self, job_id: JobId, published: Published) -> None:
+    def record(self, job_id: str, published: Published) -> None:
         return None
 
 
@@ -85,7 +85,7 @@ def jobs_url(tmp_path: Path) -> str:
 class NullCompletion:
     """Nothing in this suite waits on a job, so completions are dropped."""
 
-    def update_job_status(self, job_id: JobId, outcome: Outcome) -> RecordResult:
+    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult:
         return RecordResult.APPLIED
 
 

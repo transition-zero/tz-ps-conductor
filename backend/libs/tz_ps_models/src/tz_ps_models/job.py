@@ -4,15 +4,8 @@ vocabulary. These cross the wire, so they are Pydantic models."""
 from __future__ import annotations
 
 from enum import Enum
-from typing import NewType
 
 from pydantic import BaseModel, ConfigDict
-
-from tz_ps_models.run import Run
-from tz_ps_models.types import RunId
-
-# Opaque correlation id linking a submission to its later completion.
-JobId = NewType("JobId", str)
 
 
 class FailureReason(Enum):
@@ -65,8 +58,6 @@ class Outcome(BaseModel):
 
     @classmethod
     def success(cls) -> Outcome:
-        # No results locator: the run id is the key, so a second identifier for
-        # the same results would have nothing to say.
         return cls(is_success=True)
 
     @classmethod
@@ -87,21 +78,11 @@ class Job(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    job_id: JobId
-    run_id: RunId
+    job_id: str
+    run_id: str
     status: JobStatus
     outcome: Outcome | None = None
 
     workflow_id: str | None = None
     """The workflow last dispatched for this job, and None until one is. An executor
     records it before it enqueues, so None means nothing ever accepted the job."""
-
-
-class RunView(BaseModel):
-    """A run with the attempt whose status is the run's, so a caller needing both does
-    not follow the read with a lookup per run."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    run: Run
-    latest_attempt: Job

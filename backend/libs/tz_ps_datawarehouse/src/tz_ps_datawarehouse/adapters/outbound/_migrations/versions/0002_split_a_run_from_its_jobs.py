@@ -5,13 +5,15 @@ Revises: 0001
 
 Results lived in memory before this revision, so a job that succeeded under 0001 gets a
 run with no stored results and no ``finished_at``. An operator upgrading a live database
-cannot read the results of an earlier solve back, whatever the job says.
+cannot read the results of an earlier solve back, whatever the job says. Each stored
+outcome loses its ``result_ref`` for the same reason: it named those results.
 """
 
 from __future__ import annotations
 
 import json
 import uuid
+from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
@@ -79,27 +81,49 @@ def _give_every_job_a_run() -> None:
     for and the one attempt at it."""
     connection = op.get_bind()
     jobs = connection.execute(
-        sa.text("SELECT job_id, network_json, idempotency_key, created_at FROM jobs")
+        sa.text("SELECT job_id, network_json, idempotency_key, created_at, outcome_json FROM jobs")
     ).fetchall()
     for job in jobs:
-        run_id = uuid.uuid4().hex
-        connection.execute(
-            sa.text(
-                "INSERT INTO runs (run_id, network_project, network_name, "
-                "network_version_id, solve_params_json, created_at, idempotency_key) "
-                "VALUES (:run_id, :project, :name, :version_id, '{}', :created_at, :key)"
-            ),
-            {
-                "run_id": run_id,
-                **_network_columns(job.network_json),
-                "created_at": job.created_at,
-                "key": job.idempotency_key,
-            },
-        )
-        connection.execute(
-            sa.text("UPDATE jobs SET run_id = :run_id WHERE job_id = :job_id"),
-            {"run_id": run_id, "job_id": job.job_id},
-        )
+        _split_a_run_from(connection, job)
+
+
+def _split_a_run_from(connection: sa.Connection, job: sa.Row[Any]) -> None:
+    run_id = uuid.uuid4().hex
+    connection.execute(
+        sa.text(
+            "INSERT INTO runs (run_id, network_project, network_name, "
+            "network_version_id, solve_params_json, created_at, idempotency_key) "
+            "VALUES (:run_id, :project, :name, :version_id, '{}', :created_at, :key)"
+        ),
+        {
+            "run_id": run_id,
+            **_network_columns(job.network_json),
+            "created_at": job.created_at,
+            "key": job.idempotency_key,
+        },
+    )
+    connection.execute(
+        sa.text("UPDATE jobs SET run_id = :run_id, outcome_json = :outcome WHERE job_id = :job_id"),
+        {
+            "run_id": run_id,
+            "outcome": _outcome_without_its_result_reference(job.outcome_json),
+            "job_id": job.job_id,
+        },
+    )
+
+
+def _outcome_without_its_result_reference(outcome_json: str | None) -> str | None:
+    """0001 wrote a ``result_ref`` key on every outcome and the current Outcome forbids
+    an unknown field, so an outcome that kept it would read as absent."""
+    if outcome_json is None:
+        return None
+    try:
+        stored = json.loads(outcome_json)
+    except json.JSONDecodeError:
+        return outcome_json
+    if not isinstance(stored, dict):
+        return outcome_json
+    return json.dumps({key: value for key, value in stored.items() if key != "result_ref"})
 
 
 def _network_columns(network_json: str | None) -> dict[str, str | None]:

@@ -10,7 +10,6 @@ from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
 from tz_ps_models import (
-    JobId,
     NetworkModel,
     NetworkRef,
     Outcome,
@@ -20,7 +19,7 @@ from tz_ps_models import (
 
 
 class SolveTask(NamedTuple):
-    job_id: JobId
+    job_id: str
     network: NetworkRef
     params: Mapping[str, object]
     attempt: int
@@ -55,10 +54,10 @@ class SolveSteps(Protocol):
         """
         ...
 
-    def publish(self, job_id: JobId, attempt: SolveAttempt) -> Published:
+    def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         """Store the results, and report a storage failure rather than raising it."""
         ...
 
-    def record(self, job_id: JobId, published: Published) -> None:
+    def record(self, job_id: str, published: Published) -> None:
         """Report the outcome, and only then delete anything the publish still needs."""
         ...

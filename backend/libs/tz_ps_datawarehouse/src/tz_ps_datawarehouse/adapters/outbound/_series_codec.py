@@ -3,12 +3,6 @@
 A number and a short series stay in the network JSON, which is what keeps a version
 history readable and diffable. A long series goes to parquet, which is what keeps the
 JSON from carrying a year of hourly values per component.
-
-The rule lives here rather than in the model: nothing above a storage adapter learns
-which form was used, and changing the threshold changes no caller.
-
-Storage-neutral on purpose. This produces the document and the rows; a ``SeriesDataset``
-puts the rows on disk, and each adapter decides where that disk is.
 """
 
 from __future__ import annotations
@@ -61,11 +55,7 @@ SeriesIdentity = tuple[str, str, str, str]
 
 @dataclass(frozen=True)
 class HandoverSelection:
-    """Where a solve wrote its bulk series, and which of them this version keeps there.
-
-    The rest were short enough to go back in the document, so copying them here as well
-    would put one value in two places.
-    """
+    """Where a solve wrote its bulk series, and which of them this version keeps there."""
 
     location: Path
     identities: list[SeriesIdentity]
@@ -74,7 +64,7 @@ class HandoverSelection:
 @dataclass(frozen=True)
 class SplitDocument:
     document: dict[str, Any]
-    """The network as stored: every series tagged with the form it took."""
+    """Every series tagged with the form it took."""
 
     rows: list[Row]
     """One row per single number, for every series that left the document."""
@@ -86,11 +76,7 @@ class SplitDocument:
 def split_long_series(
     network: dict[str, Any], placement: SeriesPlacement | None = None
 ) -> SplitDocument:
-    """Tag every series with its form, and take the ones ``placement`` claims out.
-
-    Defaults to ``LengthThreshold()``, so a caller with no opinion keeps the behaviour
-    the warehouse shipped with.
-    """
+    """Tag every series with its form, and take the ones ``placement`` claims out."""
     deciding = placement or LengthThreshold()
     document = deepcopy(network)
     rows: list[Row] = []
@@ -242,8 +228,6 @@ class SeriesDataset:
             )
 
     def read(self) -> Iterator[Row]:
-        """Nothing at all for a version whose series are all inline, which is every
-        version written before parquet, and most since."""
         if not self.location.is_dir():
             return
         with _connected(self.limits) as connection:
@@ -316,11 +300,7 @@ def _wanted_rows_at(location: Path) -> str:
 
 @dataclass(frozen=True)
 class SolvedHandover:
-    """The parquet a solve wrote, as the warehouse reads it.
-
-    Parquet is the contract, a writer is not: this reads the directory and never asks
-    which tool wrote it.
-    """
+    """The parquet a solve wrote, as the warehouse reads it."""
 
     location: Path
     limits: DuckdbLimits
@@ -328,7 +308,7 @@ class SolvedHandover:
     """Which of these series are short enough to go back in the document."""
 
     def lengths(self) -> dict[SeriesIdentity, int]:
-        """How many numbers each series holds, without reading one of them."""
+        """Without reading one of the numbers."""
         with _connected(self.limits) as connection:
             found = connection.execute(
                 f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*) "
@@ -354,9 +334,8 @@ class SolvedHandover:
 def add_solved_series(split: SplitDocument, handover: SolvedHandover | None) -> SplitDocument:
     """Append what a solve wrote to the document, each series tagged with its form.
 
-    The tags come from the handover itself rather than from a manifest a solver builds,
-    so a solver states its results once, as parquet. A solver that wrote none hands over
-    nothing and the document is unchanged.
+    The tags come from the handover itself rather than from a manifest a solver builds.
+    A solver that wrote none hands over nothing and the document is unchanged.
     """
     if handover is None:
         return split

@@ -12,13 +12,7 @@ from tz_ps_models import NetworkModel, RunResult
 
 @dataclass(frozen=True)
 class SeriesDestination:
-    """Where a solve writes its bulk series, and the limits it writes under.
-
-    The limits travel with the location because a solver is told, not asked: it sits
-    below every composition root, so it takes what it needs as an argument rather than
-    reading config itself. Bytes rather than DuckDB's "1GB" spelling, so a solver that
-    uses another writer never has to know that format.
-    """
+    """Where a solve writes its bulk series, and the limits it writes under."""
 
     location: Path
     memory_limit_bytes: int

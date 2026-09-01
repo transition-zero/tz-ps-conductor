@@ -12,7 +12,6 @@ from tz_ps_ports import SolveRequest
 from tz_ps_runner import (
     FailureReason,
     HandoverSpace,
-    JobId,
     JobStatus,
     Runner,
     SolveFailure,
@@ -47,7 +46,7 @@ class _Solver:
 
 
 class _RaisingExecutor:
-    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         raise RuntimeError("broker unavailable")
 
 
@@ -65,7 +64,7 @@ def _durable_runner(build: BuildDurableRunner, behaviour: str = "ok") -> Runner:
 
 def _settled(job: SolveRun) -> SolveRun:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    job.runner.terminal_future(job.run_id).result(timeout=_TIMEOUT_SECONDS)
+    job.runner.completion_of(job.run_id).future.result(timeout=_TIMEOUT_SECONDS)
     return job
 
 

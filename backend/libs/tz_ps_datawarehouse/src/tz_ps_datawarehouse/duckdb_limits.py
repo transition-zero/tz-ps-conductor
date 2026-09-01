@@ -23,7 +23,6 @@ class DuckdbLimits:
 
     @classmethod
     def under(cls, root: Path) -> DuckdbLimits:
-        """The defaults for a deployment that has said nothing about DuckDB."""
         return cls(DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES, root / DUCKDB_TEMP_DIRECTORY)
 
     def settings(self) -> tuple[tuple[str, str], ...]:

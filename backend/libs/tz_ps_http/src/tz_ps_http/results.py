@@ -1,6 +1,4 @@
-"""Projection of a run's result parameters onto the results body.
-
-A solver reports an output either as a per-timestep series or as one constant covering
+"""A solver reports an output either as a per-timestep series or as one constant covering
 the whole horizon; both leave this module as a series aligned to the run's snapshots, as
 the contract requires.
 """
@@ -34,8 +32,6 @@ _NON_FINITE_SENTINELS = frozenset(("Infinity", "-Infinity", "NaN"))
 
 @dataclass(frozen=True)
 class SolvedSeries:
-    """One output field of one component, one value per snapshot."""
-
     url_token: str
     """The plural that addresses the collection, e.g. ``generators`` - this is what keys
     the outputs mapping, not the singular ``component_type`` a component body carries."""
@@ -46,8 +42,6 @@ class SolvedSeries:
 
 
 def objective_of(result: RunResult, run_id: str) -> float:
-    """Raises UnreportableObjectiveError rather than letting a value the contract types
-    as a number reach the encoder, which refuses inf and nan."""
     try:
         value = result.attribute(OBJECTIVE)
     except UnknownAttributeError:
@@ -135,9 +129,7 @@ def _is_non_finite(value: object) -> bool:
 
 
 def _aligned(parameter: Parameter, snapshot_count: int) -> list[float]:
-    """Empty where there is nothing to report: the parameter holds no values, or one of
-    them is non-finite, which is left out rather than widening the contract's numeric
-    series."""
+    """Empty where there is nothing to report."""
     values = (
         parameter.values * snapshot_count
         if parameter.value_kind is ValueKind.CONSTANT

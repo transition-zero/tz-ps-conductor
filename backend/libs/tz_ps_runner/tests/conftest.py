@@ -18,13 +18,11 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
-    JobId,
     NetworkModel,
     NetworkRef,
     Outcome,
     ProjectModel,
     RecordResult,
-    RunId,
     VersionId,
 )
 from tz_ps_ports import Executor
@@ -34,13 +32,13 @@ from tz_ps_runner import HandoverSpace, Runner
 class NullExecutor:
     """These suites drive ``runner.worker`` directly, so nothing needs dispatching."""
 
-    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         return None
 
 
 class UnreachableRunStore(SqliteRunStore):
     def record_outcome(
-        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
     ) -> RecordResult:
         raise RuntimeError("store unreachable")
 
@@ -62,7 +60,7 @@ def stored_network(networks: JsonNetworkWarehouse, tmp_path: Path) -> NetworkRef
 
 
 @pytest.fixture
-def run_id(run_store: RunStore, stored_network: NetworkRef) -> RunId:
+def run_id(run_store: RunStore, stored_network: NetworkRef) -> str:
     """A real run: recording a success stamps the run it belongs to as finished."""
     return run_store.submit(RunRequest(network=stored_network)).run_id
 

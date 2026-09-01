@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from dbos import DBOS, WorkflowStatus, WorkflowStatusString
 from tz_ps_datawarehouse import DurableRunStore
-from tz_ps_models import FailureReason, JobId
+from tz_ps_models import FailureReason
 
 from tz_ps_durable_runner.runtime import APPLICATION_VERSION, PUBLISH_STEP, run_solve
 
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Republished:
-    job_id: JobId
+    job_id: str
     workflow_id: str
     """The fork's id, not the original's: a fork makes a new workflow."""
 
@@ -53,15 +53,15 @@ def _republished(store: DurableRunStore, status: WorkflowStatus) -> Republished 
     return Republished(job_id, handle.workflow_id)
 
 
-def _job_of(status: WorkflowStatus) -> JobId | None:
+def _job_of(status: WorkflowStatus) -> str | None:
     """Do not parse the job id out of the workflow id: it is there as a log prefix only."""
     recorded = status.input
     if recorded is None or not recorded.get("args"):
         return None
-    return JobId(str(recorded["args"][0]))
+    return str(recorded["args"][0])
 
 
-def _awaits_a_publish(store: DurableRunStore, job_id: JobId) -> bool:
+def _awaits_a_publish(store: DurableRunStore, job_id: str) -> bool:
     job = store.get_job(job_id)
     if job is None or job.outcome is None:
         return False

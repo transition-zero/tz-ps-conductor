@@ -15,13 +15,11 @@ from typing import NamedTuple, Protocol
 from pydantic import BaseModel, ConfigDict, JsonValue
 from tz_ps_models import (
     Job,
-    JobId,
     JobStatus,
     NetworkRef,
     Outcome,
     RecordResult,
     Run,
-    RunId,
     RunView,
     VersionId,
 )
@@ -40,8 +38,8 @@ class RunRequest(BaseModel):
 class RunSubmission(NamedTuple):
     """A claimed run and the initial job created in the same durable operation."""
 
-    run_id: RunId
-    job_id: JobId
+    run_id: str
+    job_id: str
     is_new: bool
 
 
@@ -73,13 +71,13 @@ class RunStore(Protocol):
         """
         ...
 
-    def get(self, run_id: RunId) -> Run:
+    def get(self, run_id: str) -> Run:
         """Load a run by id. Raises RunNotFoundError if absent."""
         ...
 
-    def exists(self, run_id: RunId) -> bool: ...
+    def exists(self, run_id: str) -> bool: ...
 
-    def create_job(self, run_id: RunId) -> JobId:
+    def create_job(self, run_id: str) -> str:
         """Create a job in the SUBMITTED state as a further attempt at ``run_id``.
 
         Deduplicating a resubmission is ``submit``'s job, not this one: a retry of a run
@@ -91,13 +89,13 @@ class RunStore(Protocol):
         """
         ...
 
-    def get_job(self, job_id: JobId) -> Job:
+    def get_job(self, job_id: str) -> Job:
         """Load a job by id. Raises UnknownJobError if absent."""
         ...
 
-    def job_exists(self, job_id: JobId) -> bool: ...
+    def job_exists(self, job_id: str) -> bool: ...
 
-    def latest_job(self, run_id: RunId) -> Job:
+    def latest_job(self, run_id: str) -> Job:
         """The run's most recent attempt, whose status is the run's.
 
         Raises RunNotFoundError if the run has no attempt: ``submit`` creates a run and
@@ -105,7 +103,7 @@ class RunStore(Protocol):
         """
         ...
 
-    def mark_running(self, job_id: JobId) -> JobStatus:
+    def mark_running(self, job_id: str) -> JobStatus:
         """Advance a job to RUNNING and return its status after the call.
 
         Returns RUNNING when applied. If the job is already terminal it is left
@@ -116,7 +114,7 @@ class RunStore(Protocol):
         ...
 
     def record_outcome(
-        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
     ) -> RecordResult:
         """Attach a terminal outcome and, for a success, finish the run, atomically.
 
@@ -143,13 +141,17 @@ class RunStore(Protocol):
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
-    def list_jobs(self, run_id: RunId | None = None) -> list[Job]:
+    def list_jobs(self, run_id: str | None = None) -> list[Job]:
         """Jobs in creation order, optionally only the attempts at one run."""
         ...
 
     def list(self, network: NetworkRef | None = None) -> list[RunView]:
         """Runs paired with their most recent attempt, newest first, optionally only
         those for one stored network.
+
+        A ``network`` that pins no ``version_id`` matches that network at every version.
+        Unlike ``submit``, which must record the one version a run's results answer for,
+        a filter narrows by what it is given.
 
         Pairing here rather than in the caller is what keeps a listing one read: a run's
         reported state is its latest attempt's, so a listing that answered runs alone
@@ -159,7 +161,7 @@ class RunStore(Protocol):
 
 
 class DurableRunStore(RunStore, Protocol):
-    def record_dispatch(self, job_id: JobId, workflow_id: str) -> RecordResult:
+    def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
         """Claim the job for a workflow, and report whether this call took it.
 
         Written before the workflow is enqueued: a crash in between leaves an id

@@ -6,6 +6,7 @@ import logging
 import threading
 from collections.abc import Mapping
 from concurrent.futures import Future
+from typing import NamedTuple
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import (
@@ -19,14 +20,12 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     FailureReason,
     Job,
-    JobId,
     JobStatus,
     NetworkKey,
     NetworkRef,
     Outcome,
     RecordResult,
     Run,
-    RunId,
     RunResult,
     RunView,
     VersionId,
@@ -42,6 +41,13 @@ from tz_ps_runner.worker import LocalSolveWorker
 logger = logging.getLogger(__name__)
 
 
+class AttemptCompletion(NamedTuple):
+    """A future resolved with a run's terminal outcome, and the attempt it is keyed on."""
+
+    job_id: str
+    future: Future[Outcome]
+
+
 class Runner:
     def __init__(
         self,
@@ -55,7 +61,7 @@ class Runner:
         self.runs = run_store
         self.networks = networks
         self.solvers: SolverRegistry = solvers or SolverRegistry()
-        self._waiters: dict[JobId, Future[Outcome]] = {}
+        self._waiters: dict[str, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
         # Public because the durable runtime takes it as the workflow's SolveSteps.
         # We pass it self so it reports outcomes by calling back into mark_running /
@@ -69,7 +75,7 @@ class Runner:
         params: Mapping[str, JsonValue],
         *,
         idempotency_key: str | None = None,
-    ) -> RunId:
+    ) -> str:
         """Record the solve, hand a job for it to the executor, and return the run's id.
 
         A run is what a caller addresses: status/outcome/result on this runner all take
@@ -87,15 +93,13 @@ class Runner:
             self._dispatch(submission.job_id, network, params)
         return submission.run_id
 
-    def _awaits_dispatch(self, job_id: JobId) -> bool:
+    def _awaits_dispatch(self, job_id: str) -> bool:
         """An executor records the workflow before it enqueues, so no workflow id means
         nothing ever accepted the job."""
         attempt = self.runs.get_job(job_id)
         return attempt.status is JobStatus.SUBMITTED and attempt.workflow_id is None
 
-    def _dispatch(
-        self, job_id: JobId, network: NetworkRef, params: Mapping[str, JsonValue]
-    ) -> None:
+    def _dispatch(self, job_id: str, network: NetworkRef, params: Mapping[str, JsonValue]) -> None:
         try:
             self.executor.solve(job_id, network, params)
         except Exception as exc:
@@ -108,48 +112,33 @@ class Runner:
                 ),
             )
 
-    def latest_attempt(self, run_id: RunId) -> Job:
-        """The job whose state is the run's; raises RunNotFoundError if there is no such
-        run."""
+    def latest_attempt(self, run_id: str) -> Job:
         return self.runs.latest_job(run_id)
 
-    def get_run(self, run_id: RunId) -> Run:
+    def get_run(self, run_id: str) -> Run:
         return self.runs.get(run_id)
 
     def list_runs(self, network: NetworkRef | None = None) -> list[RunView]:
-        """Each run with the attempt that reports its state."""
         return self.runs.list(network)
 
-    def status(self, run_id: RunId) -> JobStatus:
-        """The current lifecycle status of a run."""
+    def status(self, run_id: str) -> JobStatus:
         return self.latest_attempt(run_id).status
 
-    def outcome(self, run_id: RunId) -> Outcome | None:
-        """The terminal outcome of a run, or None until it finishes."""
+    def outcome(self, run_id: str) -> Outcome | None:
         return self.latest_attempt(run_id).outcome
 
-    def run_of(self, job_id: JobId) -> RunId:
-        """The inbound seam's view of which solve a job is an attempt at."""
+    def run_of(self, job_id: str) -> str:
         return self.runs.get_job(job_id).run_id
 
-    def run_for(self, job_id: JobId) -> Run:
-        """The solve this job attempts, with the network and version it read."""
+    def run_for(self, job_id: str) -> Run:
         return self.runs.get(self.run_of(job_id))
 
-    def result(self, run_id: RunId) -> RunResult:
-        """The solved results, read out of the version the run authored.
-
-        There is no second store: a result is a value on a component, so the version
-        holding it is the record of what the solve produced.
-
-        Raises RunNotFinishedError unless the run has succeeded.
-        """
-        attempt = self.latest_attempt(run_id)
-        if attempt.outcome is None or not attempt.outcome.is_success:
-            raise RunNotFinishedError(run_id, attempt.status.value)
-        run = self.runs.get(run_id)
-        if run.network is None or run.output_version_id is None:
-            raise RunNotFinishedError(run_id, attempt.status.value)
+    def result(self, run_id: str) -> RunResult:
+        """The solved results, read out of the version the run authored."""
+        # Results key to the run, so a further attempt must not hide them.
+        run = self.get_run(run_id)
+        if run.finished_at is None or run.network is None or run.output_version_id is None:
+            raise RunNotFinishedError(run_id, self.status(run_id).value)
         key = NetworkKey(project=run.network.project, name=run.network.name)
         try:
             authored = self.networks.get_version(key, version_id=run.output_version_id)
@@ -159,33 +148,34 @@ class Runner:
             raise UnknownResultError(run_id) from gone
         return results_of(authored.network)
 
-    def terminal_future(self, run_id: RunId) -> Future[Outcome]:
+    def completion_of(self, run_id: str) -> AttemptCompletion:
         """A thread-safe future resolved with the run's terminal outcome by the
         completion seam (``update_job_status``); pre-resolved if it already finished.
 
-        Keyed by the attempt, because that is what a completion reports.
+        Keyed by the attempt, because that is what a completion reports. The store read
+        is inside the lock, which is what stops a completion landing between the read and
+        the registration and resolving nothing.
         """
-        attempt = self.latest_attempt(run_id)
         with self._waiters_lock:
+            attempt = self.latest_attempt(run_id)
             if attempt.outcome is None:
-                return self._waiters.setdefault(attempt.job_id, Future())
-        resolved: Future[Outcome] = Future()
-        resolved.set_result(attempt.outcome)
-        return resolved
+                waiter = self._waiters.setdefault(attempt.job_id, Future())
+                return AttemptCompletion(attempt.job_id, waiter)
+        return AttemptCompletion(attempt.job_id, _resolved(attempt.outcome))
 
-    def discard_waiter(self, run_id: RunId) -> None:
+    def discard_waiter(self, job_id: str) -> None:
         """Drop a waiter the poll fallback, not the completion event, woke."""
         with self._waiters_lock:
-            self._waiters.pop(self.latest_attempt(run_id).job_id, None)
+            self._waiters.pop(job_id, None)
 
-    def _notify_waiter(self, job_id: JobId) -> None:
+    def _notify_waiter(self, job_id: str) -> None:
         with self._waiters_lock:
             waiter = self._waiters.pop(job_id, None)
         outcome = self.runs.get_job(job_id).outcome
         if waiter is not None and outcome is not None:
             waiter.set_result(outcome)
 
-    def mark_running(self, job_id: JobId) -> JobStatus:
+    def mark_running(self, job_id: str) -> JobStatus:
         """The inbound seam's 'started' entry point; returns the status after the attempt.
 
         RUNNING when applied; the terminal status if a late 'started' arrived after
@@ -193,7 +183,7 @@ class Runner:
         return self.runs.mark_running(job_id)
 
     def update_job_status(
-        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
     ) -> RecordResult:
         """The inbound seam's completion entry point; reports the disposition
         (see RunStore.record_outcome). Idempotent on redelivery."""
@@ -202,3 +192,9 @@ class Runner:
         )
         self._notify_waiter(job_id)
         return record_result
+
+
+def _resolved(outcome: Outcome) -> Future[Outcome]:
+    future: Future[Outcome] = Future()
+    future.set_result(outcome)
+    return future

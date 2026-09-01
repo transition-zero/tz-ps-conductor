@@ -11,7 +11,6 @@ from pathlib import Path
 from tz_ps_datawarehouse import NetworkWarehouse, RunStore
 from tz_ps_models import (
     OBJECTIVE,
-    JobId,
     JobStatus,
     NetworkModel,
     NetworkRef,
@@ -51,7 +50,7 @@ class _ThreadedExecutor:
     def __init__(self) -> None:
         self.worker: LocalSolveWorker | None = None
 
-    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         worker = self.worker
         assert worker is not None
         threading.Thread(
@@ -67,7 +66,7 @@ def _drive(worker: LocalSolveWorker, task: SolveTask) -> None:
 class _RemoteQueueExecutor:
     """Accepts the job and computes nothing, as if the work went to a remote queue."""
 
-    def solve(self, job_id: JobId, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         pass
 
 

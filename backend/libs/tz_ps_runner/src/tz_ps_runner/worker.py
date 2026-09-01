@@ -20,14 +20,12 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     FailureReason,
-    JobId,
     JobStatus,
     NetworkKey,
     NetworkModel,
     Outcome,
     RecordResult,
     Run,
-    RunId,
     VersionId,
 )
 from tz_ps_ports import (
@@ -63,23 +61,18 @@ def _no_network_outcome(task: SolveTask) -> Outcome:
 class JobLifecycle(Protocol):
     """The inbound seam the worker reports to: 'started' and 'finished'."""
 
-    def run_of(self, job_id: JobId) -> RunId:
-        """Which solve this job is an attempt at; results key to that, not to the
-        attempt."""
+    def run_of(self, job_id: str) -> str:
+        """Results key to the run, not to the attempt."""
         ...
 
-    def run_for(self, job_id: JobId) -> Run:
-        """The solve this job is an attempt at, with the network and version it read.
-
-        The worker needs both to write the results as a version of that network, and
-        one read answers for them together.
-        """
+    def run_for(self, job_id: str) -> Run:
+        """The solve this job is an attempt at, with the network and version it read."""
         ...
 
-    def mark_running(self, job_id: JobId) -> JobStatus: ...
+    def mark_running(self, job_id: str) -> JobStatus: ...
 
     def update_job_status(
-        self, job_id: JobId, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
     ) -> RecordResult: ...
 
 
@@ -127,7 +120,7 @@ class LocalSolveWorker:
         results = solver.solve(SolveRequest(model, task.params, destination))
         return SolveAttempt(Outcome.success(), apply_results(model, results), results.series)
 
-    def publish(self, job_id: JobId, attempt: SolveAttempt) -> Published:
+    def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         """Write the results as a version of the network the run read."""
         run = self._lifecycle.run_for(job_id)
         if run.network is None or run.network.version_id is None or attempt.solved is None:
@@ -168,7 +161,7 @@ class LocalSolveWorker:
             )
         return Published(attempt.outcome, info.version_id)
 
-    def record(self, job_id: JobId, published: Published) -> None:
+    def record(self, job_id: str, published: Published) -> None:
         """Do not delete the handover unconditionally. One the warehouse never took is
         what lets a fixed bug publish this work instead of solving it again."""
         try:

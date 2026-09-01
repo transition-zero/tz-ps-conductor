@@ -10,7 +10,6 @@ import argparse
 import logging
 
 from tz_ps_datawarehouse import RunNotFoundError, StorageConfig
-from tz_ps_models import RunId
 
 from tz_ps_composer.dependencies import build_run_store, get_config
 from tz_ps_composer.durability import handover_space
@@ -18,7 +17,7 @@ from tz_ps_composer.durability import handover_space
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    run_id = RunId(_parsed_run_id())
+    run_id = _parsed_run_id()
     storage = get_config(StorageConfig)
     runs = build_run_store(storage)
     try:
