@@ -17,6 +17,7 @@ from typing import TypeVar, cast
 
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
+    DuckdbLimits,
     DurableRunStore,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
@@ -24,12 +25,8 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
-    ResultWarehouse,
     StorageConfig,
     WarehouseKind,
-)
-from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
-    DuckDbResultWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DurableConfig
@@ -199,7 +196,7 @@ def build_runner() -> Runner:
         DurableRunnerRequest(
             storage=storage,
             runs=build_run_store(storage),
-            results=build_result_warehouse(storage),
+            networks=get_warehouse().networks,
             solvers=build_solvers(),
             config=get_config(DurableConfig),
         )
@@ -218,31 +215,38 @@ def build_run_store(storage: StorageConfig) -> DurableRunStore:
     return SqliteRunStore(storage.jobs_url())
 
 
-def build_result_warehouse(storage: StorageConfig) -> ResultWarehouse:
-    """The one place the results backend is named."""
-    return DuckDbResultWarehouse(storage.results_path())
-
-
 def build_warehouse() -> ComposerWarehouse:
     configure_logging(get_config(LoggingConfig))
     storage = get_config(StorageConfig)
-    if storage.warehouse_kind is WarehouseKind.GIT:
-        return _build_git_warehouse(storage)
-    return _build_non_versioned_warehouse(storage)
-
-
-def _build_git_warehouse(storage: StorageConfig) -> ComposerWarehouse:
-    root = storage.resolved_root_path()
-    networks = GitJSONNetworkWarehouse(
-        root, storage.max_inline_series_length, storage.duckdb_limits()
+    request = WarehouseRequest(
+        root=storage.resolved_root_path(),
+        max_inline_length=storage.max_inline_series_length,
+        limits=storage.duckdb_limits(),
     )
-    return ComposerWarehouse(networks=networks, projects=GitJSONProjectWarehouse(root, networks))
+    if storage.warehouse_kind is WarehouseKind.GIT:
+        return _build_git_warehouse(request)
+    return _build_non_versioned_warehouse(request)
 
 
-def _build_non_versioned_warehouse(storage: StorageConfig) -> ComposerWarehouse:
-    root = storage.resolved_root_path()
-    networks = JsonNetworkWarehouse(root, storage.max_inline_series_length, storage.duckdb_limits())
-    return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+@dataclass(frozen=True)
+class WarehouseRequest:
+    root: Path
+    max_inline_length: int
+    limits: DuckdbLimits
+
+
+def _build_git_warehouse(request: WarehouseRequest) -> ComposerWarehouse:
+    networks = GitJSONNetworkWarehouse(request.root, request.max_inline_length, request.limits)
+    return ComposerWarehouse(
+        networks=networks, projects=GitJSONProjectWarehouse(request.root, networks)
+    )
+
+
+def _build_non_versioned_warehouse(request: WarehouseRequest) -> ComposerWarehouse:
+    networks = JsonNetworkWarehouse(request.root, request.max_inline_length, request.limits)
+    return ComposerWarehouse(
+        networks=networks, projects=JsonProjectWarehouse(request.root, networks)
+    )
 
 
 @dataclass(frozen=True)

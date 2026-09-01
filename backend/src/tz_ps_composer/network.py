@@ -51,6 +51,10 @@ def _attribute_in(location: tuple[int | str, ...], component_type: str) -> str:
     return ".".join(parts)
 
 
+UNFILED_PROJECT = "unfiled"
+"""Where a solve files a network that names no project of its own."""
+
+
 class Network:
     _model: NetworkModel
 
@@ -434,6 +438,8 @@ class Network:
         kind contradicts the framework raises ValueKindError and a wrong value
         count raises ValueCountError."""
         self._model.validate_values()
+        if self._version is None:
+            self._store_before_solving()
         resolved = runner or get_runner()
         run_id = resolved.solve(
             self._model,
@@ -442,6 +448,21 @@ class Network:
             idempotency_key=idempotency_key,
         )
         return SolveRun(run_id, resolved)
+
+    def _store_before_solving(self) -> None:
+        """Store a network that was never saved, so the solve has somewhere to write.
+
+        A run writes its results as a version of the network it read, so a network with
+        no version has nowhere for its results to go. A network naming no project is
+        filed under ``UNFILED_PROJECT``, created on demand.
+        """
+        from tz_ps_composer.project import Project
+
+        warehouse = self._warehouse or get_warehouse()
+        name = self.project_name or UNFILED_PROJECT
+        factory = Project.using(warehouse)
+        project = factory.get(name) if warehouse.projects.exists(name) else factory.create(name)
+        project.save_network(self, title="save before solving")
 
     def _network_ref(self) -> NetworkRef | None:
         if self._version is None:

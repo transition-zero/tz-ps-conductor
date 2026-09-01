@@ -28,6 +28,40 @@ Feature: Driving a solve over the HTTP API
     And generator "gas" reports a p of 30.0
     And every output series has one value per snapshot
 
+  # p_nom_opt is one number for the whole horizon, not a value per snapshot. It reaches
+  # the body only if the solver reads the solved static frame and the projection keeps a
+  # field that carries no series; either half alone leaves it absent.
+  Scenario: A capacity expansion run reports the capacity the solver chose
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    Then every component was created
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the objective is 1800.0
+    And generator "gas" reports a p_nom_opt of 30.0
+
+  # A third port is grown per network instance, so no parameter type names p2 and the
+  # results projection has to read it off the component. Without that the solver
+  # computes the waste-heat flow and the API never reports it.
+  Scenario: A three-port link reports the flow on its extra port
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the sector-coupling components are added to "acme"/"baseline"
+    Then every component was created
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the objective is 1000.0
+    And link "electrolyser" reports a p2 of -5.0
+
   Scenario: A solved series reports one value per snapshot
     Given a running API whose solver reports a p per snapshot for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components
@@ -91,9 +125,6 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
 
-  # created_at names when the network was first written. The default warehouse keeps no
-  # version history, so reading it back off the current version would report the last
-  # save instead, and the listing order would follow whatever was edited most recently.
   Scenario: Saving a new version does not move a network's creation time
     Given a running API against an empty warehouse
     When project "acme" is created
@@ -105,15 +136,21 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the network reports the creation time it was created with
 
-  Scenario: Networks are listed newest-created first, not most-recently-saved first
+  # Asserted as "saving does not move a network" rather than by naming an order: git
+  # dates a commit to the second, so two networks created in one request pair tie on
+  # creation time and no order between them is meaningful.
+  Scenario: Saving a network does not move it up the listing
     Given a running API against an empty warehouse
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
     And network "revision" is created in "acme" on the "pypsa" framework
-    And the dispatch components are added to "acme"/"baseline"
     And the networks of "acme" are listed
     Then the API answers 200
-    And the listing names networks "revision" then "baseline"
+    And the listing order is remembered
+    When the dispatch components are added to "acme"/"baseline"
+    And the networks of "acme" are listed
+    Then the API answers 200
+    And the listing is in the order it was remembered in
 
   Scenario: The component-type vocabulary is the plural URI spelling
     Given a running API against an empty warehouse
@@ -140,15 +177,17 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the outputs hold no p for generator "gas"
 
-  Scenario: A result on a framework nobody registered reports its objective and no outputs
-    Given a running API whose solver reports a network on the framework "acme-fw"
+  # A solver reports what its frames hold, and those carry the inputs beside the values
+  # it solved for. Without the filter a caller cannot tell one from the other.
+  Scenario: An attribute the framework calls an input is not reported as a result
+    Given a running API whose solver also reports p_max_pu for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     And the run's results are read
     Then the API answers 200
-    And the objective is 1500.0
-    And the outputs are empty
+    And generator "gas" reports a p of 30.0
+    And the outputs report no "p_max_pu" for any generator
 
   Scenario: A component of a type the framework does not declare is left out of the outputs
     Given a running API whose solver reports a component of type "Widget"

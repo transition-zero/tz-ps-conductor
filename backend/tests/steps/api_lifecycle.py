@@ -9,19 +9,21 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import InMemoryResultWarehouse
+from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_http.routes import runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import (
     ComponentKey,
     ExtendedFloat,
+    FailureReason,
     NetworkModel,
     Parameter,
     RunAttribute,
     RunResult,
 )
-from tz_ps_runner import LocalSolveWorker, Runner, SolverRegistry
+from tz_ps_ports import SolveFailure, SolveRequest
+from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 
 from tests.steps.api_client import (
     COUPLED_COMPONENTS,
@@ -44,6 +46,7 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
+from tz_ps_composer.dependencies import get_config, get_warehouse
 
 
 @dataclass
@@ -54,6 +57,8 @@ class LifecycleContext:
     component_responses: list[Response] = field(default_factory=list)
     run_id: str = ""
     created_at: str = ""
+    version_id: str = ""
+    listed_names: list[str] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -87,7 +92,8 @@ class _StubSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         return self._solved(model)
 
 
@@ -112,11 +118,15 @@ def _stub_runner(run_store: SqliteRunStore, solved: SolvedResult) -> Runner:
     solvers = SolverRegistry()
     solvers.register(_StubSolver(solved))
     executor = _InlineExecutor()
+    storage = get_config(StorageConfig)
     runner = Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
+        # The same warehouse the app reads, so the version the solve authors is one a
+        # scenario can then fetch back over HTTP.
+        networks=get_warehouse().networks,
         solvers=solvers,
         executor=executor,
+        handover=HandoverSpace(storage.handover_path(), storage.duckdb_limits()),
     )
     executor.bind(runner.worker)
     return runner
@@ -130,10 +140,9 @@ def _result(
     model: NetworkModel,
     generators: Dispatch | None = None,
     timesteps: tuple[str, ...] = (SNAPSHOT,),
-    framework_name: str = "",
 ) -> RunResult:
     return RunResult(
-        framework_name=framework_name or model.framework_name,
+        framework_name=model.framework_name,
         timesteps=timesteps,
         attributes=(RunAttribute(name=RUN_OBJECTIVE, value=OBJECTIVE),),
         result_parameters={
@@ -162,6 +171,30 @@ def _with_series(
 ) -> RunResult:
     """A solver reporting a value per snapshot, which the statics path cannot produce."""
     return _result(model, {name: values}, SNAPSHOTS)
+
+
+def _with_an_input_reported(model: NetworkModel, name: str) -> RunResult:
+    """A solver reads its results off frames that carry the inputs as well, so one can
+    report p_max_pu beside the p it solved for."""
+    reported = _with_output(model, name, "30.0")
+    key = ComponentKey(component_type="Generator", name=name)
+    return reported.model_copy(
+        update={
+            "result_parameters": {
+                key: (
+                    *reported.result_parameters[key],
+                    Parameter(attribute="p_max_pu", values=(0.9,)),
+                )
+            }
+        }
+    )
+
+
+def _refusing(reason: FailureReason) -> SolvedResult:
+    def _refuse(model: NetworkModel) -> RunResult:
+        raise SolveFailure(reason, detail="no feasible dispatch")
+
+    return _refuse
 
 
 @given("a running API against an empty warehouse")
@@ -211,14 +244,23 @@ def _(
     )
 
 
-@given(parsers.parse('a running API whose solver reports a network on the framework "{name}"'))
+@given(parsers.parse('a running API whose solver refuses the model as "{reason}"'))
+def _(
+    lifecycle_context: LifecycleContext,
+    run_store: SqliteRunStore,
+    reason: str,
+) -> None:
+    _start_with_solver(lifecycle_context, run_store, _refusing(FailureReason(reason)))
+
+
+@given(parsers.parse('a running API whose solver also reports p_max_pu for generator "{name}"'))
 def _(
     lifecycle_context: LifecycleContext,
     run_store: SqliteRunStore,
     name: str,
 ) -> None:
     _start_with_solver(
-        lifecycle_context, run_store, lambda model: _result(model, framework_name=name)
+        lifecycle_context, run_store, lambda model: _with_an_input_reported(model, name)
     )
 
 
@@ -331,6 +373,126 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), network_url(project, network))
 
 
+@when(parsers.parse('that same version of network "{network}" of "{project}" is fetched by id'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    version = _body(lifecycle_context)["version_id"]
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}?version={version}"
+    )
+
+
+@when(parsers.parse('version "{version}" of network "{network}" of "{project}" is fetched by id'))
+def _(lifecycle_context: LifecycleContext, version: str, network: str, project: str) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}?version={version}"
+    )
+
+
+@then(parsers.parse('the network reports status "{status}" and no metadata'))
+def _(lifecycle_context: LifecycleContext, status: str) -> None:
+    body = _body(lifecycle_context)
+    assert body["status"] == status, body
+    assert body["metadata"] == {}, body
+
+
+@when(parsers.parse('the versions of network "{network}" of "{project}" are listed'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    lifecycle_context.version_id = _body(lifecycle_context)["version_id"]
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}/versions"
+    )
+
+
+@then("the version listing ends at the version just fetched")
+def _(lifecycle_context: LifecycleContext) -> None:
+    listed = _body(lifecycle_context)["items"]
+    assert listed, "the history is empty"
+    assert listed[-1]["version_id"] == lifecycle_context.version_id, listed
+
+
+@then("no version names a run that authored it")
+def _(lifecycle_context: LifecycleContext) -> None:
+    """Every version here was saved by a request, not written by a solve."""
+    authors = [each["authoring_run_id"] for each in _body(lifecycle_context)["items"]]
+    assert authors == [None] * len(authors), authors
+
+
+@when("the generators of that same version are listed by id")
+def _(lifecycle_context: LifecycleContext) -> None:
+    version = _body(lifecycle_context)["version_id"]
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{components_url('generators')}?version={version}"
+    )
+
+
+@then(parsers.parse('the listing names generator "{name}"'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    names = [each["name"] for each in _body(lifecycle_context)["items"]]
+    assert name in names, names
+
+
+@then(parsers.parse('every listed version reports status "{status}"'))
+def _(lifecycle_context: LifecycleContext, status: str) -> None:
+    reported = [each["status"] for each in _body(lifecycle_context)["items"]]
+    assert reported == [status] * len(reported), reported
+
+
+@then(parsers.parse('the listing reports network "{network}" with status "{status}"'))
+def _(lifecycle_context: LifecycleContext, network: str, status: str) -> None:
+    """A listing loads no model, so this only works because the status is on the
+    version the record already carries."""
+    by_name = {each["name"]: each["status"] for each in _body(lifecycle_context)["items"]}
+    assert by_name[network] == status, by_name
+
+
+@then("the listing order is remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.listed_names = [each["name"] for each in _body(lifecycle_context)["items"]]
+
+
+@then("the listing is in the order it was remembered in")
+def _(lifecycle_context: LifecycleContext) -> None:
+    listed = [each["name"] for each in _body(lifecycle_context)["items"]]
+    assert listed == lifecycle_context.listed_names, listed
+
+
+@when(parsers.parse('every component of network "{network}" of "{project}" is listed'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}/components"
+    )
+
+
+@then(parsers.cfparse("the components are grouped under {tokens}"))
+def _(lifecycle_context: LifecycleContext, tokens: str) -> None:
+    expected = {each.strip().strip('"') for each in tokens.split(" and ")}
+    grouped = _body(lifecycle_context)["components"]
+    assert expected <= set(grouped), grouped
+
+
+@when(parsers.parse('the results of network "{network}" of "{project}" are fetched'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}/results"
+    )
+
+
+@then(parsers.parse('the problem is a "{slug}"'))
+def _(lifecycle_context: LifecycleContext, slug: str) -> None:
+    assert _body(lifecycle_context)["type"] == f"/problems/{slug}", _body(lifecycle_context)
+
+
+@then("the results name the run that wrote them")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["authoring_run_id"] == lifecycle_context.run_id
+
+
+@then(parsers.parse('the results report generator "{name}" with a p of "{value}"'))
+def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
+    outputs = _body(lifecycle_context)["outputs"]["generators"]["p"][name]
+    assert outputs == [float(value)] * len(outputs), outputs
+
+
 @when("the component types are listed")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), "/component-types")
@@ -373,6 +535,28 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then("the run succeeded")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["status"] == "succeeded", _body(lifecycle_context)
+
+
+@then("the run failed")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["status"] == "failed", _body(lifecycle_context)
+
+
+@when(
+    parsers.parse('the version the run authored of network "{network}" of "{project}" is fetched')
+)
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    version = _body(lifecycle_context)["output_version_id"]
+    assert version, _body(lifecycle_context)
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}?version={version}"
+    )
+
+
+@then(parsers.parse('the outputs report no "{attribute}" for any generator'))
+def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
+    generators = _body(lifecycle_context)["outputs"].get("generators", {})
+    assert attribute not in generators, generators
 
 
 @then(parsers.parse("the objective is {objective:f}"))
@@ -457,11 +641,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     generators = _body(lifecycle_context)["outputs"].get("generators", {})
     assert name not in generators.get("p", {})
-
-
-@then("the outputs are empty")
-def _(lifecycle_context: LifecycleContext) -> None:
-    assert _body(lifecycle_context)["outputs"] == {}
 
 
 @then("the outputs name only types the framework declares")
