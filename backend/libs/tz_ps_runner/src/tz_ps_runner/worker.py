@@ -23,6 +23,7 @@ from tz_ps_models import (
     Outcome,
     RecordResult,
     Run,
+    RunResult,
     VersionId,
 )
 from tz_ps_ports import (
@@ -36,16 +37,18 @@ from tz_ps_ports import (
 )
 
 from tz_ps_runner.errors import UnknownSolverError
-from tz_ps_runner.fold import apply_results, status_of, without_results
+from tz_ps_runner.fold import apply_results
 from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 
 logger = logging.getLogger(__name__)
 
 
-def _cleared(model: NetworkModel | None) -> NetworkModel | None:
+def _cleared(model: NetworkModel | None, outcome: Outcome) -> NetworkModel | None:
     """A failed run authors this, or its failure has nowhere to land."""
-    return None if model is None else without_results(model)
+    if model is None:
+        return None
+    return apply_results(model, RunResult(framework_name=model.framework_name), outcome)
 
 
 def _no_network_outcome(task: SolveTask) -> Outcome:
@@ -102,24 +105,22 @@ class LocalSolveWorker:
             except SolveFailure as failure:
                 # A SolveFailure a non-conforming solver malformed is refused by Outcome,
                 # and the guard below turns that refusal into a solver error.
-                return SolveAttempt(
-                    Outcome.failure(failure.reason, failure.detail), _cleared(model)
-                )
+                failed = Outcome.failure(failure.reason, failure.detail)
+                return SolveAttempt(failed, _cleared(model, failed))
         except TransientSolveError:
             raise
         except Exception as exc:
             logger.exception("solver failed for job %r", task.job_id)
-            return SolveAttempt(
-                Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}"),
-                _cleared(model),
-            )
+            failed = Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}")
+            return SolveAttempt(failed, _cleared(model, failed))
 
     def _solved(self, task: SolveTask, model: NetworkModel) -> SolveAttempt:
         solver = self._get_solver(model.framework_name)
         self._lifecycle.mark_running(task.job_id)
         destination = self._handover.destination_for(task.job_id, task.attempt)
         results = solver.solve(SolveRequest(model, task.params, destination))
-        return SolveAttempt(Outcome.success(), apply_results(model, results), results.series)
+        success = Outcome.success()
+        return SolveAttempt(success, apply_results(model, results, success), results.series)
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         try:
@@ -139,7 +140,6 @@ class LocalSolveWorker:
         # the model handed to a solve carries whatever names its caller held it under.
         solved.project_name = run.network.project
         solved.name = run.network.name
-        solved.status = status_of(attempt.outcome)
         try:
             info = self._networks.add_run_version(
                 SolveOutput(
