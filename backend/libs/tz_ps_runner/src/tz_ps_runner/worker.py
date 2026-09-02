@@ -56,11 +56,7 @@ class JobLifecycle(Protocol):
 class _Computed(NamedTuple):
     outcome: Outcome
     solved: NetworkModel | None
-    """The network carrying the solve's scalars and statics, or None when it produced
-    nothing. The per-timestep values are not here: they are in ``series``."""
-
     series: SolvedSeriesSet | None = None
-    """Where the solve wrote its bulk series, or None for a solver that writes none."""
 
 
 class _Authored(NamedTuple):
@@ -136,27 +132,27 @@ class LocalSolveWorker:
     def _authored_or_recorded(
         self, job_id: str, model: NetworkModel, computed: _Computed
     ) -> _Authored:
-        """``_author`` inside the promise ``run`` makes. It reads the run before it
-        writes anything, so an escape here would leave ``mark_running`` as the job's
-        last recorded state and nothing but the start-up sweep would move it.
+        """``_author`` inside the promise ``run`` makes: nothing escapes here, or
+        ``mark_running`` would stay the job's last recorded state and nothing but the
+        start-up sweep would move it.
         """
         try:
             return self._author(job_id, model, computed)
+        except (NetworkNotFoundError, VersionNotFoundError):
+            # The network or the version the run read is gone, so there is nothing to
+            # author against.
+            logger.warning(
+                "job %r solved a network that is no longer stored; no version written", job_id
+            )
+            return _Authored(computed.outcome, None)
         except Exception as exc:
             logger.exception("could not author a version for job %r", job_id)
-            return _Authored(
-                Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
-                None,
-                can_publish_later=True,
-            )
+            # A failed write only speaks for a solve that succeeded.
+            failed = Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}")
+            outcome = failed if computed.outcome.is_success else computed.outcome
+            return _Authored(outcome, None, can_publish_later=True)
 
     def _author(self, job_id: str, model: NetworkModel, computed: _Computed) -> _Authored:
-        """Write the results as a version of the network the run read.
-
-        A version is written for a failed run too, carrying the status and no outputs, or
-        a failure would have nowhere to land. A solve of a model that was never saved has
-        no network to author, so it writes none.
-        """
         run = self._lifecycle.run_for(job_id)
         if run.network is None or run.network.version_id is None:
             return _Authored(computed.outcome, None)
@@ -166,35 +162,16 @@ class LocalSolveWorker:
         solved.project_name = run.network.project
         solved.name = run.network.name
         solved.status = status_of(computed.outcome)
-        try:
-            info = self._networks.add_run_version(
-                SolveOutput(
-                    network=solved,
-                    title=f"results of run {run.run_id}",
-                    run_id=run.run_id,
-                    attempt_id=job_id,
-                    parent_version_id=run.network.version_id,
-                    series=computed.series,
-                )
+        info = self._networks.add_run_version(
+            SolveOutput(
+                network=solved,
+                title=f"results of run {run.run_id}",
+                run_id=run.run_id,
+                attempt_id=job_id,
+                parent_version_id=run.network.version_id,
+                series=computed.series,
             )
-        except (NetworkNotFoundError, VersionNotFoundError):
-            # The network or the version the run read is gone, so there is nothing to
-            # author against. That is a fact about the warehouse, not a fault in this
-            # solve, and reporting it as one would blame the model.
-            logger.warning(
-                "job %r solved a network that is no longer stored; no version written", job_id
-            )
-            return _Authored(computed.outcome, None)
-        except Exception as exc:
-            logger.exception("could not write a version for job %r", job_id)
-            if not computed.outcome.is_success:
-                # The solve already failed; the failed write is not what to report.
-                return _Authored(computed.outcome, None, can_publish_later=True)
-            return _Authored(
-                Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
-                None,
-                can_publish_later=True,
-            )
+        )
         return _Authored(computed.outcome, info.version_id)
 
     def _get_solver(self, framework: str) -> Solver:

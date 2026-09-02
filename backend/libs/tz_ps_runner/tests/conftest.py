@@ -53,8 +53,6 @@ def runner_executor() -> Executor:
 
 @pytest.fixture
 def networks(tmp_path: Path) -> JsonNetworkWarehouse:
-    """A real adapter over a throwaway root: the worker writes a version through it, so
-    a stub would have to grow the whole contract to stay honest."""
     return JsonNetworkWarehouse(tmp_path / "warehouse")
 
 

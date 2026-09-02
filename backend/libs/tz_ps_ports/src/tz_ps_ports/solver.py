@@ -12,8 +12,6 @@ from tz_ps_models import NetworkModel, RunResult
 
 @dataclass(frozen=True)
 class SeriesDestination:
-    """Where a solve writes its bulk series, and the limits it writes under."""
-
     location: Path
     memory_limit_bytes: int
     temp_directory: Path
@@ -41,11 +39,10 @@ class Solver(Protocol):
         name that directory in ``RunResult.series``. Parquet is the contract and a
         writer is not: use any tool, so long as the files hold one row per number with
         the columns ``tz_ps_models.SERIES_COLUMNS`` names, in that order. A solver that
-        produces no bulk series returns a ``RunResult`` naming none, and everything
-        above still works.
+        produces no bulk series returns a ``RunResult`` naming none.
 
         Values covering the whole horizon stay in ``result_parameters`` as constants:
-        they have no snapshot axis and there are few of them.
+        they have no snapshot axis.
 
         Raise ``SolveFailure(reason, detail)`` for a domain failure. ``detail`` is
         optional except for ``FailureReason.UNKNOWN``, which requires one.

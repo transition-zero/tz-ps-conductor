@@ -1,5 +1,3 @@
-"""Where a solve writes its bulk series before the warehouse takes them."""
-
 from __future__ import annotations
 
 import shutil

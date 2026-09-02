@@ -16,6 +16,7 @@ from tz_ps_models import (
     ComponentModelType,
     ComponentType,
     Framework,
+    NetworkKey,
     NetworkModel,
     NetworkRef,
     Parameter,
@@ -450,18 +451,22 @@ class Network:
         return SolveRun(run_id, resolved)
 
     def _store_before_solving(self) -> None:
-        """Store a network that was never saved, so the solve has somewhere to write.
-
-        A run writes its results as a version of the network it read, so a network with
-        no version has nowhere for its results to go. A network naming no project is
-        filed under ``UNFILED_PROJECT``, created on demand.
-        """
+        """A run writes its results as a version of the network it read, so a network
+        with no version has nowhere for its results to go."""
         from tz_ps_composer.project import Project
 
         warehouse = self._warehouse or get_warehouse()
         name = self.project_name or UNFILED_PROJECT
         factory = Project.using(warehouse)
         project = factory.get(name) if warehouse.projects.exists(name) else factory.create(name)
+        key = NetworkKey(project=name, name=self.name)
+        if warehouse.networks.exists(key):
+            # Already filed under this name, so this is a further version of it: solve()
+            # promises every storage failure arrives as a failed outcome, and creating it
+            # again would raise NetworkAlreadyExistsError out of solve() instead.
+            self._record_saved_version(
+                warehouse.networks.get_record(key).current_version.version_id
+            )
         project.save_network(self, title="save before solving")
 
     def _network_ref(self) -> NetworkRef | None:

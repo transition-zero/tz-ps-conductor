@@ -1,5 +1,3 @@
-"""Folding what a solve produced back onto the network it solved."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -188,10 +186,6 @@ class TestWithoutResults:
 
 
 class TestStatusOf:
-    """Success and infeasible are asserted end to end in api_lifecycle.feature. Here
-    every other reason is pinned to FAILED, so mapping one of them somewhere else fails
-    this test."""
-
     @pytest.mark.parametrize(
         "reason", [reason for reason in FailureReason if reason is not FailureReason.INFEASIBLE]
     )

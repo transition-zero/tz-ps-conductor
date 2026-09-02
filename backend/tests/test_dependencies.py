@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
-import shutil
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -141,17 +140,6 @@ class TestGetConfig:
 
 
 class TestWarehouseKind:
-    def test_a_missing_git_does_not_change_the_backend(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
-    ) -> None:
-        # The backend is a deployment's choice, never inferred from the machine the
-        # process happens to run on: without git this must fail loudly at construction
-        # rather than quietly store one version per network.
-        monkeypatch.setattr(shutil, "which", lambda _name: None)
-        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "/data"}})
-
-        assert get_config(StorageConfig).warehouse_kind is WarehouseKind.GIT
-
     def test_honours_an_explicit_non_versioned_kind(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:

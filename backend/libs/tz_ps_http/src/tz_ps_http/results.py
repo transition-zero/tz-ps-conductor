@@ -41,9 +41,6 @@ class SolvedSeries:
 
 
 def objective_of(result: RunResult, subject: str) -> float:
-    """``subject`` names the failure in the problem detail, so it has to name something
-    the client can fetch: a run id sends a network's caller after a run that never ran.
-    """
     try:
         value = result.attribute(OBJECTIVE)
     except UnknownAttributeError:
@@ -75,8 +72,6 @@ def _solved_series(result: RunResult) -> list[SolvedSeries]:
 
 @dataclass(frozen=True)
 class _Projection:
-    """How one component type's parameters reach the wire."""
-
     url_token: str
     snapshot_count: int
 
@@ -95,8 +90,6 @@ def _projections_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str,
 def _series_of(
     projection: _Projection, key: ComponentKey, parameters: Sequence[Parameter]
 ) -> Iterator[SolvedSeries]:
-    """Every parameter here is already an output: ``results_of`` (tz_ps_runner) asks the
-    ``ComponentType`` what an output is, and this reports what it was handed."""
     for parameter in parameters:
         if parameter.has_coordinates:
             continue

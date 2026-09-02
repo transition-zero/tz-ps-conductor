@@ -15,7 +15,6 @@ from tz_ps_models import (
 from tz_ps_models.job import FailureReason
 from tz_ps_models.run_result import RunAttribute
 from tz_ps_models.types import ExtendedFloat
-from tz_ps_models.values import MetadataValue
 
 
 def apply_results(network: NetworkModel, result: RunResult) -> NetworkModel:
@@ -69,7 +68,8 @@ def results_of(network: NetworkModel) -> RunResult:
         framework_name=network.framework_name,
         timesteps=network.timesteps,
         attributes=tuple(
-            RunAttribute(name=name, value=_as_extended_float(value))
+            # _is_a_number is what narrows the value to an ExtendedFloat.
+            RunAttribute(name=name, value=cast(ExtendedFloat, value))
             for name, value in network.metadata.items()
             if _is_a_number(value)
         ),
@@ -79,11 +79,6 @@ def results_of(network: NetworkModel) -> RunResult:
             if (outputs := _outputs_of(network, component))
         },
     )
-
-
-def _as_extended_float(value: MetadataValue) -> ExtendedFloat:
-    """Only called for a value ``_is_a_number`` accepted, which is what narrows it."""
-    return cast(ExtendedFloat, value)
 
 
 def _is_a_number(value: object) -> bool:
@@ -108,11 +103,6 @@ def _outputs_of(network: NetworkModel, component: ComponentModel) -> tuple[Param
 
 
 def status_of(outcome: Outcome) -> NetworkStatus:
-    """What a version authored by this outcome reports.
-
-    ``INVALID`` is unreachable from here on purpose: a model its framework refuses is
-    refused by ``validate_values`` before a run exists, so no outcome ever carries it.
-    """
     if outcome.is_success:
         return NetworkStatus.SUCCEEDED
     if outcome.failure_reason is FailureReason.INFEASIBLE:

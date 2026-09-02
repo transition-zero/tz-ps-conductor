@@ -158,3 +158,19 @@ def test_solving_an_unfiled_network_files_it(build_durable_runner: BuildDurableR
 
     assert n.project_name == UNFILED_PROJECT
     assert n.version is not None
+
+
+def test_solving_a_name_already_filed_appends_a_version_to_it(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    # solve() reports every storage failure as a failed outcome, so a second run of the
+    # same cell must not raise NetworkAlreadyExistsError out of the store-first step.
+    runner = _durable_runner(build_durable_runner)
+    first = _network()
+    _settled(first.solve(runner=runner))
+
+    again = _network()
+    _settled(again.solve(runner=runner))
+
+    assert again.project_name == UNFILED_PROJECT
+    assert again.version not in (None, first.version)

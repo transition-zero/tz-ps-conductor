@@ -134,8 +134,11 @@ class Runner:
         """The solved results, read out of the version the run authored."""
         # Results key to the run, so a further attempt must not hide them.
         run = self.get_run(run_id)
-        if run.finished_at is None or run.network is None:
+        if run.finished_at is None:
             raise RunNotFinishedError(run_id, self.status(run_id).value)
+        if run.network is None:
+            # It finished; there was simply no stored network for it to author.
+            raise UnknownResultError(run_id)
         key = NetworkKey(project=run.network.project, name=run.network.name)
         version = run.output_version_id or self._version_authored_by(run_id, key)
         if version is None:
