@@ -1,9 +1,4 @@
-"""Where a series' numbers physically sit, and how a stored document says which.
-
-A number and a short series stay in the network JSON, which is what keeps a version
-history readable and diffable. A long series goes to parquet, which is what keeps the
-JSON from carrying a year of hourly values per component.
-"""
+"""Where a series' numbers physically sit, and how a stored document says which."""
 
 from __future__ import annotations
 
@@ -14,7 +9,7 @@ from pathlib import Path
 from shutil import rmtree
 from typing import TYPE_CHECKING, Any
 
-from tz_ps_models import SERIES_COLUMNS
+from tz_ps_models import SERIES_COLUMNS, SolvedSeriesSet
 
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -231,7 +226,7 @@ class SeriesDataset:
                 _declare_wanted(connection, claimed)
                 source = f"{source} UNION ALL BY NAME {_wanted_rows_at(handover.location)}"
             connection.execute(
-                f"COPY ({source}) TO '{self.location.as_posix()}' "
+                f"COPY ({source}) TO {_sql_literal(self.location.as_posix())} "
                 f"(FORMAT PARQUET, PARTITION_BY ({', '.join(_PARTITION_BY)}), "
                 "OVERWRITE_OR_IGNORE)"
             )
@@ -273,6 +268,12 @@ class SeriesDataset:
             rmtree(self.location)
 
 
+def _sql_literal(value: object) -> str:
+    """A single quote in a path would otherwise close the literal and leave the rest of
+    the path as SQL."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def _column_declarations() -> str:
     return ", ".join(f"{name} {_COLUMN_TYPES[name]}" for name in SERIES_COLUMNS)
 
@@ -283,7 +284,7 @@ def _connected(limits: DuckdbLimits) -> duckdb.DuckDBPyConnection:
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
     connection = duckdb.connect()
     for setting, value in limits.settings():
-        connection.execute(f"SET {setting}='{value}'")
+        connection.execute(f"SET {setting}={_sql_literal(value)}")
     return connection
 
 
@@ -302,7 +303,8 @@ def _declare_wanted(
 
 def _wanted_rows_at(location: Path) -> str:
     return (
-        f"SELECT {', '.join(SERIES_COLUMNS)} FROM read_parquet('{location.as_posix()}/*.parquet') "
+        f"SELECT {', '.join(SERIES_COLUMNS)} "
+        f"FROM read_parquet({_sql_literal(f'{location.as_posix()}/*.parquet')}) "
         f"SEMI JOIN wanted USING ({', '.join(_IDENTITY_COLUMNS)})"
     )
 
@@ -316,12 +318,23 @@ class SolvedHandover:
     max_inline_length: int | None = None
     """Which of these series are short enough to go back in the document."""
 
+    @classmethod
+    def of(
+        cls,
+        series: SolvedSeriesSet | None,
+        limits: DuckdbLimits,
+        max_inline_length: int | None,
+    ) -> SolvedHandover | None:
+        """None for a solver that wrote no bulk series."""
+        return None if series is None else cls(series.location, limits, max_inline_length)
+
     def lengths(self) -> dict[SeriesIdentity, int]:
         """Without reading one of the numbers."""
         with _connected(self.limits) as connection:
             found = connection.execute(
                 f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*) "
-                f"FROM read_parquet('{self.location.as_posix()}/*.parquet') GROUP BY ALL"
+                f"FROM read_parquet({_sql_literal(f'{self.location.as_posix()}/*.parquet')}) "
+                "GROUP BY ALL"
             ).fetchall()
         return {(str(a), str(b), str(c), str(d)): int(length) for a, b, c, d, length in found}
 

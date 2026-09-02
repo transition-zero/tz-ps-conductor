@@ -235,7 +235,7 @@ class TestANetworkHoldingALongSeries:
         value it just read."""
         self._seed_with_a_long_series(tmp_path)
 
-        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        GitJSONNetworkWarehouse(tmp_path)
         commit = _git.resolve_ref(
             tmp_path,
             GitJSONNetworkWarehouse.network_current_ref(
@@ -245,4 +245,4 @@ class TestANetworkHoldingALongSeries:
         assert commit is not None
         document = _git.read_blob_at_path(tmp_path, commit, f"{encode_segment(NETWORK)}.json")
         assert b'"form": "parquet"' in document
-        assert warehouse.exists(KEY)
+        assert b'"values"' not in document

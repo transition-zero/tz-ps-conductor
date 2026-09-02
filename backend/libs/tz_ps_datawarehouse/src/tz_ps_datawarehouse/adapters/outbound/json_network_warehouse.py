@@ -164,11 +164,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         atomic_write(path, record.text(fresh))
         discard_series_except(path, keep=fresh)
 
-    def _handover_of(self, solved: SolveOutput) -> SolvedHandover | None:
-        if solved.series is None:
-            return None
-        return SolvedHandover(solved.series.location, self._limits, self._max_inline_length)
-
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
 
@@ -216,7 +211,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with self._existing(key) as path:
             # The record's creation time is carried forward, not restamped.
             created_at = StoredNetwork.created_at_in(path)
-            self._write(path, solved.network, created_at, self._handover_of(solved))
+            handover = SolvedHandover.of(solved.series, self._limits, self._max_inline_length)
+            self._write(path, solved.network, created_at, handover)
             info = self._version_info(path, StoredNetwork(solved.network, created_at))
         logger.info(
             "run %s authored network %r (project %r), replacing the stored version",

@@ -712,11 +712,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   restates the rule so the failure arrives as a 422 with a field entry rather than as an
   exception from inside a model the route has already called, and `routes._path_of`
   percent-encodes every `Location` header, because the rule still admits a space.
-- **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to `GIT`,
-  because a solve needs somewhere to put a version that is deliberately not the latest
-  and `NON_VERSIONED` has nowhere. It is never inferred from the machine: without git
-  installed, construction fails with `GitNotInstalledError` rather than quietly keeping
-  one version per network, and that error names both ways out.
+- **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to
+  `NON_VERSIONED`. `GIT` is what a solve needs, because it puts a version that is
+  deliberately not the latest and `NON_VERSIONED` has nowhere to put one; the default
+  flips once the runner authors a version. It is never inferred from the machine:
+  without git installed, construction fails with `GitNotInstalledError` rather than
+  quietly keeping one version per network, and that error names both ways out.
 
   **Switching back is a conversion, not a setting.** `conversion.convert_to_non_versioned`
   reads through the git adapters and writes through the JSON ones

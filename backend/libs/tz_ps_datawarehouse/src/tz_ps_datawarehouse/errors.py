@@ -190,12 +190,7 @@ class EmptyIdempotencyKeyError(ValueError):
 
 
 class GitNotInstalledError(RuntimeError):
-    """Raised at warehouse construction when the `git` binary isn't found.
-
-    Names the way out as well as the fault. Only git can read what a git warehouse
-    holds, so converting one needs git too: without it there is no way round installing
-    it.
-    """
+    """Raised at warehouse construction when the `git` binary isn't found."""
 
     def __init__(self) -> None:
         super().__init__(

@@ -694,7 +694,6 @@ class ComponentType(NamedModel):
     """
 
     def names_an_output(self, attribute: str) -> bool:
-        """Whether a solve reporting ``attribute`` is reporting an output of this type."""
         declared = any(
             each.name == attribute and each.is_output_field for each in self.parameter_types
         )

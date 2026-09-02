@@ -163,9 +163,6 @@ class MalformedTimestampError(ValueError):
 def summary_of(document: Mapping[str, Any], version: VersionInfo) -> NetworkSummary:
     """What a stored network document says about itself.
 
-    None of these facts is in a series, so an adapter answers this without extracting
-    or decoding one partition.
-
     Raises KeyError/TypeError/ValueError when ``document`` is not a stored network; the
     caller turns that into CorruptRecordError, which needs the path.
     """

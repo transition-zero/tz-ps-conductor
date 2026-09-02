@@ -35,17 +35,11 @@ class ConversionReport:
     dropped_versions: int
     """Versions only git held. A NON_VERSIONED warehouse keeps the current one, so
     every earlier version is left behind — including a results version an edit has
-    since moved past.
-
-    The converted record counts from one, because the warehouse it lands in counts its
-    own saves. Carrying git's number over would claim a history that is not there."""
+    since moved past."""
 
 
 def convert_to_non_versioned(root: Path) -> ConversionReport:
     """Write every network's current version where the NON_VERSIONED backend reads it.
-
-    The git refs are left alone. Converting is not deleting: the history stays for a
-    switch forward, and removing it is a decision to take deliberately.
 
     Run twice and the second run overwrites the first, so a conversion can follow more
     work on git without being undone first.

@@ -308,7 +308,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 current=None,
                 authoring_run_id=str(solved.run_id),
                 attempt_id=str(solved.attempt_id),
-                handover=self._handover_of(solved),
+                handover=SolvedHandover.of(solved.series, self._limits, self._max_inline_length),
             ),
         )
         logger.info(
@@ -320,14 +320,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-    def _handover_of(self, solved: SolveOutput) -> SolvedHandover | None:
-        if solved.series is None:
-            return None
-        return SolvedHandover(solved.series.location, self._limits, self._max_inline_length)
-
     def _version_this_attempt_wrote(self, attempt_id: str) -> VersionInfo | None:
-        """One ref lookup rather than a scan of every version, which is what makes a
-        replayed publish cheap enough to do on every call."""
         commit_sha = _git.resolve_ref(self._root, _attempt_ref(str(attempt_id)))
         if commit_sha is None:
             return None
@@ -338,8 +331,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             log_and_raise(logger, NetworkNotFoundError(key))
 
     def _tip_guard_for(self, key: NetworkKey) -> _TipGuard:
-        """The network's current ref and the sha it holds now, which is what a save has
-        to still find there to be allowed to move it."""
         project, name = _segments_for(key)
         ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
         current_sha = _git.resolve_ref(self._root, ref)

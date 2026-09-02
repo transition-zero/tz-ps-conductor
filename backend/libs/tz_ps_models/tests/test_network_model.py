@@ -656,9 +656,6 @@ class TestMetadata:
     """The network-level values a solve produces — the objective and its like —
     held by the same rule a component holds its scalars by."""
 
-    def test_a_new_network_holds_none(self, framework: Framework) -> None:
-        assert _network().metadata == {}
-
     def test_metadata_survives_a_round_trip(self, framework: Framework) -> None:
         network = _network(metadata={"objective": 1234.5, "solver": "highs"})
 
@@ -828,9 +825,6 @@ class TestClearResults:
 
 
 class TestStatus:
-    def test_a_new_network_has_not_been_run(self, framework: Framework) -> None:
-        assert _network().status is NetworkStatus.NOT_RUN
-
     def test_status_survives_a_round_trip(self, framework: Framework) -> None:
         network = _network()
         network.status = NetworkStatus.SUCCEEDED

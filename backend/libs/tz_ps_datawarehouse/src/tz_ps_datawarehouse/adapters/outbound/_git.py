@@ -277,16 +277,10 @@ def hash_object(root: Path, data: bytes) -> str:
 
 
 def hash_file(root: Path, path: Path) -> str:
-    """The blob id of a file's contents, written into the object database.
-
-    Beside hash_object, which takes bytes: git reads the file itself, so a partition
-    never passes through this process.
-    """
     return _run_git(["hash-object", "-w", "--", str(path)], cwd=root).decode().strip()
 
 
 def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
-    """Every blob path beneath ``directory`` in this commit, empty when it holds none."""
     found = _run_git(
         ["ls-tree", "-r", "--name-only", commit_sha, "--", f"{directory}/"], cwd=root
     ).decode()
@@ -350,9 +344,6 @@ def _build_message(
     status: str,
     authoring_attempt_id: str | None = None,
 ) -> str:
-    """A version's metadata lives in the commit, so anything git does not already hold
-    becomes a trailer. That makes it part of the commit's identity: a version's status
-    is fixed when it is written, never edited afterwards."""
     parts = [title]
     if description:
         parts.append("")
@@ -449,11 +440,7 @@ class _ParsedMessage:
 
 
 def _parse_message(message: str) -> _ParsedMessage:
-    """Reverse of _build_message().
-
-    Trailers are taken as a block rather than by position, so adding one does not
-    depend on where it was written or on every older commit carrying it.
-    """
+    """Reverse of _build_message()."""
     body_lines, trailers = _split_trailers(message.rstrip("\n").split("\n"))
     version_number = int(trailers[_VERSION_NUMBER_TRAILER])
     authoring_run_id = trailers.get(_AUTHORING_RUN_TRAILER)

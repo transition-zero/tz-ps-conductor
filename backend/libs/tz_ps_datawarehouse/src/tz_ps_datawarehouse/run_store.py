@@ -83,9 +83,6 @@ class RunStore(Protocol):
         Deduplicating a resubmission is ``submit``'s job, not this one: a retry of a run
         that failed is a second attempt at the same solve and must create a second
         record here.
-
-        There is no HTTP route to this yet, so ``run_id`` is not checked and a caller
-        that invents one gets a job no run owns.
         """
         ...
 

@@ -22,7 +22,6 @@ hourly values, which is 8760."""
 
 DEFAULT_ROOT_PATH = "~/tz_ps_composer"
 STATE_DIRECTORY = "state"
-HANDOVER_DIRECTORY = "handover"
 RESULTS_DIRECTORY = "results"
 JOBS_DATABASE = "jobs"
 
@@ -65,13 +64,6 @@ class StorageConfig(Config):
 
     def results_path(self) -> Path:
         return self.resolved_root_path() / RESULTS_DIRECTORY
-
-    def handover_path(self) -> Path:
-        """Where a solve writes its bulk series before the warehouse takes them.
-
-        Derived from ``root_path`` and configured by nobody.
-        """
-        return self.resolved_root_path() / HANDOVER_DIRECTORY
 
     def jobs_url(self) -> str:
         return self.url_for(JOBS_DATABASE)
