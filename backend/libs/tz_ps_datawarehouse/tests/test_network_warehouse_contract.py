@@ -393,23 +393,13 @@ class TestALongSeriesSurvives:
         generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
         return network, values
 
-    def test_a_series_past_the_threshold_reads_back_whole(
-        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    @pytest.mark.parametrize(
+        "length", [DEFAULT_MAX_INLINE_SERIES_LENGTH, DEFAULT_MAX_INLINE_SERIES_LENGTH + 1]
+    )
+    def test_a_series_either_side_of_the_threshold_reads_back_whole(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, length: int
     ) -> None:
-        network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
-        projects.create(ProjectModel(name=KEY.project))
-        projects.add_network(network, title="create network")
-
-        read = networks.get_version(KEY).network
-
-        held = read.get(ComponentKey(name="gas", component_type="Generator"))
-        assert held is not None
-        assert {p.attribute: p.values for p in held.parameters}["p"] == values
-
-    def test_a_series_under_the_threshold_reads_back_whole(
-        self, networks: NetworkWarehouse, projects: ProjectWarehouse
-    ) -> None:
-        network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH)
+        network, values = self._with_a_series(length)
         projects.create(ProjectModel(name=KEY.project))
         projects.add_network(network, title="create network")
 
