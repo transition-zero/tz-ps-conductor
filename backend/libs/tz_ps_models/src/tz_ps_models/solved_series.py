@@ -22,7 +22,4 @@ solver and a warehouse agree on a parquet file without either naming the other.
 
 @dataclass(frozen=True)
 class SolvedSeriesSet:
-    """A directory of parquet, one row per solved number, columns in SERIES_COLUMNS
-    order."""
-
     location: Path

@@ -185,21 +185,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   unfinished, and a run that no job attempts cannot exist. The results are published
   before the outcome is recorded, which is what makes `finished_at` mean the results are
   readable. A completion that failed before it recorded is repaired by a redelivery: the version
-  was written first, so only the record is left to write. That redelivery arrives through
-  the inbound seam with an outcome and no version, so the run's `output_version_id` stays
-  null while the version it names is still in the network's history. `Runner.result`
-  therefore falls back to the version whose `authoring_run_id` is this run, rather than
-  reporting a succeeded run as unfinished. Only a success stamps `finished_at`, so a
+  was written first, so only the record is left to write. Only a success stamps
+  `finished_at`, so a
   run whose attempts all failed keeps None and reports through the latest attempt's
   status.
-- **A failure to store the results is `STORAGE_ERROR`, never `SOLVER_ERROR`.** The solve
-  has already returned by the time `LocalSolveWorker._author` writes the version, so
-  anything raised there is the storage layer, and reporting it under the solver's reason
-  would tell an operator the network is wrong when the disk is full. It catches
-  `Exception` rather than `OSError`, because the worker may not import the adapter whose
-  driver errors it would otherwise have to name. One case is not a storage failure at
-  all: a network or version that is gone means there is nothing to author against, so the
-  outcome stands unchanged and no version is written.
+- **A failure to store the results will be `STORAGE_ERROR`, never `SOLVER_ERROR`**,
+  because reporting it under the solver's reason would tell an operator the network is
+  wrong when the disk is full. `FailureReason.STORAGE_ERROR` is declared; nothing emits
+  it until the worker that authors the version lands.
 - **A replayed idempotency key never starts a further attempt.** A key whose run failed
   answers with that failed run, because the key claims the run and the run already
   exists. There is no retry route: a caller wanting another attempt submits again with
@@ -216,20 +209,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   WHERE clause and reports `DUPLICATE` when another dispatch already holds it, and the
   executor then enqueues nothing. Without the claim, two concurrent replays of one
   submission both read the job as undispatched and each start a workflow for it.
-- **Results are the network version a run authored; there is no results store.** A
-  solved output value is a parameter on a component, stored the way an input is, which is
-  why nothing holds results separately. `Runner.result` reads the version
-  `Run.output_version_id` names and projects it back through
-  `tz_ps_runner.fold.results_of`, the inverse of the fold that wrote it. Reading results
-  therefore needs the framework registered, because only a `ComponentType` can say which
-  parameters are outputs. A run whose authored version has been deleted reports
-  `UnknownResultError`, which is the 409 `results-expired`.
-- **Solving stores the network first.** A run writes its results as a version of the
-  network it read, so a network that was never saved has nowhere for them to go.
-  `Network.solve` saves it, filing a network that names no project under
-  `UNFILED_PROJECT`. The run's `NetworkRef` is authoritative for which stored network the
-  results belong to: the worker writes the authored version at that key, not at whatever
-  names the in-memory model happens to carry.
+- **Results will be the network version a run authored.** The storage half is here:
+  `NetworkWarehouse.add_run_version` writes a version off the one the run read, and
+  `Run.output_version_id` names it. Nothing calls either yet — `ResultWarehouse` still
+  holds what a solve produces, and the part that moves the runner over deletes it.
 - **SQLite holds the records because the durable path writes from many processes.** The
   crash-recovery test writes job records from a second process, the unique idempotency
   column is what settles two concurrent claims, and DBOS keeps its own checkpoints in a
@@ -461,8 +444,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   network error of an unknown kind, and the second reading won because it is the
   stronger idiom. `NetworkNotFoundError` reads one way. So do not name an error
   `<DomainWord><VagueNoun>Error`; name it for the thing that happened, and let the domain
-  word qualify that. `NetworkNotSolvedError` (`tz_ps_http/errors.py`) is already in the
-  right shape.
+  word qualify that. `UnreportableObjectiveError` (`tz_ps_http/errors.py`) is already in
+  the right shape.
 
   **`Unknown` and `NotFound` are different, and the difference decides the name.**
   `Unknown` means a name is not in a vocabulary, so nothing was searched for:
@@ -592,11 +575,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `RunResult`'s result parameters into `SolvedSeries` values — url token, field,
   component, one number per snapshot — and nests them into the wire mapping once, at
   the boundary. A parameter whose kind is `CONSTANT` covers the whole horizon and is
-  repeated to the snapshot count. Every output is reported whether or not it
-  `supports_series`: a capacity-expansion solve chooses `p_nom_opt`, a scalar, and
-  filtering on `supports_series` dropped it. The PyPSA solver therefore reads the solved
-  static frame as well as the per-snapshot ones, and emits the static values as
-  constants. A parameter held at coordinates is left out, because the body keys a series
+  repeated to the snapshot count. Only fields that are both `is_output_field` and
+  `supports_series` are reported, because the contract shapes outputs as series and a
+  scalar-only result has no snapshot axis. A parameter held at coordinates is left out,
+  because the body keys a series
   by component alone. A non-finite value is left out rather than widening the contract's
   numeric series, and is checked with `math.isfinite` as well as by its sentinel string,
   because that sentinel is another package's guarantee. The component types are read
@@ -607,11 +589,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **What counts as an output is asked of the `ComponentType`, in one place.**
   `names_an_output` is a declared `is_output_field`, or a name matching
   `expanded_output_pattern`, the multi-port half, which is how a three-port link's `p2`
-  is reported when no parameter type names it. The PyPSA solver asks it of pypsa's
-  frames, and `fold.results_of` asks it of a stored version; `results.py` reports the
-  parameters `results_of` hands it and does not ask again. It takes an attribute name
-  rather than a component, because a stored result has no component object to read
-  names off.
+  is reported when no parameter type names it. `NetworkModel.clear_results` asks it of
+  every parameter a component holds. It takes an attribute name rather than a component,
+  because a stored result has no component object to read names off.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
   rather than a module-level instance. `reset_dependencies()` is the only way to start
@@ -630,9 +610,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** Being a deployment
-  decision is not the test: `Runner`'s five collaborators all are. `run_store`,
-  `networks`, `executor` and `handover` are required because the composition root picks each of
-  them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
+  decision is not the test: `Runner`'s four collaborators all are. `run_store`,
+  `result_warehouse` and `executor` are required because the composition root picks each
+  of them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
   defaults, because an empty registry is a working one. Do not read the asymmetry as an
   argument for making that one required too.
 - **A parameter is identified by its attribute *and* its coordinates.** One attribute may hold

@@ -248,10 +248,6 @@ class TestTheRoundTripAnAdapterMakes:
 
 
 class TestAgainstWhatANetworkActuallySerialises:
-    """The hand-built dicts above are a convenience, and they hid a bug: a real
-    ``Parameter`` omits ``value_kind`` when it is the default, so a check comparing it
-    to "series" matched nothing the app ever wrote. These go through the serialiser."""
-
     def _network_with(self, values: tuple[float, ...]) -> dict[str, Any]:
         import tz_ps_pypsa  # noqa: F401  registers the framework the components need
 

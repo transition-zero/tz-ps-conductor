@@ -26,8 +26,6 @@ class DuckdbLimits:
         return cls(DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES, root / DUCKDB_TEMP_DIRECTORY)
 
     def settings(self) -> tuple[tuple[str, str], ...]:
-        """Bytes rather than DuckDB's "1GB" spelling everywhere else, so no package
-        outside the two that open a connection has to know DuckDB's format."""
         return (
             ("memory_limit", f"{self.memory_limit_bytes}B"),
             ("temp_directory", self.temp_directory.as_posix()),

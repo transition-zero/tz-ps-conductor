@@ -124,7 +124,6 @@ class TestASolveHandsItsSeriesOverAsAFile:
     def test_a_long_solved_series_leaves_the_document(
         self, stored: NetworkWarehouse, tmp_path: Path
     ) -> None:
-        """The point of the threshold: the JSON stays readable and diffable."""
         values = tuple(float(each) for each in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
 
         read = self._published(stored, tmp_path, values)
@@ -432,7 +431,6 @@ class TestALongSeriesSurvives:
     def test_a_long_series_leaves_the_document(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        """The point of the threshold: the JSON stays readable and diffable."""
         network, _ = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
         projects.create(ProjectModel(name=KEY.project))
         projects.add_network(network, title="create network")

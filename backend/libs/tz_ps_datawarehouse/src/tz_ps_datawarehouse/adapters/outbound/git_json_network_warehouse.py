@@ -293,7 +293,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def add_run_version(self, solved: SolveOutput) -> VersionInfo:
         key = solved.network.network_key
-        self._refuse_an_absent_network(key)
+        if not self.exists(key):
+            log_and_raise(logger, NetworkNotFoundError(key))
         written = self._version_this_attempt_wrote(solved.attempt_id)
         if written is not None:
             logger.info("attempt %s already authored a version; writing nothing", solved.attempt_id)
@@ -325,10 +326,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         if commit_sha is None:
             return None
         return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
-
-    def _refuse_an_absent_network(self, key: NetworkKey) -> None:
-        if not self.exists(key):
-            log_and_raise(logger, NetworkNotFoundError(key))
 
     def _tip_guard_for(self, key: NetworkKey) -> _TipGuard:
         project, name = _segments_for(key)

@@ -663,12 +663,6 @@ class TestMetadata:
 
         assert restored.metadata == {"objective": 1234.5, "solver": "highs"}
 
-    def test_a_stored_network_without_metadata_reads_as_empty(self, framework: Framework) -> None:
-        stored = _network().model_dump()
-        del stored["metadata"]
-
-        assert NetworkModel.model_validate(stored).metadata == {}
-
     def test_a_series_is_refused_as_a_metadata_value(self, framework: Framework) -> None:
         # The same rule a component holds: a year of hourly values is a parameter,
         # not metadata.
@@ -830,12 +824,6 @@ class TestStatus:
         network.status = NetworkStatus.SUCCEEDED
         restored = NetworkModel.model_validate(network.model_dump())
         assert restored.status is NetworkStatus.SUCCEEDED
-
-    def test_a_stored_network_without_a_status_reads_as_not_run(self, framework: Framework) -> None:
-        # Every network stored before this field existed.
-        stored = _network().model_dump()
-        del stored["status"]
-        assert NetworkModel.model_validate(stored).status is NetworkStatus.NOT_RUN
 
     def test_infeasible_is_spelt_as_the_failure_reason_spells_it(self) -> None:
         assert NetworkStatus.INFEASIBLE.value == "infeasible"

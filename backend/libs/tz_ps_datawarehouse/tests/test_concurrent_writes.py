@@ -14,6 +14,7 @@ import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -41,6 +42,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
+from tz_ps_models.types import NetworkStatus
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -489,12 +491,12 @@ def _every_version_info_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABloc
     real_version_info = JsonNetworkWarehouse._version_info
 
     def blocking_version_info(
-        self: JsonNetworkWarehouse, path: Path, created_at: object
+        self: JsonNetworkWarehouse, path: Path, created_at: datetime, status: NetworkStatus
     ) -> VersionInfo:
         if not blocked.entered.is_set():
             blocked.entered.set()
             blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
-        return real_version_info(self, path, created_at)  # type: ignore[arg-type]
+        return real_version_info(self, path, created_at, status)
 
     monkeypatch.setattr(JsonNetworkWarehouse, "_version_info", blocking_version_info)
     try:

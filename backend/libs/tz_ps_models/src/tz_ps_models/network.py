@@ -677,12 +677,6 @@ class NetworkRecord(BaseModel):
 
 
 class NetworkSummary(BaseModel):
-    """What one stored version says about itself, without the values it holds.
-
-    Every field is read off the stored document, and none of them is in a series, so a
-    network holding a year of hourly results answers this as cheaply as an empty one.
-    """
-
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     key: NetworkKey

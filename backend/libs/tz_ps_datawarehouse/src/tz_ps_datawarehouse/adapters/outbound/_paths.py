@@ -47,10 +47,8 @@ _NAME_MAX = 255
 """ext4, APFS and NTFS alike cap a single path component here."""
 
 _LONGEST_SUFFIX = ".json.lock"
-"""A slug now names a directory rather than a file, so nothing is appended to it at all.
-The budget stays as though it were a record file with its longest sidecar — deliberately
-conservative, since the same encoder also names git ref segments.
-"""
+"""A budget as though the slug named a record file with its longest sidecar —
+deliberately conservative, since the same encoder also names git ref segments."""
 
 _MAX_SLUG_LENGTH = _NAME_MAX - len(_LONGEST_SUFFIX) - _HASH_LENGTH - 1
 

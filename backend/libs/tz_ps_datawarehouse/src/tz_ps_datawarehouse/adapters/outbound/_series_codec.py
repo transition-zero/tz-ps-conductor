@@ -132,11 +132,6 @@ def _coordinates_of(key: str) -> list[list[str]]:
 
 
 def holds_a_partition(document: dict[str, Any]) -> bool:
-    """Whether anything in this document was written to parquet.
-
-    A reader asks first so a version with no long series costs no lookup at all, which
-    is most of them.
-    """
     return any(
         parameter.get(_FORM) == _PARQUET for parameter in document.get(_PARAMETERS, []) or []
     )

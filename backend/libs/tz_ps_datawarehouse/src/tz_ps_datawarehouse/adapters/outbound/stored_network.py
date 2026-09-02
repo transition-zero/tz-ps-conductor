@@ -106,11 +106,7 @@ class StoredNetwork:
 
     @classmethod
     def payload_in(cls, path: Path) -> dict[str, Any]:
-        """The stored record as written, with no series put back and no model built.
-
-        For a caller that wants a fact the document already holds: ``load`` opens
-        DuckDB and decodes every partition to reach one.
-        """
+        """The stored record as written, with no series put back and no model built."""
         try:
             with record_lock(path):
                 raw: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))

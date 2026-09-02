@@ -317,10 +317,7 @@ def write_tree(root: Path, entries: Mapping[str, str]) -> str:
     """A fresh tree holding each blob at its path — independent of whatever tree any
     other commit uses.
 
-    A path may name directories (``series/component_type=Generator/…``). Git builds
-    those nested trees itself: the entries go into a scratch index and ``write-tree``
-    turns it into trees, so nothing here walks the path structure. The index is a
-    temporary file of our own, so the repository's real one is never touched.
+    The scratch ``GIT_INDEX_FILE`` is what keeps the repository's real index untouched.
     """
     for name in entries:
         if any(character in name for character in ("\n", "\r", "\t")):

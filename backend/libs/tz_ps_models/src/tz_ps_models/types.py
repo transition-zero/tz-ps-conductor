@@ -82,10 +82,7 @@ class NamedModel(BaseModel):
 
 
 class NetworkStatus(StrEnum):
-    """What the last solve made of a network.
-
-    ``INFEASIBLE`` is spelt as ``FailureReason.INFEASIBLE`` already spells it.
-    """
+    """``INFEASIBLE`` is spelt as ``FailureReason.INFEASIBLE`` already spells it."""
 
     NOT_RUN = "not_run"
     SUCCEEDED = "succeeded"
