@@ -76,7 +76,6 @@ def main(state_dir: Path) -> None:
         DurableRuntime(
             system_database_url=workflows_url(storage),
             work=runner.worker,
-            completion=runner,
             config=config,
         )
     )

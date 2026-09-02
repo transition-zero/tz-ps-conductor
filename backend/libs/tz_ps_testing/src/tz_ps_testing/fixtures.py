@@ -87,7 +87,6 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
             DurableRuntime(
                 system_database_url=workflows_url(storage),
                 work=runner.worker,
-                completion=runner,
                 config=config,
             )
         )

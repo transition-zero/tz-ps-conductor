@@ -74,7 +74,6 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
             DurableRuntime(
                 system_database_url=workflows_url(storage),
                 work=runner.worker,
-                completion=runner,
                 config=config,
             )
         )

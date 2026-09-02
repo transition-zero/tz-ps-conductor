@@ -9,7 +9,8 @@ from __future__ import annotations
 import argparse
 import logging
 
-from tz_ps_datawarehouse import RunNotFoundError, StorageConfig
+from tz_ps_datawarehouse import RunNotFoundError, RunStore, StorageConfig
+from tz_ps_models import FailureReason, Job, Outcome
 
 from tz_ps_composer.dependencies import build_run_store, get_config
 from tz_ps_composer.durability import handover_space
@@ -30,7 +31,22 @@ def main() -> None:
     space = handover_space(storage)
     for attempt in attempts:
         space.discard(attempt.job_id)
+        _take_out_of_the_republish_set(runs, attempt)
     print(f"deleted what run {run_id} left behind, across {len(attempts)} attempt(s)")
+
+
+def _take_out_of_the_republish_set(runs: RunStore, attempt: Job) -> None:
+    """``republish_failed_stores`` selects on STORAGE_ERROR alone, so an attempt left
+    reading that way is forked again on the next run - against parquet that is gone."""
+    if attempt.outcome is None or attempt.outcome.failure_reason is not FailureReason.STORAGE_ERROR:
+        return
+    runs.record_outcome(
+        attempt.job_id,
+        Outcome.failure(
+            FailureReason.UNKNOWN,
+            detail=f"given up on: the handover of job {attempt.job_id} was deleted",
+        ),
+    )
 
 
 if __name__ == "__main__":

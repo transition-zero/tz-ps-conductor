@@ -1,10 +1,7 @@
-"""LocalSolveWorker — the in-process solve use-case, in three steps a caller
-checkpoints separately: compute, publish, record.
-
-It reports through the same inbound seam as the remote path (``mark_running`` /
-``update_job_status``), so job completion has exactly one definition. The remote path
-is a different ``Executor`` that publishes a 'solve' event and receives a reply event
-via that seam; it never invokes this worker.
+"""The in-process worker reports through the same inbound seam as the remote path
+(``mark_running`` / ``update_job_status``), so job completion has exactly one
+definition. The remote path is a different ``Executor`` that publishes a 'solve' event
+and receives a reply event via that seam; it never invokes this worker.
 """
 
 from __future__ import annotations
@@ -125,8 +122,16 @@ class LocalSolveWorker:
         return SolveAttempt(Outcome.success(), apply_results(model, results), results.series)
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
-        """Write the results as a version of the network the run read."""
-        run = self._lifecycle.run_for(job_id)
+        try:
+            run = self._lifecycle.run_for(job_id)
+        except Exception as exc:
+            # Escaping here would strand the job in RUNNING: the workflow never reaches
+            # its record step, and a re-publish only reads a recorded STORAGE_ERROR.
+            logger.exception("could not read the run of job %r", job_id)
+            return Published(
+                Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
+                None,
+            )
         if run.network is None or run.network.version_id is None or attempt.solved is None:
             return Published(attempt.outcome, None)
         solved = attempt.solved

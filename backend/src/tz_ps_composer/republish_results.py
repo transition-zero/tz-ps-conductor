@@ -1,6 +1,4 @@
-"""Ask every run whose storage failed to publish its results again.
-
-Do not move this into tz_ps_durable_runner: it reads config and starts the runner, and
+"""Do not move this into tz_ps_durable_runner: it reads config and starts the runner, and
 that package sits below the composer and may not import it.
 """
 

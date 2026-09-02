@@ -140,6 +140,45 @@ def test_a_replayed_idempotency_key_solves_once(
     assert len(runner.runs.list_jobs()) == 1
 
 
+def _solved_ref(runner: Runner, job: SolveRun) -> NetworkRef:
+    reference = runner.runs.get(job.run_id).network
+    assert reference is not None
+    return reference
+
+
+def test_an_edit_since_the_last_save_is_stored_before_it_is_solved(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    """The run names a stored version and the worker reads that version back, so an
+    unstored edit would be solved as the network was before it."""
+    runner = _durable_runner(build_durable_runner)
+    network = _network()
+    first = _solved_ref(runner, _settled(network.solve(runner=runner)))
+
+    network.add("Bus", "b1")
+    second = _solved_ref(runner, _settled(network.solve(runner=runner)))
+
+    solved = get_warehouse().networks.get_version(
+        network.model.network_key, version_id=second.version_id
+    )
+    assert [component.name for component in solved.network.components] == ["b1"]
+    assert first.version_id != second.version_id
+
+
+def test_an_unedited_network_is_solved_at_the_version_it_already_has(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    """A second solve must not author a version: the idempotency key claims a run for
+    one `NetworkRef`, so a new version every time would make a replay a new request."""
+    runner = _durable_runner(build_durable_runner)
+    network = _network()
+
+    first = _settled(network.solve(runner=runner))
+    second = _settled(network.solve(runner=runner))
+
+    assert _solved_ref(runner, first) == _solved_ref(runner, second)
+
+
 def test_solve_does_not_change_what_the_network_holds(
     build_durable_runner: BuildDurableRunner,
 ) -> None:

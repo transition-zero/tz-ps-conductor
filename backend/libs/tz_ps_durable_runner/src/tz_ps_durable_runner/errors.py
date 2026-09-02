@@ -20,5 +20,3 @@ class PublishFailedError(RuntimeError):
 
     def __init__(self, job_id: str, detail: str) -> None:
         super().__init__(f"could not publish the results of job {job_id!r}: {detail}")
-        self.job_id = job_id
-        self.detail = detail

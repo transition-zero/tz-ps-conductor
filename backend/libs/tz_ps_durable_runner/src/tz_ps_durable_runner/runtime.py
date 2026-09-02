@@ -53,7 +53,6 @@ class JobCompletion(Protocol):
 class DurableRuntime:
     system_database_url: str
     work: SolveSteps
-    completion: JobCompletion
     config: DurableConfig
 
 
@@ -141,10 +140,8 @@ def run_solve(
     retries: RetryPolicy,
     storage_retries: RetryPolicy,
 ) -> None:
-    """Do not record before publishing, and do not drop the raise. The order is what
-    makes ``finished_at`` mean the results are readable, and the raise is what puts the
-    workflow in the ERROR list a re-publish reads.
-    """
+    """Do not record before publishing: the order is what makes ``finished_at`` mean
+    the results are readable."""
     solved = _solve_until_it_answers(job_id, network, params, retries)
     published = _publish_until_it_stores(job_id, solved, storage_retries)
     _record(job_id, published)
@@ -179,8 +176,7 @@ def _attempt_solve(task: SolveTask) -> SolveAttempt:
     """One attempt, checkpointed so a replay reads its result instead of re-running it.
 
     Step-level retries stay off: that count is in-process, so it would not survive a
-    restart and would multiply with the loop above. Exhausted step retries would also
-    raise DBOSMaxStepRetriesExceeded rather than the failure the body catches.
+    restart and would multiply with the loop above.
     """
     return _require_runtime().work.compute(task)
 
@@ -197,8 +193,9 @@ def _record(job_id: str, published: Published) -> None:
 
 @DBOS.step()
 def _record_exhausted(job_id: str, detail: str) -> None:
-    _require_runtime().completion.update_job_status(
-        job_id, Outcome.failure(FailureReason.RETRIES_EXHAUSTED, detail=detail)
+    _require_runtime().work.record(
+        job_id,
+        Published(Outcome.failure(FailureReason.RETRIES_EXHAUSTED, detail=detail), None),
     )
 
 

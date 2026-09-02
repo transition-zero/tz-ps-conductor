@@ -325,21 +325,18 @@ def _advance(
     over_a_storage_failure: bool = False,
 ) -> bool:
     live = JOBS.c.status.in_(_LIVE_STATUSES)
+    failed_to_store = func.json_extract(JOBS.c.outcome_json, "$.failure_reason") == (
+        FailureReason.STORAGE_ERROR.value
+    )
     return bool(
         connection.execute(
             JOBS.update()
             .where(
                 JOBS.c.job_id == job_id,
-                or_(live, _failed_to_store()) if over_a_storage_failure else live,
+                or_(live, failed_to_store) if over_a_storage_failure else live,
             )
             .values(**values)
         ).rowcount
-    )
-
-
-def _failed_to_store() -> Any:
-    return func.json_extract(JOBS.c.outcome_json, "$.failure_reason") == (
-        FailureReason.STORAGE_ERROR.value
     )
 
 

@@ -140,17 +140,7 @@ def test_no_solver_for_framework_is_no_solver_found(
     assert job.outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
 
-def test_a_transient_failure_escapes_the_worker(
-    runner: Runner, run_id: str, stored_network: NetworkRef
-) -> None:
-    runner.solvers.register(_Solver("transient"))
-    job_id = runner.runs.create_job(run_id)
-
-    with pytest.raises(TransientSolveError):
-        _drive(runner, job_id, stored_network)
-
-
-def test_a_transient_failure_records_no_outcome(
+def test_a_transient_failure_escapes_the_worker_and_records_no_outcome(
     runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
     # Recording here would make the job terminal and there would be nothing left to
@@ -340,9 +330,6 @@ class _InlineExecutor:
 
 
 class TestTheRunAuthorsAVersion:
-    """These run against a warehouse keeping no genealogy, so the pointer runs that way
-    only."""
-
     def _stored_network(self, networks: JsonNetworkWarehouse, root: Path) -> VersionInfo:
         projects = JsonProjectWarehouse(root, networks)
         projects.create(ProjectModel(name="acme"))

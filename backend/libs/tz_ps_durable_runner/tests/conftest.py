@@ -13,11 +13,10 @@ import pytest
 from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
-    JobCompletion,
     launch,
     shutdown,
 )
-from tz_ps_models import NetworkRef, Outcome, RecordResult, VersionId
+from tz_ps_models import NetworkRef, Outcome, VersionId
 from tz_ps_ports import Published, SolveAttempt, SolveSteps, SolveTask
 
 _TIMEOUT_SECONDS = 30.0
@@ -82,13 +81,6 @@ def jobs_url(tmp_path: Path) -> str:
     return f"sqlite:///{tmp_path / 'jobs.sqlite'}"
 
 
-class NullCompletion:
-    """Nothing in this suite waits on a job, so completions are dropped."""
-
-    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult:
-        return RecordResult.APPLIED
-
-
 @pytest.fixture
 def runtime_for(workflows_url: str) -> RuntimeFactory:
     def _runtime(
@@ -96,12 +88,10 @@ def runtime_for(workflows_url: str) -> RuntimeFactory:
         *,
         url: str | None = None,
         config: DurableConfig | None = None,
-        completion: JobCompletion | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
             system_database_url=url or workflows_url,
             work=work,
-            completion=completion or NullCompletion(),
             config=config or DurableConfig(),
         )
 

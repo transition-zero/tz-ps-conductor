@@ -79,8 +79,7 @@ class Runner:
         """Record the solve, hand a job for it to the executor, and return the run's id.
 
         A run is what a caller addresses: status/outcome/result on this runner all take
-        one, and the job attempting it stays inside. ``network`` names the stored
-        version to solve.
+        one, and the job attempting it stays inside.
 
         ``idempotency_key`` makes a retried submission return the first run instead of
         solving again; it raises IdempotencyConflictError if the key was used for

@@ -51,7 +51,6 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
         DurableRuntime(
             system_database_url=workflows_url(request.storage),
             work=runner.worker,
-            completion=runner,
             config=request.config,
         )
     )
