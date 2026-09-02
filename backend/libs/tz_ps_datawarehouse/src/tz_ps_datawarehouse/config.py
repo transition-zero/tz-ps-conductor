@@ -38,12 +38,6 @@ class StorageConfig(Config):
     kind: Literal["local"] = "local"
     # A directory for a local deployment; a server DSN once Postgres exists.
     warehouse_kind: WarehouseKind = WarehouseKind.GIT
-    """Keeping every version is what a solve needs: a run writes its results as a version
-    that is deliberately not the latest, and NON_VERSIONED has nowhere to put it.
-
-    Switching back needs an explicit conversion first: ``conversion.convert_to_non_versioned``
-    (``make convert-warehouse``) writes each network's current version where NON_VERSIONED
-    reads it, and drops the version history. Set this field only once that has run."""
 
     root_path: str = DEFAULT_ROOT_PATH
 

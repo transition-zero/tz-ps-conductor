@@ -7,7 +7,14 @@ from pathlib import Path
 
 import tz_ps_pypsa
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunResult
+from tz_ps_models import (
+    OBJECTIVE,
+    ComponentKey,
+    NetworkKey,
+    NetworkModel,
+    RunAttribute,
+    RunResult,
+)
 from tz_ps_ports import SolveRequest
 from tz_ps_runner import (
     FailureReason,
@@ -145,10 +152,7 @@ def test_solve_does_not_change_what_the_network_holds(
     _settled(n.solve(runner=_durable_runner(build_durable_runner)))
 
     after = n.model_dump()
-    assert after["components"] == before["components"]
-    assert after["parameters"] == before["parameters"]
-    assert after["status"] == before["status"]
-    assert after["metadata"] == before["metadata"]
+    assert after == before | {"project_name": after["project_name"]}
 
 
 def test_solving_an_unfiled_network_files_it(build_durable_runner: BuildDurableRunner) -> None:
@@ -174,3 +178,36 @@ def test_solving_a_name_already_filed_appends_a_version_to_it(
 
     assert again.project_name == UNFILED_PROJECT
     assert again.version not in (None, first.version)
+
+
+def test_an_edit_since_the_last_save_is_stored_before_the_solve(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    # The run's NetworkRef is the parent of the version its results become, so it has to
+    # name a version holding what was solved rather than the one before the edit.
+    runner = _durable_runner(build_durable_runner)
+    n = _network()
+    _settled(n.solve(runner=runner))
+    as_first_solved = n.version
+
+    n.add("Bus", "b0")
+    _settled(n.solve(runner=runner))
+
+    assert n.version != as_first_solved
+    read_back = get_warehouse().networks.get_version(
+        NetworkKey(project=UNFILED_PROJECT, name=n.name), version_id=n.version
+    )
+    assert read_back.network.get(ComponentKey(name="b0", component_type="Bus")) is not None
+
+
+def test_a_solve_that_changed_nothing_stores_nothing(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    runner = _durable_runner(build_durable_runner)
+    n = _network()
+    _settled(n.solve(runner=runner))
+    as_first_solved = n.version
+
+    _settled(n.solve(runner=runner))
+
+    assert n.version == as_first_solved

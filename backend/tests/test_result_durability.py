@@ -171,7 +171,6 @@ def _baseline_model() -> NetworkModel:
 
 
 def _store_the_baseline() -> NetworkRef:
-    """The run has to name a stored version, because that is what its results become."""
     warehouse = get_warehouse()
     Project.using(warehouse).create("acme")
     version = warehouse.projects.add_network(_baseline_model(), title="create network")

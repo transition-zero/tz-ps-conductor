@@ -115,8 +115,6 @@ class TestApplyResults:
         assert apply_results(network, _result(), Outcome.success()).timesteps == ("a", "b")
 
     def test_the_network_it_solved_is_not_changed(self, solved_input: NetworkModel) -> None:
-        # The caller still holds the input; folding must not edit it under them, which
-        # would also clear the results through the edit hooks.
         apply_results(solved_input, _result(), Outcome.success())
 
         assert solved_input.status is NetworkStatus.NOT_RUN
@@ -195,8 +193,6 @@ class TestStatusOf:
         "reason", [reason for reason in FailureReason if reason is not FailureReason.INFEASIBLE]
     )
     def test_every_other_failure_is_failed(self, reason: FailureReason) -> None:
-        # INVALID is deliberately unreachable from here: a model the framework refuses is
-        # refused by validate_values before a run exists, so no outcome carries it.
         # UNKNOWN is the one reason that insists on a detail.
         outcome = Outcome.failure(reason, detail="why" if reason is FailureReason.UNKNOWN else None)
         assert status_of(outcome) is NetworkStatus.FAILED

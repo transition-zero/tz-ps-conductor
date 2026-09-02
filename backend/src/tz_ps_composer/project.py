@@ -64,23 +64,29 @@ class Project:
 
     def file_network(self, network: Network, *, title: str) -> VersionInfo:
         """Save as a further version of whatever is already filed under this name."""
+        return self._saved(network, title=title, parent_version_id=self._filed_version(network))
+
+    def _filed_version(self, network: Network) -> VersionId | None:
+        if network.version is not None:
+            return network.version
         key = NetworkKey(project=self.name, name=network.name)
-        if network.version is not None or not self._warehouse.networks.exists(key):
-            return self.save_network(network, title=title)
-        network._record_saved_version(
-            self._warehouse.networks.get_record(key).current_version.version_id
-        )
-        try:
-            return self.save_network(network, title=title)
-        except Exception:
-            # save_network puts project_name back when the write fails, and the version
-            # borrowed off the record has to go back with it: left behind, the caller's
-            # network claims a version holding something it never wrote, and its next
-            # save updates against that version instead of creating.
-            network._record_saved_version(None)
-            raise
+        if not self._warehouse.networks.exists(key):
+            return None
+        return self._warehouse.networks.get_record(key).current_version.version_id
 
     def save_network(self, network: Network, *, title: str, description: str = "") -> VersionInfo:
+        return self._saved(
+            network, title=title, description=description, parent_version_id=network.version
+        )
+
+    def _saved(
+        self,
+        network: Network,
+        *,
+        title: str,
+        description: str = "",
+        parent_version_id: VersionId | None,
+    ) -> VersionInfo:
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"
@@ -91,7 +97,9 @@ class Project:
             network.project_name = self.name
 
         try:
-            info = self._write(network, title=title, description=description)
+            info = self._write(
+                network, title=title, description=description, parent_version_id=parent_version_id
+            )
         except Exception:
             if was_unassigned:
                 network.project_name = ""
@@ -101,8 +109,15 @@ class Project:
         network._bind_warehouse(self._warehouse)
         return info
 
-    def _write(self, network: Network, *, title: str, description: str) -> VersionInfo:
-        if network.version is None:
+    def _write(
+        self,
+        network: Network,
+        *,
+        title: str,
+        description: str,
+        parent_version_id: VersionId | None,
+    ) -> VersionInfo:
+        if parent_version_id is None:
             return self._warehouse.projects.add_network(
                 network.model, title=title, description=description
             )
@@ -111,7 +126,7 @@ class Project:
                 network=network.model,
                 title=title,
                 description=description,
-                parent_version_id=network.version,
+                parent_version_id=parent_version_id,
             )
         )
 

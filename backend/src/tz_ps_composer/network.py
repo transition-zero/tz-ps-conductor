@@ -60,6 +60,10 @@ class Network:
 
     _version: VersionId | None
 
+    # The model as `_version` holds it, so a solve can tell an edited network from an
+    # untouched one without reading the version back.
+    _saved_document: str
+
     # None for a network built in memory, which falls back to the shared warehouse.
     _warehouse: ComposerWarehouse | None
 
@@ -68,6 +72,7 @@ class Network:
         new_self = super().__new__(cls)
         new_self._model = NetworkModel(name=name, framework_name=framework)
         new_self._version = None
+        new_self._saved_document = ""
         new_self._warehouse = None
         return new_self
 
@@ -132,8 +137,9 @@ class Network:
     def model(self) -> NetworkModel:
         return self._model
 
-    def _record_saved_version(self, version_id: VersionId | None) -> None:
+    def _record_saved_version(self, version_id: VersionId) -> None:
         self._version = version_id
+        self._saved_document = self._model.model_dump_json()
 
     def _bind_warehouse(self, warehouse: ComposerWarehouse) -> None:
         self._warehouse = warehouse
@@ -438,7 +444,7 @@ class Network:
         kind contradicts the framework raises ValueKindError and a wrong value
         count raises ValueCountError."""
         self._model.validate_values()
-        if self._version is None:
+        if self._version is None or self._model.model_dump_json() != self._saved_document:
             self._store_before_solving()
         resolved = runner or get_runner()
         run_id = resolved.solve(
@@ -450,8 +456,13 @@ class Network:
         return SolveRun(run_id, resolved)
 
     def _store_before_solving(self) -> None:
-        """A run writes its results as a version of the network it read, so a network
-        with no version has nowhere for its results to go."""
+        """A run's ``NetworkRef`` is the parent of the version its results become, so it
+        has to name a version holding what was actually solved — which a network edited
+        since its last save does not have, any more than one never saved at all.
+
+        A solve that changed nothing must store nothing, or a replayed
+        ``idempotency_key`` would meet a second version and read as another request.
+        """
         from tz_ps_composer.project import Project
 
         warehouse = self._warehouse or get_warehouse()

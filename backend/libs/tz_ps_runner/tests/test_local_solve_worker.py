@@ -57,8 +57,6 @@ class _Solver:
 
 
 class _WritingSolver(_Solver):
-    """Writes to the handover it was given, as a solver holding bulk series does."""
-
     def solve(self, request: SolveRequest) -> RunResult:
         request.destination.location.mkdir(parents=True, exist_ok=True)
         (request.destination.location / "solved.parquet").write_bytes(b"")
@@ -79,9 +77,7 @@ def _run(runner: Runner, run_id: str, behaviour: str) -> tuple[Outcome, str]:
 
 
 def test_a_solve_of_an_unstored_network_still_succeeds(runner: Runner, run_id: str) -> None:
-    """This run names no stored network, so there is no version to author. The solve
-    still succeeds: having nowhere to write is a fact about the warehouse, not a fault
-    in the model."""
+    """This run names no stored network, so there is no version to author."""
     outcome, _ = _run(runner, run_id, "ok")
 
     assert outcome.is_success is True
@@ -206,7 +202,6 @@ def run_against_an_unwritable_warehouse(
 def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
     run_against_an_unwritable_warehouse: tuple[Runner, str],
 ) -> None:
-    """The solve returned, so a full disk must not read as a bad network."""
     runner, run_id = run_against_an_unwritable_warehouse
 
     outcome, _ = _run(runner, run_id, "ok")

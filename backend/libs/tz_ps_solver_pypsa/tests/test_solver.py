@@ -77,7 +77,6 @@ def test_export_builds_a_pypsa_network_mirroring_the_model() -> None:
 
 
 def _time_resolved_network() -> NetworkModel:
-    """Three snapshots, a load that varies across them, and one generator to meet it."""
     model = _single_bus_network(generator_capacity=2000)
     model.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")
     load = model.get(ComponentKey(name="load_1", component_type="Load"))

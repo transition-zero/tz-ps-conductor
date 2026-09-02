@@ -28,9 +28,7 @@ Feature: Driving a solve over the HTTP API
     And generator "gas" reports a p of 30.0
     And every output series has one value per snapshot
 
-  # p_nom_opt is one number for the whole horizon, not a value per snapshot. It reaches
-  # the body only if the solver reads the solved static frame and the projection keeps a
-  # field that carries no series; either half alone leaves it absent.
+  # p_nom_opt is one number for the whole horizon, not a value per snapshot.
   Scenario: A capacity expansion run reports the capacity the solver chose
     Given a running API against an empty warehouse
     When project "acme" is created
