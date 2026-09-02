@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import logging
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -47,11 +46,8 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    SeriesDataset,
     SolvedHandover,
     add_solved_series,
-    holds_a_partition,
-    restore_long_series,
     split_long_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import summary_of
@@ -398,26 +394,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         return record
 
     def _network_at(self, name_segment: str, commit_sha: str) -> NetworkModel:
-        """The segments in a ref are one-way, so names come from the stored network."""
-        content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
-        stored = json.loads(content)
-        if not holds_a_partition(stored):
-            return NetworkModel.model_validate(restore_long_series(stored, ()))
-        with tempfile.TemporaryDirectory() as scratch:
-            dataset = self._series_extracted_to(commit_sha, Path(scratch))
-            return NetworkModel.model_validate(restore_long_series(stored, dataset.read()))
-
-    def _series_extracted_to(self, commit_sha: str, scratch: Path) -> SeriesDataset:
-        """Whatever this commit holds under the series directory, as files.
-
-        git writes each blob straight to disk, so one partition never has to be held in
-        memory, let alone all of them.
-        """
-        dataset = SeriesDataset(scratch / _git.SERIES_DIRECTORY, self._limits)
-        for path in _git.list_paths_under(self._root, commit_sha, _git.SERIES_DIRECTORY):
-            relative = path[len(_git.SERIES_DIRECTORY) + 1 :]
-            _git.extract_blob_to(self._root, commit_sha, path, dataset.path_for(relative))
-        return dataset
+        return _git.network_in_commit(self._root, name_segment, commit_sha, self._limits)
 
     def _record_at(self, name_segment: str, commit_sha: str) -> NetworkRecord:
         naming = self._named_at(name_segment, commit_sha)

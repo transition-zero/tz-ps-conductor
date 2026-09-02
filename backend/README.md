@@ -86,6 +86,11 @@ That writes every network's current version where `NON_VERSIONED` reads it, repo
 many versions it left in git, and changes nothing in git. Set `warehouse_kind` afterwards.
 It needs git, because only git reads what a git warehouse holds.
 
+Coming back is not a merge. A git warehouse imports a network it has never seen, and
+keeps its own version of one it already holds — so an edit made on `NON_VERSIONED` to a
+network git already knows is not carried back. It is logged as a warning naming the
+network rather than dropped quietly.
+
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:
 

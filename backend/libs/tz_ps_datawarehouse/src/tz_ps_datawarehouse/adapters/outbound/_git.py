@@ -46,6 +46,8 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesDataset,
     SplitDocument,
+    holds_a_partition,
+    restore_long_series,
     split_long_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
@@ -458,7 +460,6 @@ def _parse_message(message: str) -> _ParsedMessage:
 
 
 def _split_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
-    """The message body, and the trailers that followed it."""
     known = (
         _VERSION_NUMBER_TRAILER,
         _AUTHORING_RUN_TRAILER,
@@ -490,6 +491,33 @@ def _parse_author_timestamp(author_line: str) -> datetime:
     """`author_line` is `<name> <email> <unix-seconds> <tz-offset>`."""
     parts = author_line.rsplit(" ", 2)
     return datetime.fromtimestamp(int(parts[-2]), tz=UTC)
+
+
+def network_in_commit(
+    root: Path, name_segment: str, commit_sha: str, limits: DuckdbLimits
+) -> NetworkModel:
+    """The segments in a ref are one-way, so names come from the stored network."""
+    document = json.loads(read_blob_at_path(root, commit_sha, f"{name_segment}.json"))
+    if not holds_a_partition(document):
+        return NetworkModel.model_validate(restore_long_series(document, ()))
+    with tempfile.TemporaryDirectory() as scratch:
+        dataset = series_extracted_to(root, commit_sha, Path(scratch), limits)
+        return NetworkModel.model_validate(restore_long_series(document, dataset.read()))
+
+
+def series_extracted_to(
+    root: Path, commit_sha: str, scratch: Path, limits: DuckdbLimits
+) -> SeriesDataset:
+    """Whatever this commit holds under the series directory, as files.
+
+    git writes each blob straight to disk, so one partition never has to be held in
+    memory, let alone all of them.
+    """
+    dataset = SeriesDataset(scratch / SERIES_DIRECTORY, limits)
+    for path in list_paths_under(root, commit_sha, SERIES_DIRECTORY):
+        relative = path[len(SERIES_DIRECTORY) + 1 :]
+        extract_blob_to(root, commit_sha, path, dataset.path_for(relative))
+    return dataset
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
@@ -547,8 +575,9 @@ def _migrate_network_file(root: Path, path: Path) -> None:
     key = network.network_key
     project, name = project_segment(key.project), encode_segment(key.name)
     current_ref = f"{REF_ROOT}/networks/{project}/{name}/current"
-    if resolve_ref(root, current_ref) is not None:
-        logger.debug("network %r (project %r) is already imported", key.name, key.project)
+    current_sha = resolve_ref(root, current_ref)
+    if current_sha is not None:
+        _report_a_diverged_record(root, name, current_sha, network)
         return
     commit_sha = _commit_network(root, name, network, stored.created_at)
     version_ref = f"{REF_ROOT}/networks/{project}/{name}/versions/{commit_sha}"
@@ -560,6 +589,26 @@ def _migrate_network_file(root: Path, path: Path) -> None:
         ],
     )
     logger.info("imported network %r (project %r)", key.name, key.project)
+
+
+def _report_a_diverged_record(
+    root: Path, name_segment: str, current_sha: str, network: NetworkModel
+) -> None:
+    """git keeps its own version of a network it already holds, so a record that moved
+    on while the deployment read it through the JSON adapter is not imported. Saying so
+    is the difference between a decision and a silent loss.
+    """
+    # Serialised rather than compared with ==, which ignores the status and the metadata.
+    at_tip = network_in_commit(root, name_segment, current_sha, DuckdbLimits.under(root))
+    if at_tip.model_dump_json() == network.model_dump_json():
+        logger.debug("network %r is already imported and unchanged", network.name)
+        return
+    logger.warning(
+        "network %r (project %r) differs from the version git already holds; git's "
+        "version stands and the record on disk is not imported",
+        network.name,
+        network.project_name,
+    )
 
 
 def _commit_network(
@@ -578,6 +627,7 @@ def _commit_network(
         "",
         _MIGRATED_VERSION_NUMBER,
         author_date=created_at,
+        status=network.status.value,
     )
 
 

@@ -243,7 +243,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return summary
 
     def _summary_in(self, path: Path) -> NetworkSummary:
-        """Off the raw document: no partition is decoded and no model is built."""
         # version_id comes from the file's own mtime, so it is read under the same lock
         # as the document - otherwise a write racing in between pairs this document
         # with the next write's version_id.

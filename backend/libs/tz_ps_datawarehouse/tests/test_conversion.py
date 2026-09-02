@@ -6,6 +6,7 @@ than against the files the conversion wrote.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -212,6 +213,24 @@ class TestWhatItLeavesAlone:
             NetworkKey(project=KEY.project, name="later")
             in GitJSONNetworkWarehouse(tmp_path).list()
         )
+
+    def test_an_edit_made_on_json_to_a_network_git_holds_is_reported(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """git keeps its own version of a network it already holds, so the edit is not
+        imported. It has to be said out loud, or the work is lost with no sign of it."""
+        _stored_on_git(tmp_path, _network())
+        _convert(tmp_path)
+        networks = JsonNetworkWarehouse(tmp_path)
+        edited = networks.get_version(KEY).network
+        edited.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+        networks.update(NetworkSave(edited, "added gas"))
+
+        with caplog.at_level(logging.WARNING):
+            back = GitJSONNetworkWarehouse(tmp_path)
+
+        assert GAS not in {each.component_key for each in back.get_version(KEY).network.components}
+        assert "differs from the version git already holds" in caplog.text
 
     def test_the_return_trip_survives_a_second_conversion(self, tmp_path: Path) -> None:
         """The trip back to git imports what the JSON side added and marks the root

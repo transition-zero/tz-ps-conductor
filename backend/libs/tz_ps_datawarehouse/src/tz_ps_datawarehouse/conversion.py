@@ -118,7 +118,6 @@ def _carry_networks(source: _GitSide, destination: _JsonSide) -> tuple[int, int]
 
 
 def _write_current(destination: _JsonSide, key: NetworkKey, stored: NetworkVersion) -> None:
-    """Create the network, or replace what a previous run left."""
     network = stored.network
     title = stored.version.title
     try:

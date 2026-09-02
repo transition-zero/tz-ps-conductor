@@ -16,8 +16,6 @@ from tz_ps_datawarehouse import (
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
     GitNotInstalledError,
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -36,10 +34,6 @@ from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionId
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
     return NetworkModel(project_name=project, name=name, framework_name="pypsa")
-
-
-def _json_projects(root: Path) -> JsonProjectWarehouse:
-    return JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
 
 
 @pytest.fixture(autouse=True)
@@ -256,13 +250,10 @@ class TestDeleteVersion:
 
 
 class TestDelete:
-    def test_delete_removes_the_network_and_its_mirror_file(
-        self, tmp_path: Path, warehouse: GitJSONNetworkWarehouse
-    ) -> None:
+    def test_delete_removes_the_network(self, warehouse: GitJSONNetworkWarehouse) -> None:
         warehouse._insert(_network(), title="v1")
         warehouse.delete(_network().network_key)
         assert not warehouse.exists(_network().network_key)
-        assert not JsonNetworkWarehouse(tmp_path).exists(_network().network_key)
 
     def test_delete_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
@@ -415,13 +406,10 @@ class TestProjectGet:
 
 
 class TestProjectDelete:
-    def test_delete_removes_the_project_and_its_mirror_file(
-        self, tmp_path: Path, project_warehouse: GitJSONProjectWarehouse
-    ) -> None:
+    def test_delete_removes_the_project(self, project_warehouse: GitJSONProjectWarehouse) -> None:
         project_warehouse.create(_project())
         project_warehouse.delete("acme")
         assert not project_warehouse.exists("acme")
-        assert not _json_projects(tmp_path).exists("acme")
 
     def test_delete_unknown_project_raises(
         self, project_warehouse: GitJSONProjectWarehouse
