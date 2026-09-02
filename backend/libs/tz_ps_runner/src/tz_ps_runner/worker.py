@@ -47,8 +47,7 @@ logger = logging.getLogger(__name__)
 
 
 def _cleared(model: NetworkModel | None) -> NetworkModel | None:
-    """The network the run read, carrying nothing. A failed run authors this, or its
-    failure has nowhere to land."""
+    """A failed run authors this, or its failure has nowhere to land."""
     return None if model is None else without_results(model)
 
 
@@ -160,7 +159,6 @@ class LocalSolveWorker:
             return Published(
                 Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
                 None,
-                is_storage_failure=True,
             )
         return Published(attempt.outcome, info.version_id)
 
@@ -173,7 +171,7 @@ class LocalSolveWorker:
             )
         except Exception:
             logger.exception("could not record the outcome for job %r", job_id)
-        if published.output_version_id is not None:
+        if not published.is_storage_failure:
             self._handover.discard(job_id)
 
     def _model_for(self, task: SolveTask) -> NetworkModel | None:

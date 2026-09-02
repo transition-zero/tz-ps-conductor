@@ -17,7 +17,9 @@ from tz_ps_composer.durability import handover_space
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    run_id = _parsed_run_id()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run_id", help="the run to give up on")
+    run_id = str(parser.parse_args().run_id)
     storage = get_config(StorageConfig)
     runs = build_run_store(storage)
     try:
@@ -29,12 +31,6 @@ def main() -> None:
     for attempt in attempts:
         space.discard(attempt.job_id)
     print(f"deleted what run {run_id} left behind, across {len(attempts)} attempt(s)")
-
-
-def _parsed_run_id() -> str:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run_id", help="the run to give up on")
-    return str(parser.parse_args().run_id)
 
 
 if __name__ == "__main__":

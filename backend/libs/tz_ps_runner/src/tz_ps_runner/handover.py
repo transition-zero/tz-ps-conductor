@@ -48,7 +48,7 @@ class HandoverSpace:
 def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]:
     """Do not add an age to this test. A handover a fixed bug could still publish must
     not disappear on a timer; only one whose job is gone entirely may go."""
-    orphans = [job_id for job_id in space.job_ids() if store.get_job(job_id) is None]
+    orphans = [job_id for job_id in space.job_ids() if not store.job_exists(job_id)]
     for job_id in orphans:
         space.discard(job_id)
     if orphans:

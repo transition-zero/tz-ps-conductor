@@ -1,8 +1,3 @@
-"""A publish that failed for the last time leaves its handover on disk and its workflow
-in ERROR. Forking that workflow from its publish step replays the solve step from its
-checkpoint rather than running it, so the hour the solve took is not spent again.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -25,13 +20,19 @@ class Republished:
 
 
 def republish_failed_stores(store: DurableRunStore) -> list[Republished]:
-    """Do not drop the store check and fork every ERROR workflow: forking leaves the
-    original ERROR, so each call would fork the same runs again."""
-    forked = [
-        republished
-        for status in _failed_workflows()
-        if (republished := _republished(store, status)) is not None
-    ]
+    """Do not drop either guard. Forking leaves the original ERROR, so without the store
+    check each call forks the same runs again, and a fork that fails again is a second
+    ERROR workflow for the same job — fork both and one run publishes twice."""
+    forked: list[Republished] = []
+    asked: set[str] = set()
+    for status in _failed_workflows():
+        job_id = _job_of(status)
+        if job_id is None or job_id in asked or not _awaits_a_publish(store, job_id):
+            continue
+        republished = _republished(job_id, status)
+        if republished is not None:
+            asked.add(job_id)
+            forked.append(republished)
     if forked:
         logger.info("asked %d run(s) to publish again", len(forked))
     return forked
@@ -41,10 +42,7 @@ def _failed_workflows() -> list[WorkflowStatus]:
     return DBOS.list_workflows(status=WorkflowStatusString.ERROR.value, name=run_solve.__qualname__)
 
 
-def _republished(store: DurableRunStore, status: WorkflowStatus) -> Republished | None:
-    job_id = _job_of(status)
-    if job_id is None or not _awaits_a_publish(store, job_id):
-        return None
+def _republished(job_id: str, status: WorkflowStatus) -> Republished | None:
     step = _publish_step_of(status.workflow_id)
     if step is None:
         logger.warning("workflow %r never reached its publish step", status.workflow_id)

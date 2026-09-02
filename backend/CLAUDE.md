@@ -273,8 +273,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   **The write and the read are deliberately asymmetric.** A per-timestep value goes to
   storage as a file and never becomes a Python float; it comes back as one, because
   `get_version` materialises the whole model. Reading a year of hourly results therefore
-  still builds about 3.5 GB of floats. That is the read, and this work did not fix it —
-  do not read the write path's care about memory as a claim about the read.
+  still builds about 3.5 GB of floats.
 - **Solving stores the network first.** A run writes its results as a version of the
   network it read, so a network that was never saved has nowhere for them to go.
   `Network.solve` saves it, filing a network that names no project under

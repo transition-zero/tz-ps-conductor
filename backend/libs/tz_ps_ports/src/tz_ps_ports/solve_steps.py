@@ -1,6 +1,4 @@
-"""The three steps an execution adapter drives, and what passes between them.
-
-An adapter checkpoints each step, so every value here is written down and read back:
+"""An adapter checkpoints each step, so every value here is written down and read back:
 anything added to one of these types has to survive that round trip.
 """
 
@@ -10,6 +8,7 @@ from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
 from tz_ps_models import (
+    FailureReason,
     NetworkModel,
     NetworkRef,
     Outcome,
@@ -39,8 +38,9 @@ class Published(NamedTuple):
     outcome: Outcome
     output_version_id: VersionId | None
 
-    is_storage_failure: bool = False
-    """True only when the warehouse refused a solve that had otherwise succeeded."""
+    @property
+    def is_storage_failure(self) -> bool:
+        return self.outcome.failure_reason is FailureReason.STORAGE_ERROR
 
 
 class SolveSteps(Protocol):

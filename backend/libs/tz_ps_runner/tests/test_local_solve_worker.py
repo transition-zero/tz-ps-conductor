@@ -1,5 +1,3 @@
-"""LocalSolveWorker.run: resolve a framework's solver, compute, and record the outcome."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -100,11 +98,9 @@ def test_a_run_whose_network_was_deleted_fails_rather_than_solves(
     assert "no longer stored" in (outcome.detail or "")
 
 
-def test_a_redelivered_success_is_recorded(
+def test_a_successful_solve_finishes_the_run(
     runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
-    """A completion that wrote its version and then failed to record it arrives again;
-    the redelivery must finish the run rather than read as already done."""
     outcome, _ = _run(runner, run_id, "ok", stored_network)
 
     assert outcome.is_success is True
@@ -202,32 +198,12 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
 
 
 def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
-    networks: JsonNetworkWarehouse, run_store: RunStore, runner_executor: Executor, tmp_path: Path
+    run_against_an_unwritable_warehouse: tuple[Runner, str, NetworkRef],
 ) -> None:
     """The solve returned, so a full disk must not read as a bad network."""
+    runner, run_id, reference = run_against_an_unwritable_warehouse
 
-    class _UnwritableWarehouse(JsonNetworkWarehouse):
-        def add_run_version(self, *args: object, **kwargs: object) -> VersionInfo:
-            raise OSError("no space left on device")
-
-    unwritable = _UnwritableWarehouse(tmp_path / "warehouse")
-    first = JsonProjectWarehouse(tmp_path / "warehouse", networks)
-    first.create(ProjectModel(name="acme"))
-    version = first.add_network(
-        NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
-        title="create network",
-    )
-    runner = Runner(
-        run_store=run_store,
-        networks=unwritable,
-        executor=runner_executor,
-        handover=HandoverSpace.under(tmp_path / "handover"),
-    )
-    reference = NetworkRef(project="acme", name="baseline", version_id=version.version_id)
-
-    outcome, _ = _run(
-        runner, run_store.submit(RunRequest(network=reference)).run_id, "ok", reference
-    )
+    outcome, _ = _run(runner, run_id, "ok", reference)
 
     assert outcome.failure_reason is FailureReason.STORAGE_ERROR
     assert outcome.detail is not None
@@ -315,10 +291,6 @@ def test_a_lifecycle_read_that_fails_is_recorded_rather_than_stranding_the_job(
 _KEY = NetworkKey(project="acme", name="baseline")
 
 
-def _stored_model() -> NetworkModel:
-    return NetworkModel(project_name="acme", name="baseline", framework_name="pypsa")
-
-
 class _EmptySolver:
     """Reports nothing but an objective, which is all the fold needs to be visible."""
 
@@ -368,9 +340,8 @@ class _InlineExecutor:
 
 
 class TestTheRunAuthorsAVersion:
-    """The whole point of the fold: a solve leaves its results as a version of the
-    network it read, and the run records which version that is. These run against a
-    warehouse keeping no genealogy, so the pointer runs that way only."""
+    """These run against a warehouse keeping no genealogy, so the pointer runs that way
+    only."""
 
     def _stored_network(self, networks: JsonNetworkWarehouse, root: Path) -> VersionInfo:
         projects = JsonProjectWarehouse(root, networks)

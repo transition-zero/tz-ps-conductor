@@ -80,8 +80,7 @@ class Runner:
 
         A run is what a caller addresses: status/outcome/result on this runner all take
         one, and the job attempting it stays inside. ``network`` names the stored
-        version to solve, and is required: the worker reads that version, and a model
-        that was never saved has nowhere for its results to go either.
+        version to solve.
 
         ``idempotency_key`` makes a retried submission return the first run instead of
         solving again; it raises IdempotencyConflictError if the key was used for
