@@ -146,8 +146,6 @@ class Runner:
         try:
             authored = self.networks.get_version(key, version_id=version)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
-            # The run succeeded and the version it wrote has since been deleted, which
-            # is what "results expired" means now that results are that version.
             raise UnknownResultError(run_id) from gone
         return results_of(authored.network)
 

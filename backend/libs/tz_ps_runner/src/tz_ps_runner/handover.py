@@ -34,6 +34,4 @@ class HandoverSpace:
         )
 
     def discard(self, job_id: str) -> None:
-        """Called once the results are published, or once nothing can ever publish
-        them, so nothing that could still be published is deleted."""
         shutil.rmtree(self.root / str(job_id), ignore_errors=True)

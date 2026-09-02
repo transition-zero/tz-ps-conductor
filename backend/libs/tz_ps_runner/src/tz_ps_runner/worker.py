@@ -26,13 +26,14 @@ from tz_ps_models import (
     Outcome,
     RecordResult,
     Run,
+    RunResult,
     SolvedSeriesSet,
     VersionId,
 )
 from tz_ps_ports import SolveFailure, Solver, SolveRequest, TransientSolveError
 
 from tz_ps_runner.errors import UnknownSolverError
-from tz_ps_runner.fold import apply_results, status_of, without_results
+from tz_ps_runner.fold import apply_results
 from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 
@@ -119,7 +120,8 @@ class LocalSolveWorker:
             results = solver.solve(
                 SolveRequest(model, params, self._handover.destination_for(job_id))
             )
-            return _Computed(Outcome.success(), apply_results(model, results), results.series)
+            success = Outcome.success()
+            return _Computed(success, apply_results(model, results, success), results.series)
         except TransientSolveError:
             raise
         except SolveFailure as failure:
@@ -156,12 +158,14 @@ class LocalSolveWorker:
         run = self._lifecycle.run_for(job_id)
         if run.network is None or run.network.version_id is None:
             return _Authored(computed.outcome, None)
-        solved = computed.solved if computed.solved is not None else without_results(model)
+        # A failed run authors a version too, so its status has somewhere to land.
+        solved = computed.solved or apply_results(
+            model, RunResult(framework_name=model.framework_name), computed.outcome
+        )
         # The run says which stored network it answers for, and that is authoritative:
         # the model handed to a solve carries whatever names its caller held it under.
         solved.project_name = run.network.project
         solved.name = run.network.name
-        solved.status = status_of(computed.outcome)
         info = self._networks.add_run_version(
             SolveOutput(
                 network=solved,

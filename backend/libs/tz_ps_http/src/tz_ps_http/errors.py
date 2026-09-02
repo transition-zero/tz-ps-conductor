@@ -31,4 +31,3 @@ class UnreportableObjectiveError(HttpError):
 
     def __init__(self, subject: str, reason: str) -> None:
         super().__init__(f"{subject} reports an objective that {reason}")
-        self.subject = subject

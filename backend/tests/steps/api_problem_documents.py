@@ -360,8 +360,6 @@ def _(problem_context: ProblemContext) -> None:
 
 @given("an API whose warehouse is file-backed")
 def _(problem_context: ProblemContext) -> None:
-    """The record lock lives in this adapter, so the lock-file refusal is provoked
-    against it rather than against the git-backed default."""
     root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
     networks = JsonNetworkWarehouse(root)
     warehouse = ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))

@@ -221,8 +221,6 @@ def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
 def test_a_handover_a_later_publish_could_take_is_kept(
     run_against_an_unwritable_warehouse: tuple[Runner, str], tmp_path: Path
 ) -> None:
-    """The write failed, not the solve, so a fixed bug can publish this work rather
-    than solve it again."""
     runner, run_id = run_against_an_unwritable_warehouse
     runner.solvers.register(_WritingSolver("ok"))
     job_id = runner.runs.create_job(run_id)
@@ -274,7 +272,6 @@ def test_a_lifecycle_read_that_fails_is_recorded_rather_than_stranding_the_job(
 def test_a_lifecycle_read_that_fails_keeps_the_handover(
     runner: Runner, run_id: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Nothing was published, so a fixed bug can still publish this work."""
     runner.solvers.register(_WritingSolver("ok"))
     job_id = runner.runs.create_job(run_id)
 

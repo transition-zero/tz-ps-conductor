@@ -62,6 +62,18 @@ class Project:
         network._bind_warehouse(self._warehouse)
         return network
 
+    def file_network(self, network: Network, *, title: str) -> VersionInfo:
+        """Save as a further version of whatever is already filed under this name.
+
+        ``save_network`` refuses a name already taken, which is right for a caller
+        saying "this is new"; a solve has to store the model it was handed either way.
+        """
+        key = NetworkKey(project=self.name, name=network.name)
+        if network.version is None and self._warehouse.networks.exists(key):
+            record = self._warehouse.networks.get_record(key)
+            network._record_saved_version(record.current_version.version_id)
+        return self.save_network(network, title=title)
+
     def save_network(self, network: Network, *, title: str, description: str = "") -> VersionInfo:
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
@@ -111,3 +123,8 @@ class ProjectFactory:
 
     def get(self, name: str) -> Project:
         return Project(self.warehouse.projects.get(name), self.warehouse)
+
+    def ensure(self, name: str, description: str = "") -> Project:
+        if self.warehouse.projects.exists(name):
+            return self.get(name)
+        return self.create(name, description)

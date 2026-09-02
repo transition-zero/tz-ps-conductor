@@ -1,5 +1,3 @@
-"""Folding what a solve produced back onto the network it solved."""
-
 from __future__ import annotations
 
 from typing import cast
@@ -17,14 +15,11 @@ from tz_ps_models.run_result import RunAttribute
 from tz_ps_models.types import ExtendedFloat
 
 
-def apply_results(network: NetworkModel, result: RunResult) -> NetworkModel:
+def apply_results(network: NetworkModel, result: RunResult, outcome: Outcome) -> NetworkModel:
     """A copy of the solved network carrying what the solve produced.
 
     A copy, because the caller still holds the input: editing it under them would also
     clear the results, since every edit the network owns does.
-
-    A result naming a component the network no longer holds is skipped rather than
-    recreating it — the run answers for the version it read, and this is that version.
     """
     solved: NetworkModel = network.model_copy(deep=True)
     # A previous solve's outputs stay in the copy, and the store appends every solved
@@ -33,9 +28,15 @@ def apply_results(network: NetworkModel, result: RunResult) -> NetworkModel:
     solved.clear_results()
     for key, parameters in result.result_parameters.items():
         component = solved.get(key)
-        if component is None:
+        declared = solved.component_type_named(key.component_type)
+        if component is None or declared is None:
             continue
         for parameter in parameters:
+            if not declared.names_an_output(parameter.attribute):
+                # A solver reads its results off frames carrying the inputs too. Written
+                # here an input would become the network's own, and clear_results only
+                # drops outputs, so no later edit would ever take it back out.
+                continue
             # The capability check covers inputs; an output is not declared series-capable
             # and is not a caller's to attach by hand.
             component.set_parameter(parameter, check_capability=False)
@@ -44,25 +45,14 @@ def apply_results(network: NetworkModel, result: RunResult) -> NetworkModel:
         # The solver chose the axis, because the network declared none. The version has
         # to carry it, or the series it now holds index nothing.
         solved.timesteps = result.timesteps
-    solved.status = NetworkStatus.SUCCEEDED
+    solved.status = status_of(outcome)
     return solved
-
-
-def without_results(network: NetworkModel) -> NetworkModel:
-    """A copy of the network as the run read it, carrying nothing a solve produced.
-
-    What a failed run authors: a copy, for the same reason ``apply_results`` takes one.
-    """
-    cleared: NetworkModel = network.model_copy(deep=True)
-    cleared.clear_results()
-    return cleared
 
 
 def results_of(network: NetworkModel) -> RunResult:
     """What a version a run authored reports as that run's results.
 
-    The inverse of ``apply_results``. What counts as an output is asked of the
-    ``ComponentType``, the same question the fold and the clear ask.
+    The inverse of ``apply_results``.
     """
     return RunResult(
         framework_name=network.framework_name,

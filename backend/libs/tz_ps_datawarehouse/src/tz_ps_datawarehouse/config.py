@@ -69,10 +69,7 @@ class StorageConfig(Config):
         return self.resolved_root_path() / STATE_DIRECTORY
 
     def handover_path(self) -> Path:
-        """Where a solve writes its bulk series before the warehouse takes them.
-
-        Derived from ``root_path`` and configured by nobody.
-        """
+        """Where a solve writes its bulk series before the warehouse takes them."""
         return self.resolved_root_path() / HANDOVER_DIRECTORY
 
     def jobs_url(self) -> str:

@@ -15,7 +15,6 @@ from typing import Any
 import numpy as np
 import pypsa
 from pandas import DataFrame
-from pypsa.components import Components
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -101,28 +100,15 @@ def _whole_horizon_outputs(
     component: ComponentModel,
 ) -> tuple[Parameter, ...]:
     """About 7,500 of them for a large network, so they stay values."""
-    reader = _OutputReader(
-        frames=solved.components[component.component_type],
-        component_type=declared_types[component.component_type],
-        name=component.name,
+    static = solved.components[component.component_type].static
+    if component.name not in static.index:
+        return ()
+    declared = declared_types[component.component_type]
+    return tuple(
+        Parameter(attribute=attribute, value_kind=ValueKind.CONSTANT, values=(value,))
+        for attribute in outputs_among(declared, static.columns)
+        if (value := _as_number(static.at[component.name, attribute])) is not None
     )
-    return tuple(reader.whole_horizon())
-
-
-@dataclass(frozen=True)
-class _OutputReader:
-    frames: Components
-    component_type: ComponentType
-    name: str
-
-    def whole_horizon(self) -> Iterator[Parameter]:
-        static = self.frames.static
-        if self.name not in static.index:
-            return
-        for attribute in outputs_among(self.component_type, static.columns):
-            value = _as_number(static.at[self.name, attribute])
-            if value is not None:
-                yield Parameter(attribute=attribute, value_kind=ValueKind.CONSTANT, values=(value,))
 
 
 def outputs_among(component_type: ComponentType, attributes: Iterable[Any]) -> list[str]:
@@ -149,7 +135,6 @@ def _write_solved_series(
     solved: pypsa.Network,
     destination: SeriesDestination,
 ) -> SolvedSeriesSet | None:
-    """None when the solve produced no per-snapshot value at all."""
     frames = list(_solved_frames(declared_types, solved))
     if not frames:
         return None
@@ -178,14 +163,20 @@ def _copy_frame(connection: Any, solved_frame: _SolvedFrame, destination: Path) 
     becomes a Python float. UNPIVOT does the wide-to-long turn in the engine."""
     connection.register("frame", _indexed(solved_frame.frame))
     connection.execute(
-        f"COPY (SELECT '{solved_frame.component_type}' AS component_type, "
+        f"COPY (SELECT {_sql_literal(solved_frame.component_type)} AS component_type, "
         "name AS component_name, "
-        f"'{solved_frame.attribute}' AS attribute, '' AS coordinates, "
+        f"{_sql_literal(solved_frame.attribute)} AS attribute, '' AS coordinates, "
         f"{_TIMESTEP_INDEX}, value FROM (UNPIVOT frame "
         f"ON COLUMNS(* EXCLUDE ({_TIMESTEP_INDEX})) INTO NAME name VALUE value)) "
-        f"TO '{destination.as_posix()}' (FORMAT PARQUET)"
+        f"TO {_sql_literal(destination.as_posix())} (FORMAT PARQUET)"
     )
     connection.unregister("frame")
+
+
+def _sql_literal(value: object) -> str:
+    """A single quote in a path would otherwise close the literal and leave the rest of
+    the path as SQL."""
+    return "'" + str(value).replace("'", "''") + "'"
 
 
 def _indexed(frame: DataFrame) -> DataFrame:
@@ -206,8 +197,15 @@ def _connected(destination: SeriesDestination) -> Any:
 
     destination.temp_directory.mkdir(parents=True, exist_ok=True)
     connection = duckdb.connect()
-    connection.execute(f"SET memory_limit='{destination.memory_limit_bytes}B'")
-    connection.execute(f"SET temp_directory='{destination.temp_directory.as_posix()}'")
+    try:
+        connection.execute(f"SET memory_limit={_sql_literal(f'{destination.memory_limit_bytes}B')}")
+        connection.execute(
+            f"SET temp_directory={_sql_literal(destination.temp_directory.as_posix())}"
+        )
+    except Exception:
+        # The caller's `with` never engages if this raises, so nothing else would close it.
+        connection.close()
+        raise
     return connection
 
 

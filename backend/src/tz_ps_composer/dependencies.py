@@ -17,7 +17,6 @@ from typing import TypeVar, cast
 
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
-    DuckdbLimits,
     DurableRunStore,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
@@ -218,35 +217,23 @@ def build_run_store(storage: StorageConfig) -> DurableRunStore:
 def build_warehouse() -> ComposerWarehouse:
     configure_logging(get_config(LoggingConfig))
     storage = get_config(StorageConfig)
-    request = WarehouseRequest(
-        root=storage.resolved_root_path(),
-        max_inline_length=storage.max_inline_series_length,
-        limits=storage.duckdb_limits(),
-    )
     if storage.warehouse_kind is WarehouseKind.GIT:
-        return _build_git_warehouse(request)
-    return _build_non_versioned_warehouse(request)
+        return _build_git_warehouse(storage)
+    return _build_non_versioned_warehouse(storage)
 
 
-@dataclass(frozen=True)
-class WarehouseRequest:
-    root: Path
-    max_inline_length: int
-    limits: DuckdbLimits
-
-
-def _build_git_warehouse(request: WarehouseRequest) -> ComposerWarehouse:
-    networks = GitJSONNetworkWarehouse(request.root, request.max_inline_length, request.limits)
-    return ComposerWarehouse(
-        networks=networks, projects=GitJSONProjectWarehouse(request.root, networks)
+def _build_git_warehouse(storage: StorageConfig) -> ComposerWarehouse:
+    root = storage.resolved_root_path()
+    networks = GitJSONNetworkWarehouse(
+        root, storage.max_inline_series_length, storage.duckdb_limits()
     )
+    return ComposerWarehouse(networks=networks, projects=GitJSONProjectWarehouse(root, networks))
 
 
-def _build_non_versioned_warehouse(request: WarehouseRequest) -> ComposerWarehouse:
-    networks = JsonNetworkWarehouse(request.root, request.max_inline_length, request.limits)
-    return ComposerWarehouse(
-        networks=networks, projects=JsonProjectWarehouse(request.root, networks)
-    )
+def _build_non_versioned_warehouse(storage: StorageConfig) -> ComposerWarehouse:
+    root = storage.resolved_root_path()
+    networks = JsonNetworkWarehouse(root, storage.max_inline_series_length, storage.duckdb_limits())
+    return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
 
 
 @dataclass(frozen=True)

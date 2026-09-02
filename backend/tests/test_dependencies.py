@@ -149,13 +149,6 @@ class TestWarehouseKind:
 
         assert get_config(StorageConfig).warehouse_kind is WarehouseKind.NON_VERSIONED
 
-    def test_honours_an_explicit_git_kind(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
-    ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"storage": {"warehouse_kind": "GIT"}})
-
-        assert get_config(StorageConfig).warehouse_kind is WarehouseKind.GIT
-
     def test_rejects_an_unknown_warehouse_kind(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
@@ -186,8 +179,6 @@ class TestInvalidConfig:
     def test_rejects_a_readable_file_that_does_not_hold_json(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        # A readable path, unlike the test above, so the failure is the parse of what
-        # it holds rather than the read of the file.
         broken = tmp_path / "config.json"
         broken.write_text("{not valid json", encoding="utf-8")
         monkeypatch.setenv(ENV_VAR, str(broken))

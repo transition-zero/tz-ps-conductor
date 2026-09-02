@@ -172,8 +172,6 @@ def _with_series(
 
 
 def _with_an_input_reported(model: NetworkModel, name: str) -> RunResult:
-    """A solver reads its results off frames that carry the inputs as well, so one can
-    report p_max_pu beside the p it solved for."""
     reported = _with_output(model, name, "30.0")
     key = ComponentKey(component_type="Generator", name=name)
     return reported.model_copy(
