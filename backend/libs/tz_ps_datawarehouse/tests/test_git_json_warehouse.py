@@ -29,11 +29,17 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import network_record, project_record
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionId
+from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, ProjectModel, VersionId
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
     return NetworkModel(project_name=project, name=name, framework_name="pypsa")
+
+
+def _solved() -> NetworkModel:
+    return NetworkModel(
+        project_name="acme", name="baseline", framework_name="pypsa", status=NetworkStatus.SUCCEEDED
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -205,6 +211,29 @@ class TestGetHistory:
     def test_get_history_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
             warehouse.get_history(_network().network_key)
+
+    def test_solves_within_one_second_are_ordered_by_the_write(self, tmp_path: Path) -> None:
+        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        projects = GitJSONProjectWarehouse(tmp_path, warehouse)
+        projects.create(ProjectModel(name="acme"))
+        read = projects.add_network(_network(), title="create network")
+
+        written = [
+            warehouse.add_run_version(
+                SolveOutput(
+                    _solved(),
+                    f"results of R{attempt}",
+                    run_id=f"R{attempt}",
+                    attempt_id=f"J{attempt}",
+                    parent_version_id=read.version_id,
+                )
+            )
+            for attempt in range(1, 5)
+        ]
+
+        history = warehouse.get_history(_network().network_key)
+        authored = [info.version_id for info in history if info.authoring_run_id is not None]
+        assert authored == [info.version_id for info in written]
 
 
 class TestDeleteVersion:

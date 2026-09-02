@@ -4,14 +4,13 @@ import hashlib
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
     Framework,
     Job,
     JobStatus,
-    NetworkKey,
     NetworkRecord,
     NetworkStatus,
     Outcome,
@@ -38,8 +37,14 @@ def warehouse_dependency() -> ComposerWarehouse:
     return get_warehouse()
 
 
+def version_asked_for(version: str | None = Query(default=None)) -> VersionId | None:
+    # A blank `?version=` names no version, so it reads as absent and answers the latest.
+    return VersionId(version) if version else None
+
+
 RunnerDep = Annotated[Runner, Depends(runner_dependency)]
 WarehouseDep = Annotated[ComposerWarehouse, Depends(warehouse_dependency)]
+VersionQuery = Annotated[VersionId | None, Depends(version_asked_for)]
 
 # A header rather than a field in the request body to follow convention - other REST
 # APIs (Stripe, Square) take this approach, and there is an IETF draft for this header.
@@ -124,16 +129,13 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     tags=["networks"],
 )
 def get_network(
-    project: str, name: str, warehouse: WarehouseDep, version: str | None = None
+    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.Network:
-    """``version`` reads one version rather than the latest; omit it and nothing changes."""
     holder = Project.using(warehouse).get(project)
     # Two reads, because the body mixes the two levels: created_at belongs to the record
     # and never moves, while the status and the metadata belong to the version asked for.
     record = holder.network_record(name)
-    summary = warehouse.networks.get_summary(
-        record.key, version_id=VersionId(version) if version else None
-    )
+    summary = holder.network_summary(name, version_id=version)
     return schemas.Network(
         project=record.key.project,
         name=record.key.name,
@@ -156,8 +158,7 @@ def get_network(
 def list_network_versions(
     project: str, name: str, warehouse: WarehouseDep
 ) -> schemas.NetworkVersionPage:
-    key = NetworkKey(project=Project.using(warehouse).get(project).name, name=name)
-    history = warehouse.networks.get_history(key)
+    history = Project.using(warehouse).get(project).network_history(name)
     return schemas.NetworkVersionPage(items=[_version_resource(each) for each in history])
 
 
@@ -240,7 +241,7 @@ def list_components(
     name: str,
     component_type: ComponentTypeSegment,
     warehouse: WarehouseDep,
-    version: str | None = None,
+    version: VersionQuery = None,
 ) -> schemas.ComponentPage:
     network = _network_in(project, name, warehouse, version)
     vocabulary = Vocabulary.of(network.framework_name)
@@ -257,7 +258,7 @@ def list_components(
     description="Every component of the network, grouped by the type that addresses it.",
 )
 def list_all_components(
-    project: str, name: str, warehouse: WarehouseDep, version: str | None = None
+    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.NetworkComponents:
     network = _network_in(project, name, warehouse, version)
     vocabulary = Vocabulary.of(network.framework_name)
@@ -280,33 +281,31 @@ def list_all_components(
     description="What the solve that wrote this version produced.",
 )
 def get_network_results(
-    project: str, name: str, warehouse: WarehouseDep, version: str | None = None
+    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.NetworkResults:
     """With no ``version`` this reports the most recently solved version, not the latest:
     a solve writes a version that does not become the latest, so the tip is the input a
     person last edited.
     """
-    key = NetworkKey(project=Project.using(warehouse).get(project).name, name=name)
-    stored = warehouse.networks.get_version(
-        key, version_id=VersionId(version) if version else _last_solved(warehouse, key)
-    )
+    holder = Project.using(warehouse).get(project)
+    stored = holder.network_version(name, version_id=version or _last_solved(holder, name))
     if stored.version.status is not NetworkStatus.SUCCEEDED:
-        raise NetworkNotSolvedError(key.project, key.name, stored.version.status.value)
+        raise NetworkNotSolvedError(holder.name, name, stored.version.status.value)
     result = results_of(stored.network)
     return schemas.NetworkResults(
         version_id=stored.version.version_id,
         authoring_run_id=stored.version.authoring_run_id,
-        objective=objective_of(result, f"network {key.name!r} in project {key.project!r}"),
+        objective=objective_of(result, f"network {name!r} in project {holder.name!r}"),
         snapshots=list(result.timesteps),
         outputs=outputs_of(result),
     )
 
 
-def _last_solved(warehouse: ComposerWarehouse, key: NetworkKey) -> VersionId:
-    history = warehouse.networks.get_history(key)
+def _last_solved(holder: Project, name: str) -> VersionId:
+    history = holder.network_history(name)
     solved = [each for each in history if each.status is NetworkStatus.SUCCEEDED]
     if not solved:
-        raise NetworkNotSolvedError(key.project, key.name, history[-1].status.value)
+        raise NetworkNotSolvedError(holder.name, name, history[-1].status.value)
     return solved[-1].version_id
 
 
@@ -447,13 +446,9 @@ def _reason_of(outcome: Outcome) -> str:
 
 
 def _network_in(
-    project: str, name: str, warehouse: ComposerWarehouse, version: str | None = None
+    project: str, name: str, warehouse: ComposerWarehouse, version_id: VersionId | None = None
 ) -> Network:
-    return (
-        Project.using(warehouse)
-        .get(project)
-        .load_network(name, version_id=VersionId(version) if version else None)
-    )
+    return Project.using(warehouse).get(project).load_network(name, version_id=version_id)
 
 
 def _note_of(request: Request) -> str:

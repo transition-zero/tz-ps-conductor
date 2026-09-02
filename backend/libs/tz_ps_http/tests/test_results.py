@@ -22,8 +22,6 @@ _WIDGET = ComponentKey(name="w1", component_type="Widget")
 
 
 class _StubFramework(Framework):
-    """Declares one component type whose only output is a whole-horizon scalar."""
-
     @property
     def name(self) -> str:
         return FRAMEWORK_NAME

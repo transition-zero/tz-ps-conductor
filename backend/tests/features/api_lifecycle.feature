@@ -123,17 +123,9 @@ Feature: Driving a solve over the HTTP API
     When network "baseline" of "acme" is fetched
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
-
-  Scenario: A network body says it has not been solved yet
-    Given a running API against an empty warehouse
-    And project "acme" holds network "baseline" with the dispatch components
-    When network "baseline" of "acme" is fetched
-    Then the API answers 200
     And the network reports status "not_run" and no metadata
 
   # The default warehouse keeps one version, so the history it can offer is that one.
-  # What holds on either backend is that the listing ends at the current version and
-  # that nothing a person saved names a run.
   Scenario: A network's versions are listed, ending at the current one
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
@@ -184,9 +176,6 @@ Feature: Driving a solve over the HTTP API
     When version "no-such-version" of network "baseline" of "acme" is fetched by id
     Then the API answers 404
 
-  # created_at names when the network was first written. The default warehouse keeps no
-  # version history, so reading it back off the current version would report the last
-  # save instead, and the listing order would follow whatever was edited most recently.
   Scenario: Saving a new version does not move a network's creation time
     Given a running API against an empty warehouse
     When project "acme" is created
@@ -251,8 +240,6 @@ Feature: Driving a solve over the HTTP API
     And generator "gas" reports a p of 30.0
     And the outputs report no "p_max_pu" for any generator
 
-  # A failed run authors a version too, so the failure has somewhere to land and the
-  # history says which solve produced it.
   Scenario: The version an infeasible run authors reports that it was infeasible
     Given a running API whose solver refuses the model as "infeasible"
     And project "acme" holds network "baseline" with the dispatch components

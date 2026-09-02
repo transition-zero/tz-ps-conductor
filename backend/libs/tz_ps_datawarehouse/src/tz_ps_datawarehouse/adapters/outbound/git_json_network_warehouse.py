@@ -434,10 +434,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         versions_prefix = GitJSONNetworkWarehouse.network_versions_prefix(project, name)
         refs = _git.list_refs(self._root, versions_prefix)
 
-        infos = [
-            _to_version_info(sha, _git.read_commit_metadata(self._root, sha)) for _, sha in refs
-        ]
-        infos.sort(key=lambda info: (info.created_at, info.version_number, str(info.version_id)))
+        read = [(sha, _git.read_commit_metadata(self._root, sha)) for _, sha in refs]
+        # By the commit's own microsecond stamp rather than its author date: two solves
+        # of one network in the same second branch from the same parent, so they share
+        # an author date and a version number, and the sha decides which reads as newer.
+        read.sort(key=lambda pair: (pair[1].written_at, pair[1].version_number, pair[0]))
+        infos = [_to_version_info(sha, meta) for sha, meta in read]
         logger.debug(
             "read history for network %r (project %r): %d version(s)",
             key.name,
