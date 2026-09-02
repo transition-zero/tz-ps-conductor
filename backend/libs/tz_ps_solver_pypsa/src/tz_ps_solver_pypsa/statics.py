@@ -16,6 +16,7 @@ import numpy as np
 import pypsa
 from pandas import DataFrame
 from tz_ps_models import (
+    SERIES_COLUMNS,
     ComponentKey,
     ComponentModel,
     ComponentType,
@@ -148,8 +149,6 @@ def _write_solved_series(
 def _solved_frames(
     declared_types: Mapping[str, ComponentType], solved: pypsa.Network
 ) -> Iterator[_SolvedFrame]:
-    """A component type's dynamic frames hold its inputs as well as its outputs, so the
-    framework is asked which is which."""
     for name in sorted(declared_types):
         dynamic = solved.components[name].dynamic
         for attribute in outputs_among(declared_types[name], dynamic):
@@ -163,14 +162,27 @@ def _copy_frame(connection: Any, solved_frame: _SolvedFrame, destination: Path) 
     becomes a Python float. UNPIVOT does the wide-to-long turn in the engine."""
     connection.register("frame", _indexed(solved_frame.frame))
     connection.execute(
-        f"COPY (SELECT {_sql_literal(solved_frame.component_type)} AS component_type, "
-        "name AS component_name, "
-        f"{_sql_literal(solved_frame.attribute)} AS attribute, '' AS coordinates, "
-        f"{_TIMESTEP_INDEX}, value FROM (UNPIVOT frame "
+        f"COPY (SELECT {_projection_of(solved_frame)} FROM (UNPIVOT frame "
         f"ON COLUMNS(* EXCLUDE ({_TIMESTEP_INDEX})) INTO NAME name VALUE value)) "
         f"TO {_sql_literal(destination.as_posix())} (FORMAT PARQUET)"
     )
     connection.unregister("frame")
+
+
+def _projection_of(solved_frame: _SolvedFrame) -> str:
+    """Driven off ``SERIES_COLUMNS``, which is the contract the warehouse reads back on.
+    Spelt out here, a column added or reordered there would leave this writer emitting
+    the old shape, and parquet checks nothing at the handover.
+    """
+    expressions = {
+        "component_type": _sql_literal(solved_frame.component_type),
+        "component_name": "name",
+        "attribute": _sql_literal(solved_frame.attribute),
+        "coordinates": "''",
+        "timestep_index": _TIMESTEP_INDEX,
+        "value": "value",
+    }
+    return ", ".join(f"{expressions[name]} AS {name}" for name in SERIES_COLUMNS)
 
 
 def _sql_literal(value: object) -> str:

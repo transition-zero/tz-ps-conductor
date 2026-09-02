@@ -56,7 +56,7 @@ class JobLifecycle(Protocol):
 
 class _Computed(NamedTuple):
     outcome: Outcome
-    solved: NetworkModel | None
+    solved: NetworkModel
     series: SolvedSeriesSet | None = None
 
 
@@ -95,10 +95,7 @@ class LocalSolveWorker:
             raise
         except Exception as exc:
             logger.exception("solver failed for job %r", job_id)
-            computed = _Computed(
-                Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}"),
-                None,
-            )
+            computed = self._nothing_solved(model, _solver_error(exc))
 
         authored = self._authored_or_recorded(job_id, model, computed)
         try:
@@ -108,8 +105,6 @@ class LocalSolveWorker:
         except Exception:
             logger.exception("could not record the outcome for job %r", job_id)
         if not authored.can_publish_later:
-            # A handover the warehouse never took is what lets a fixed bug publish this
-            # work instead of solving it again; every other handover is dead weight.
             self._handover.discard(job_id)
 
     def _compute(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> _Computed:
@@ -125,11 +120,18 @@ class LocalSolveWorker:
         except TransientSolveError:
             raise
         except SolveFailure as failure:
-            return _Computed(Outcome.failure(failure.reason, failure.detail), None)
+            outcome = Outcome.failure(failure.reason, failure.detail)
         except Exception as exc:
-            return _Computed(
-                Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}"), None
-            )
+            outcome = _solver_error(exc)
+        return self._nothing_solved(model, outcome)
+
+    def _nothing_solved(self, model: NetworkModel, outcome: Outcome) -> _Computed:
+        """The fold runs here rather than in ``_author``: a solve that produced a result
+        the network refuses is the solver's failure, and anything raised inside
+        ``_author`` is recorded as STORAGE_ERROR.
+        """
+        empty = RunResult(framework_name=model.framework_name)
+        return _Computed(outcome, apply_results(model, empty, outcome))
 
     def _authored_or_recorded(
         self, job_id: str, model: NetworkModel, computed: _Computed
@@ -141,8 +143,6 @@ class LocalSolveWorker:
         try:
             return self._author(job_id, model, computed)
         except (NetworkNotFoundError, VersionNotFoundError):
-            # The network or the version the run read is gone, so there is nothing to
-            # author against.
             logger.warning(
                 "job %r solved a network that is no longer stored; no version written", job_id
             )
@@ -158,10 +158,7 @@ class LocalSolveWorker:
         run = self._lifecycle.run_for(job_id)
         if run.network is None or run.network.version_id is None:
             return _Authored(computed.outcome, None)
-        # A failed run authors a version too, so its status has somewhere to land.
-        solved = computed.solved or apply_results(
-            model, RunResult(framework_name=model.framework_name), computed.outcome
-        )
+        solved = computed.solved
         # The run says which stored network it answers for, and that is authoritative:
         # the model handed to a solve carries whatever names its caller held it under.
         solved.project_name = run.network.project
@@ -190,3 +187,7 @@ class LocalSolveWorker:
                 detail=f"the {framework} solver runtime is not installed",
             )
         return solver
+
+
+def _solver_error(exc: Exception) -> Outcome:
+    return Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}")

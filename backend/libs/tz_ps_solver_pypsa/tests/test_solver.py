@@ -148,8 +148,6 @@ def test_a_time_resolved_solve_reports_one_value_per_snapshot(tmp_path: Path) ->
 
 @requires_pypsa
 def test_a_solved_series_is_not_a_result_parameter(tmp_path: Path) -> None:
-    """A per-snapshot value never becomes a Python float on the way out, so it is not
-    among the parameters the result carries."""
     parameters = _solved_generator(_single_bus_network(generator_capacity=2000), tmp_path)
 
     assert "p" not in {each.attribute for each in parameters}

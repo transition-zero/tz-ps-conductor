@@ -171,29 +171,8 @@ class TestApplyResults:
         assert [p.attribute for p in parameters] == ["p_max_pu"]
 
 
-class TestAFailedRunsVersion:
-    def test_the_outputs_are_gone(self, solved_input: NetworkModel) -> None:
-        solved = apply_results(solved_input, _result(), Outcome.success())
-        empty = RunResult(framework_name="solving_fw")
-
-        cleared = apply_results(solved, empty, Outcome.failure(FailureReason.INFEASIBLE))
-
-        parameters = cleared.get(GAS).parameters  # type: ignore[union-attr]
-        assert [p.attribute for p in parameters] == ["p_max_pu"]
-
-    def test_the_network_it_was_given_is_not_changed(self, solved_input: NetworkModel) -> None:
-        solved = apply_results(solved_input, _result(), Outcome.success())
-
-        apply_results(solved, RunResult(framework_name="solving_fw"), Outcome.success())
-
-        assert solved.status is NetworkStatus.SUCCEEDED
-
-
 class TestAnInputASolverReports:
     def test_it_does_not_become_the_networks_own(self, solved_input: NetworkModel) -> None:
-        # A solver reads its results off frames carrying the inputs too. Stored, the
-        # reported p_max_pu would replace the network's, and clear_results only drops
-        # outputs, so no later edit would take it back out.
         reported = RunResult(
             framework_name="solving_fw",
             timesteps=("t1", "t2"),

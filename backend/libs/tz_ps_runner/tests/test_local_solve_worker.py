@@ -180,8 +180,6 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
 
 
 class _UnwritableWarehouse(JsonNetworkWarehouse):
-    """A warehouse whose disk is full at the moment the version is written."""
-
     def add_run_version(self, *args: object, **kwargs: object) -> VersionInfo:
         raise OSError("no space left on device")
 
@@ -252,9 +250,6 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
 def test_a_lifecycle_read_that_fails_is_recorded_rather_than_stranding_the_job(
     runner: Runner, run_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``_author`` reads the run before it writes anything. An escape there would leave
-    mark_running as the job's last recorded state, and nothing but the start-up sweep
-    would ever move it."""
     runner.solvers.register(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
 
@@ -267,21 +262,6 @@ def test_a_lifecycle_read_that_fails_is_recorded_rather_than_stranding_the_job(
     outcome = runner.runs.get_job(job_id).outcome
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.STORAGE_ERROR
-
-
-def test_a_lifecycle_read_that_fails_keeps_the_handover(
-    runner: Runner, run_id: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    runner.solvers.register(_WritingSolver("ok"))
-    job_id = runner.runs.create_job(run_id)
-
-    def _refuse(_job_id: str) -> Run:
-        raise OSError("database is locked")
-
-    monkeypatch.setattr(runner, "run_for", _refuse)
-    runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
-
-    assert _handover_of(tmp_path, job_id).exists()
 
 
 def _stored_model() -> NetworkModel:

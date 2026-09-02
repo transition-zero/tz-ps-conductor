@@ -158,7 +158,6 @@ class _RefusingTheFirstCompletion(SqliteRunStore):
 
 
 def _authored_by(run_id: str) -> VersionId | None:
-    """The version this run wrote, read off the network rather than off the run."""
     history = get_warehouse().networks.get_history(NetworkKey(project="acme", name="baseline"))
     return next((info.version_id for info in history if info.authoring_run_id == run_id), None)
 

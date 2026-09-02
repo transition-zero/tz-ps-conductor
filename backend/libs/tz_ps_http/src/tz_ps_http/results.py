@@ -61,52 +61,46 @@ def _solved_series(result: RunResult) -> list[SolvedSeries]:
         # deployment that no longer registers the framework can still report the run's
         # objective and snapshots.
         return []
-    projections = _projections_by_type(vocabulary, result)
+    url_tokens = _url_tokens_by_type(vocabulary, result)
+    snapshot_count = len(result.timesteps)
     return [
         series
         for key, parameters in result.result_parameters.items()
-        if (projection := projections.get(key.component_type)) is not None
-        for series in _series_of(projection, key, parameters)
+        if (url_token := url_tokens.get(key.component_type)) is not None
+        for series in _series_of(url_token, snapshot_count, key, parameters)
     ]
 
 
-@dataclass(frozen=True)
-class _Projection:
-    url_token: str
-    snapshot_count: int
-
-
-def _projections_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, _Projection]:
+def _url_tokens_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, str]:
     """Resolved per component type, not per component: what a Generator reports is what
     every other generator reports."""
-    snapshot_count = len(result.timesteps)
     return {
-        type_name: _Projection(declared.list_name, snapshot_count)
+        type_name: declared.list_name
         for type_name in {key.component_type for key in result.result_parameters}
         if (declared := vocabulary.declared_type_named(type_name)) is not None
     }
 
 
 def _series_of(
-    projection: _Projection, key: ComponentKey, parameters: Sequence[Parameter]
+    url_token: str, snapshot_count: int, key: ComponentKey, parameters: Sequence[Parameter]
 ) -> Iterator[SolvedSeries]:
     for parameter in parameters:
         if parameter.has_coordinates:
             continue
-        values = _aligned(parameter, projection.snapshot_count)
+        values = _aligned(parameter, snapshot_count)
         if not values:
-            _log_non_finite(parameter, projection.url_token, key.name)
+            _log_non_finite(parameter, url_token, key.name)
             continue
-        yield SolvedSeries(projection.url_token, parameter.attribute, key.name, values)
+        yield SolvedSeries(url_token, parameter.attribute, key.name, values)
 
 
-def _log_non_finite(parameter: Parameter, component_type: str, component_name: str) -> None:
+def _log_non_finite(parameter: Parameter, url_token: str, component_name: str) -> None:
     """A string-valued output is absent by design; only a number that is not finite is a
     solved result the body cannot carry."""
     if any(_is_non_finite(each) for each in parameter.values):
         logger.info(
             "dropped non-finite output %s.%s of component %r",
-            component_type,
+            url_token,
             parameter.attribute,
             component_name,
         )

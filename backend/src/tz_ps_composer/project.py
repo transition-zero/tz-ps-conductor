@@ -63,16 +63,22 @@ class Project:
         return network
 
     def file_network(self, network: Network, *, title: str) -> VersionInfo:
-        """Save as a further version of whatever is already filed under this name.
-
-        ``save_network`` refuses a name already taken, which is right for a caller
-        saying "this is new"; a solve has to store the model it was handed either way.
-        """
+        """Save as a further version of whatever is already filed under this name."""
         key = NetworkKey(project=self.name, name=network.name)
-        if network.version is None and self._warehouse.networks.exists(key):
-            record = self._warehouse.networks.get_record(key)
-            network._record_saved_version(record.current_version.version_id)
-        return self.save_network(network, title=title)
+        if network.version is not None or not self._warehouse.networks.exists(key):
+            return self.save_network(network, title=title)
+        network._record_saved_version(
+            self._warehouse.networks.get_record(key).current_version.version_id
+        )
+        try:
+            return self.save_network(network, title=title)
+        except Exception:
+            # save_network puts project_name back when the write fails, and the version
+            # borrowed off the record has to go back with it: left behind, the caller's
+            # network claims a version holding something it never wrote, and its next
+            # save updates against that version instead of creating.
+            network._record_saved_version(None)
+            raise
 
     def save_network(self, network: Network, *, title: str, description: str = "") -> VersionInfo:
         if network.project_name not in ("", self.name):
@@ -123,8 +129,3 @@ class ProjectFactory:
 
     def get(self, name: str) -> Project:
         return Project(self.warehouse.projects.get(name), self.warehouse)
-
-    def ensure(self, name: str, description: str = "") -> Project:
-        if self.warehouse.projects.exists(name):
-            return self.get(name)
-        return self.create(name, description)

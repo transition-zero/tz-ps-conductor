@@ -131,7 +131,6 @@ class Runner:
         return self.runs.get(self.runs.get_job(job_id).run_id)
 
     def result(self, run_id: str) -> RunResult:
-        """The solved results, read out of the version the run authored."""
         # Results key to the run, so a further attempt must not hide them.
         run = self.get_run(run_id)
         if run.finished_at is None:

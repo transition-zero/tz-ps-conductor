@@ -132,7 +132,7 @@ class Network:
     def model(self) -> NetworkModel:
         return self._model
 
-    def _record_saved_version(self, version_id: VersionId) -> None:
+    def _record_saved_version(self, version_id: VersionId | None) -> None:
         self._version = version_id
 
     def _bind_warehouse(self, warehouse: ComposerWarehouse) -> None:
@@ -455,7 +455,9 @@ class Network:
         from tz_ps_composer.project import Project
 
         warehouse = self._warehouse or get_warehouse()
-        project = Project.using(warehouse).ensure(self.project_name or UNFILED_PROJECT)
+        name = self.project_name or UNFILED_PROJECT
+        projects = Project.using(warehouse)
+        project = projects.get(name) if warehouse.projects.exists(name) else projects.create(name)
         project.file_network(self, title="save before solving")
 
     def _network_ref(self) -> NetworkRef | None:
