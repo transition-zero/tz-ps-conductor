@@ -39,11 +39,17 @@ from tz_ps_ports import (
 )
 
 from tz_ps_runner.errors import UnknownSolverError
-from tz_ps_runner.fold import apply_results, status_of
+from tz_ps_runner.fold import apply_results, status_of, without_results
 from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 
 logger = logging.getLogger(__name__)
+
+
+def _cleared(model: NetworkModel | None) -> NetworkModel | None:
+    """The network the run read, carrying nothing. A failed run authors this, or its
+    failure has nowhere to land."""
+    return None if model is None else without_results(model)
 
 
 def _no_network_outcome(task: SolveTask) -> Outcome:
@@ -90,24 +96,27 @@ class LocalSolveWorker:
         ``TransientSolveError`` may leave here; any other escape strands the job in
         RUNNING.
         """
+        model = None
         try:
-            return self._computed(task)
+            model = self._model_for(task)
+            if model is None:
+                return SolveAttempt(_no_network_outcome(task), None)
+            try:
+                return self._solved(task, model)
+            except SolveFailure as failure:
+                # A SolveFailure a non-conforming solver malformed is refused by Outcome,
+                # and the guard below turns that refusal into a solver error.
+                return SolveAttempt(
+                    Outcome.failure(failure.reason, failure.detail), _cleared(model)
+                )
         except TransientSolveError:
             raise
         except Exception as exc:
             logger.exception("solver failed for job %r", task.job_id)
             return SolveAttempt(
-                Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}"), None
+                Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}"),
+                _cleared(model),
             )
-
-    def _computed(self, task: SolveTask) -> SolveAttempt:
-        model = self._model_for(task)
-        if model is None:
-            return SolveAttempt(_no_network_outcome(task), None)
-        try:
-            return self._solved(task, model)
-        except SolveFailure as failure:
-            return SolveAttempt(Outcome.failure(failure.reason, failure.detail), None)
 
     def _solved(self, task: SolveTask, model: NetworkModel) -> SolveAttempt:
         solver = self._get_solver(model.framework_name)
