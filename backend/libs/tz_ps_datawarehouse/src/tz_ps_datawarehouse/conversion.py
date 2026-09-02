@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from tz_ps_models import NetworkKey, NetworkVersion
@@ -112,16 +113,21 @@ def _carry_networks(source: _GitSide, destination: _JsonSide) -> tuple[int, int]
     for key in source.networks.list():
         stored = source.networks.get_version(key)
         dropped += len(source.networks.get_history(key)) - 1
-        _write_current(destination, key, stored)
+        _write_current(destination, key, stored, source.networks.get_record(key).created_at)
         written += 1
     return written, dropped
 
 
-def _write_current(destination: _JsonSide, key: NetworkKey, stored: NetworkVersion) -> None:
+def _write_current(
+    destination: _JsonSide, key: NetworkKey, stored: NetworkVersion, created_at: datetime
+) -> None:
     network = stored.network
     title = stored.version.title
     try:
-        destination.projects.add_network(network, title=title)
+        # _insert rather than projects.add_network, which stamps the creation time as
+        # now: created_at belongs to the record and must not move when it is carried
+        # across. _carry_projects has already created every project this names.
+        destination.networks._insert(network, title=title, created_at=created_at)
     except NetworkAlreadyExistsError:
         current = destination.networks.get_record(key).current_version
         destination.networks.update(

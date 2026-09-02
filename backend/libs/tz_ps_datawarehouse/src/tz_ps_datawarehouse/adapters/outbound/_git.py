@@ -595,8 +595,7 @@ def _report_a_diverged_record(
     root: Path, name_segment: str, current_sha: str, network: NetworkModel
 ) -> None:
     """git keeps its own version of a network it already holds, so a record that moved
-    on while the deployment read it through the JSON adapter is not imported. Saying so
-    is the difference between a decision and a silent loss.
+    on while the deployment read it through the JSON adapter is not imported.
     """
     # Serialised rather than compared with ==, which ignores the status and the metadata.
     at_tip = network_in_commit(root, name_segment, current_sha, DuckdbLimits.under(root))

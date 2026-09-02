@@ -159,7 +159,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         atomic_write(path, record.text(fresh))
         discard_series_except(path, keep=fresh)
 
-    def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
+    def _insert(
+        self,
+        network: NetworkModel,
+        *,
+        title: str,
+        description: str = "",
+        created_at: datetime | None = None,
+    ) -> VersionInfo:
         """Create the first version of a network record.
 
         Not part of the NetworkWarehouse Protocol: the only public entry
@@ -170,7 +177,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with record_lock(path):
             if path.exists():
                 log_and_raise(logger, NetworkAlreadyExistsError(network.network_key))
-            created_at = datetime.now(UTC)
+            created_at = created_at or datetime.now(UTC)
             self._write(path, network, created_at)
             info = self._version_info(path, created_at, network.status)
         logger.info(

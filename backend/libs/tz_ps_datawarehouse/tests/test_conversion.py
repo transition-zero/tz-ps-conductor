@@ -214,6 +214,16 @@ class TestWhatItLeavesAlone:
             in GitJSONNetworkWarehouse(tmp_path).list()
         )
 
+    def test_the_creation_time_is_carried_over_rather_than_restamped(self, tmp_path: Path) -> None:
+        """created_at belongs to the record, not to a version, so a conversion must not
+        move it: it is what the newest-first network listing sorts on."""
+        networks = _stored_on_git(tmp_path, _network())
+        before = networks.get_record(KEY).created_at
+
+        _convert(tmp_path)
+
+        assert _read_back(tmp_path).get_record(KEY).created_at == before
+
     def test_an_edit_made_on_json_to_a_network_git_holds_is_reported(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
