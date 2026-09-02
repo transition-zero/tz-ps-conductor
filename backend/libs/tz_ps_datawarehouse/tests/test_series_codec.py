@@ -1,5 +1,3 @@
-"""Where a series' numbers physically sit, and how a document says which."""
-
 from __future__ import annotations
 
 from pathlib import Path

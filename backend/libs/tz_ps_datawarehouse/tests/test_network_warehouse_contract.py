@@ -112,22 +112,19 @@ class TestASolveHandsItsSeriesOverAsAFile:
         assert held is not None
         return {each.attribute: each.values for each in held.parameters}[attribute]
 
-    def test_a_long_solved_series_reads_back_whole(
-        self, stored: NetworkWarehouse, tmp_path: Path
+    # The short case is short enough to stay in the document, so it is read back out
+    # of the handover rather than left in parquet.
+    @pytest.mark.parametrize(
+        "values",
+        [
+            tuple(float(each) for each in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)),
+            (1.5, 2.5, 3.5),
+        ],
+        ids=["long", "short"],
+    )
+    def test_a_solved_series_reads_back_whole(
+        self, stored: NetworkWarehouse, tmp_path: Path, values: tuple[float, ...]
     ) -> None:
-        values = tuple(float(each) for each in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
-
-        read = self._published(stored, tmp_path, values)
-
-        assert self._series_of(read, "p") == values
-
-    def test_a_short_solved_series_reads_back_whole(
-        self, stored: NetworkWarehouse, tmp_path: Path
-    ) -> None:
-        """Short enough to stay in the document, so it is read back out of the
-        handover rather than left in parquet."""
-        values = (1.5, 2.5, 3.5)
-
         read = self._published(stored, tmp_path, values)
 
         assert self._series_of(read, "p") == values

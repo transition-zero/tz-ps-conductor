@@ -74,10 +74,7 @@ def _fixed_version_info(
     version_id: VersionId, created_at: datetime, status: NetworkStatus
 ) -> VersionInfo:
     """There is no version genealogy for this adapter: version_number, title,
-    description and parent_version_id are always the same fixed values. version_id is
-    derived from the file's own mtime, which changes on every write, so a fresh save is
-    still a fresh identity without persisting anything beyond the network and its
-    creation time."""
+    description and parent_version_id are always the same fixed values."""
     return VersionInfo(
         version_id=version_id,
         version_number=1,
@@ -128,17 +125,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return _fixed_version_info(VersionId(str(path.stat().st_mtime_ns)), created_at, status)
 
     def _record_in(self, path: Path) -> NetworkRecord:
-        # version_id is derived from path's own mtime, so it must be read under the
-        # same lock as the model - otherwise a write racing in between pairs this
-        # model with the next write's version_id.
-        with record_lock(path):
-            stored = self._read(path)
-            version = self._version_info(path, stored.created_at, stored.network.status)
+        # Off the summary, not the model: a listing of solved networks would otherwise
+        # decode every partition of every one of them to report four scalars.
+        summary = self._summary_in(path)
         return NetworkRecord(
-            key=stored.network.network_key,
-            framework_name=stored.network.framework_name,
-            created_at=stored.created_at,
-            current_version=version,
+            key=summary.key,
+            framework_name=summary.framework_name,
+            created_at=summary.version.created_at,
+            current_version=summary.version,
         )
 
     def _write(
@@ -255,19 +249,18 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         # with the next write's version_id.
         with record_lock(path):
             payload = StoredNetwork.payload_in(path)
-            version_id = VersionId(str(path.stat().st_mtime_ns))
-        try:
-            document = payload["network"]
-            return summary_of(
-                document,
-                _fixed_version_info(
-                    version_id,
-                    parse_created_at(payload["created_at"]),
-                    NetworkStatus(document.get("status", NetworkStatus.NOT_RUN)),
-                ),
-            )
-        except (KeyError, TypeError, ValueError) as exc:
-            raise CorruptRecordError(path) from exc
+            try:
+                document = payload["network"]
+                return summary_of(
+                    document,
+                    self._version_info(
+                        path,
+                        parse_created_at(payload["created_at"]),
+                        NetworkStatus(document.get("status", NetworkStatus.NOT_RUN)),
+                    ),
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise CorruptRecordError(path) from exc
 
     def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
         stored = self.get_version(network.network_key, version_id=version_id).network
