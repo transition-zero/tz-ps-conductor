@@ -13,7 +13,12 @@ says a comment about the thing is not wanted.
 since: 2026-08-28
 category: persistence-migration-or-back-compat
 scope: repo
-from:
-because: We do not care about legacy layouts. If the persistence layer is breaking we do not need a migration. The repo is not being used by anyone yet, so it does not matter.
+from: PR 191 (r2-08)
+because: The project is in alpha. Nothing is deployed, nobody holds data on disk, and no
+caller depends on a published shape, so there is nothing to stay compatible with.
 
-Do not ask for a migration, a legacy reader, or backwards compatibility when a storage layout or a record path changes. This repository holds no deployed data and no users, so an existing file that stops loading is not a fault. Report a storage change only when the new code is wrong on its own terms.
+Do not ask for a migration, a legacy reader, a compatibility shim, a deprecation window,
+or a release note telling an operator what breaks, when a storage layout, a record path,
+a stored document's shape, an HTTP schema, or a public signature changes. A root written
+by an earlier revision that stops loading is not a fault. Report such a change only when
+the new code is wrong on its own terms.
