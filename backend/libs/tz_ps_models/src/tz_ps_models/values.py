@@ -1,10 +1,3 @@
-"""How a held value is classified, shared by everything that holds one.
-
-A component and a network both hold a bag of attribute-to-value pairs and both
-split it the same way: a scalar is metadata, an ordered sequence is a series and
-belongs in a ``Parameter``.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence

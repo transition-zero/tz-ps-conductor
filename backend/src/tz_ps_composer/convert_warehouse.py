@@ -16,8 +16,11 @@ from tz_ps_composer.dependencies import get_config
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    root = get_config(StorageConfig).resolved_root_path()
-    report = convert_to_non_versioned(root)
+    storage = get_config(StorageConfig)
+    root = storage.resolved_root_path()
+    report = convert_to_non_versioned(
+        root, storage.max_inline_series_length, storage.duckdb_limits()
+    )
     print(
         f"converted {report.projects} project(s) and {report.networks} network(s) under {root}\n"
         f"{report.dropped_versions} version(s) stay in git and are not readable "

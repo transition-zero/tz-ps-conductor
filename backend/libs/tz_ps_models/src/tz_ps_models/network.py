@@ -90,8 +90,6 @@ class NetworkModel(NamedModel):
         default_factory=dict,
         description="Network-level values the last solve produced, such as the objective.",
     )
-    """Scalars only, by the same rule a component splits its own values by: a series
-    belongs in a ``Parameter``, because a year of hourly values does not belong here."""
 
     @field_validator("metadata")
     @classmethod

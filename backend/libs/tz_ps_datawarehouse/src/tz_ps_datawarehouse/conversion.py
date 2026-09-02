@@ -11,6 +11,7 @@ from pathlib import Path
 
 from tz_ps_models import NetworkKey, NetworkVersion
 
+from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJSONNetworkWarehouse,
 )
@@ -19,6 +20,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
@@ -38,16 +40,22 @@ class ConversionReport:
     since moved past."""
 
 
-def convert_to_non_versioned(root: Path) -> ConversionReport:
+def convert_to_non_versioned(
+    root: Path, max_inline_length: int, limits: DuckdbLimits
+) -> ConversionReport:
     """Write every network's current version where the NON_VERSIONED backend reads it.
 
     Run twice and the second run overwrites the first, so a conversion can follow more
     work on git without being undone first.
     """
-    source = _GitSide.at(root)
-    destination = _JsonSide.at(root)
+    source = _GitSide.at(root, max_inline_length, limits)
+    destination = _JsonSide.at(root, max_inline_length, limits)
     projects = _carry_projects(source, destination)
     networks, dropped = _carry_networks(source, destination)
+    # A git warehouse sets the marker when its import scan runs, and the scan never
+    # runs again once it is set. The records this wrote are what a return trip has to
+    # import, so clearing it is what keeps that trip open.
+    _git.delete_refs(root, [_git.ref_migrated()])
     logger.info(
         "converted %d project(s) and %d network(s); %d version(s) left in git",
         projects,
@@ -63,7 +71,7 @@ class _GitSide:
     projects: GitJSONProjectWarehouse
 
     @classmethod
-    def at(cls, root: Path) -> _GitSide:
+    def at(cls, root: Path, max_inline_length: int, limits: DuckdbLimits) -> _GitSide:
         """Built once, before the first JSON record is written.
 
         Constructing a git warehouse scans the root for loose JSON records and imports
@@ -71,7 +79,7 @@ class _GitSide:
         import those and set the ``migrated`` marker, which then hides from git every
         network the JSON adapter goes on to create.
         """
-        networks = GitJSONNetworkWarehouse(root)
+        networks = GitJSONNetworkWarehouse(root, max_inline_length, limits)
         return cls(networks, GitJSONProjectWarehouse(root, networks))
 
 
@@ -81,8 +89,8 @@ class _JsonSide:
     projects: JsonProjectWarehouse
 
     @classmethod
-    def at(cls, root: Path) -> _JsonSide:
-        networks = JsonNetworkWarehouse(root)
+    def at(cls, root: Path, max_inline_length: int, limits: DuckdbLimits) -> _JsonSide:
+        networks = JsonNetworkWarehouse(root, max_inline_length, limits)
         return cls(networks, JsonProjectWarehouse(root, networks))
 
 

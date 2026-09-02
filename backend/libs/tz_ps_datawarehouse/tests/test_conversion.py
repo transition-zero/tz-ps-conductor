@@ -18,7 +18,8 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
-from tz_ps_datawarehouse.conversion import convert_to_non_versioned
+from tz_ps_datawarehouse.conversion import ConversionReport, convert_to_non_versioned
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -31,6 +32,12 @@ from tz_ps_models import (
 
 KEY = NetworkKey(project="acme", name="baseline")
 GAS = ComponentKey(name="gas", component_type="Generator")
+
+
+def _convert(root: Path) -> ConversionReport:
+    return convert_to_non_versioned(
+        root, DEFAULT_MAX_INLINE_SERIES_LENGTH, DuckdbLimits.under(root)
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -58,14 +65,14 @@ class TestWhatItCarriesOver:
     def test_the_network_is_readable_without_git(self, tmp_path: Path) -> None:
         _stored_on_git(tmp_path, _network())
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         assert _read_back(tmp_path).get_version(KEY).network.name == KEY.name
 
     def test_the_project_comes_too(self, tmp_path: Path) -> None:
         _stored_on_git(tmp_path, _network())
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         assert JsonProjectWarehouse(tmp_path, _read_back(tmp_path)).exists(KEY.project)
 
@@ -74,7 +81,7 @@ class TestWhatItCarriesOver:
         network.add_or_replace(ComponentModel(name=GAS.name, component_type=GAS.component_type))
         _stored_on_git(tmp_path, network)
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         assert _read_back(tmp_path).get_version(KEY).network.get(GAS) is not None
 
@@ -89,7 +96,7 @@ class TestWhatItCarriesOver:
         generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
         _stored_on_git(tmp_path, network)
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         held = _read_back(tmp_path).get_version(KEY).network.get(GAS)
         assert held is not None
@@ -100,7 +107,7 @@ class TestWhatItCarriesOver:
         network.status = NetworkStatus.SUCCEEDED
         _stored_on_git(tmp_path, network)
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         assert _read_back(tmp_path).get_version(KEY).network.status is NetworkStatus.SUCCEEDED
 
@@ -110,7 +117,7 @@ class TestWhatItCarriesOver:
             _network("revision"), title="create network"
         )
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         assert len(_read_back(tmp_path).list(KEY.project)) == 2
 
@@ -119,7 +126,7 @@ class TestWhatItReports:
     def test_it_counts_what_it_wrote(self, tmp_path: Path) -> None:
         _stored_on_git(tmp_path, _network())
 
-        report = convert_to_non_versioned(tmp_path)
+        report = _convert(tmp_path)
 
         assert report.projects == 1
         assert report.networks == 1
@@ -131,7 +138,7 @@ class TestWhatItReports:
         first = networks.get_record(KEY).current_version
         networks.update(NetworkSave(_network(), "again", parent_version_id=first.version_id))
 
-        report = convert_to_non_versioned(tmp_path)
+        report = _convert(tmp_path)
 
         assert report.dropped_versions == 1
 
@@ -148,14 +155,14 @@ class TestWhatItReports:
             )
         )
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         assert _read_back(tmp_path).get_record(KEY).current_version.version_number == 1
 
     def test_nothing_to_convert_is_not_a_failure(self, tmp_path: Path) -> None:
         GitJSONNetworkWarehouse(tmp_path)
 
-        report = convert_to_non_versioned(tmp_path)
+        report = _convert(tmp_path)
 
         assert report.networks == 0
 
@@ -166,7 +173,7 @@ class TestWhatItLeavesAlone:
         and removing it is the operator's decision to take deliberately."""
         _stored_on_git(tmp_path, _network())
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         assert GitJSONNetworkWarehouse(tmp_path).exists(KEY)
 
@@ -177,7 +184,7 @@ class TestWhatItLeavesAlone:
         networks = _stored_on_git(tmp_path, _network())
         before = [info.version_id for info in networks.get_history(KEY)]
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         after = GitJSONNetworkWarehouse(tmp_path)
         assert [info.version_id for info in after.get_history(KEY)] == before
@@ -188,14 +195,14 @@ class TestWhatItLeavesAlone:
         invisible to git."""
         _stored_on_git(tmp_path, _network())
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is None
 
     def test_a_network_created_after_the_conversion_still_reaches_git(self, tmp_path: Path) -> None:
         """The whole point of leaving the marker unset: the return trip still works."""
         _stored_on_git(tmp_path, _network())
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         networks = JsonNetworkWarehouse(tmp_path)
         JsonProjectWarehouse(tmp_path, networks).add_network(
@@ -207,19 +214,38 @@ class TestWhatItLeavesAlone:
             in GitJSONNetworkWarehouse(tmp_path).list()
         )
 
+    def test_the_return_trip_survives_a_second_conversion(self, tmp_path: Path) -> None:
+        """The trip back to git imports what the JSON side added and marks the root
+        migrated, so a conversion that did not clear the marker would leave the scan off
+        for good and lose everything created on JSON after it."""
+        _stored_on_git(tmp_path, _network())
+        _convert(tmp_path)
+        networks = JsonNetworkWarehouse(tmp_path)
+        JsonProjectWarehouse(tmp_path, networks).add_network(_network("first"), title="on json")
+        GitJSONNetworkWarehouse(tmp_path)
+
+        _convert(tmp_path)
+        networks = JsonNetworkWarehouse(tmp_path)
+        JsonProjectWarehouse(tmp_path, networks).add_network(_network("second"), title="on json")
+
+        assert (
+            NetworkKey(project=KEY.project, name="second")
+            in GitJSONNetworkWarehouse(tmp_path).list()
+        )
+
 
 class TestConvertingTwice:
     def test_the_second_run_is_not_a_duplicate_failure(self, tmp_path: Path) -> None:
         _stored_on_git(tmp_path, _network())
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
-        report = convert_to_non_versioned(tmp_path)
+        report = _convert(tmp_path)
 
         assert report.networks == 1
 
     def test_it_carries_a_later_version_over(self, tmp_path: Path) -> None:
         networks = _stored_on_git(tmp_path, _network())
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
         changed = _network()
         changed.status = NetworkStatus.SUCCEEDED
         networks.update(
@@ -230,7 +256,7 @@ class TestConvertingTwice:
             )
         )
 
-        convert_to_non_versioned(tmp_path)
+        _convert(tmp_path)
 
         assert _read_back(tmp_path).get_version(KEY).network.status is NetworkStatus.SUCCEEDED
 
@@ -238,6 +264,6 @@ class TestConvertingTwice:
 def test_a_root_holding_nothing_converts_nothing(tmp_path: Path) -> None:
     """A root with no warehouse in it is not a failure: git creates the repository and
     there is simply nothing to carry."""
-    report = convert_to_non_versioned(tmp_path / "fresh")
+    report = _convert(tmp_path / "fresh")
 
     assert (report.projects, report.networks) == (0, 0)

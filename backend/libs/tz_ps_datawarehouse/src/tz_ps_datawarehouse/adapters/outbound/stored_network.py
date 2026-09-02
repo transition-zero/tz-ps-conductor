@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -37,18 +37,6 @@ from tz_ps_datawarehouse.errors import CorruptRecordError
 
 SERIES_KEY = "series"
 """The record key naming the directory its partitions sit in."""
-
-SeriesIn = Callable[[str], SeriesDataset]
-"""Turns the directory name a record document carries into the dataset holding it."""
-
-
-def series_in(record: Path, limits: DuckdbLimits) -> SeriesIn:
-    """A record's partitions, wherever its own document says they sit."""
-
-    def dataset_named(name: str) -> SeriesDataset:
-        return SeriesDataset(series_directory(record, name), limits)
-
-    return dataset_named
 
 
 @dataclass(frozen=True)
@@ -88,12 +76,12 @@ class StoredNetwork:
         return SplitRecord(payload, split.rows, split.handover)
 
     @classmethod
-    def load(cls, path: Path, series_in: SeriesIn) -> StoredNetwork:
+    def load(cls, path: Path, limits: DuckdbLimits) -> StoredNetwork:
         try:
             raw = None
             with record_lock(path):
                 raw = json.loads(path.read_text(encoding="utf-8"))
-            return StoredNetwork.from_json(raw, series_in)
+            return StoredNetwork.from_json(raw, path, limits)
         except (
             json.JSONDecodeError,
             KeyError,
@@ -116,28 +104,25 @@ class StoredNetwork:
 
     @classmethod
     def created_at_in(cls, path: Path) -> datetime:
-        """The record's creation time alone, which a save carries forward rather than
-        restamping."""
         try:
             return parse_created_at(cls.payload_in(path)["created_at"])
         except (KeyError, TypeError, MalformedTimestampError) as exc:
             raise CorruptRecordError(path) from exc
 
     @classmethod
-    def from_json(cls, raw: Any, series_in: SeriesIn) -> StoredNetwork:
+    def from_json(cls, raw: Any, record: Path, limits: DuckdbLimits) -> StoredNetwork:
         """Raises KeyError/TypeError/MalformedTimestampError/IncompleteSeriesError when
         `raw` is not a record; the caller turns that into CorruptRecordError, which
         needs the path.
 
-        ``series_in`` is required rather than optional: without it a document naming
-        partitions would read back as a network missing those numbers, with no error.
-        It is called only when the document says a long series left, so a record whose
-        series are all inline opens no connection.
+        The partitions are read only when the document says a long series left, so a
+        record whose series are all inline opens no connection.
         """
         document = raw["network"]
         rows: Iterable[Row] = ()
         if holds_a_partition(document):
-            rows = series_in(str(raw.get(SERIES_KEY, SERIES_DIRECTORY))).read()
+            name = str(raw.get(SERIES_KEY, SERIES_DIRECTORY))
+            rows = SeriesDataset(series_directory(record, name), limits).read()
         return StoredNetwork(
             created_at=parse_created_at(raw["created_at"]),
             network=NetworkModel.model_validate(restore_long_series(document, rows)),

@@ -48,7 +48,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SplitDocument,
     split_long_series,
 )
-from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork, series_in
+from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 
@@ -545,7 +545,7 @@ def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path
 
 
 def _migrate_network_file(root: Path, path: Path) -> None:
-    stored = StoredNetwork.load(path, series_in(path, DuckdbLimits.under(root)))
+    stored = StoredNetwork.load(path, DuckdbLimits.under(root))
     network = stored.network
     key = network.network_key
     project, name = project_segment(key.project), encode_segment(key.name)

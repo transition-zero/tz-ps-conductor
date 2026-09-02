@@ -349,11 +349,7 @@ class SolvedHandover:
 
 
 def add_solved_series(split: SplitDocument, handover: SolvedHandover | None) -> SplitDocument:
-    """Append what a solve wrote to the document, each series tagged with its form.
-
-    The tags come from the handover itself rather than from a manifest a solver builds.
-    A solver that wrote none hands over nothing and the document is unchanged.
-    """
+    """Append what a solve wrote to the document, each series tagged with its form."""
     if handover is None:
         return split
     limit = (

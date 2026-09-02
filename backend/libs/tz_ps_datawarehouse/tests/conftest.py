@@ -74,8 +74,6 @@ def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
 
 @pytest.fixture()
 def keeps_every_version(_both_warehouses: _Warehouses) -> bool:
-    """Whether this backend keeps version genealogy, which is what decides the
-    run-authored version guarantees the contract holds it to."""
     return _both_warehouses.keeps_every_version
 
 

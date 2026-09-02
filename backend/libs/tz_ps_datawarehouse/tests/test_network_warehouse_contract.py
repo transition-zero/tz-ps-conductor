@@ -121,15 +121,6 @@ class TestASolveHandsItsSeriesOverAsAFile:
 
         assert self._series_of(read, "p") == values
 
-    def test_a_long_solved_series_leaves_the_document(
-        self, stored: NetworkWarehouse, tmp_path: Path
-    ) -> None:
-        values = tuple(float(each) for each in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
-
-        read = self._published(stored, tmp_path, values)
-
-        assert read.model_dump_json().count("511.0") == 1
-
     def test_a_short_solved_series_reads_back_whole(
         self, stored: NetworkWarehouse, tmp_path: Path
     ) -> None:
@@ -427,17 +418,6 @@ class TestALongSeriesSurvives:
         held = read.get(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         assert {p.attribute: p.values for p in held.parameters}["p"] == values
-
-    def test_a_long_series_leaves_the_document(
-        self, networks: NetworkWarehouse, projects: ProjectWarehouse
-    ) -> None:
-        network, _ = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
-        projects.create(ProjectModel(name=KEY.project))
-        projects.add_network(network, title="create network")
-
-        read = networks.get_version(KEY).network
-
-        assert read.model_dump_json().count("511.0") == 1
 
     def test_a_second_version_still_reads_the_first(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse

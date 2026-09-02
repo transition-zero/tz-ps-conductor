@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
+from tz_ps_models.job import FailureReason
 from tz_ps_models.network import NetworkKey, NetworkModel
 from tz_ps_models.parameter import Parameter, ParameterType, ValueType
 from tz_ps_models.types import NetworkStatus
@@ -826,7 +827,7 @@ class TestStatus:
         assert restored.status is NetworkStatus.SUCCEEDED
 
     def test_infeasible_is_spelt_as_the_failure_reason_spells_it(self) -> None:
-        assert NetworkStatus.INFEASIBLE.value == "infeasible"
+        assert NetworkStatus.INFEASIBLE.value == FailureReason.INFEASIBLE.value
 
 
 # ---------------------------------------------------------------------------

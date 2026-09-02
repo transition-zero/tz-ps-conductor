@@ -82,8 +82,6 @@ class NamedModel(BaseModel):
 
 
 class NetworkStatus(StrEnum):
-    """``INFEASIBLE`` is spelt as ``FailureReason.INFEASIBLE`` already spells it."""
-
     NOT_RUN = "not_run"
     SUCCEEDED = "succeeded"
     FAILED = "failed"

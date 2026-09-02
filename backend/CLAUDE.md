@@ -535,9 +535,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `get_summary` for what one version says about itself without the values it holds
   (`NetworkSummary`: key, framework name, version, status and metadata, every one of them
   off the stored document), `get_record` for the record-level facts without the model,
-  and `list_records` for those across a project. `get_summary` earns its place because a
-  route reporting a status and a handful of scalars must not decode a year of hourly
-  results to do it: an implementer may not build a `NetworkModel` or touch a partition
+  and `list_records` for those across a project. Nothing calls `get_summary` yet: the
+  network endpoint that reads it lands with the part that stops building a whole model
+  to report a status. An implementer may not build a `NetworkModel` or touch a partition
   to answer it. There is no plain `get`: it returned a strict subset of `get_version`,
   so every implementer carried a method the port did not need. An adapter wanting the
   model alone internally — the git adapter's `diff`, which would otherwise pay a

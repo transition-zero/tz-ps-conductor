@@ -55,7 +55,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesDataset, S
 from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     StoredNetwork,
     parse_created_at,
-    series_in,
     summary_of,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -116,7 +115,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             yield path
 
     def _read(self, path: Path) -> StoredNetwork:
-        return StoredNetwork.load(path, series_in(path, self._limits))
+        return StoredNetwork.load(path, self._limits)
 
     def _key_in(self, path: Path) -> NetworkKey:
         try:
