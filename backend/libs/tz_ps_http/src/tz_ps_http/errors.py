@@ -34,8 +34,6 @@ class UnreportableObjectiveError(HttpError):
 
 
 class NetworkNotSolvedError(HttpError):
-    """The version asked for carries no results, because no run has written any onto it."""
-
     def __init__(self, project: str, name: str, status: str) -> None:
         super().__init__(
             f"network {name!r} in project {project!r} has no results to report (status {status})"
