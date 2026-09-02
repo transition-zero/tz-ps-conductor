@@ -71,8 +71,8 @@ class _WritingSolver(_Solver):
         return super().solve(request)
 
 
-def _handover_of(root: Path, job_id: str) -> Path:
-    return HandoverSpace.under(root / "handover").destination_for(job_id).location
+def _handover_of(root: Path, job_id: str, attempt: int = 1) -> Path:
+    return HandoverSpace.under(root / "handover").destination_for(job_id, attempt).location
 
 
 def _drive(runner: Runner, job_id: str, network: NetworkRef) -> None:
