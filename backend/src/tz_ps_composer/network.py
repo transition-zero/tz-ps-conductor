@@ -290,9 +290,7 @@ class Network:
         component.set_parameter(
             parameter, capable=resolve_series_fields(component, self.framework_name)
         )
-        # An input this network holds has changed, so the last solve no longer answers
-        # for it - the same rule add_or_replace, set_components and remove_if_present
-        # follow. A component is edited in place here, so the model cannot see it.
+        # A component is edited in place here, so the model cannot see the edit.
         self._model.clear_results()
 
     def add(self, component_type: str, name: str, **attributes: object) -> ComponentModel:

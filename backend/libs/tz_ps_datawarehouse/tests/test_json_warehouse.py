@@ -968,7 +968,6 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
 
 
 def test_a_lowered_limit_sends_a_short_series_to_parquet(tmp_path: Path) -> None:
-    """The setting is only worth having if it reaches the write."""
     networks = JsonNetworkWarehouse(tmp_path, max_inline_length=2)
     projects = JsonProjectWarehouse(tmp_path, networks)
     projects.create(_project())

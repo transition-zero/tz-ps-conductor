@@ -321,7 +321,6 @@ class SolvedHandover:
         limits: DuckdbLimits,
         max_inline_length: int | None,
     ) -> SolvedHandover | None:
-        """None for a solver that wrote no bulk series."""
         return None if series is None else cls(series.location, limits, max_inline_length)
 
     def lengths(self) -> dict[SeriesIdentity, int]:
