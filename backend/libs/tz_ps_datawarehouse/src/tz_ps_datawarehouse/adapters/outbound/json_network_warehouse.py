@@ -125,8 +125,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             raise CorruptRecordError(path) from exc
 
     def _version_info(self, path: Path, created_at: datetime, status: NetworkStatus) -> VersionInfo:
-        """The status is the stored network's own, which is what lets a listing report
-        it."""
         return _fixed_version_info(VersionId(str(path.stat().st_mtime_ns)), created_at, status)
 
     def _record_in(self, path: Path) -> NetworkRecord:
@@ -207,8 +205,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return info
 
     def add_run_version(self, solved: SolveOutput) -> VersionInfo:
-        """A run's results replace the stored network, so an edit made while the solve
-        ran is overwritten."""
         key = solved.network.network_key
         info = self._replace_the_version(
             solved.network, SolvedHandover.of(solved.series, self._limits, self._max_inline_length)

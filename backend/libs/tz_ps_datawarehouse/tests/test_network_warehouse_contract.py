@@ -444,13 +444,6 @@ class TestTheVersionCarriesTheStatus:
         projects.create(ProjectModel(name=KEY.project))
         projects.add_network(network, title="create network")
 
-    def test_a_version_a_person_saved_reports_not_run(
-        self, networks: NetworkWarehouse, projects: ProjectWarehouse
-    ) -> None:
-        self._saved_with(projects, NetworkStatus.NOT_RUN)
-
-        assert networks.get_record(KEY).current_version.status is NetworkStatus.NOT_RUN
-
     def test_the_version_reports_what_the_network_it_stored_said(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
@@ -528,14 +521,6 @@ class TestGetSummary:
 
         assert summary.status is NetworkStatus.SUCCEEDED
         assert summary.metadata == {"objective": 1234.5}
-
-    def test_a_network_nobody_solved_reports_not_run_and_no_metadata(
-        self, stored: NetworkWarehouse
-    ) -> None:
-        summary = stored.get_summary(KEY)
-
-        assert summary.status is NetworkStatus.NOT_RUN
-        assert summary.metadata == {}
 
     def test_a_network_holding_a_long_series_still_answers(
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch

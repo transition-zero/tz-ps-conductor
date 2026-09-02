@@ -86,8 +86,6 @@ def project_record(root: Path, name: str | ProjectModel) -> Path:
 
 
 def network_directory(root: Path, project: str, name: str) -> Path:
-    """A network gets a directory of its own, because it holds more than a document:
-    its long series sit beside it."""
     return project_directory(root, project) / NETWORKS_DIRECTORY / encode_segment(name)
 
 

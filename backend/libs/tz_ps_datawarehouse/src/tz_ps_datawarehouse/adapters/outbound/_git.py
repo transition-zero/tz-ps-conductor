@@ -314,11 +314,8 @@ def write_network_tree(
 
 
 def write_tree(root: Path, entries: Mapping[str, str]) -> str:
-    """A fresh tree holding each blob at its path — independent of whatever tree any
-    other commit uses.
-
-    The scratch ``GIT_INDEX_FILE`` is what keeps the repository's real index untouched.
-    """
+    """The scratch ``GIT_INDEX_FILE`` is what keeps the repository's real index
+    untouched."""
     for name in entries:
         if any(character in name for character in ("\n", "\r", "\t")):
             raise ValueError(f"{name!r} is not a valid git tree entry name")

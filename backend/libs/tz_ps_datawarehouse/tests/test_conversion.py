@@ -200,7 +200,6 @@ class TestWhatItLeavesAlone:
         assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is None
 
     def test_a_network_created_after_the_conversion_still_reaches_git(self, tmp_path: Path) -> None:
-        """The whole point of leaving the marker unset: the return trip still works."""
         _stored_on_git(tmp_path, _network())
         _convert(tmp_path)
 
