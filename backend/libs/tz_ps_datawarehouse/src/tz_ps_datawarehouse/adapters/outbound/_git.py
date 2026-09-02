@@ -74,10 +74,6 @@ that fail the same way in the same second are still two versions rather than one
 _STATUS_TRAILER = "Status"
 
 _WRITTEN_AT_TRAILER = "Written-At"
-"""A git author date is whole seconds, and two solves of one network in the same second
-branch from the same parent, so they carry the same version number too. Without a
-sub-second stamp of its own, nothing orders them and the newest results are whichever
-commit sha happens to sort last."""
 
 _DEFAULT_STATUS = "not_run"
 """What a commit written before the status trailer existed reports."""
@@ -385,7 +381,7 @@ def _commit_tree(
         version_number,
         authoring_run_id,
         status,
-        author_date or datetime.now(UTC),
+        _as_utc(author_date) or datetime.now(UTC),
         authoring_attempt_id,
     )
     args = ["commit-tree", tree_sha]
@@ -488,10 +484,18 @@ def _parse_written_at(value: str | None) -> datetime | None:
     if value is None:
         return None
     try:
-        return datetime.fromisoformat(value)
+        return _as_utc(datetime.fromisoformat(value))
     except ValueError:
         logger.warning("ignoring unreadable %s trailer %r", _WRITTEN_AT_TRAILER, value)
         return None
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    # created_at, which this is sorted beside and falls back to, is always aware, and a
+    # stored timestamp can be naive: comparing the two raises.
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=UTC)
 
 
 def _split_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:

@@ -266,7 +266,6 @@ def list_all_components(
     for component in network.model.components:
         declared = vocabulary.declared_type_named(component.component_type)
         if declared is None:
-            # A type this framework no longer declares: reported by neither spelling.
             continue
         grouped.setdefault(declared.list_name, []).append(_component_body(component, vocabulary))
     return schemas.NetworkComponents(version_id=network.version, components=grouped)

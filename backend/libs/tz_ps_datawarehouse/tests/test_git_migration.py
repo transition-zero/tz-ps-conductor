@@ -19,6 +19,7 @@ from tz_ps_datawarehouse import (
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
+    NetworkSave,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -56,6 +57,24 @@ def _seed(root: Path, *, project: str = PROJECT, names: tuple[str, ...] = (NETWO
             title=f"created {name}",
             description="from the json warehouse",
         )
+
+
+def test_a_migrated_naive_timestamp_does_not_break_the_history(tmp_path: Path) -> None:
+    # A stored created_at may carry no offset, and the migration stamps the version
+    # from it. Every commit written since carries an aware one, so a history holding
+    # both used to raise comparing them.
+    _seed(tmp_path)
+    record = network_record(tmp_path, PROJECT, NETWORK)
+    payload = json.loads(record.read_text(encoding="utf-8"))
+    payload["created_at"] = "2024-01-01T00:00:00"
+    record.write_text(json.dumps(payload), encoding="utf-8")
+
+    warehouse = GitJSONNetworkWarehouse(tmp_path)
+    warehouse.update(
+        NetworkSave(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v2")
+    )
+
+    assert len(warehouse.get_history(KEY)) == 2
 
 
 class TestMigratesUnderTheOriginalNames:

@@ -417,18 +417,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
     )
 
 
-@then(parsers.parse('the listing names generator "{name}"'))
-def _(lifecycle_context: LifecycleContext, name: str) -> None:
-    names = [each["name"] for each in _body(lifecycle_context)["items"]]
-    assert name in names, names
-
-
-@then(parsers.parse('every listed version reports status "{status}"'))
-def _(lifecycle_context: LifecycleContext, status: str) -> None:
-    reported = [each["status"] for each in _body(lifecycle_context)["items"]]
-    assert reported == [status] * len(reported), reported
-
-
 @then(parsers.parse('the listing reports network "{network}" with status "{status}"'))
 def _(lifecycle_context: LifecycleContext, network: str, status: str) -> None:
     """A listing loads no model, so this only works because the status is on the

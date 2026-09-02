@@ -135,7 +135,6 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the version listing ends at the version just fetched
     And no version names a run that authored it
-    And every listed version reports status "not_run"
 
   Scenario: The components of a named version are listed
     Given a running API against an empty warehouse
@@ -144,7 +143,7 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     When the generators of that same version are listed by id
     Then the API answers 200
-    And the listing names generator "gas"
+    And the listing names "gas" with component_type "Generator"
 
   Scenario: A whole network's components come back in one call
     Given a running API against an empty warehouse

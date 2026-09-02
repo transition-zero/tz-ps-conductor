@@ -40,6 +40,3 @@ class NetworkNotSolvedError(HttpError):
         super().__init__(
             f"network {name!r} in project {project!r} has no results to report (status {status})"
         )
-        self.project = project
-        self.name = name
-        self.status = status

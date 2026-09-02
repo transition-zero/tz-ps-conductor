@@ -435,9 +435,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         refs = _git.list_refs(self._root, versions_prefix)
 
         read = [(sha, _git.read_commit_metadata(self._root, sha)) for _, sha in refs]
-        # By the commit's own microsecond stamp rather than its author date: two solves
-        # of one network in the same second branch from the same parent, so they share
-        # an author date and a version number, and the sha decides which reads as newer.
         read.sort(key=lambda pair: (pair[1].written_at, pair[1].version_number, pair[0]))
         infos = [_to_version_info(sha, meta) for sha, meta in read]
         logger.debug(
