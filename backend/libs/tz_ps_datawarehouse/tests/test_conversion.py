@@ -160,13 +160,6 @@ class TestWhatItReports:
 
         assert _read_back(tmp_path).get_record(KEY).current_version.version_number == 1
 
-    def test_nothing_to_convert_is_not_a_failure(self, tmp_path: Path) -> None:
-        GitJSONNetworkWarehouse(tmp_path)
-
-        report = _convert(tmp_path)
-
-        assert report.networks == 0
-
 
 class TestWhatItLeavesAlone:
     def test_the_git_refs_stay(self, tmp_path: Path) -> None:

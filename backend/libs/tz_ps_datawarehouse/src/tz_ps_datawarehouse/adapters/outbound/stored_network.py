@@ -48,7 +48,6 @@ class SplitRecord:
     rows: list[Row]
 
     handover: HandoverSelection | None = None
-    """What a solve wrote, which this version copies from parquet to parquet."""
 
     def text(self, series_name: str) -> str:
         """The document as it is written, naming the directory that holds its
