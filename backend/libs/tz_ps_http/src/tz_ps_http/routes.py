@@ -38,7 +38,6 @@ def warehouse_dependency() -> ComposerWarehouse:
 
 
 def version_asked_for(version: str | None = Query(default=None)) -> VersionId | None:
-    # A blank `?version=` names no version, so it reads as absent and answers the latest.
     return VersionId(version) if version else None
 
 

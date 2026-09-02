@@ -375,13 +375,14 @@ def _commit_tree(
     version's original created_at instead of stamping "now"); omitted,
     git stamps the current time as usual."""
     name, email = _resolve_commit_identity(root)
+    pinned = _as_utc(author_date)
     message = _build_message(
         title,
         description,
         version_number,
         authoring_run_id,
         status,
-        _as_utc(author_date) or datetime.now(UTC),
+        pinned or datetime.now(UTC),
         authoring_attempt_id,
     )
     args = ["commit-tree", tree_sha]
@@ -393,8 +394,8 @@ def _commit_tree(
         "GIT_COMMITTER_NAME": name,
         "GIT_COMMITTER_EMAIL": email,
     }
-    if author_date is not None:
-        stamp = f"{int(author_date.timestamp())} +0000"
+    if pinned is not None:
+        stamp = f"{int(pinned.timestamp())} +0000"
         env["GIT_AUTHOR_DATE"] = stamp
         env["GIT_COMMITTER_DATE"] = stamp
     return _run_git(args, cwd=root, input_bytes=message.encode("utf-8"), env=env).decode().strip()

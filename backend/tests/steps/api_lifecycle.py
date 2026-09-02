@@ -467,12 +467,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["authoring_run_id"] == lifecycle_context.run_id
 
 
-@then(parsers.parse('the results report generator "{name}" with a p of "{value}"'))
-def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
-    outputs = _body(lifecycle_context)["outputs"]["generators"]["p"][name]
-    assert outputs == [float(value)] * len(outputs), outputs
-
-
 @when("the component types are listed")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), "/component-types")
@@ -660,11 +654,6 @@ def _(lifecycle_context: LifecycleContext, name: str, declared: str) -> None:
 @then(parsers.parse('the created body names its type "{name}"'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     assert _body(lifecycle_context)["component_type"] == name
-
-
-@then("the refusal is a component type mismatch")
-def _(lifecycle_context: LifecycleContext) -> None:
-    assert _body(lifecycle_context)["type"] == "/problems/component-type-mismatch"
 
 
 @then(parsers.parse('the refusal names "{name}" as the type the path addresses'))

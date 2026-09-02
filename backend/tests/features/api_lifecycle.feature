@@ -110,7 +110,7 @@ Feature: Driving a solve over the HTTP API
     And project "acme" holds network "baseline"
     When a bus named "zone_9" is posted naming component_type "Generator"
     Then the API answers 422
-    And the refusal is a component type mismatch
+    And the problem is a "component-type-mismatch"
     And the refusal names "Bus" as the type the path addresses
 
   Scenario: A network is listed and fetched by project and name
@@ -167,7 +167,7 @@ Feature: Driving a solve over the HTTP API
     And the results of network "baseline" of "acme" are fetched
     Then the API answers 200
     And the results name the run that wrote them
-    And the results report generator "gas" with a p of "7"
+    And generator "gas" reports a p of 7.0
 
   Scenario: A version that does not exist is refused
     Given a running API against an empty warehouse
