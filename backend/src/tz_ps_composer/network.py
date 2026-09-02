@@ -238,7 +238,6 @@ class Network:
 
     @property
     def components(self) -> tuple[ComponentModel, ...]:
-        """The components of this network in insertion order."""
         return self._model.components
 
     @components.setter

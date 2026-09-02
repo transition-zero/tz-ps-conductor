@@ -122,7 +122,6 @@ class TestProjectCreate:
         # backslash traverses on Windows, so this is the traversal shape that survives.
         traversal = "..\\escape"
         project_warehouse.create(ProjectModel(name=traversal))
-        # The record and its lock sidecar, both flat in the projects directory.
         written = project_records(tmp_path)
         assert {file.parent.parent for file in written} == {tmp_path / "projects"}
         assert project_warehouse.get(traversal).name == traversal

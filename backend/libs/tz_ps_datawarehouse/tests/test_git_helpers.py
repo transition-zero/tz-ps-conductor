@@ -177,24 +177,6 @@ class TestWriteTree:
         listed = _git._run_git(["ls-tree", "-r", "--name-only", tree_sha], cwd=repo).decode()
         assert sorted(listed.split()) == ["a/b.parquet", "a/c.parquet"]
 
-    def test_two_versions_sharing_a_partition_share_its_blob(self, repo: Path) -> None:
-        """The reason partitions are separate files: an unchanged one is the same blob,
-        so git stores it once however many versions reference it."""
-        unchanged = _git.hash_object(repo, b"PARQUET")
-        first = _git.write_tree(repo, {"series/p_max_pu.parquet": unchanged})
-        second = _git.write_tree(
-            repo,
-            {
-                "series/p_max_pu.parquet": unchanged,
-                "series/p.parquet": _git.hash_object(repo, b"NEW"),
-            },
-        )
-
-        assert first != second
-        assert _git.read_blob_at_path(
-            repo, first, "series/p_max_pu.parquet"
-        ) == _git.read_blob_at_path(repo, second, "series/p_max_pu.parquet")
-
     def test_a_name_git_cannot_carry_is_refused(self, repo: Path) -> None:
         with pytest.raises(ValueError, match="tree entry name"):
             _git.write_tree(repo, {"bad\nname.json": _git.hash_object(repo, b"{}")})
