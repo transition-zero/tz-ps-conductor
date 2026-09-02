@@ -70,22 +70,6 @@ from tz_ps_datawarehouse.warehouse import NetworkSave, NetworkWarehouse, SolveOu
 logger = logging.getLogger(__name__)
 
 
-def _fixed_version_info(
-    version_id: VersionId, created_at: datetime, status: NetworkStatus
-) -> VersionInfo:
-    """There is no version genealogy for this adapter: version_number, title,
-    description and parent_version_id are always the same fixed values."""
-    return VersionInfo(
-        version_id=version_id,
-        version_number=1,
-        title="",
-        description="",
-        created_at=created_at,
-        parent_version_id=None,
-        status=status,
-    )
-
-
 class JsonNetworkWarehouse(NetworkWarehouse):
     def __init__(
         self,
@@ -122,7 +106,17 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             raise CorruptRecordError(path) from exc
 
     def _version_info(self, path: Path, created_at: datetime, status: NetworkStatus) -> VersionInfo:
-        return _fixed_version_info(VersionId(str(path.stat().st_mtime_ns)), created_at, status)
+        """There is no version genealogy for this adapter: version_number, title,
+        description and parent_version_id are always the same fixed values."""
+        return VersionInfo(
+            version_id=VersionId(str(path.stat().st_mtime_ns)),
+            version_number=1,
+            title="",
+            description="",
+            created_at=created_at,
+            parent_version_id=None,
+            status=status,
+        )
 
     def _record_in(self, path: Path) -> NetworkRecord:
         # Off the summary, not the model: a listing of solved networks would otherwise
