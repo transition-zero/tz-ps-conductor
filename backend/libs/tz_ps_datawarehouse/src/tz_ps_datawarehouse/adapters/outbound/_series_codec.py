@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Iterator, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from shutil import rmtree
 from typing import TYPE_CHECKING, Any
 
 from tz_ps_models import SERIES_COLUMNS, SolvedSeriesSet
+from tz_ps_models.parameter import coordinates_key
 
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -118,17 +120,16 @@ def _identity_of(parameter: dict[str, Any]) -> tuple[str, str, str, str]:
 
 
 def _coordinates_key(coordinates: Any) -> str:
-    return ";".join(f"{name}={value}" for name, value in coordinates)
+    pairs = [(str(name), str(value)) for name, value in coordinates]
+    return coordinates_key(tuple(pairs)) if pairs else ""
 
 
 def _coordinates_of(key: str) -> list[list[str]]:
     """The inverse of ``_coordinates_key``, for a series that arrives as parquet rather
-    than as a document. A name holding ";" or "=" does not survive the round trip."""
-    pairs = []
-    for pair in key.split(";"):
-        name, _, value = pair.partition("=")
-        pairs.append([name, value])
-    return pairs
+    than as a document."""
+    if not key:
+        return []
+    return [[name, value] for name, value in json.loads(key).items()]
 
 
 def holds_a_partition(document: dict[str, Any]) -> bool:
@@ -377,8 +378,9 @@ def _solved_parameter(
         "component_name": component_name,
         "attribute": attribute,
     }
-    if coordinates:
-        parameter["coordinates"] = _coordinates_of(coordinates)
+    decoded = _coordinates_of(coordinates)
+    if decoded:
+        parameter["coordinates"] = decoded
     if values is None:
         parameter[_FORM] = _PARQUET
         parameter[_LENGTH] = length

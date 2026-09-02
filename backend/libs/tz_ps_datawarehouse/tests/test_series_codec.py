@@ -236,6 +236,27 @@ class TestTheRoundTripAnAdapterMakes:
         assert by_region["north"] == list(_long())
         assert by_region["south"] == list(reversed(_long()))
 
+    def test_two_coordinate_sets_that_flatten_alike_stay_apart(
+        self, dataset: SeriesDataset
+    ) -> None:
+        """A ``name=value;...`` key is not injective, and a collision stores two series
+        as one that no read can take apart again."""
+        first = _parameter("CapacityFactor", _long())
+        # As a Parameter normalises them: names sorted, values left as written.
+        first["coordinates"] = [["fuel", "gas"], ["region", "north"]]
+        second = _parameter("CapacityFactor", tuple(reversed(_long())))
+        second["coordinates"] = [["fuel", "gas;region=north"]]
+        split = split_long_series(_network(first, second))
+
+        restored = restore_long_series(split.document, _written(dataset, split.rows))
+
+        by_coordinates = {
+            tuple(tuple(pair) for pair in each["coordinates"]): each["values"]
+            for each in restored["parameters"]
+        }
+        assert by_coordinates[(("fuel", "gas"), ("region", "north"))] == list(_long())
+        assert by_coordinates[(("fuel", "gas;region=north"),)] == list(reversed(_long()))
+
     def test_a_read_longer_than_one_chunk_comes_back_whole(self, dataset: SeriesDataset) -> None:
         """The read fetches a chunk at a time rather than the whole result, so nothing
         may depend on one fetch holding every row."""
