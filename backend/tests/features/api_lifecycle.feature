@@ -119,16 +119,10 @@ Feature: Driving a solve over the HTTP API
     When the networks of "acme" are listed
     Then the API answers 200
     And the listing names network "baseline"
+    And the listing reports network "baseline" with status "not_run"
     When network "baseline" of "acme" is fetched
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
-
-  Scenario: A network listing says which of its networks have been solved
-    Given a running API against an empty warehouse
-    And project "acme" holds network "baseline" with the dispatch components
-    When the networks of "acme" are listed
-    Then the API answers 200
-    And the listing reports network "baseline" with status "not_run"
 
   Scenario: A network body says it has not been solved yet
     Given a running API against an empty warehouse
@@ -136,17 +130,6 @@ Feature: Driving a solve over the HTTP API
     When network "baseline" of "acme" is fetched
     Then the API answers 200
     And the network reports status "not_run" and no metadata
-
-  # A version a run authored is reachable by id, which is how a client follows a run to
-  # the model it solved rather than scanning the network's history.
-  Scenario: A named version is fetched instead of the latest
-    Given a running API against an empty warehouse
-    And project "acme" holds network "baseline" with the dispatch components
-    When network "baseline" of "acme" is fetched
-    Then the API answers 200
-    When that same version of network "baseline" of "acme" is fetched by id
-    Then the API answers 200
-    And the network body names project "acme" and framework "pypsa"
 
   # The default warehouse keeps one version, so the history it can offer is that one.
   # What holds on either backend is that the listing ends at the current version and

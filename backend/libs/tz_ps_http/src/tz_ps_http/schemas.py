@@ -108,11 +108,7 @@ class Network(BaseModel):
     created_at: datetime
     version_id: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
-    """What the last solve made of this version. A version a run authored carries its
-    outcome; one a person saved reads NOT_RUN."""
-
     metadata: dict[str, MetadataValue] = {}
-    """The network-level values that solve produced, such as the objective."""
 
 
 class NetworkPage(BaseModel):
@@ -127,10 +123,7 @@ class NetworkVersion(BaseModel):
     created_at: datetime
     parent_version_id: str | None = None
     authoring_run_id: str | None = None
-    """The run that wrote this version, or null where a person saved it."""
-
     status: NetworkStatus = NetworkStatus.NOT_RUN
-    """What the solve that wrote this version made of it."""
 
 
 class NetworkVersionPage(BaseModel):
@@ -142,15 +135,11 @@ ComponentsByType = dict[str, list[ComponentBody]]
 
 
 class NetworkComponents(BaseModel):
-    """Every component of one version, grouped by url token."""
-
     version_id: str | None = None
     components: ComponentsByType
 
 
 class NetworkResults(BaseModel):
-    """What a version reports as the results of the solve that wrote it."""
-
     version_id: str | None = None
     authoring_run_id: str | None = None
     objective: float
@@ -224,9 +213,6 @@ class Run(BaseModel):
     error: str | None = None
     network: NetworkRef | None = None
     output_version_id: str | None = None
-    """The network version this run wrote its results onto. Follow it to read the solved
-    model; None until the run reaches an outcome, and for a solve of a model never
-    saved."""
 
 
 SeriesByComponent = dict[str, list[float]]

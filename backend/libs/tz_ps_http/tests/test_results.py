@@ -75,8 +75,6 @@ def _constant(attribute: str, value: Any) -> Parameter:
 def test_a_result_on_an_unregistered_framework_reports_no_outputs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Reachable only from a deployment that dropped the framework, so no scenario can
-    # build it: a network cannot be created on a framework nobody registers.
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
     result = RunResult(
         framework_name="nobody-registered",

@@ -5,7 +5,6 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
-from tz_ps_datawarehouse import VersionNotFoundError
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -131,8 +130,6 @@ def get_network(
     holder = Project.using(warehouse).get(project)
     # Two reads, because the body mixes the two levels: created_at belongs to the record
     # and never moves, while the status and the metadata belong to the version asked for.
-    # Neither read builds a model, so a network holding a year of hourly results costs
-    # what an empty one costs.
     record = holder.network_record(name)
     summary = warehouse.networks.get_summary(
         record.key, version_id=VersionId(version) if version else None
@@ -159,8 +156,6 @@ def get_network(
 def list_network_versions(
     project: str, name: str, warehouse: WarehouseDep
 ) -> schemas.NetworkVersionPage:
-    """A version a run authored names that run, which is how a client finds the results
-    of a solve without holding the run it came from."""
     key = NetworkKey(project=Project.using(warehouse).get(project).name, name=name)
     history = warehouse.networks.get_history(key)
     return schemas.NetworkVersionPage(items=[_version_resource(each) for each in history])
@@ -180,9 +175,6 @@ def _version_resource(info: VersionInfo) -> schemas.NetworkVersion:
 
 
 def _network_resource(record: NetworkRecord) -> schemas.Network:
-    """The record-level facts alone. The status comes off the version rather than a
-    model, which is what lets a listing report it without loading one.
-    """
     return schemas.Network(
         project=record.key.project,
         name=record.key.name,
@@ -250,8 +242,6 @@ def list_components(
     warehouse: WarehouseDep,
     version: str | None = None,
 ) -> schemas.ComponentPage:
-    """``version`` lists the components of one version, which is how a client reads the
-    components a run solved rather than the ones the network holds now."""
     network = _network_in(project, name, warehouse, version)
     vocabulary = Vocabulary.of(network.framework_name)
     components = network.of_type(vocabulary.component_type_for(component_type).name)
@@ -269,8 +259,6 @@ def list_components(
 def list_all_components(
     project: str, name: str, warehouse: WarehouseDep, version: str | None = None
 ) -> schemas.NetworkComponents:
-    """One call rather than one per type. The network is loaded whole to serve any one
-    type, so grouping every type costs no extra read."""
     network = _network_in(project, name, warehouse, version)
     vocabulary = Vocabulary.of(network.framework_name)
     grouped: schemas.ComponentsByType = {}
@@ -294,47 +282,32 @@ def list_all_components(
 def get_network_results(
     project: str, name: str, warehouse: WarehouseDep, version: str | None = None
 ) -> schemas.NetworkResults:
-    """Reached from the network rather than from the run.
-
-    With no ``version`` this reports the most recently solved one, not the latest. A
-    solve writes a version that deliberately does not become the latest, so the tip is
-    the input a person last edited and asking it for results would almost always answer
-    that there are none.
+    """With no ``version`` this reports the most recently solved version, not the latest:
+    a solve writes a version that does not become the latest, so the tip is the input a
+    person last edited.
     """
-    solved = _solved_version_of(project, name, warehouse, version)
-    network = _network_in(project, name, warehouse, solved.version_id)
-    if network.model.status is not NetworkStatus.SUCCEEDED:
-        raise NetworkNotSolvedError(project, name, network.model.status.value)
-    result = results_of(network.model)
-    key = network.model.network_key
+    key = NetworkKey(project=Project.using(warehouse).get(project).name, name=name)
+    stored = warehouse.networks.get_version(
+        key, version_id=VersionId(version) if version else _last_solved(warehouse, key)
+    )
+    if stored.version.status is not NetworkStatus.SUCCEEDED:
+        raise NetworkNotSolvedError(key.project, key.name, stored.version.status.value)
+    result = results_of(stored.network)
     return schemas.NetworkResults(
-        version_id=network.version,
-        authoring_run_id=solved.authoring_run_id,
+        version_id=stored.version.version_id,
+        authoring_run_id=stored.version.authoring_run_id,
         objective=objective_of(result, f"network {key.name!r} in project {key.project!r}"),
         snapshots=list(result.timesteps),
         outputs=outputs_of(result),
     )
 
 
-def _solved_version_of(
-    project: str, name: str, warehouse: ComposerWarehouse, version: str | None
-) -> VersionInfo:
-    """The version asked for, or the most recently solved one."""
-    key = NetworkKey(project=Project.using(warehouse).get(project).name, name=name)
+def _last_solved(warehouse: ComposerWarehouse, key: NetworkKey) -> VersionId:
     history = warehouse.networks.get_history(key)
-    if version is not None:
-        return _named_in(history, VersionId(version), key)
     solved = [each for each in history if each.status is NetworkStatus.SUCCEEDED]
     if not solved:
-        raise NetworkNotSolvedError(project, name, history[-1].status.value)
-    return solved[-1]
-
-
-def _named_in(history: list[VersionInfo], version: VersionId, key: NetworkKey) -> VersionInfo:
-    found = next((each for each in history if each.version_id == version), None)
-    if found is None:
-        raise VersionNotFoundError(key, version)
-    return found
+        raise NetworkNotSolvedError(key.project, key.name, history[-1].status.value)
+    return solved[-1].version_id
 
 
 @router.get(
@@ -476,7 +449,6 @@ def _reason_of(outcome: Outcome) -> str:
 def _network_in(
     project: str, name: str, warehouse: ComposerWarehouse, version: str | None = None
 ) -> Network:
-    """``version`` reads one version rather than the latest; omit it and nothing changes."""
     return (
         Project.using(warehouse)
         .get(project)
