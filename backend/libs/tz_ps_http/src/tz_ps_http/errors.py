@@ -29,6 +29,5 @@ class UnreportableObjectiveError(HttpError):
     are both refused here rather than reaching the JSON encoder, which raises on them.
     """
 
-    def __init__(self, run_id: str, reason: str) -> None:
-        super().__init__(f"run {run_id!r} reports an objective that {reason}")
-        self.run_id = run_id
+    def __init__(self, subject: str, reason: str) -> None:
+        super().__init__(f"{subject} reports an objective that {reason}")

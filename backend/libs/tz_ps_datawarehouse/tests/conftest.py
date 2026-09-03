@@ -8,14 +8,11 @@ from tz_ps_datawarehouse import (
     DurableRunStore,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
-    InMemoryResultWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
-    ResultWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import DuckDbResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 
 
@@ -75,16 +72,3 @@ def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
 @pytest.fixture()
 def keeps_every_version(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.keeps_every_version
-
-
-def _in_memory(root: Path) -> ResultWarehouse:
-    """The root is ignored; nothing is written."""
-    return InMemoryResultWarehouse()
-
-
-@pytest.fixture(params=[_in_memory, DuckDbResultWarehouse])
-def result_warehouse(request: pytest.FixtureRequest, tmp_path: Path) -> ResultWarehouse:
-    """A new backend joins the contract suite by joining `params`, as a callable taking
-    the root it may write under."""
-    built: ResultWarehouse = request.param(tmp_path / "results")
-    return built

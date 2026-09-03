@@ -22,7 +22,7 @@ hourly values, which is 8760."""
 
 DEFAULT_ROOT_PATH = "~/tz_ps_composer"
 STATE_DIRECTORY = "state"
-RESULTS_DIRECTORY = "results"
+HANDOVER_DIRECTORY = "handover"
 JOBS_DATABASE = "jobs"
 
 
@@ -37,7 +37,7 @@ class StorageConfig(Config):
 
     kind: Literal["local"] = "local"
     # A directory for a local deployment; a server DSN once Postgres exists.
-    warehouse_kind: WarehouseKind = WarehouseKind.NON_VERSIONED
+    warehouse_kind: WarehouseKind = WarehouseKind.GIT
 
     root_path: str = DEFAULT_ROOT_PATH
 
@@ -62,8 +62,8 @@ class StorageConfig(Config):
     def state_path(self) -> Path:
         return self.resolved_root_path() / STATE_DIRECTORY
 
-    def results_path(self) -> Path:
-        return self.resolved_root_path() / RESULTS_DIRECTORY
+    def handover_path(self) -> Path:
+        return self.resolved_root_path() / HANDOVER_DIRECTORY
 
     def jobs_url(self) -> str:
         return self.url_for(JOBS_DATABASE)

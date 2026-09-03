@@ -2,14 +2,30 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import InMemoryResultWarehouse, RunRequest, RunStore
-from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunResult
-from tz_ps_ports import Executor, TransientSolveError
+from tz_ps_datawarehouse import (
+    JsonNetworkWarehouse,
+    JsonProjectWarehouse,
+    NetworkWarehouse,
+    RunRequest,
+    RunStore,
+)
+from tz_ps_models import (
+    OBJECTIVE,
+    NetworkModel,
+    NetworkRef,
+    ProjectModel,
+    Run,
+    RunAttribute,
+    RunResult,
+    VersionInfo,
+)
+from tz_ps_ports import Executor, SolveRequest, TransientSolveError
 from tz_ps_runner import (
     FailureReason,
+    HandoverSpace,
     JobStatus,
     Outcome,
     Runner,
@@ -26,7 +42,8 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return self._behaviour != "unprovisioned"
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "boom":
@@ -39,6 +56,17 @@ class _Solver:
         )
 
 
+class _WritingSolver(_Solver):
+    def solve(self, request: SolveRequest) -> RunResult:
+        request.destination.location.mkdir(parents=True, exist_ok=True)
+        (request.destination.location / "solved.parquet").write_bytes(b"")
+        return super().solve(request)
+
+
+def _handover_of(root: Path, job_id: str) -> Path:
+    return HandoverSpace.under(root / "handover").destination_for(job_id).location
+
+
 def _run(runner: Runner, run_id: str, behaviour: str) -> tuple[Outcome, str]:
     runner.solvers.register(_Solver(behaviour))
     job_id = runner.runs.create_job(run_id)
@@ -48,26 +76,25 @@ def _run(runner: Runner, run_id: str, behaviour: str) -> tuple[Outcome, str]:
     return job.outcome, job_id
 
 
-def test_success_stores_results_and_succeeds(runner: Runner, run_id: str) -> None:
-    outcome, job_id = _run(runner, run_id, "ok")
-    assert outcome.is_success is True
-    # Keyed by the run, not the attempt: a retry answers for the same solve.
-    result = runner.results.get(runner.run_of(job_id))
-    assert isinstance(result, RunResult)
-    assert result.attribute(OBJECTIVE) == 1.0
-
-
-def test_a_redelivered_success_is_recorded_although_the_results_are_stored(
-    runner: Runner, run_id: str
-) -> None:
-    """A completion that published its results and then failed to record them arrives
-    again; the redelivery must finish the run rather than read as already done."""
-    runner.results.put(run_id, RunResult(framework_name="faux"))
-
+def test_a_solve_of_an_unstored_network_still_succeeds(runner: Runner, run_id: str) -> None:
+    """This run names no stored network, so there is no version to author."""
     outcome, _ = _run(runner, run_id, "ok")
 
     assert outcome.is_success is True
-    assert runner.runs.get(run_id).finished_at is not None
+    assert runner.runs.get(run_id).output_version_id is None
+
+
+def test_a_solve_that_can_never_be_published_drops_its_handover(
+    runner: Runner, run_id: str, tmp_path: Path
+) -> None:
+    """This run names no stored network, so no later publish could take these series.
+    Keeping them would leave a solve's whole result set under the storage root."""
+    runner.solvers.register(_WritingSolver("ok"))
+    job_id = runner.runs.create_job(run_id)
+
+    runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
+
+    assert not _handover_of(tmp_path, job_id).exists()
 
 
 def test_solve_failure_maps_its_reason(runner: Runner, run_id: str) -> None:
@@ -134,7 +161,7 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
         def is_provisioned(self) -> bool:
             return True
 
-        def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+        def solve(self, request: SolveRequest) -> RunResult:
             raise malformed
 
     runner.solvers.register(_Malformed())
@@ -148,16 +175,89 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
     assert job.outcome.failure_reason is FailureReason.SOLVER_ERROR
 
 
+class _UnwritableWarehouse(JsonNetworkWarehouse):
+    def add_run_version(self, *args: object, **kwargs: object) -> VersionInfo:
+        raise OSError("no space left on device")
+
+
+@pytest.fixture
+def run_against_an_unwritable_warehouse(
+    networks: JsonNetworkWarehouse, run_store: RunStore, runner_executor: Executor, tmp_path: Path
+) -> tuple[Runner, str]:
+    """A runner reading a stored network it can never write back, and the id of a run
+    against the version it read."""
+    projects = JsonProjectWarehouse(tmp_path / "warehouse", networks)
+    projects.create(ProjectModel(name="acme"))
+    version = projects.add_network(_stored_model(), title="create network")
+    runner = Runner(
+        run_store=run_store,
+        networks=_UnwritableWarehouse(tmp_path / "warehouse"),
+        executor=runner_executor,
+        handover=HandoverSpace.under(tmp_path / "handover"),
+    )
+    reference = NetworkRef(project="acme", name="baseline", version_id=version.version_id)
+    return runner, run_store.submit(RunRequest(network=reference)).run_id
+
+
+def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
+    run_against_an_unwritable_warehouse: tuple[Runner, str],
+) -> None:
+    runner, run_id = run_against_an_unwritable_warehouse
+
+    outcome, _ = _run(runner, run_id, "ok")
+
+    assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+    assert outcome.detail is not None
+    assert "no space left on device" in outcome.detail
+
+
+def test_a_handover_a_later_publish_could_take_is_kept(
+    run_against_an_unwritable_warehouse: tuple[Runner, str], tmp_path: Path
+) -> None:
+    runner, run_id = run_against_an_unwritable_warehouse
+    runner.solvers.register(_WritingSolver("ok"))
+    job_id = runner.runs.create_job(run_id)
+
+    runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
+
+    assert _handover_of(tmp_path, job_id).exists()
+
+
 def test_a_store_that_cannot_record_does_not_kill_the_caller(
-    unreachable_run_store: RunStore, runner_executor: Executor
+    networks: NetworkWarehouse,
+    unreachable_run_store: RunStore,
+    runner_executor: Executor,
+    tmp_path: Path,
 ) -> None:
     runner = Runner(
         run_store=unreachable_run_store,
-        result_warehouse=InMemoryResultWarehouse(),
+        networks=networks,
         executor=runner_executor,
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
     run_id = unreachable_run_store.submit(RunRequest()).run_id
     runner.solvers.register(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
 
     runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})  # must not raise
+
+
+def test_a_lifecycle_read_that_fails_is_recorded_rather_than_stranding_the_job(
+    runner: Runner, run_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner.solvers.register(_Solver("ok"))
+    job_id = runner.runs.create_job(run_id)
+
+    def _refuse(_job_id: str) -> Run:
+        raise OSError("database is locked")
+
+    monkeypatch.setattr(runner, "run_for", _refuse)
+    runner.worker.run(job_id, NetworkModel(name="n", framework_name="faux"), {})
+
+    outcome = runner.runs.get_job(job_id).outcome
+    assert outcome is not None
+    assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+
+
+def _stored_model() -> NetworkModel:
+    return NetworkModel(project_name="acme", name="baseline", framework_name="pypsa")

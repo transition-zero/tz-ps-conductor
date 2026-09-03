@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import tz_ps_pypsa
-from tz_ps_datawarehouse import InMemoryResultWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import OBJECTIVE, NetworkModel, RunAttribute, RunResult
+from tz_ps_models import (
+    OBJECTIVE,
+    ComponentKey,
+    NetworkKey,
+    NetworkModel,
+    RunAttribute,
+    RunResult,
+)
+from tz_ps_ports import SolveRequest
 from tz_ps_runner import (
     FailureReason,
+    HandoverSpace,
     JobStatus,
     Runner,
     SolveFailure,
@@ -18,7 +27,8 @@ from tz_ps_runner import (
 from tz_ps_runner.solve_run import SolveRun
 from tz_ps_testing.fixtures import BuildDurableRunner
 
-from tz_ps_composer.network import Network
+from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.network import UNFILED_PROJECT, Network
 
 _TIMEOUT_SECONDS = 60.0
 
@@ -32,7 +42,8 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, model: NetworkModel, params: Mapping[str, object]) -> RunResult:
+    def solve(self, request: SolveRequest) -> RunResult:
+        model = request.model
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         return RunResult(
@@ -98,13 +109,14 @@ def test_job_failure_is_a_failed_job_not_an_exception(
     assert outcome.failure_reason is FailureReason.INFEASIBLE
 
 
-def test_dispatch_failure_records_a_failed_job(run_store: SqliteRunStore) -> None:
+def test_dispatch_failure_records_a_failed_job(run_store: SqliteRunStore, tmp_path: Path) -> None:
     # The executor cannot even accept the work; solve() records DISPATCH_ERROR and
     # returns rather than propagating, so this one is terminal without waiting.
     runner = Runner(
         run_store=run_store,
-        result_warehouse=InMemoryResultWarehouse(),
+        networks=get_warehouse().networks,
         executor=_RaisingExecutor(),
+        handover=HandoverSpace.under(tmp_path / "handover"),
     )
 
     job = _network().solve(runner=runner)
@@ -128,10 +140,74 @@ def test_a_replayed_idempotency_key_solves_once(
     assert len(runner.runs.list_jobs()) == 1
 
 
-def test_solve_does_not_mutate_the_network(build_durable_runner: BuildDurableRunner) -> None:
+def test_solve_does_not_change_what_the_network_holds(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    """Solving stores the network so its results have somewhere to go, so the copy the
+    caller holds gains a project and a version. What it holds must not change: the
+    results land on the version the run authors, never on the caller's model."""
     n = _network()
     before = n.model_dump()
 
     _settled(n.solve(runner=_durable_runner(build_durable_runner)))
 
-    assert n.model_dump() == before
+    after = n.model_dump()
+    assert after == before | {"project_name": after["project_name"]}
+
+
+def test_solving_an_unfiled_network_files_it(build_durable_runner: BuildDurableRunner) -> None:
+    n = _network()
+
+    _settled(n.solve(runner=_durable_runner(build_durable_runner)))
+
+    assert n.project_name == UNFILED_PROJECT
+    assert n.version is not None
+
+
+def test_solving_a_name_already_filed_appends_a_version_to_it(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    # solve() reports every storage failure as a failed outcome, so a second run of the
+    # same cell must not raise NetworkAlreadyExistsError out of the store-first step.
+    runner = _durable_runner(build_durable_runner)
+    first = _network()
+    _settled(first.solve(runner=runner))
+
+    again = _network()
+    _settled(again.solve(runner=runner))
+
+    assert again.project_name == UNFILED_PROJECT
+    assert again.version not in (None, first.version)
+
+
+def test_an_edit_since_the_last_save_is_stored_before_the_solve(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    # The run's NetworkRef is the parent of the version its results become, so it has to
+    # name a version holding what was solved rather than the one before the edit.
+    runner = _durable_runner(build_durable_runner)
+    n = _network()
+    _settled(n.solve(runner=runner))
+    as_first_solved = n.version
+
+    n.add("Bus", "b0")
+    _settled(n.solve(runner=runner))
+
+    assert n.version != as_first_solved
+    read_back = get_warehouse().networks.get_version(
+        NetworkKey(project=UNFILED_PROJECT, name=n.name), version_id=n.version
+    )
+    assert read_back.network.get(ComponentKey(name="b0", component_type="Bus")) is not None
+
+
+def test_a_solve_that_changed_nothing_stores_nothing(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    runner = _durable_runner(build_durable_runner)
+    n = _network()
+    _settled(n.solve(runner=runner))
+    as_first_solved = n.version
+
+    _settled(n.solve(runner=runner))
+
+    assert n.version == as_first_solved

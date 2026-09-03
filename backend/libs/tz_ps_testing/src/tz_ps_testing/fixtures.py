@@ -54,9 +54,6 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
     # and so loads for every suite in the workspace, including ones with no durable
     # dependency at all.
     from tz_ps_datawarehouse import StorageConfig
-    from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
-        DuckDbResultWarehouse,
-    )
     from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
     from tz_ps_durable_runner import (
         DbosExecutor,
@@ -66,7 +63,9 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
         shutdown,
         workflows_url,
     )
-    from tz_ps_runner import Runner
+    from tz_ps_runner import HandoverSpace, Runner
+
+    from tz_ps_composer.dependencies import get_warehouse
 
     def _build(solvers: SolverRegistry) -> Runner:
         storage = StorageConfig(root_path=str(durable_state_path))
@@ -74,9 +73,10 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
         config = DurableConfig(backoff_seconds=0.01, backoff_rate=1.0)
         runner = Runner(
             run_store=runs,
-            result_warehouse=DuckDbResultWarehouse(storage.results_path()),
+            networks=get_warehouse().networks,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy()),
+            handover=HandoverSpace(storage.handover_path(), storage.duckdb_limits()),
         )
         launch(
             DurableRuntime(

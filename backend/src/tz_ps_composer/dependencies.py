@@ -24,12 +24,8 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
-    ResultWarehouse,
     StorageConfig,
     WarehouseKind,
-)
-from tz_ps_datawarehouse.adapters.outbound.duckdb_result_warehouse import (
-    DuckDbResultWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DurableConfig
@@ -199,7 +195,7 @@ def build_runner() -> Runner:
         DurableRunnerRequest(
             storage=storage,
             runs=build_run_store(storage),
-            results=build_result_warehouse(storage),
+            networks=get_warehouse().networks,
             solvers=build_solvers(),
             config=get_config(DurableConfig),
         )
@@ -216,11 +212,6 @@ def build_run_store(storage: StorageConfig) -> DurableRunStore:
     """The one place a storage backend is named; `kind` gains a branch when a
     second one exists."""
     return SqliteRunStore(storage.jobs_url())
-
-
-def build_result_warehouse(storage: StorageConfig) -> ResultWarehouse:
-    """The one place the results backend is named."""
-    return DuckDbResultWarehouse(storage.results_path())
 
 
 def build_warehouse() -> ComposerWarehouse:

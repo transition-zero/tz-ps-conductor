@@ -16,6 +16,7 @@ dependencies = [
     "tz-ps-pypsa",
     "pypsa==1.2.4",
     "xarray>=2023.1",
+    "duckdb>=1.1",
 ]
 
 # Enables this solver by mere installation: the runner's registry discovers this

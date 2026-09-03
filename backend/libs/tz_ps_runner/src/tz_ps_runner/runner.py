@@ -10,14 +10,18 @@ from typing import NamedTuple
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import (
-    ResultWarehouse,
+    NetworkNotFoundError,
+    NetworkWarehouse,
     RunRequest,
     RunStore,
+    UnknownResultError,
+    VersionNotFoundError,
 )
 from tz_ps_models import (
     FailureReason,
     Job,
     JobStatus,
+    NetworkKey,
     NetworkModel,
     NetworkRef,
     Outcome,
@@ -25,10 +29,13 @@ from tz_ps_models import (
     Run,
     RunResult,
     RunView,
+    VersionId,
 )
 from tz_ps_ports import Executor
 
 from tz_ps_runner.errors import RunNotFinishedError
+from tz_ps_runner.fold import results_of
+from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.worker import LocalSolveWorker
 
@@ -47,19 +54,20 @@ class Runner:
         self,
         *,
         run_store: RunStore,
-        result_warehouse: ResultWarehouse,
+        networks: NetworkWarehouse,
         executor: Executor,
+        handover: HandoverSpace,
         solvers: SolverRegistry | None = None,
     ) -> None:
         self.runs = run_store
-        self.results = result_warehouse
+        self.networks = networks
         self.solvers: SolverRegistry = solvers or SolverRegistry()
         self._waiters: dict[str, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
         # Public because the durable runtime takes it as the workflow's SolveWork.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
-        self.worker = LocalSolveWorker(self.solvers, self.results, self)
+        self.worker = LocalSolveWorker(self.solvers, self.networks, self, handover)
         self.executor = executor
 
     def solve(
@@ -77,7 +85,8 @@ class Runner:
         network the solve is for, and is None for a model that was never saved.
         ``idempotency_key`` makes a retried submission return the first run instead of
         solving again; it raises IdempotencyConflictError if the key was used for
-        another request."""
+        another request. A key whose run already failed answers with that failed run
+        and starts no further attempt: submit again with no key for a fresh run."""
         request = RunRequest(network=network, solve_params=dict(params))
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
         if submission.is_new or self._awaits_dispatch(submission.job_id):
@@ -118,14 +127,38 @@ class Runner:
     def outcome(self, run_id: str) -> Outcome | None:
         return self.latest_attempt(run_id).outcome
 
-    def run_of(self, job_id: str) -> str:
-        return self.runs.get_job(job_id).run_id
+    def run_for(self, job_id: str) -> Run:
+        return self.runs.get(self.runs.get_job(job_id).run_id)
 
     def result(self, run_id: str) -> RunResult:
-        # Results are stored against the run, so a further attempt must not hide them.
-        if self.get_run(run_id).finished_at is None:
+        # Results key to the run, so a further attempt must not hide them.
+        run = self.get_run(run_id)
+        if run.finished_at is None:
             raise RunNotFinishedError(run_id, self.status(run_id).value)
-        return self.results.get(run_id)
+        if run.network is None:
+            # It finished; there was simply no stored network for it to author.
+            raise UnknownResultError(run_id)
+        key = NetworkKey(project=run.network.project, name=run.network.name)
+        version = run.output_version_id or self._version_authored_by(run_id, key)
+        if version is None:
+            raise UnknownResultError(run_id)
+        try:
+            authored = self.networks.get_version(key, version_id=version)
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            raise UnknownResultError(run_id) from gone
+        return results_of(authored.network)
+
+    def _version_authored_by(self, run_id: str, key: NetworkKey) -> VersionId | None:
+        """A redelivered completion carries an outcome and no version, so the run names
+        none while the version it wrote is still in the network's history."""
+        try:
+            history = self.networks.get_history(key)
+        except NetworkNotFoundError:
+            return None
+        return next(
+            (info.version_id for info in reversed(history) if info.authoring_run_id == run_id),
+            None,
+        )
 
     def completion_of(self, run_id: str) -> AttemptCompletion:
         """A thread-safe future resolved with the run's terminal outcome by the
@@ -161,10 +194,14 @@ class Runner:
         the job already finished (see RunStore.mark_running)."""
         return self.runs.mark_running(job_id)
 
-    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult:
+    def update_job_status(
+        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+    ) -> RecordResult:
         """The inbound seam's completion entry point; reports the disposition
         (see RunStore.record_outcome). Idempotent on redelivery."""
-        record_result = self.runs.record_outcome(job_id, outcome)
+        record_result = self.runs.record_outcome(
+            job_id, outcome, output_version_id=output_version_id
+        )
         self._notify_waiter(job_id)
         return record_result
 

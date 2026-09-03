@@ -1,23 +1,22 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from tz_ps_datawarehouse import JsonNetworkWarehouse, JsonProjectWarehouse
 from tz_ps_http.app import create_app
 from tz_ps_http.routes import runner_dependency, warehouse_dependency
 from tz_ps_runner import Runner
 
 from tz_ps_composer import ComposerWarehouse
-from tz_ps_composer.dependencies import reset_dependencies
+from tz_ps_composer.dependencies import get_warehouse, reset_dependencies
 
 
 @pytest.fixture
-def warehouse(tmp_path: Path) -> ComposerWarehouse:
-    networks = JsonNetworkWarehouse(tmp_path)
-    return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(tmp_path, networks))
+def warehouse() -> ComposerWarehouse:
+    """The process warehouse, not one of its own: a run authors a version of the network
+    it read, so the runner and the test have to be looking at the same one."""
+    return get_warehouse()
 
 
 @pytest.fixture

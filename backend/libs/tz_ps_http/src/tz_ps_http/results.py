@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
-    ComponentType,
     Parameter,
     RunResult,
     UnknownAttributeError,
@@ -41,13 +40,13 @@ class SolvedSeries:
     values: list[float]
 
 
-def objective_of(result: RunResult, run_id: str) -> float:
+def objective_of(result: RunResult, subject: str) -> float:
     try:
         value = result.attribute(OBJECTIVE)
     except UnknownAttributeError:
-        raise UnreportableObjectiveError(run_id, "the run never produced") from None
+        raise UnreportableObjectiveError(subject, "the run never produced") from None
     if _is_non_finite(value):
-        raise UnreportableObjectiveError(run_id, "no number can hold")
+        raise UnreportableObjectiveError(subject, "no number can hold")
     return float(value)
 
 
@@ -62,65 +61,49 @@ def _solved_series(result: RunResult) -> list[SolvedSeries]:
         # deployment that no longer registers the framework can still report the run's
         # objective and snapshots.
         return []
-    projections = _projections_by_type(vocabulary, result)
+    url_tokens = _url_tokens_by_type(vocabulary, result)
+    snapshot_count = len(result.timesteps)
     return [
         series
         for key, parameters in result.result_parameters.items()
-        if (projection := projections.get(key.component_type)) is not None
-        for series in _series_of(projection, key, parameters)
+        if (url_token := url_tokens.get(key.component_type)) is not None
+        for series in _series_of(url_token, snapshot_count, key, parameters)
     ]
 
 
-@dataclass(frozen=True)
-class _Projection:
-    url_token: str
-    field_names: frozenset[str]
-    snapshot_count: int
-
-
-def _projections_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, _Projection]:
+def _url_tokens_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, str]:
     """Resolved per component type, not per component: what a Generator reports is what
     every other generator reports."""
-    snapshot_count = len(result.timesteps)
     return {
-        type_name: _projection_of(declared, snapshot_count)
+        type_name: declared.list_name
         for type_name in {key.component_type for key in result.result_parameters}
         if (declared := vocabulary.declared_type_named(type_name)) is not None
     }
 
 
-def _projection_of(component_type: ComponentType, snapshot_count: int) -> _Projection:
-    return _Projection(
-        url_token=component_type.list_name,
-        field_names=_reportable_fields(component_type),
-        snapshot_count=snapshot_count,
-    )
-
-
 def _series_of(
-    projection: _Projection, key: ComponentKey, parameters: Sequence[Parameter]
+    url_token: str, snapshot_count: int, key: ComponentKey, parameters: Sequence[Parameter]
 ) -> Iterator[SolvedSeries]:
     for parameter in parameters:
-        if parameter.attribute not in projection.field_names or parameter.has_coordinates:
+        if parameter.has_coordinates:
             continue
-        values = _aligned(parameter, projection.snapshot_count)
-        if values:
-            yield SolvedSeries(
-                url_token=projection.url_token,
-                field_name=parameter.attribute,
-                component_name=key.name,
-                values=values,
-            )
+        values = _aligned(parameter, snapshot_count)
+        if not values:
+            _log_non_finite(parameter, url_token, key.name)
+            continue
+        yield SolvedSeries(url_token, parameter.attribute, key.name, values)
 
 
-def _reportable_fields(component_type: ComponentType) -> frozenset[str]:
-    """Only the fields that can carry a time series: the contract shapes outputs as
-    series, and a scalar-only result has no snapshot axis to repeat along."""
-    return frozenset(
-        each.name
-        for each in component_type.parameter_types
-        if each.is_output_field and each.supports_series
-    )
+def _log_non_finite(parameter: Parameter, url_token: str, component_name: str) -> None:
+    """A string-valued output is absent by design; only a number that is not finite is a
+    solved result the body cannot carry."""
+    if any(_is_non_finite(each) for each in parameter.values):
+        logger.info(
+            "dropped non-finite output %s.%s of component %r",
+            url_token,
+            parameter.attribute,
+            component_name,
+        )
 
 
 def _is_non_finite(value: object) -> bool:

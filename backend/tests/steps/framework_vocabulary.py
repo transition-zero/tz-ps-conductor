@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import mkdtemp
 from typing import Any
 
 import pytest
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse.duckdb_limits import DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES
 from tz_ps_models import (
     ComponentModel,
     Framework,
@@ -13,6 +16,7 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
+from tz_ps_ports import SeriesDestination
 from tz_ps_solver_pypsa.statics import (
     SolvedValues,
     export_pypsa_network,
@@ -79,13 +83,19 @@ def _(vocabulary_context: VocabularyContext, name: str) -> None:
     _capture(vocabulary_context, lambda: Framework.get(name))
 
 
+def _handover_destination() -> SeriesDestination:
+    """A throwaway directory: this scenario reads the statics, not the series."""
+    root = Path(mkdtemp())
+    return SeriesDestination(root / "handover", DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES, root / "temp")
+
+
 @when("it is solved through PyPSA")
 def _(vocabulary_context: VocabularyContext) -> None:
     network = vocabulary_context.network
     assert network is not None
     pypsa_network = export_pypsa_network(network)
     pypsa_network.optimize(include_objective_constant=False)
-    vocabulary_context.solved = extract_results(network, pypsa_network)
+    vocabulary_context.solved = extract_results(network, pypsa_network, _handover_destination())
 
 
 @then("the refusal is an unknown component type")
