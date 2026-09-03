@@ -11,7 +11,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStor
 from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
-    NetworkModel,
+    NetworkRef,
     RunAttribute,
     RunResult,
 )
@@ -59,7 +59,7 @@ class _StubSolver:
 
 
 class _NoopExecutor:
-    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         return None
 
 

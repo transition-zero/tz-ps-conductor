@@ -13,11 +13,12 @@ from tz_ps_models import (
     OBJECTIVE,
     JobStatus,
     NetworkModel,
+    NetworkRef,
     Outcome,
     RunAttribute,
     RunResult,
 )
-from tz_ps_ports import SolveRequest
+from tz_ps_ports import SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, Runner, SolveRun
 from tz_ps_runner.worker import LocalSolveWorker
 
@@ -49,16 +50,23 @@ class _ThreadedExecutor:
     def __init__(self) -> None:
         self.worker: LocalSolveWorker | None = None
 
-    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         worker = self.worker
         assert worker is not None
-        threading.Thread(target=worker.run, args=(job_id, model, params), daemon=True).start()
+        threading.Thread(
+            target=_drive, args=(worker, SolveTask(job_id, network, params, 1)), daemon=True
+        ).start()
+
+
+def _drive(worker: LocalSolveWorker, task: SolveTask) -> None:
+    attempt = worker.compute(task)
+    worker.record(task.job_id, worker.publish(task.job_id, attempt))
 
 
 class _RemoteQueueExecutor:
     """Accepts the job and computes nothing, as if the work went to a remote queue."""
 
-    def solve(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         pass
 
 
@@ -71,7 +79,10 @@ async def _awaited(run: SolveRun) -> SolveRun:
 
 
 def test_await_wakes_on_the_completion_event_without_polling(
-    run_store: RunStore, networks: NetworkWarehouse, tmp_path: Path
+    run_store: RunStore,
+    networks: NetworkWarehouse,
+    stored_network: NetworkRef,
+    tmp_path: Path,
 ) -> None:
     executor = _ThreadedExecutor()
     runner = Runner(
@@ -85,7 +96,7 @@ def test_await_wakes_on_the_completion_event_without_polling(
 
     async def solve_and_await() -> SolveRun:
         # An hour-long poll interval: only the completion event can wake this in time.
-        run = SolveRun(run_id=runner.solve(_model(), {}), runner=runner, poll_seconds=3600)
+        run = SolveRun(run_id=runner.solve(stored_network, {}), runner=runner, poll_seconds=3600)
         return await asyncio.wait_for(_awaited(run), timeout=_AWAIT_TIMEOUT_SECONDS)
 
     run = asyncio.run(solve_and_await())
@@ -95,7 +106,10 @@ def test_await_wakes_on_the_completion_event_without_polling(
 
 
 def test_await_survives_the_completion_landing_on_another_replica(
-    run_store: RunStore, networks: NetworkWarehouse, tmp_path: Path
+    run_store: RunStore,
+    networks: NetworkWarehouse,
+    stored_network: NetworkRef,
+    tmp_path: Path,
 ) -> None:
     # Two runners on one pair of stores stand in for two copies of the service
     # sharing a database. One copy submits the solve and awaits it; the "job done"
@@ -115,7 +129,9 @@ def test_await_survives_the_completion_landing_on_another_replica(
     )
 
     async def await_while_the_other_replica_is_notified() -> SolveRun:
-        run = SolveRun(run_id=submitting.solve(_model(), {}), runner=submitting, poll_seconds=0.01)
+        run = SolveRun(
+            run_id=submitting.solve(stored_network, {}), runner=submitting, poll_seconds=0.01
+        )
         waiting = asyncio.ensure_future(_awaited(run))
         await asyncio.sleep(0.05)
         assert not waiting.done()  # nothing has completed yet

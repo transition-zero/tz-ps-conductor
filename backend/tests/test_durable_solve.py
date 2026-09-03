@@ -13,7 +13,14 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import ComponentKey, JobStatus, NetworkModel, NetworkRef, RunResult
+from tz_ps_models import (
+    ComponentKey,
+    FailureReason,
+    JobStatus,
+    NetworkModel,
+    NetworkRef,
+    RunResult,
+)
 from tz_ps_runner import Runner
 
 from tz_ps_composer.dependencies import (
@@ -41,7 +48,16 @@ def durable_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
 def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Config is read once and cached, so point the env var then drop the cache."""
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(tmp_path)}}))
+    monkeypatch.setenv(
+        ENV_VAR,
+        json.dumps(
+            {
+                "storage": {"root_path": str(tmp_path)},
+                # The five- then fifteen-second default waits are far too long here.
+                "durable": {"storage_backoff_seconds": 0.01, "storage_backoff_rate": 1.0},
+            }
+        ),
+    )
     reset_dependencies()
 
 
@@ -81,7 +97,7 @@ def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
 def test_a_durable_solve_succeeds(
     durable_runner: Runner, dispatch_model: NetworkModel, stored_dispatch: NetworkRef
 ) -> None:
-    run_id = durable_runner.solve(dispatch_model, {}, network=stored_dispatch)
+    run_id = durable_runner.solve(stored_dispatch, {})
 
     _wait_until(lambda: durable_runner.outcome(run_id) is not None)
 
@@ -93,15 +109,44 @@ def test_a_durable_solve_succeeds(
 
 
 def test_the_run_record_outlives_the_runner(
-    durable_runner: Runner, dispatch_model: NetworkModel, tmp_path: Path
+    durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
 ) -> None:
-    run_id = durable_runner.solve(dispatch_model, {})
+    run_id = durable_runner.solve(stored_dispatch, {})
     _wait_until(lambda: durable_runner.outcome(run_id) is not None)
 
     # A store opened fresh against the same file is what a restarted process sees.
     reopened = SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url())
 
     assert reopened.get(run_id).finished_at is not None
+
+
+@pytest.fixture
+def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
+    warehouse = get_warehouse()
+    Project.using(warehouse).create("acme")
+    filed = dispatch_model.model_copy(deep=True)
+    filed.project_name = "acme"
+    filed.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")
+    load = filed.get(ComponentKey(name="load_1", component_type="Load"))
+    assert load is not None
+    load.p_set = (100.0, 200.0, 150.0)
+    version = warehouse.projects.add_network(filed, title="create network")
+    return NetworkRef(project="acme", name=filed.name, version_id=version.version_id)
+
+
+def test_a_time_resolved_solve_reads_back_one_value_per_snapshot(
+    durable_runner: Runner, stored_time_resolved: NetworkRef
+) -> None:
+    run_id = durable_runner.solve(stored_time_resolved, {})
+
+    _wait_until(lambda: durable_runner.outcome(run_id) is not None)
+
+    assert durable_runner.status(run_id) is JobStatus.SUCCEEDED, durable_runner.outcome(run_id)
+    result = durable_runner.result(run_id)
+    dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
+    by_attribute = {each.attribute: each.values for each in dispatch}
+    assert [float(value) for value in by_attribute["p"]] == pytest.approx([100.0, 200.0, 150.0])
+    assert result.timesteps == ("2024-01-01", "2024-01-02", "2024-01-03")
 
 
 def test_the_solve_ran_through_the_durable_executor(durable_runner: Runner) -> None:
@@ -137,3 +182,42 @@ def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_pat
         assert isinstance(runner.executor, DbosExecutor)
     finally:
         stop_runner()
+
+
+class TestAFailedPublish:
+    def _refusing_warehouse(self, runner: Runner) -> Callable[[], None]:
+        real = runner.networks
+
+        class _Refusing:
+            def __getattr__(self, name: str) -> object:
+                return getattr(real, name)
+
+            def add_run_version(self, solved: object) -> object:
+                raise OSError("no space left on device")
+
+        runner.worker._networks = _Refusing()  # type: ignore[assignment]
+        return lambda: setattr(runner.worker, "_networks", real)
+
+    def _failed_run(self, runner: Runner, network: NetworkRef) -> str:
+        stop_failing = self._refusing_warehouse(runner)
+        run_id = runner.solve(network, {})
+        _wait_until(lambda: runner.outcome(run_id) is not None)
+        stop_failing()
+        return run_id
+
+    def test_the_run_reports_a_storage_failure(
+        self, durable_runner: Runner, stored_dispatch: NetworkRef
+    ) -> None:
+        run_id = self._failed_run(durable_runner, stored_dispatch)
+
+        outcome = durable_runner.outcome(run_id)
+        assert outcome is not None
+        assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+
+    def test_the_handover_is_deleted(
+        self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
+    ) -> None:
+        run_id = self._failed_run(durable_runner, stored_dispatch)
+
+        job_id = durable_runner.latest_attempt(run_id).job_id
+        _wait_until(lambda: not (tmp_path / "handover" / job_id).exists())

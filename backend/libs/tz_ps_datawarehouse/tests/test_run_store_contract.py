@@ -341,6 +341,17 @@ def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write(
     assert job.status is JobStatus.SUCCEEDED
 
 
+def test_a_storage_failure_is_no_more_replaceable_than_any_other(
+    run_store: RunStore,
+) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.record_outcome(job_id, Outcome.failure(FailureReason.STORAGE_ERROR))
+
+    assert run_store.record_outcome(job_id, Outcome.success()) is RecordResult.CONFLICT
+
+    assert run_store.get_job(job_id).status is JobStatus.FAILED
+
+
 def test_a_conflicting_terminal_write_is_refused_and_logged(
     run_store: RunStore, caplog: pytest.LogCaptureFixture
 ) -> None:

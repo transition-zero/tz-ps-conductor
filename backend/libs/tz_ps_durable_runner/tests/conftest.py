@@ -6,19 +6,18 @@ across them picks up the app's conftest instead of this one.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
-    JobCompletion,
-    SolveWork,
     launch,
     shutdown,
 )
-from tz_ps_models import NetworkModel, Outcome, RecordResult
+from tz_ps_models import NetworkRef, Outcome, VersionId
+from tz_ps_ports import Published, SolveAttempt, SolveSteps, SolveTask
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -27,12 +26,22 @@ RuntimeFactory = Callable[..., DurableRuntime]
 
 class RecordingWork:
     def __init__(self) -> None:
-        self.calls: list[tuple[str, NetworkModel, Mapping[str, object]]] = []
+        self.calls: list[SolveTask] = []
+        self.published: list[str] = []
+        self.recorded: list[Published] = []
         self.called = threading.Event()
 
-    def run(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
-        self.calls.append((job_id, model, params))
+    def compute(self, task: SolveTask) -> SolveAttempt:
+        self.calls.append(task)
         self.called.set()
+        return SolveAttempt(Outcome.success(), None)
+
+    def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
+        self.published.append(job_id)
+        return Published(attempt.outcome, None)
+
+    def record(self, job_id: str, published: Published) -> None:
+        self.recorded.append(published)
 
 
 class BlockingWork:
@@ -40,9 +49,16 @@ class BlockingWork:
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def run(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
+    def compute(self, task: SolveTask) -> SolveAttempt:
         self.started.set()
         self.release.wait(timeout=_TIMEOUT_SECONDS)
+        return SolveAttempt(Outcome.success(), None)
+
+    def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
+        return Published(attempt.outcome, None)
+
+    def record(self, job_id: str, published: Published) -> None:
+        return None
 
 
 @pytest.fixture
@@ -65,26 +81,17 @@ def jobs_url(tmp_path: Path) -> str:
     return f"sqlite:///{tmp_path / 'jobs.sqlite'}"
 
 
-class NullCompletion:
-    """Nothing in this suite waits on a job, so completions are dropped."""
-
-    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult:
-        return RecordResult.APPLIED
-
-
 @pytest.fixture
 def runtime_for(workflows_url: str) -> RuntimeFactory:
     def _runtime(
-        work: SolveWork,
+        work: SolveSteps,
         *,
         url: str | None = None,
         config: DurableConfig | None = None,
-        completion: JobCompletion | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
             system_database_url=url or workflows_url,
             work=work,
-            completion=completion or NullCompletion(),
             config=config or DurableConfig(),
         )
 
@@ -92,11 +99,11 @@ def runtime_for(workflows_url: str) -> RuntimeFactory:
 
 
 @pytest.fixture
-def launch_durable(runtime_for: RuntimeFactory) -> Iterator[Callable[[SolveWork], None]]:
+def launch_durable(runtime_for: RuntimeFactory) -> Iterator[Callable[[SolveSteps], None]]:
     """Teardown is unconditional: DBOS is a process-wide singleton, so a leaked one
     breaks the next test."""
 
-    def _launch(work: SolveWork) -> None:
+    def _launch(work: SolveSteps) -> None:
         launch(runtime_for(work))
 
     yield _launch
@@ -104,7 +111,7 @@ def launch_durable(runtime_for: RuntimeFactory) -> Iterator[Callable[[SolveWork]
 
 
 @pytest.fixture
-def network() -> NetworkModel:
-    """No framework package backs this name: the member depends on the contracts
-    alone, so `framework_name` is just a string here."""
-    return NetworkModel(name="example-1", framework_name="test-framework")
+def network() -> NetworkRef:
+    """No warehouse backs this reference: the member depends on the contracts alone,
+    and nothing here reads the version it names."""
+    return NetworkRef(project="acme", name="example-1", version_id=VersionId("v1"))

@@ -22,7 +22,6 @@ from tz_ps_models import (
     Job,
     JobStatus,
     NetworkKey,
-    NetworkModel,
     NetworkRef,
     Outcome,
     RecordResult,
@@ -64,7 +63,7 @@ class Runner:
         self.solvers: SolverRegistry = solvers or SolverRegistry()
         self._waiters: dict[str, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
-        # Public because the durable runtime takes it as the workflow's SolveWork.
+        # Public because the durable runtime takes it as the workflow's SolveSteps.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
         self.worker = LocalSolveWorker(self.solvers, self.networks, self, handover)
@@ -72,17 +71,16 @@ class Runner:
 
     def solve(
         self,
-        model: NetworkModel,
+        network: NetworkRef,
         params: Mapping[str, JsonValue],
         *,
-        network: NetworkRef | None = None,
         idempotency_key: str | None = None,
     ) -> str:
         """Record the solve, hand a job for it to the executor, and return the run's id.
 
         A run is what a caller addresses: status/outcome/result on this runner all take
-        one, and the job attempting it stays inside. ``network`` records which stored
-        network the solve is for, and is None for a model that was never saved.
+        one, and the job attempting it stays inside.
+
         ``idempotency_key`` makes a retried submission return the first run instead of
         solving again; it raises IdempotencyConflictError if the key was used for
         another request. A key whose run already failed answers with that failed run
@@ -90,7 +88,7 @@ class Runner:
         request = RunRequest(network=network, solve_params=dict(params))
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
         if submission.is_new or self._awaits_dispatch(submission.job_id):
-            self._dispatch(submission.job_id, model, params)
+            self._dispatch(submission.job_id, network, params)
         return submission.run_id
 
     def _awaits_dispatch(self, job_id: str) -> bool:
@@ -99,9 +97,9 @@ class Runner:
         attempt = self.runs.get_job(job_id)
         return attempt.status is JobStatus.SUBMITTED and attempt.workflow_id is None
 
-    def _dispatch(self, job_id: str, model: NetworkModel, params: Mapping[str, JsonValue]) -> None:
+    def _dispatch(self, job_id: str, network: NetworkRef, params: Mapping[str, JsonValue]) -> None:
         try:
-            self.executor.solve(job_id, model, params)
+            self.executor.solve(job_id, network, params)
         except Exception as exc:
             # The executor couldn't even accept the work; record it and move on.
             logger.exception("executor failed to accept job %r", job_id)

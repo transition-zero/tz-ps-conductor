@@ -1,17 +1,13 @@
-"""LocalSolveWorker — the in-process solve use-case: resolve a framework's solver,
-compute, and report the outcome.
-
-It reports through the same inbound seam as the remote path (``mark_running`` /
-``update_job_status``), so job completion has exactly one definition. The remote path
-is a different ``Executor`` that publishes a 'solve' event and receives a reply event
-via that seam; it never invokes this worker.
+"""The in-process worker reports through the same inbound seam as the remote path
+(``mark_running`` / ``update_job_status``), so job completion has exactly one
+definition. The remote path is a different ``Executor`` that publishes a 'solve' event
+and receives a reply event via that seam; it never invokes this worker.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
-from typing import NamedTuple, Protocol
+from typing import Protocol
 
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
@@ -22,15 +18,23 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     FailureReason,
     JobStatus,
+    NetworkKey,
     NetworkModel,
     Outcome,
     RecordResult,
     Run,
     RunResult,
-    SolvedSeriesSet,
     VersionId,
 )
-from tz_ps_ports import SolveFailure, Solver, SolveRequest, TransientSolveError
+from tz_ps_ports import (
+    Published,
+    SolveAttempt,
+    SolveFailure,
+    Solver,
+    SolveRequest,
+    SolveTask,
+    TransientSolveError,
+)
 
 from tz_ps_runner.errors import UnknownSolverError
 from tz_ps_runner.fold import apply_results
@@ -38,6 +42,25 @@ from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 
 logger = logging.getLogger(__name__)
+
+
+def _cleared(model: NetworkModel | None, outcome: Outcome) -> NetworkModel | None:
+    """A failed run authors this, or its failure has nowhere to land."""
+    if model is None:
+        return None
+    return apply_results(model, RunResult(framework_name=model.framework_name), outcome)
+
+
+def _no_network_outcome(task: SolveTask) -> Outcome:
+    """Do not report a deleted network as ``STORAGE_ERROR``: nothing is wrong with the
+    disk, and a re-publish would find nothing to publish."""
+    return Outcome.failure(
+        FailureReason.UNKNOWN,
+        detail=(
+            f"version {task.network.version_id} of network {task.network.name!r} "
+            f"in project {task.network.project!r} is no longer stored"
+        ),
+    )
 
 
 class JobLifecycle(Protocol):
@@ -54,21 +77,6 @@ class JobLifecycle(Protocol):
     ) -> RecordResult: ...
 
 
-class _Computed(NamedTuple):
-    outcome: Outcome
-    solved: NetworkModel
-    series: SolvedSeriesSet | None = None
-
-
-class _Authored(NamedTuple):
-    outcome: Outcome
-    output_version_id: VersionId | None
-
-    can_publish_later: bool = False
-    """Whether a later publish could still write this version: true only when the write
-    itself failed, and false when there is nothing to author against."""
-
-
 class LocalSolveWorker:
     def __init__(
         self,
@@ -82,98 +90,101 @@ class LocalSolveWorker:
         self._lifecycle = lifecycle
         self._handover = handover
 
-    def run(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> None:
-        """Compute the solve and report its outcome.
-
-        Raises ``TransientSolveError`` without recording anything: the caller owns the
-        retry, and a recorded outcome would make the job terminal. Every other failure
-        is recorded, since an escape would strand the job in RUNNING.
+    def compute(self, task: SolveTask) -> SolveAttempt:
+        """Do not narrow the guard below to the failures a conforming solver raises. Only
+        ``TransientSolveError`` may leave here; any other escape strands the job in
+        RUNNING.
         """
+        model = None
         try:
-            computed = self._compute(job_id, model, params)
+            model = self._model_for(task)
+            if model is None:
+                return SolveAttempt(_no_network_outcome(task), None)
+            try:
+                return self._solved(task, model)
+            except SolveFailure as failure:
+                # A SolveFailure a non-conforming solver malformed is refused by Outcome,
+                # and the guard below turns that refusal into a solver error.
+                failed = Outcome.failure(failure.reason, failure.detail)
+                return SolveAttempt(failed, _cleared(model, failed))
         except TransientSolveError:
             raise
         except Exception as exc:
-            logger.exception("solver failed for job %r", job_id)
-            computed = self._nothing_solved(model, _solver_error(exc))
+            logger.exception("solver failed for job %r", task.job_id)
+            failed = Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}")
+            return SolveAttempt(failed, _cleared(model, failed))
 
-        authored = self._authored_or_recorded(job_id, model, computed)
-        try:
-            self._lifecycle.update_job_status(
-                job_id, authored.outcome, output_version_id=authored.output_version_id
-            )
-        except Exception:
-            logger.exception("could not record the outcome for job %r", job_id)
-        if not authored.can_publish_later:
-            self._handover.discard(job_id)
+    def _solved(self, task: SolveTask, model: NetworkModel) -> SolveAttempt:
+        solver = self._get_solver(model.framework_name)
+        self._lifecycle.mark_running(task.job_id)
+        destination = self._handover.destination_for(task.job_id, task.attempt)
+        results = solver.solve(SolveRequest(model, task.params, destination))
+        success = Outcome.success()
+        return SolveAttempt(success, apply_results(model, results, success), results.series)
 
-    def _compute(self, job_id: str, model: NetworkModel, params: Mapping[str, object]) -> _Computed:
-        """Run the solve and translate its result — success or failure — into an Outcome."""
+    def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         try:
-            solver = self._get_solver(model.framework_name)
-            self._lifecycle.mark_running(job_id)
-            results = solver.solve(
-                SolveRequest(model, params, self._handover.destination_for(job_id))
-            )
-            success = Outcome.success()
-            return _Computed(success, apply_results(model, results, success), results.series)
-        except TransientSolveError:
-            raise
-        except SolveFailure as failure:
-            outcome = Outcome.failure(failure.reason, failure.detail)
+            run = self._lifecycle.run_for(job_id)
         except Exception as exc:
-            outcome = _solver_error(exc)
-        return self._nothing_solved(model, outcome)
-
-    def _nothing_solved(self, model: NetworkModel, outcome: Outcome) -> _Computed:
-        """The fold runs here rather than in ``_author``: a solve that produced a result
-        the network refuses is the solver's failure, and anything raised inside
-        ``_author`` is recorded as STORAGE_ERROR.
-        """
-        empty = RunResult(framework_name=model.framework_name)
-        return _Computed(outcome, apply_results(model, empty, outcome))
-
-    def _authored_or_recorded(
-        self, job_id: str, model: NetworkModel, computed: _Computed
-    ) -> _Authored:
-        """``_author`` inside the promise ``run`` makes: nothing escapes here, or
-        ``mark_running`` would stay the job's last recorded state and nothing but the
-        start-up sweep would move it.
-        """
-        try:
-            return self._author(job_id, model, computed)
-        except (NetworkNotFoundError, VersionNotFoundError):
-            logger.warning(
-                "job %r solved a network that is no longer stored; no version written", job_id
+            # Escaping here would strand the job in RUNNING: the workflow never
+            # reaches its record step.
+            logger.exception("could not read the run of job %r", job_id)
+            return Published(
+                Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
+                None,
             )
-            return _Authored(computed.outcome, None)
-        except Exception as exc:
-            logger.exception("could not author a version for job %r", job_id)
-            # A failed write only speaks for a solve that succeeded.
-            failed = Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}")
-            outcome = failed if computed.outcome.is_success else computed.outcome
-            return _Authored(outcome, None, can_publish_later=True)
-
-    def _author(self, job_id: str, model: NetworkModel, computed: _Computed) -> _Authored:
-        run = self._lifecycle.run_for(job_id)
-        if run.network is None or run.network.version_id is None:
-            return _Authored(computed.outcome, None)
-        solved = computed.solved
+        if run.network is None or run.network.version_id is None or attempt.solved is None:
+            return Published(attempt.outcome, None)
+        solved = attempt.solved
         # The run says which stored network it answers for, and that is authoritative:
         # the model handed to a solve carries whatever names its caller held it under.
         solved.project_name = run.network.project
         solved.name = run.network.name
-        info = self._networks.add_run_version(
-            SolveOutput(
-                network=solved,
-                title=f"results of run {run.run_id}",
-                run_id=run.run_id,
-                attempt_id=job_id,
-                parent_version_id=run.network.version_id,
-                series=computed.series,
+        try:
+            info = self._networks.add_run_version(
+                SolveOutput(
+                    network=solved,
+                    title=f"results of run {run.run_id}",
+                    run_id=run.run_id,
+                    attempt_id=job_id,
+                    parent_version_id=run.network.version_id,
+                    series=attempt.series,
+                )
             )
-        )
-        return _Authored(computed.outcome, info.version_id)
+        except (NetworkNotFoundError, VersionNotFoundError):
+            logger.warning(
+                "job %r solved a network that is no longer stored; no version written", job_id
+            )
+            return Published(attempt.outcome, None)
+        except Exception as exc:
+            logger.exception("could not write a version for job %r", job_id)
+            if not attempt.outcome.is_success:
+                # The solve already failed; the failed write is not what to report.
+                return Published(attempt.outcome, None)
+            return Published(
+                Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
+                None,
+            )
+        return Published(attempt.outcome, info.version_id)
+
+    def record(self, job_id: str, published: Published) -> None:
+        try:
+            self._lifecycle.update_job_status(
+                job_id, published.outcome, output_version_id=published.output_version_id
+            )
+        except Exception:
+            logger.exception("could not record the outcome for job %r", job_id)
+        self._handover.discard(job_id)
+
+    def _model_for(self, task: SolveTask) -> NetworkModel | None:
+        try:
+            return self._networks.get_version(
+                NetworkKey(project=task.network.project, name=task.network.name),
+                version_id=task.network.version_id,
+            ).network
+        except (NetworkNotFoundError, VersionNotFoundError):
+            logger.warning("job %r reads a network that is no longer stored", task.job_id)
+            return None
 
     def _get_solver(self, framework: str) -> Solver:
         # Translate every resolution failure into the one SolveFailure channel.

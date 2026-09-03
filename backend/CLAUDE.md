@@ -189,10 +189,58 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `finished_at`, so a
   run whose attempts all failed keeps None and reports through the latest attempt's
   status.
-- **A failure to store the results will be `STORAGE_ERROR`, never `SOLVER_ERROR`**,
-  because reporting it under the solver's reason would tell an operator the network is
-  wrong when the disk is full. `FailureReason.STORAGE_ERROR` is declared; nothing emits
-  it until the worker that authors the version lands.
+- **A failure to store the results is `STORAGE_ERROR`, never `SOLVER_ERROR`.** The solve
+  has already returned by the time `LocalSolveWorker.publish` writes the version, so
+  anything raised there is the storage layer, and reporting it under the solver's reason
+  would tell an operator the network is wrong when the disk is full. It catches
+  `Exception` rather than `OSError`, because the worker may not import the adapter whose
+  driver errors it would otherwise have to name. One case is not a storage failure at
+  all: a network or version that is gone means there is nothing to author against, so the
+  outcome stands unchanged and no version is written.
+- **A solve is three steps: compute, publish, record.** A solve can take an hour and a
+  publish can fail on a full disk, so one step would discard the hour to report the disk.
+  Each is a separate `@DBOS.step`, so once the compute is checkpointed a replay reads its
+  result instead of solving again. `_publish` runs before `_record`, which is what makes
+  `finished_at` mean the results are readable.
+
+  **The steps pass values, not exceptions.** `LocalSolveWorker.publish` reports a storage
+  failure in `Published.is_storage_failure` rather than raising it. Whether to try again,
+  and whether the run reads as a system failure, are the workflow's decisions; an
+  exception crossing the seam would answer both at once. `compute` is the exception: it
+  raises `TransientSolveError` and nothing else, and an outer guard turns every other
+  escape into an outcome, because an escape would strand the job in RUNNING.
+
+  **No terminal outcome is replaceable, a storage failure included.** A run that could
+  not store its results has to be solved again; there is no way to publish what it
+  computed. `RunStore.record_outcome` refuses every write over a terminal status.
+
+  **A storage failure records itself and then raises**, so DBOS marks the workflow ERROR
+  rather than leaving a run that failed on a successful workflow. An infeasible model, a
+  model the solver refuses, and a network that is gone do not raise: they are answers,
+  not faults. `DurableConfig` carries a second retry policy for the publish, because the
+  first describes a licence server refusing a connection and this one describes a full
+  disk.
+- **A solve hands its bulk series over as a file, and the location crosses the ports.**
+  A year of hourly results is about 110 million numbers, so none of them may become a
+  Python object on the way in. The solver writes plain parquet to the
+  `SeriesDestination` it is given and names it in `RunResult.series`; the warehouse
+  copies that parquet into the version's own layout with one DuckDB statement. Parquet
+  is the contract and a writer is not: `tz_ps_models.SERIES_COLUMNS` is the whole
+  agreement, and `tz_ps_solver_pypsa` choosing DuckDB binds that solver alone.
+
+  Values covering the whole horizon — `p_nom_opt` and its siblings — stay in
+  `RunResult.result_parameters` as constants. They have no snapshot axis and there are
+  a few thousand of them, so `fold.apply_results` still folds those onto the model. It
+  no longer sees a per-timestep value at all.
+- **The handover is durable state, not a temporary directory.** It lives at
+  `<root_path>/handover/<job_id>/<attempt>/`, derived from the job id and the attempt
+  number and from nothing else: a uuid or a timestamp would make a replayed publish read
+  a directory the solve never wrote to. Nobody configures the root — a path an operator
+  has to set is a way to get a deployment wrong.
+
+  **It is deleted by an action, never by a clock.** `record` deletes it once the attempt
+  is recorded, whether or not a version was written, and the start-up sweep discards the
+  handovers whose job is gone.
 - **A replayed idempotency key never starts a further attempt.** A key whose run failed
   answers with that failed run, because the key claims the run and the run already
   exists. There is no retry route: a caller wanting another attempt submits again with
@@ -209,10 +257,25 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   WHERE clause and reports `DUPLICATE` when another dispatch already holds it, and the
   executor then enqueues nothing. Without the claim, two concurrent replays of one
   submission both read the job as undispatched and each start a workflow for it.
-- **Results will be the network version a run authored.** The storage half is here:
-  `NetworkWarehouse.add_run_version` writes a version off the one the run read, and
-  `Run.output_version_id` names it. Nothing calls either yet — `ResultWarehouse` still
-  holds what a solve produces, and the part that moves the runner over deletes it.
+- **Results are the network version a run authored; there is no results store.** A
+  solved output value is a parameter on a component, stored the way an input is, which is
+  why nothing holds results separately. `Runner.result` reads the version
+  `Run.output_version_id` names and projects it back through
+  `tz_ps_runner.fold.results_of`. Reading results
+  therefore needs the framework registered, because only a `ComponentType` can say which
+  parameters are outputs. A run whose authored version has been deleted reports
+  `UnknownResultError`, which is the 409 `results-expired`.
+
+  **The write and the read are deliberately asymmetric.** A per-timestep value goes to
+  storage as a file and never becomes a Python float; it comes back as one, because
+  `get_version` materialises the whole model. Reading a year of hourly results therefore
+  still builds about 3.5 GB of floats.
+- **Solving stores the network first.** A run writes its results as a version of the
+  network it read, so a network that was never saved has nowhere for them to go.
+  `Network.solve` saves it, filing a network that names no project under
+  `UNFILED_PROJECT`. The run's `NetworkRef` is authoritative for which stored network the
+  results belong to: the worker writes the authored version at that key, not at whatever
+  names the in-memory model happens to carry.
 - **SQLite holds the records because the durable path writes from many processes.** The
   crash-recovery test writes job records from a second process, the unique idempotency
   column is what settles two concurrent claims, and DBOS keeps its own checkpoints in a

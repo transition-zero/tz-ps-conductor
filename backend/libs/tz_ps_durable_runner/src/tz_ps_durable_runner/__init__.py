@@ -15,7 +15,6 @@ from tz_ps_durable_runner.runtime import (
     APPLICATION_VERSION,
     DurableRuntime,
     JobCompletion,
-    SolveWork,
     launch,
     shutdown,
 )
@@ -30,7 +29,6 @@ __all__ = [
     "DurableRuntime",
     "JobCompletion",
     "RetryPolicy",
-    "SolveWork",
     "SystemDatabaseMismatchError",
     "launch",
     "fail_stranded_jobs",
