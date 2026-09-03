@@ -220,4 +220,4 @@ class TestAFailedPublish:
         run_id = self._failed_run(durable_runner, stored_dispatch)
 
         job_id = durable_runner.latest_attempt(run_id).job_id
-        assert not list((tmp_path / "handover" / job_id).rglob("*.parquet"))
+        _wait_until(lambda: not (tmp_path / "handover" / job_id).exists())
