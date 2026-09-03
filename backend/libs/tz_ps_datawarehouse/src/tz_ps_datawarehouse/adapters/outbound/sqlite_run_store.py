@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, Connection, Row, ScalarSelect, Select, func, or_, select
+from sqlalchemy import ColumnElement, Connection, Row, ScalarSelect, Select, select
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     FailureReason,
@@ -156,7 +156,7 @@ class SqliteRunStore(DurableRunStore):
     ) -> RecordResult:
         values = {"status": outcome.status.value, "outcome_json": dump_model(outcome)}
         with self._engine.begin() as connection:
-            if not _advance(connection, job_id, values, over_a_storage_failure=True):
+            if not _advance(connection, job_id, values):
                 return _refuse(self._require_job(connection, job_id), outcome)
             _close_the_run_of(
                 connection,
@@ -317,24 +317,11 @@ def _close_the_run_of(
     )
 
 
-def _advance(
-    connection: Connection,
-    job_id: str,
-    values: dict[str, str | None],
-    *,
-    over_a_storage_failure: bool = False,
-) -> bool:
-    live = JOBS.c.status.in_(_LIVE_STATUSES)
-    failed_to_store = func.json_extract(JOBS.c.outcome_json, "$.failure_reason") == (
-        FailureReason.STORAGE_ERROR.value
-    )
+def _advance(connection: Connection, job_id: str, values: dict[str, str | None]) -> bool:
     return bool(
         connection.execute(
             JOBS.update()
-            .where(
-                JOBS.c.job_id == job_id,
-                or_(live, failed_to_store) if over_a_storage_failure else live,
-            )
+            .where(JOBS.c.job_id == job_id, JOBS.c.status.in_(_LIVE_STATUSES))
             .values(**values)
         ).rowcount
     )

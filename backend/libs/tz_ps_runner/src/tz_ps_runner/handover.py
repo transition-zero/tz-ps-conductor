@@ -18,8 +18,7 @@ class HandoverSpace:
     The location is derived from the job id and the attempt number and from nothing
     else. A uuid or a timestamp in the path would make a replayed publish read a
     directory the solve never wrote to, which is also why this is not a temporary
-    directory: a publish that failed leaves its handover here so a fixed bug can
-    publish the work rather than solve it again.
+    directory: it has to outlive the process that wrote it.
     """
 
     root: Path
@@ -46,8 +45,9 @@ class HandoverSpace:
 
 
 def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]:
-    """Do not add an age to this test: a handover a fixed bug could still publish must
-    not disappear on a timer."""
+    """Do not add an age to this test: what survives a crash is a handover whose
+    workflow is still to be recovered, and a timer would delete it out from under the
+    replay."""
     orphans = [job_id for job_id in space.job_ids() if not store.job_exists(job_id)]
     for job_id in orphans:
         space.discard(job_id)

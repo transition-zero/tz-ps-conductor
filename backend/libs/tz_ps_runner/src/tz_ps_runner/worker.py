@@ -126,8 +126,8 @@ class LocalSolveWorker:
         try:
             run = self._lifecycle.run_for(job_id)
         except Exception as exc:
-            # Escaping here would strand the job in RUNNING: the workflow never reaches
-            # its record step, and a re-publish only reads a recorded STORAGE_ERROR.
+            # Escaping here would strand the job in RUNNING: the workflow never
+            # reaches its record step.
             logger.exception("could not read the run of job %r", job_id)
             return Published(
                 Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
@@ -168,16 +168,13 @@ class LocalSolveWorker:
         return Published(attempt.outcome, info.version_id)
 
     def record(self, job_id: str, published: Published) -> None:
-        """Do not delete the handover unconditionally. One the warehouse never took is
-        what lets a fixed bug publish this work instead of solving it again."""
         try:
             self._lifecycle.update_job_status(
                 job_id, published.outcome, output_version_id=published.output_version_id
             )
         except Exception:
             logger.exception("could not record the outcome for job %r", job_id)
-        if not published.is_storage_failure:
-            self._handover.discard(job_id)
+        self._handover.discard(job_id)
 
     def _model_for(self, task: SolveTask) -> NetworkModel | None:
         try:

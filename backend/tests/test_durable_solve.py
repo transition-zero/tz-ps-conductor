@@ -13,7 +13,6 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_durable_runner import Republished, republish_failed_stores
 from tz_ps_models import (
     ComponentKey,
     FailureReason,
@@ -36,23 +35,6 @@ from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
 _SOLVE_TIMEOUT_SECONDS = 30.0
-
-
-def _run_store(root: Path) -> SqliteRunStore:
-    return SqliteRunStore(StorageConfig(root_path=str(root)).jobs_url())
-
-
-def _republished(root: Path) -> list[Republished]:
-    """Do not ask once: DBOS marks the workflow ERROR after the step that recorded the
-    outcome commits, so the failed workflow is not listed the moment the run reports."""
-    forked: list[Republished] = []
-
-    def _asked_for_one() -> bool:
-        forked.extend(republish_failed_stores(_run_store(root)))
-        return bool(forked)
-
-    _wait_until(_asked_for_one)
-    return forked
 
 
 @pytest.fixture
@@ -202,7 +184,7 @@ def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_pat
         stop_runner()
 
 
-class TestAFailedPublishCanBeRepublished:
+class TestAFailedPublish:
     def _refusing_warehouse(self, runner: Runner) -> Callable[[], None]:
         real = runner.networks
 
@@ -232,30 +214,10 @@ class TestAFailedPublishCanBeRepublished:
         assert outcome is not None
         assert outcome.failure_reason is FailureReason.STORAGE_ERROR
 
-    def test_the_handover_stays_on_disk(
+    def test_the_handover_is_deleted(
         self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
     ) -> None:
         run_id = self._failed_run(durable_runner, stored_dispatch)
 
         job_id = durable_runner.latest_attempt(run_id).job_id
-        assert list((tmp_path / "handover" / job_id).rglob("*.parquet"))
-
-    def test_republishing_stores_the_results_without_solving_again(
-        self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
-    ) -> None:
-        run_id = self._failed_run(durable_runner, stored_dispatch)
-
-        republished = _republished(tmp_path)
-
-        assert len(republished) == 1
-        _wait_until(lambda: durable_runner.get_run(run_id).output_version_id is not None)
-        assert durable_runner.status(run_id) is JobStatus.SUCCEEDED
-
-    def test_a_second_republish_asks_for_nothing(
-        self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
-    ) -> None:
-        run_id = self._failed_run(durable_runner, stored_dispatch)
-        _republished(tmp_path)
-        _wait_until(lambda: durable_runner.get_run(run_id).output_version_id is not None)
-
-        assert republish_failed_stores(_run_store(tmp_path)) == []
+        assert not list((tmp_path / "handover" / job_id).rglob("*.parquet"))

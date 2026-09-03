@@ -210,20 +210,16 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   raises `TransientSolveError` and nothing else, and an outer guard turns every other
   escape into an outcome, because an escape would strand the job in RUNNING.
 
-  **A storage failure is the one terminal outcome that can be replaced.** The results
-  were computed and could not be stored, so `republish_failed_stores` publishes them
-  later and the run has to be able to report the success that follows.
-  `RunStore.record_outcome` therefore accepts a write over a `STORAGE_ERROR` and over
-  nothing else, and the run's `finished_at` is still null at that point, so the success
-  stamps it. `SqliteRunStore` keeps that guard in the same statement as the write, with
-  `json_extract`; a Postgres store will spell the same condition its own way.
+  **No terminal outcome is replaceable, a storage failure included.** A run that could
+  not store its results has to be solved again; there is no way to publish what it
+  computed. `RunStore.record_outcome` refuses every write over a terminal status.
 
-  **A storage failure records itself and then raises.** DBOS then marks the workflow
-  ERROR, so that list holds exactly the runs another attempt can still publish. An
-  infeasible model, a model the solver refuses, and a network that is gone do not raise:
-  they are answers, not faults. `DurableConfig` carries a second retry policy for the
-  publish, because the first describes a licence server refusing a connection and this
-  one describes a full disk.
+  **A storage failure records itself and then raises**, so DBOS marks the workflow ERROR
+  rather than leaving a run that failed on a successful workflow. An infeasible model, a
+  model the solver refuses, and a network that is gone do not raise: they are answers,
+  not faults. `DurableConfig` carries a second retry policy for the publish, because the
+  first describes a licence server refusing a connection and this one describes a full
+  disk.
 - **A solve hands its bulk series over as a file, and the location crosses the ports.**
   A year of hourly results is about 110 million numbers, so none of them may become a
   Python object on the way in. The solver writes plain parquet to the
@@ -242,9 +238,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   a directory the solve never wrote to. Nobody configures the root — a path an operator
   has to set is a way to get a deployment wrong.
 
-  **It is deleted by an action, never by a clock.** `record` deletes it once a version is
-  written, and the start-up sweep discards the handovers whose job is gone. A handover a
-  fixed bug could still publish must not disappear on a timer.
+  **It is deleted by an action, never by a clock.** `record` deletes it once the attempt
+  is recorded, whether or not a version was written, and the start-up sweep discards the
+  handovers whose job is gone.
 - **A replayed idempotency key never starts a further attempt.** A key whose run failed
   answers with that failed run, because the key claims the run and the run already
   exists. There is no retry route: a caller wanting another attempt submits again with

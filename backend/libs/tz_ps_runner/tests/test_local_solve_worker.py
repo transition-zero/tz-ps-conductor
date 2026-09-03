@@ -227,18 +227,16 @@ def run_against_an_unwritable_warehouse(
     return runner, run_store.submit(RunRequest(network=reference)).run_id, reference
 
 
-def test_a_handover_a_later_publish_could_take_is_kept(
+def test_a_handover_the_warehouse_refused_is_deleted_with_the_rest(
     run_against_an_unwritable_warehouse: tuple[Runner, str, NetworkRef], tmp_path: Path
 ) -> None:
-    """The write failed, not the solve, so a fixed bug can publish this work rather
-    than solve it again."""
     runner, run_id, reference = run_against_an_unwritable_warehouse
     runner.solvers.register(_WritingSolver("ok"))
     job_id = runner.runs.create_job(run_id)
 
     _drive(runner, job_id, reference)
 
-    assert _handover_of(tmp_path, job_id).exists()
+    assert not _handover_of(tmp_path, job_id).exists()
 
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(

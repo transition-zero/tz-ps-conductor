@@ -129,10 +129,6 @@ class RunStore(Protocol):
         recorded (first write stands); CONFLICT if a *different* terminal status was
         refused — a genuine fault the adapter logs, which an out-of-process caller
         should alert on and ack, never retry. Raises UnknownJobError if absent.
-
-        One terminal outcome is replaceable, and only one: a ``STORAGE_ERROR``, whose
-        results were computed and can still be published later. Every other terminal
-        outcome stands.
         """
         ...
 
