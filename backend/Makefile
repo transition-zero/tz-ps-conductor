@@ -4,7 +4,7 @@
 # silently becomes `--with tz-osemosys==`.
 OSEMOSYS_PIN = $(shell python3 -c "import tomllib,pathlib;print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['tool']['tz-ps']['codegen-pins']['tz-osemosys'])")
 
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check osemosys-registry osemosys-registry-check openapi openapi-check models models-check serve convert-warehouse republish-results give-up-on-run
+.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check osemosys-registry osemosys-registry-check openapi openapi-check models models-check serve convert-warehouse
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -28,13 +28,6 @@ serve:
 
 convert-warehouse:
 	scripts/convert-warehouse.sh
-
-republish-results:
-	scripts/republish-results.sh
-
-# Takes a run id: make give-up-on-run RUN=<run-id>
-give-up-on-run:
-	scripts/give-up-on-run.sh $(RUN)
 
 test:
 	uv run pytest

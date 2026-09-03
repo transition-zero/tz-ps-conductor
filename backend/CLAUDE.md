@@ -211,7 +211,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   escape into an outcome, because an escape would strand the job in RUNNING.
 
   **A storage failure is the one terminal outcome that can be replaced.** The results
-  were computed and could not be stored, so `make republish-results` publishes them
+  were computed and could not be stored, so `republish_failed_stores` publishes them
   later and the run has to be able to report the success that follows.
   `RunStore.record_outcome` therefore accepts a write over a `STORAGE_ERROR` and over
   nothing else, and the run's `finished_at` is still null at that point, so the success
@@ -243,8 +243,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   has to set is a way to get a deployment wrong.
 
   **It is deleted by an action, never by a clock.** `record` deletes it once a version is
-  written, and a person gives up on a failed run explicitly. A handover a fixed bug could
-  still publish must not disappear on a timer.
+  written, and the start-up sweep discards the handovers whose job is gone. A handover a
+  fixed bug could still publish must not disappear on a timer.
 - **A replayed idempotency key never starts a further attempt.** A key whose run failed
   answers with that failed run, because the key claims the run and the run already
   exists. There is no retry route: a caller wanting another attempt submits again with
