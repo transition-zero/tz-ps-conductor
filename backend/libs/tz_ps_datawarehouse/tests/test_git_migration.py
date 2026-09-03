@@ -10,6 +10,8 @@ name a lookup actually uses.
 from __future__ import annotations
 
 import json
+import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,7 @@ from tz_ps_datawarehouse import (
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
+    NetworkSave,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -56,6 +59,50 @@ def _seed(root: Path, *, project: str = PROJECT, names: tuple[str, ...] = (NETWO
             title=f"created {name}",
             description="from the json warehouse",
         )
+
+
+def _migrated_from_a_naive_timestamp(root: Path) -> GitJSONNetworkWarehouse:
+    # The migration stamps the version from the stored created_at, which may carry no
+    # offset.
+    _seed(root)
+    record = network_record(root, PROJECT, NETWORK)
+    payload = json.loads(record.read_text(encoding="utf-8"))
+    payload["created_at"] = "2024-01-01T00:00:00"
+    record.write_text(json.dumps(payload), encoding="utf-8")
+    return GitJSONNetworkWarehouse(root)
+
+
+@pytest.fixture
+def east_of_utc(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    # A naive stamp read as local time and the same stamp read as UTC only differ where
+    # the offset does, so this guards nothing on a machine running UTC - as CI does.
+    if not hasattr(time, "tzset"):
+        pytest.skip("the process timezone cannot be changed on this platform")
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_a_migrated_version_dates_its_trailer_and_its_author_line_alike(
+    tmp_path: Path, east_of_utc: None
+) -> None:
+    warehouse = _migrated_from_a_naive_timestamp(tmp_path)
+
+    root_sha = str(warehouse.get_history(KEY)[0].version_id)
+    metadata = _git.read_commit_metadata(tmp_path, root_sha)
+
+    assert metadata.written_at == metadata.created_at
+
+
+def test_a_migrated_naive_timestamp_leaves_the_history_oldest_first(tmp_path: Path) -> None:
+    warehouse = _migrated_from_a_naive_timestamp(tmp_path)
+    warehouse.update(
+        NetworkSave(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v2")
+    )
+
+    assert [info.version_number for info in warehouse.get_history(KEY)] == [1, 2]
 
 
 class TestMigratesUnderTheOriginalNames:

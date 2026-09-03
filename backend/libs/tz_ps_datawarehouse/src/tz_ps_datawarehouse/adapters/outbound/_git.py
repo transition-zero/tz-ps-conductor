@@ -73,6 +73,8 @@ that fail the same way in the same second are still two versions rather than one
 
 _STATUS_TRAILER = "Status"
 
+_WRITTEN_AT_TRAILER = "Written-At"
+
 _DEFAULT_STATUS = "not_run"
 """What a commit written before the status trailer existed reports."""
 
@@ -338,6 +340,7 @@ def _build_message(
     version_number: int,
     authoring_run_id: str | None,
     status: str,
+    written_at: datetime,
     authoring_attempt_id: str | None = None,
 ) -> str:
     parts = [title]
@@ -350,6 +353,7 @@ def _build_message(
     if authoring_attempt_id is not None:
         parts.append(f"{_AUTHORING_ATTEMPT_TRAILER}: {authoring_attempt_id}")
     parts.append(f"{_STATUS_TRAILER}: {status}")
+    parts.append(f"{_WRITTEN_AT_TRAILER}: {written_at.isoformat()}")
     parts.append(f"{_VERSION_NUMBER_TRAILER}: {version_number}")
     return "\n".join(parts) + "\n"
 
@@ -371,8 +375,15 @@ def _commit_tree(
     version's original created_at instead of stamping "now"); omitted,
     git stamps the current time as usual."""
     name, email = _resolve_commit_identity(root)
+    pinned = _as_utc(author_date)
     message = _build_message(
-        title, description, version_number, authoring_run_id, status, authoring_attempt_id
+        title,
+        description,
+        version_number,
+        authoring_run_id,
+        status,
+        pinned or datetime.now(UTC),
+        authoring_attempt_id,
     )
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
@@ -383,8 +394,8 @@ def _commit_tree(
         "GIT_COMMITTER_NAME": name,
         "GIT_COMMITTER_EMAIL": email,
     }
-    if author_date is not None:
-        stamp = f"{int(author_date.timestamp())} +0000"
+    if pinned is not None:
+        stamp = f"{int(pinned.timestamp())} +0000"
         env["GIT_AUTHOR_DATE"] = stamp
         env["GIT_COMMITTER_DATE"] = stamp
     return _run_git(args, cwd=root, input_bytes=message.encode("utf-8"), env=env).decode().strip()
@@ -396,6 +407,10 @@ class CommitMetadata:
     description: str
     version_number: int
     created_at: datetime
+    written_at: datetime
+    """When the commit was written, to the microsecond. ``created_at`` is the author
+    date, which git holds in whole seconds; order versions by this instead."""
+
     parent_sha: str | None
     authoring_run_id: str | None
     status: str
@@ -413,11 +428,13 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
         elif line.startswith("author "):
             author_line = line.removeprefix("author ").strip()
     parsed = _parse_message(message)
+    created_at = _parse_author_timestamp(author_line)
     return CommitMetadata(
         title=parsed.title,
         description=parsed.description,
         version_number=parsed.version_number,
-        created_at=_parse_author_timestamp(author_line),
+        created_at=created_at,
+        written_at=parsed.written_at or created_at,
         parent_sha=parent_sha,
         authoring_run_id=parsed.authoring_run_id,
         status=parsed.status,
@@ -432,6 +449,7 @@ class _ParsedMessage:
     version_number: int
     authoring_run_id: str | None
     status: str
+    written_at: datetime | None = None
     authoring_attempt_id: str | None = None
 
 
@@ -442,10 +460,13 @@ def _parse_message(message: str) -> _ParsedMessage:
     authoring_run_id = trailers.get(_AUTHORING_RUN_TRAILER)
     attempt_id = trailers.get(_AUTHORING_ATTEMPT_TRAILER)
     status = trailers.get(_STATUS_TRAILER, _DEFAULT_STATUS)
+    written_at = _parse_written_at(trailers.get(_WRITTEN_AT_TRAILER))
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
-        return _ParsedMessage("", "", version_number, authoring_run_id, status, attempt_id)
+        return _ParsedMessage(
+            "", "", version_number, authoring_run_id, status, written_at, attempt_id
+        )
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
         description_lines = description_lines[1:]
@@ -455,8 +476,27 @@ def _parse_message(message: str) -> _ParsedMessage:
         version_number,
         authoring_run_id,
         status,
+        written_at,
         attempt_id,
     )
+
+
+def _parse_written_at(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        return _as_utc(datetime.fromisoformat(value))
+    except ValueError:
+        logger.warning("ignoring unreadable %s trailer %r", _WRITTEN_AT_TRAILER, value)
+        return None
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    # created_at, which this is sorted beside and falls back to, is always aware, and a
+    # stored timestamp can be naive: comparing the two raises.
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=UTC)
 
 
 def _split_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
@@ -465,6 +505,7 @@ def _split_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
         _AUTHORING_RUN_TRAILER,
         _AUTHORING_ATTEMPT_TRAILER,
         _STATUS_TRAILER,
+        _WRITTEN_AT_TRAILER,
     )
     found: dict[str, str] = {}
     body = list(lines)

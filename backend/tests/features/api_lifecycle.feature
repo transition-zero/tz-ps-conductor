@@ -110,7 +110,7 @@ Feature: Driving a solve over the HTTP API
     And project "acme" holds network "baseline"
     When a bus named "zone_9" is posted naming component_type "Generator"
     Then the API answers 422
-    And the refusal is a component type mismatch
+    And the problem is a "component-type-mismatch"
     And the refusal names "Bus" as the type the path addresses
 
   Scenario: A network is listed and fetched by project and name
@@ -119,9 +119,61 @@ Feature: Driving a solve over the HTTP API
     When the networks of "acme" are listed
     Then the API answers 200
     And the listing names network "baseline"
+    And the listing reports network "baseline" with status "not_run"
     When network "baseline" of "acme" is fetched
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
+    And the network reports status "not_run" and no metadata
+
+  # The default warehouse keeps one version, so the history it can offer is that one.
+  Scenario: A network's versions are listed, ending at the current one
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    When the versions of network "baseline" of "acme" are listed
+    Then the API answers 200
+    And the version listing ends at the version just fetched
+    And no version names a run that authored it
+
+  Scenario: The components of a named version are listed
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    When the generators of that same version are listed by id
+    Then the API answers 200
+    And the listing names "gas" with component_type "Generator"
+
+  Scenario: A whole network's components come back in one call
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When every component of network "baseline" of "acme" is listed
+    Then the API answers 200
+    And the components are grouped under "buses" and "generators" and "loads"
+
+  Scenario: A network that has not been solved reports no results
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the results of network "baseline" of "acme" are fetched
+    Then the API answers 409
+    And the problem is a "network-not-solved"
+
+  Scenario: A solved network reports its results without naming a run
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the results of network "baseline" of "acme" are fetched
+    Then the API answers 200
+    And the results name the run that wrote them
+    And generator "gas" reports a p of 7.0
+
+  Scenario: A version that does not exist is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When version "no-such-version" of network "baseline" of "acme" is fetched by id
+    Then the API answers 404
 
   Scenario: Saving a new version does not move a network's creation time
     Given a running API against an empty warehouse
@@ -186,6 +238,16 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And generator "gas" reports a p of 30.0
     And the outputs report no "p_max_pu" for any generator
+
+  Scenario: The version an infeasible run authors reports that it was infeasible
+    Given a running API whose solver refuses the model as "infeasible"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run failed
+    When the version the run authored of network "baseline" of "acme" is fetched
+    Then the API answers 200
+    And the network reports status "infeasible" and no metadata
 
   Scenario: A component of a type the framework does not declare is left out of the outputs
     Given a running API whose solver reports a component of type "Widget"

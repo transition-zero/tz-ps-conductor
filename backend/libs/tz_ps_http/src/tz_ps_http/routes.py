@@ -4,7 +4,7 @@ import hashlib
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -12,16 +12,19 @@ from tz_ps_models import (
     Job,
     JobStatus,
     NetworkRecord,
+    NetworkStatus,
     Outcome,
     Run,
+    VersionId,
     VersionInfo,
 )
 from tz_ps_runner import Runner
+from tz_ps_runner.fold import results_of
 
 from tz_ps_composer import ComposerWarehouse, Network, Project, get_runner, get_warehouse
 from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
-from tz_ps_http.errors import ComponentTypeMismatchError
+from tz_ps_http.errors import ComponentTypeMismatchError, NetworkNotSolvedError
 from tz_ps_http.results import objective_of, outputs_of
 from tz_ps_http.vocabulary import Vocabulary, every_spelling
 
@@ -34,8 +37,13 @@ def warehouse_dependency() -> ComposerWarehouse:
     return get_warehouse()
 
 
+def version_asked_for(version: str | None = Query(default=None)) -> VersionId | None:
+    return VersionId(version) if version else None
+
+
 RunnerDep = Annotated[Runner, Depends(runner_dependency)]
 WarehouseDep = Annotated[ComposerWarehouse, Depends(warehouse_dependency)]
+VersionQuery = Annotated[VersionId | None, Depends(version_asked_for)]
 
 # A header rather than a field in the request body to follow convention - other REST
 # APIs (Stripe, Square) take this approach, and there is an IETF draft for this header.
@@ -104,7 +112,11 @@ def create_network(
 )
 def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     records = Project.using(warehouse).get(project).network_records()
-    newest_first = sorted(records, key=lambda record: record.created_at, reverse=True)
+    # By key first, so the newest-first sort below leaves ties in a defined order: git
+    # dates a commit to the second, and two networks created together would otherwise
+    # come back in whichever order the refs happened to be read.
+    by_key = sorted(records, key=lambda record: record.key)
+    newest_first = sorted(by_key, key=lambda record: record.created_at, reverse=True)
     return schemas.NetworkPage(items=[_network_resource(each) for each in newest_first])
 
 
@@ -115,8 +127,51 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     responses=schemas.problem_responses(404, 503),
     tags=["networks"],
 )
-def get_network(project: str, name: str, warehouse: WarehouseDep) -> schemas.Network:
-    return _network_resource(Project.using(warehouse).get(project).network_record(name))
+def get_network(
+    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+) -> schemas.Network:
+    holder = Project.using(warehouse).get(project)
+    # Two reads, because the body mixes the two levels: created_at belongs to the record
+    # and never moves, while the status and the metadata belong to the version asked for.
+    record = holder.network_record(name)
+    summary = holder.network_summary(name, version_id=version)
+    return schemas.Network(
+        project=record.key.project,
+        name=record.key.name,
+        framework=record.framework_name,
+        created_at=record.created_at,
+        version_id=summary.version.version_id,
+        status=summary.status,
+        metadata=dict(summary.metadata),
+    )
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/versions",
+    operation_id="list_network_versions",
+    response_model=schemas.NetworkVersionPage,
+    responses=schemas.problem_responses(404),
+    tags=["networks"],
+    description="The network's versions, oldest first.",
+)
+def list_network_versions(
+    project: str, name: str, warehouse: WarehouseDep
+) -> schemas.NetworkVersionPage:
+    history = Project.using(warehouse).get(project).network_history(name)
+    return schemas.NetworkVersionPage(items=[_version_resource(each) for each in history])
+
+
+def _version_resource(info: VersionInfo) -> schemas.NetworkVersion:
+    return schemas.NetworkVersion(
+        version_id=info.version_id,
+        version_number=info.version_number,
+        title=info.title,
+        description=info.description,
+        created_at=info.created_at,
+        parent_version_id=info.parent_version_id,
+        authoring_run_id=info.authoring_run_id,
+        status=info.status,
+    )
 
 
 def _network_resource(record: NetworkRecord) -> schemas.Network:
@@ -126,6 +181,7 @@ def _network_resource(record: NetworkRecord) -> schemas.Network:
         framework=record.framework_name,
         created_at=record.created_at,
         version_id=record.current_version.version_id,
+        status=record.current_version.status,
     )
 
 
@@ -180,12 +236,75 @@ def create_component(
     tags=["components"],
 )
 def list_components(
-    project: str, name: str, component_type: ComponentTypeSegment, warehouse: WarehouseDep
+    project: str,
+    name: str,
+    component_type: ComponentTypeSegment,
+    warehouse: WarehouseDep,
+    version: VersionQuery = None,
 ) -> schemas.ComponentPage:
-    network = _network_in(project, name, warehouse)
+    network = _network_in(project, name, warehouse, version)
     vocabulary = Vocabulary.of(network.framework_name)
     components = network.of_type(vocabulary.component_type_for(component_type).name)
     return schemas.ComponentPage(items=[_component_body(each, vocabulary) for each in components])
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/components",
+    operation_id="list_all_components",
+    response_model=schemas.NetworkComponents,
+    responses=schemas.problem_responses(404),
+    tags=["components"],
+    description="Every component of the network, grouped by the type that addresses it.",
+)
+def list_all_components(
+    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+) -> schemas.NetworkComponents:
+    network = _network_in(project, name, warehouse, version)
+    vocabulary = Vocabulary.of(network.framework_name)
+    grouped: schemas.ComponentsByType = {}
+    for component in network.model.components:
+        declared = vocabulary.declared_type_named(component.component_type)
+        if declared is None:
+            continue
+        grouped.setdefault(declared.list_name, []).append(_component_body(component, vocabulary))
+    return schemas.NetworkComponents(version_id=network.version, components=grouped)
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/results",
+    operation_id="get_network_results",
+    response_model=schemas.NetworkResults,
+    responses=schemas.problem_responses(404, 409),
+    tags=["networks"],
+    description="What the solve that wrote this version produced.",
+)
+def get_network_results(
+    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+) -> schemas.NetworkResults:
+    """With no ``version`` this reports the most recently solved version, not the latest:
+    a solve writes a version that does not become the latest, so the tip is the input a
+    person last edited.
+    """
+    holder = Project.using(warehouse).get(project)
+    stored = holder.network_version(name, version_id=version or _last_solved(holder, name))
+    if stored.version.status is not NetworkStatus.SUCCEEDED:
+        raise NetworkNotSolvedError(holder.name, name, stored.version.status.value)
+    result = results_of(stored.network)
+    return schemas.NetworkResults(
+        version_id=stored.version.version_id,
+        authoring_run_id=stored.version.authoring_run_id,
+        objective=objective_of(result, f"network {name!r} in project {holder.name!r}"),
+        snapshots=list(result.timesteps),
+        outputs=outputs_of(result),
+    )
+
+
+def _last_solved(holder: Project, name: str) -> VersionId:
+    history = holder.network_history(name)
+    solved = [each for each in history if each.status is NetworkStatus.SUCCEEDED]
+    if not solved:
+        raise NetworkNotSolvedError(holder.name, name, history[-1].status.value)
+    return solved[-1].version_id
 
 
 @router.get(
@@ -304,6 +423,7 @@ def _to_run(run: Run, attempt: Job) -> schemas.Run:
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_error_of(attempt),
         network=run.network,
+        output_version_id=run.output_version_id,
     )
 
 
@@ -323,8 +443,10 @@ def _reason_of(outcome: Outcome) -> str:
 # -- shared ------------------------------------------------------------------
 
 
-def _network_in(project: str, name: str, warehouse: ComposerWarehouse) -> Network:
-    return Project.using(warehouse).get(project).load_network(name)
+def _network_in(
+    project: str, name: str, warehouse: ComposerWarehouse, version_id: VersionId | None = None
+) -> Network:
+    return Project.using(warehouse).get(project).load_network(name, version_id=version_id)
 
 
 def _note_of(request: Request) -> str:

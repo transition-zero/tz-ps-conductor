@@ -6,7 +6,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import NetworkSave
-from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel, VersionId, VersionInfo
+from tz_ps_models import (
+    NetworkKey,
+    NetworkRecord,
+    NetworkSummary,
+    NetworkVersion,
+    ProjectModel,
+    VersionId,
+    VersionInfo,
+)
 
 from tz_ps_composer.dependencies import ComposerWarehouse, get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
@@ -51,6 +59,19 @@ class Project:
 
     def network_records(self) -> list[NetworkRecord]:
         return self._warehouse.projects.list_network_records(self.name)
+
+    def network_summary(self, name: str, *, version_id: VersionId | None = None) -> NetworkSummary:
+        return self._warehouse.networks.get_summary(
+            NetworkKey(project=self.name, name=name), version_id=version_id
+        )
+
+    def network_history(self, name: str) -> list[VersionInfo]:
+        return self._warehouse.networks.get_history(NetworkKey(project=self.name, name=name))
+
+    def network_version(self, name: str, *, version_id: VersionId | None = None) -> NetworkVersion:
+        return self._warehouse.networks.get_version(
+            NetworkKey(project=self.name, name=name), version_id=version_id
+        )
 
     def load_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)

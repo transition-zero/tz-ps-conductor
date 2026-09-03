@@ -43,7 +43,7 @@ _BY_SESSION_FIXTURE = {
 }
 
 
-@pytest.fixture(params=["generated", "at_scale", "old_writer", "working"])
+@pytest.fixture(scope="module", params=["generated", "at_scale", "old_writer", "working"])
 def network_file(request: pytest.FixtureRequest) -> Path:
     if request.param == "working":
         if not WORKING_FIXTURE.is_file():
@@ -53,6 +53,17 @@ def network_file(request: pytest.FixtureRequest) -> Path:
         return OLD_WRITER
     path: Path = request.getfixturevalue(_BY_SESSION_FIXTURE[request.param])
     return path
+
+
+@pytest.fixture(scope="module")
+def from_the_file(network_file: Path) -> Any:
+    """One import per file for the whole module: nothing below mutates a model."""
+    return _from_the_file(network_file)
+
+
+@pytest.fixture(scope="module")
+def through_the_framework(network_file: Path) -> Any:
+    return _through_the_framework(network_file)
 
 
 def _from_the_file(path: Path) -> Any:
@@ -68,38 +79,36 @@ def _through_the_framework(path: Path) -> Any:
     return PyPSAMethods.import_pypsa_network(pypsa.Network(str(path)))
 
 
-def test_it_holds_the_same_components(network_file: Path) -> None:
-    ours = {(c.component_type, c.name) for c in _from_the_file(network_file).components}
-    theirs = {(c.component_type, c.name) for c in _through_the_framework(network_file).components}
+def test_it_holds_the_same_components(from_the_file: Any, through_the_framework: Any) -> None:
+    ours = {(c.component_type, c.name) for c in from_the_file.components}
+    theirs = {(c.component_type, c.name) for c in through_the_framework.components}
 
     assert ours == theirs
 
 
-def test_every_component_holds_the_same_attributes(network_file: Path) -> None:
-    ours = {(c.component_type, c.name): c.metadata for c in _from_the_file(network_file).components}
-    theirs = {
-        (c.component_type, c.name): c.metadata
-        for c in _through_the_framework(network_file).components
-    }
+def test_every_component_holds_the_same_attributes(
+    from_the_file: Any, through_the_framework: Any
+) -> None:
+    ours = {(c.component_type, c.name): c.metadata for c in from_the_file.components}
+    theirs = {(c.component_type, c.name): c.metadata for c in through_the_framework.components}
 
     assert ours == theirs
 
 
-def test_the_values_the_framework_does_not_declare_survive_too(network_file: Path) -> None:
-    ours = {(c.component_type, c.name): c.unmapped for c in _from_the_file(network_file).components}
-    theirs = {
-        (c.component_type, c.name): c.unmapped
-        for c in _through_the_framework(network_file).components
-    }
+def test_the_values_the_framework_does_not_declare_survive_too(
+    from_the_file: Any, through_the_framework: Any
+) -> None:
+    ours = {(c.component_type, c.name): c.unmapped for c in from_the_file.components}
+    theirs = {(c.component_type, c.name): c.unmapped for c in through_the_framework.components}
 
     assert ours == theirs
 
 
-def test_the_timesteps_are_the_same(network_file: Path) -> None:
-    assert _from_the_file(network_file).timesteps == _through_the_framework(network_file).timesteps
+def test_the_timesteps_are_the_same(from_the_file: Any, through_the_framework: Any) -> None:
+    assert from_the_file.timesteps == through_the_framework.timesteps
 
 
-def test_the_series_are_the_same(network_file: Path) -> None:
+def test_the_series_are_the_same(from_the_file: Any, through_the_framework: Any) -> None:
     def series(model: Any) -> dict[tuple[str, str, str], tuple[float, ...]]:
         return {
             (c.component_type, c.name, p.attribute): p.values
@@ -107,7 +116,7 @@ def test_the_series_are_the_same(network_file: Path) -> None:
             for p in c.parameters
         }
 
-    assert series(_from_the_file(network_file)) == series(_through_the_framework(network_file))
+    assert series(from_the_file) == series(through_the_framework)
 
 
 def test_a_file_an_older_pypsa_wrote_reads_the_same(  # noqa: D401

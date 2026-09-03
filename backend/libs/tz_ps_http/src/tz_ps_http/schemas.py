@@ -13,7 +13,8 @@ from pydantic import (
     model_validator,
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_models import NetworkRef, require_addressable_name
+from tz_ps_models import NetworkRef, NetworkStatus, require_addressable_name
+from tz_ps_models.values import MetadataValue
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -106,10 +107,44 @@ class Network(BaseModel):
     framework: str
     created_at: datetime
     version_id: str | None = None
+    status: NetworkStatus = NetworkStatus.NOT_RUN
+    metadata: dict[str, MetadataValue] = {}
 
 
 class NetworkPage(BaseModel):
     items: list[Network]
+
+
+class NetworkVersion(BaseModel):
+    version_id: str
+    version_number: int
+    title: str
+    description: str = ""
+    created_at: datetime
+    parent_version_id: str | None = None
+    authoring_run_id: str | None = None
+    status: NetworkStatus = NetworkStatus.NOT_RUN
+
+
+class NetworkVersionPage(BaseModel):
+    items: list[NetworkVersion]
+
+
+ComponentsByType = dict[str, list[ComponentBody]]
+"""Url token to the components of that type, keyed as the outputs mapping is."""
+
+
+class NetworkComponents(BaseModel):
+    version_id: str | None = None
+    components: ComponentsByType
+
+
+class NetworkResults(BaseModel):
+    version_id: str | None = None
+    authoring_run_id: str | None = None
+    objective: float
+    snapshots: list[str]
+    outputs: OutputsByType
 
 
 class ComponentCreate(BaseModel):
@@ -177,6 +212,7 @@ class Run(BaseModel):
     status: RunStatus
     error: str | None = None
     network: NetworkRef | None = None
+    output_version_id: str | None = None
 
 
 SeriesByComponent = dict[str, list[float]]
