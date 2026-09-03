@@ -21,7 +21,20 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+from tz_ps_datawarehouse.adapters.outbound._paths import (
+    encode_segment,
+    network_record,
+    project_segment,
+)
+from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    Parameter,
+    ProjectModel,
+)
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -175,9 +188,61 @@ class TestNothingToDo:
         # Matches what the JSON adapter does with the same file: neither
         # backend passes over it, and no marker claims a finished import.
         _seed(tmp_path)
-        stray = tmp_path / "networks" / "acme-822b33ad87c1" / "stray-000000000000.json"
+        stray = network_record(tmp_path, "acme", "stray")
+        stray.parent.mkdir(parents=True, exist_ok=True)
         stray.write_text(json.dumps({"not": "a record"}), encoding="utf-8")
 
         with pytest.raises(CorruptRecordError):
             GitJSONNetworkWarehouse(tmp_path)
         assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is None
+
+
+class TestANetworkHoldingALongSeries:
+    """A long series left the JSON document for parquet beside it, so the import has
+    to read that parquet as well as the document."""
+
+    def _seed_with_a_long_series(self, root: Path) -> tuple[float, ...]:
+        values = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+        networks = JsonNetworkWarehouse(root)
+        projects = JsonProjectWarehouse(root, networks)
+        projects.create(ProjectModel(name=PROJECT))
+        network = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
+        network.timesteps = tuple(f"t{index}" for index in range(len(values)))
+        generator = ComponentModel(name="gas", component_type="Generator")
+        network.add_or_replace(generator)
+        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+        projects.add_network(network, title="created baseline")
+        return values
+
+    def test_the_warehouse_constructs(self, tmp_path: Path) -> None:
+        """Reading the document without its parquet raises CorruptRecordError, which
+        would leave the whole warehouse unable to construct."""
+        self._seed_with_a_long_series(tmp_path)
+
+        assert GitJSONNetworkWarehouse(tmp_path).exists(KEY)
+
+    def test_the_numbers_come_over(self, tmp_path: Path) -> None:
+        values = self._seed_with_a_long_series(tmp_path)
+
+        imported = GitJSONNetworkWarehouse(tmp_path).get_version(KEY).network
+        held = imported.get(ComponentKey(name="gas", component_type="Generator"))
+
+        assert held is not None
+        assert {each.attribute: each.values for each in held.parameters}["p"] == values
+
+    def test_the_document_git_holds_carries_no_inline_series(self, tmp_path: Path) -> None:
+        """The import splits the document the way a save does, or it would inline every
+        value it just read."""
+        self._seed_with_a_long_series(tmp_path)
+
+        GitJSONNetworkWarehouse(tmp_path)
+        commit = _git.resolve_ref(
+            tmp_path,
+            GitJSONNetworkWarehouse.network_current_ref(
+                project_segment(PROJECT), encode_segment(NETWORK)
+            ),
+        )
+        assert commit is not None
+        document = _git.read_blob_at_path(tmp_path, commit, f"{encode_segment(NETWORK)}.json")
+        assert b'"form": "parquet"' in document
+        assert b'"values"' not in document

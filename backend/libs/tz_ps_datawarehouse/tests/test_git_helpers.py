@@ -148,14 +148,49 @@ class TestResolveCommitIdentity:
         assert email == "global@example.com"
 
 
+class TestWriteTree:
+    """A version holds a document and, once a series is long enough, parquet files at
+    nested paths. Git builds those nested trees itself, given the paths."""
+
+    def test_one_entry_round_trips(self, repo: Path) -> None:
+        blob_sha = _git.hash_object(repo, b'{"name": "baseline"}')
+
+        tree_sha = _git.write_tree(repo, {"baseline.json": blob_sha})
+
+        assert _git.read_blob_at_path(repo, tree_sha, "baseline.json") == b'{"name": "baseline"}'
+
+    def test_a_nested_path_needs_no_tree_of_our_own(self, repo: Path) -> None:
+        document = _git.hash_object(repo, b"{}")
+        partition = _git.hash_object(repo, b"PARQUET")
+        nested = "series/component_type=Generator/attribute=p/data_0.parquet"
+
+        tree_sha = _git.write_tree(repo, {"baseline.json": document, nested: partition})
+
+        assert _git.read_blob_at_path(repo, tree_sha, nested) == b"PARQUET"
+
+    def test_every_entry_is_listed(self, repo: Path) -> None:
+        first = _git.hash_object(repo, b"one")
+        second = _git.hash_object(repo, b"two")
+
+        tree_sha = _git.write_tree(repo, {"a/b.parquet": first, "a/c.parquet": second})
+
+        listed = _git._run_git(["ls-tree", "-r", "--name-only", tree_sha], cwd=repo).decode()
+        assert sorted(listed.split()) == ["a/b.parquet", "a/c.parquet"]
+
+    def test_a_name_git_cannot_carry_is_refused(self, repo: Path) -> None:
+        with pytest.raises(ValueError, match="tree entry name"):
+            _git.write_tree(repo, {"bad\nname.json": _git.hash_object(repo, b"{}")})
+
+
 class TestTreeAndCommitPlumbing:
     def test_round_trips_content_through_a_commit(self, repo: Path) -> None:
-        tree_sha = _git.write_text(repo, "baseline.json", '{"name": "baseline"}')
+        blob_sha = _git.hash_object(repo, b'{"name": "baseline"}')
+        tree_sha = _git.write_tree(repo, {"baseline.json": blob_sha})
         commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "first version", 1)
         assert _git.read_blob_at_path(repo, commit_sha, "baseline.json") == b'{"name": "baseline"}'
 
     def test_commit_metadata_round_trips(self, repo: Path) -> None:
-        tree_sha = _git.write_text(repo, "x.json", "{}")
+        tree_sha = _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")})
         parent_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
         child_sha = _git.commit_tree(repo, tree_sha, parent_sha, "v2", "second", 2)
 
@@ -172,7 +207,7 @@ class TestTreeAndCommitPlumbing:
         assert child_meta.parent_sha == parent_sha
 
     def test_author_date_is_honoured_when_given(self, repo: Path) -> None:
-        tree_sha = _git.write_text(repo, "x.json", "{}")
+        tree_sha = _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")})
         stamp = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
         commit_sha = _git._commit_tree(repo, tree_sha, None, "v1", "", 1, author_date=stamp)
         meta = _git.read_commit_metadata(repo, commit_sha)
@@ -189,12 +224,13 @@ class TestParseMessage:
     commit_tree()'s narrower range of inputs."""
 
     def test_returns_empty_title_and_description_for_a_trailer_only_message(self) -> None:
-        assert _git._parse_message("Version-Number: 5\n") == ("", "", 5)
+        parsed = _git._parse_message("Version-Number: 5\n")
+        assert (parsed.title, parsed.description, parsed.version_number) == ("", "", 5)
 
 
 class TestRefs:
     def test_update_resolve_and_delete_ref(self, repo: Path) -> None:
-        tree_sha = _git.write_text(repo, "x.json", "{}")
+        tree_sha = _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")})
         commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
 
         ref = GitJSONNetworkWarehouse.network_current_ref("acme", "baseline")
@@ -205,7 +241,7 @@ class TestRefs:
         assert _git.resolve_ref(repo, ref) is None
 
     def test_list_refs_returns_matching_refs_and_shas(self, repo: Path) -> None:
-        tree_sha = _git.write_text(repo, "x.json", "{}")
+        tree_sha = _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")})
         commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
         ref = GitJSONNetworkWarehouse.network_version_ref("acme", "baseline", commit_sha)
         _git.update_refs(repo, [_git.RefUpdate(ref, commit_sha)])
@@ -217,7 +253,7 @@ class TestRefs:
 
 class TestRefTransactions:
     def _commit(self, repo: Path) -> str:
-        tree_sha = _git.write_text(repo, "x.json", "{}")
+        tree_sha = _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")})
         return _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
 
     def test_update_refs_writes_every_ref(self, repo: Path) -> None:
@@ -256,7 +292,7 @@ class TestRefTransactions:
         _git.update_refs(repo, [_git.RefUpdate(ref, first, _git.UNBORN)])
         moved = _git.commit_tree(
             repo,
-            _git.write_text(repo, "x.json", "{}"),
+            _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")}),
             first,
             "v2",
             "",
@@ -292,3 +328,18 @@ class TestRefTransactions:
         # git verifies an old value only when one is given, so a delete of
         # something already gone succeeds - relied on when a delete retries.
         _git.delete_refs(repo, ["refs/tz-ps-warehouse/absent"])
+
+
+class TestTheStatusTrailer:
+    """A commit written before the status trailer existed carries no status, and the
+    parser has to answer for it."""
+
+    def test_a_commit_written_before_it_existed_reads_as_not_run(self) -> None:
+        # The trailers were positional before, so an older commit carries only two.
+        older = "add generators gas\n\nAuthoring-Run: R1\nVersion-Number: 4\n"
+
+        parsed = _git._parse_message(older)
+
+        assert parsed.status == "not_run"
+        assert parsed.version_number == 4
+        assert parsed.authoring_run_id == "R1"

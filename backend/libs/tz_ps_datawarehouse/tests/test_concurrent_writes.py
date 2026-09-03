@@ -14,6 +14,7 @@ import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -26,6 +27,7 @@ from tz_ps_datawarehouse import (
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkAlreadyExistsError,
+    NetworkSave,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectWarehouse,
@@ -40,6 +42,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
+from tz_ps_models.types import NetworkStatus
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -72,7 +75,7 @@ def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> None:
     """One request's work: read, append a component, write at the version read."""
     stored = warehouses.networks.get_version(KEY).network
     stored.add_or_replace(ComponentModel(component_type="Bus", name=name))
-    warehouses.networks.update(stored, title=f"add {name}", parent_version_id=held)
+    warehouses.networks.update(NetworkSave(stored, f"add {name}", parent_version_id=held))
 
 
 class TestConcurrentWriters:
@@ -281,7 +284,7 @@ class _AGuardedRecord(NamedTuple):
 
 
 def _write_a_network(warehouses: Warehouses, marker: str) -> None:
-    warehouses.networks.update(_network(marker), title=f"write {marker}")
+    warehouses.networks.update(NetworkSave(_network(marker), f"write {marker}"))
 
 
 def _read_a_network(warehouses: Warehouses) -> str:
@@ -488,12 +491,12 @@ def _every_version_info_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABloc
     real_version_info = JsonNetworkWarehouse._version_info
 
     def blocking_version_info(
-        self: JsonNetworkWarehouse, path: Path, created_at: object
+        self: JsonNetworkWarehouse, path: Path, created_at: datetime, status: NetworkStatus
     ) -> VersionInfo:
         if not blocked.entered.is_set():
             blocked.entered.set()
             blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
-        return real_version_info(self, path, created_at)  # type: ignore[arg-type]
+        return real_version_info(self, path, created_at, status)
 
     monkeypatch.setattr(JsonNetworkWarehouse, "_version_info", blocking_version_info)
     try:

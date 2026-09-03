@@ -10,8 +10,8 @@ dependencies = ["filelock>=3.13", "pydantic>=2.7", "tz-ps-models"]
 # The SQLite job-store adapter. Contracts import nothing from here, so a consumer
 # that only needs a Protocol installs the bare distribution.
 sqlite = ["sqlalchemy>=2", "alembic>=1.19.1"]
-# The parquet results warehouse. DuckDB reads and writes parquet on its own, so
-# there is no pyarrow here.
+# Parquet series storage, claimed by the series codec that stores a long series as a
+# file. DuckDB reads and writes parquet on its own, so there is no pyarrow here.
 parquet = ["duckdb>=1.1"]
 
 [dependency-groups]

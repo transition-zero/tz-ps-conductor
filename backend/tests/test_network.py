@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
-from tz_ps_datawarehouse import UnknownProjectError
+from tz_ps_datawarehouse import ProjectNotFoundError
 from tz_ps_models import (
     ComponentModel,
     Framework,
@@ -14,6 +14,8 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
+from tz_ps_models.parameter import Parameter
+from tz_ps_models.types import NetworkStatus
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.errors import InvalidComponentAttributesError
@@ -495,7 +497,7 @@ class TestSave:
     ) -> None:
         n = Network(name="n", framework="acme-fw")
         n.project_name = "ghost"
-        with pytest.raises(UnknownProjectError):
+        with pytest.raises(ProjectNotFoundError):
             n.save(title="v1")
 
     def test_saves_by_default_with_no_project_assigned(
@@ -564,6 +566,21 @@ class TestValidationOnSaveAndSolve:
 
         with pytest.raises(ValueCountError, match="2 values.*3 timesteps"):
             self._misaligned().solve()
+
+
+class TestSetParameterClearsTheResults:
+    def test_editing_an_input_drops_what_the_last_solve_said(self) -> None:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.model.timesteps = ("t0", "t1")
+        generator = network.add("Generator", "gas", bus="zone_1")
+        network.set_parameter(generator, Parameter(attribute="p_max_pu", values=(0.1, 0.2)))
+        network.model.status = NetworkStatus.SUCCEEDED
+        network.model.metadata = {"objective": 1234.5}
+
+        network.set_parameter(generator, Parameter(attribute="p_max_pu", values=(0.9, 0.9)))
+
+        assert network.model.status is NetworkStatus.NOT_RUN
+        assert network.model.metadata == {}
 
 
 class _SeriesBus(ComponentModel):

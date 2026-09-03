@@ -18,6 +18,8 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from shutil import rmtree
+from uuid import uuid4
 
 from filelock import FileLock
 from tz_ps_models import ProjectModel
@@ -45,10 +47,8 @@ _NAME_MAX = 255
 """ext4, APFS and NTFS alike cap a single path component here."""
 
 _LONGEST_SUFFIX = ".json.lock"
-"""The adapters append ".json"; atomic_write appends ".tmp" on top of that and the
-record lock appends ".lock", so the longest of those sidecars — not the record file —
-is what has to fit.
-"""
+"""A budget as though the slug named a record file with its longest sidecar —
+deliberately conservative, since the same encoder also names git ref segments."""
 
 _MAX_SLUG_LENGTH = _NAME_MAX - len(_LONGEST_SUFFIX) - _HASH_LENGTH - 1
 
@@ -69,6 +69,101 @@ _IS_WINDOWS = sys.platform == "win32"
 a refused rename is a permanent permission problem, and waiting it out would hold the
 record lock against every other reader and writer of that record.
 """
+
+PROJECTS_DIRECTORY = "projects"
+NETWORKS_DIRECTORY = "networks"
+SERIES_DIRECTORY = "series"
+PROJECT_FILE = "project.json"
+NETWORK_FILE = "network.json"
+
+
+def project_directory(root: Path, name: str | ProjectModel) -> Path:
+    return root / PROJECTS_DIRECTORY / project_segment(project_name(name))
+
+
+def project_record(root: Path, name: str | ProjectModel) -> Path:
+    return project_directory(root, name) / PROJECT_FILE
+
+
+def network_directory(root: Path, project: str, name: str) -> Path:
+    return project_directory(root, project) / NETWORKS_DIRECTORY / encode_segment(name)
+
+
+def network_record(root: Path, project: str, name: str) -> Path:
+    return network_directory(root, project, name) / NETWORK_FILE
+
+
+def project_records(root: Path) -> list[Path]:
+    directory = root / PROJECTS_DIRECTORY
+    if not directory.is_dir():
+        return []
+    # The document, not the directory: deleting a record leaves the directory behind,
+    # and a listing that walked directories would still report it.
+    return sorted(
+        record
+        for each in directory.iterdir()
+        if each.is_dir() and (record := each / PROJECT_FILE).is_file()
+    )
+
+
+def network_records(root: Path, project: str | None = None) -> list[Path]:
+    if project is not None:
+        holders = [project_directory(root, project) / NETWORKS_DIRECTORY]
+    else:
+        projects = root / PROJECTS_DIRECTORY
+        holders = (
+            [each / NETWORKS_DIRECTORY for each in projects.iterdir() if each.is_dir()]
+            if projects.is_dir()
+            else []
+        )
+    return sorted(
+        record
+        for holder in holders
+        if holder.is_dir()
+        for each in holder.iterdir()
+        if each.is_dir() and (record := each / NETWORK_FILE).is_file()
+    )
+
+
+class MalformedSeriesNameError(ValueError):
+    """Its own type so a caller can catch a record naming an impossible partition
+    directory without also catching pydantic's ValidationError, which is a ValueError
+    too."""
+
+
+def series_directory(record: Path, name: str = SERIES_DIRECTORY) -> Path:
+    """Where a record's long series sit: a directory beside the document itself.
+
+    The document names the directory, so a save writes a fresh one and the document
+    that names it is the only step that publishes it. One path component, so a name a
+    tampered document carries cannot reach outside the record's own directory.
+    """
+    if name in ("", ".", "..") or name != Path(name).name:
+        raise MalformedSeriesNameError(f"{name!r} does not name a series directory")
+    return record.parent / name
+
+
+def fresh_series_name() -> str:
+    """A name no previous save used, so a failed save leaves the previous partitions
+    where the previous document still names them."""
+    return f"{SERIES_DIRECTORY}-{uuid4().hex}"
+
+
+def series_directories(record: Path) -> list[Path]:
+    """Every partition directory beside ``record``, named or not."""
+    return sorted(each for each in record.parent.glob(f"{SERIES_DIRECTORY}*") if each.is_dir())
+
+
+def discard_series_except(record: Path, keep: str | None) -> None:
+    """Every partition directory beside ``record`` that its document no longer names.
+
+    Called only once the document naming ``keep`` is on disk, so nothing any readable
+    document names is ever removed.
+    """
+    for each in series_directories(record):
+        if each.name != keep:
+            rmtree(each, ignore_errors=True)
+
 
 _LOCK_SUFFIX = ".lock"
 """Appended to a record's path for its lock file. Distinct from ".tmp", which

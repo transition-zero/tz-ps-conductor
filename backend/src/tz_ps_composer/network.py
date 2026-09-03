@@ -33,9 +33,9 @@ from tz_ps_composer.dependencies import (
 )
 from tz_ps_composer.errors import (
     AttributeFailure,
+    ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
-    UnknownComponentError,
 )
 
 if TYPE_CHECKING:
@@ -110,7 +110,7 @@ class Network:
 
         A network never persisted (version is None) is created; one already
         persisted is updated at its currently-held version. Raises
-        UnknownProjectError if self.project doesn't name an existing,
+        ProjectNotFoundError if self.project doesn't name an existing,
         created project. A network is validated before it is stored, so a
         parameter whose kind contradicts the framework raises ValueKindError and
         a wrong value count raises ValueCountError.
@@ -238,7 +238,6 @@ class Network:
 
     @property
     def components(self) -> tuple[ComponentModel, ...]:
-        """The components of this network in insertion order."""
         return self._model.components
 
     @components.setter
@@ -283,13 +282,15 @@ class Network:
         """
         key = ComponentKey(component_type=component.component_type, name=component.name)
         if self._model.get(key) is not component:
-            raise UnknownComponentError(
+            raise ComponentNotFoundError(
                 f"{component.name!r} of type {component.component_type!r} is not in "
                 f"{self.name!r}, so the parameter would attach to nothing this network holds."
             )
         component.set_parameter(
             parameter, capable=resolve_series_fields(component, self.framework_name)
         )
+        # A component is edited in place here, so the model cannot see the edit.
+        self._model.clear_results()
 
     def add(self, component_type: str, name: str, **attributes: object) -> ComponentModel:
         """Create, validate and attach a component.
@@ -347,7 +348,7 @@ class Network:
         """
         result = self.remove_if_present(component_type, name)
         if result is None:
-            raise UnknownComponentError(f"no component {name!r} of type {component_type!r}")
+            raise ComponentNotFoundError(f"no component {name!r} of type {component_type!r}")
         return result
 
     def remove_if_present(self, component_type: str, name: str) -> ComponentModel | None:
@@ -362,14 +363,14 @@ class Network:
     def remove_component(self, component: ComponentModelType) -> ComponentModelType:
         """Detach an attached component (the typed route).
 
-        Raises UnknownComponentError if the component isn't present, which
+        Raises ComponentNotFoundError if the component isn't present, which
         includes one under the same key stored as a different class. An absent
         component whose component_type isn't declared by this network's framework
         raises ValueError instead, from the type check.
         """
         result = self.remove_component_if_present(component)
         if result is None:
-            raise UnknownComponentError(
+            raise ComponentNotFoundError(
                 f"no component {component.name!r} of type {component.component_type!r}"
             )
         return result

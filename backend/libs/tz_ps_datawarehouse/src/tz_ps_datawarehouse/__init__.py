@@ -27,17 +27,17 @@ from tz_ps_datawarehouse.errors import (
     IdempotencyConflictError,
     LastVersionError,
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectNotFoundError,
+    RunNotFoundError,
     StorageUnwritableError,
     UnknownJobError,
-    UnknownNetworkError,
-    UnknownProjectError,
     UnknownResultError,
-    UnknownRunError,
-    UnknownVersionError,
     VersionConflictError,
     VersionHasDerivedVersionsError,
+    VersionNotFoundError,
 )
 from tz_ps_datawarehouse.result_warehouse import ResultWarehouse
 from tz_ps_datawarehouse.run_store import (
@@ -46,7 +46,12 @@ from tz_ps_datawarehouse.run_store import (
     RunStore,
     RunSubmission,
 )
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse, ProjectWarehouse
+from tz_ps_datawarehouse.warehouse import (
+    NetworkSave,
+    NetworkWarehouse,
+    ProjectWarehouse,
+    SolveOutput,
+)
 
 # The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
 # importing it here would put sqlalchemy in every consumer of a contract. Reach it at
@@ -61,8 +66,10 @@ __all__ = [
     # contracts
     "DurableRunStore",
     "NetworkWarehouse",
+    "NetworkSave",
     "ProjectWarehouse",
     "ResultWarehouse",
+    "SolveOutput",
     "RunRequest",
     "RunStore",
     "RunSubmission",
@@ -85,11 +92,11 @@ __all__ = [
     "ProjectHasNetworksError",
     "StorageUnwritableError",
     "UnknownJobError",
-    "UnknownNetworkError",
-    "UnknownProjectError",
+    "NetworkNotFoundError",
+    "ProjectNotFoundError",
     "UnknownResultError",
-    "UnknownRunError",
-    "UnknownVersionError",
+    "RunNotFoundError",
+    "VersionNotFoundError",
     "VersionConflictError",
     "VersionHasDerivedVersionsError",
 ]

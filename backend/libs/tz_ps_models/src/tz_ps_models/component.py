@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeAlias, TypeGuard, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
 
 from pydantic import (
     ConfigDict,
@@ -20,19 +20,19 @@ from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
     ValueKind,
-    _finite_or_sentinel,
     coordinates_key,
     normalise_coordinates,
 )
 from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.values import (
+    MetadataValue,
+    coerce_series,
+    is_metadata_value,
+    is_series_value,
+)
 
 if TYPE_CHECKING:
     from tz_ps_models.framework import Framework
-
-# bool must come before float: in Python bool is a subclass of int, and Pydantic
-# would otherwise coerce True/False to 1.0/0.0 if float were matched first.
-# likewise int must come before float, for the same reason.
-MetadataValue: TypeAlias = bool | int | float | str
 
 # Declared fields that are not component attributes: two identify the component,
 # and `unmapped` holds a mapping rather than one attribute's value.
@@ -46,20 +46,6 @@ def _is_series_without_coordinates(parameter: Parameter) -> bool:
     coordinates or a kind.
     """
     return parameter.value_kind is ValueKind.SERIES and not parameter.has_coordinates
-
-
-def _is_series_value(value: Any) -> TypeGuard[list[Any] | tuple[Any, ...]]:
-    """Whether a stored attribute value is a per-timestep series.
-
-    A series is an ordered sequence of values; a static metadata value is a
-    scalar (bool/int/float/str). A string or bytes is a scalar, never a series.
-    """
-    return isinstance(value, (list, tuple)) and not isinstance(value, (str, bytes))
-
-
-def _coerce_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
-    """A series as an immutable tuple with non-finite floats mapped to sentinels."""
-    return tuple(_finite_or_sentinel(item) for item in value)
 
 
 _EXTENDED_FLOAT_SENTINELS = ("Infinity", "-Infinity", "NaN")
@@ -218,7 +204,7 @@ class ComponentModel(NamedModel):
         # Everything else here is bookkeeping, and all of it happens *after* the
         # write: pydantic validates during the write, so doing it first would let
         # a rejected assignment take the attribute's previous value with it.
-        if _is_series_value(value):
+        if is_series_value(value):
             self._reject_a_second_spelling(name)
             if not type(self).accepts_series(name):
                 raise ValueError(f"attribute {name!r} is not series-capable for this component")
@@ -235,7 +221,7 @@ class ComponentModel(NamedModel):
         # a second spelling is accepted here, saved, and refused only on reload.
         if name not in ("name", "component_type"):
             self._reject_a_second_spelling(name)
-        replaced_a_series = _is_series_value(getattr(self, name, None))
+        replaced_a_series = is_series_value(getattr(self, name, None))
         super().__setattr__(name, value)
         displaced_a_constant = self._release_explicit_slot(name)
         if replaced_a_series or displaced_a_constant:
@@ -259,9 +245,9 @@ class ComponentModel(NamedModel):
         return self
 
     def _normalise_constructed_series(self, attribute: str, value: Any) -> None:
-        if not _is_series_value(value):
+        if not is_series_value(value):
             return
-        coerced = _coerce_series(value)
+        coerced = coerce_series(value)
         if len(coerced) == 0:
             self._write_field(attribute, None)
         elif not isinstance(value, tuple) or coerced != value:
@@ -281,7 +267,7 @@ class ComponentModel(NamedModel):
         # Series-valued fields are not metadata; they are projected as parameters
         # and carried in the network-level parameters list, never in component
         # metadata (a year of hourly values does not belong here).
-        return {k: v for k, v in unfiltered.items() if v is not None and not _is_series_value(v)}
+        return {k: v for k, v in unfiltered.items() if v is not None and not is_series_value(v)}
 
     def to_wire(self) -> dict[str, Any]:
         """Sparse wire body: explicitly set fields plus the identity fields.
@@ -295,7 +281,7 @@ class ComponentModel(NamedModel):
         always included because every write body requires them.
         """
         dumped: dict[str, Any] = self.model_dump(exclude_unset=True, exclude_none=True)
-        data = {k: v for k, v in dumped.items() if not _is_series_value(v)}
+        data = {k: v for k, v in dumped.items() if not is_series_value(v)}
         data["name"] = self.name
         data["component_type"] = self.component_type
         # An empty `unmapped` is left out: the write path refuses this field, so
@@ -310,10 +296,13 @@ class ComponentModel(NamedModel):
         Every non-None field except series-valued ones: a series travels in the
         network-level parameters list (see ``parameter_wire_bodies``), never in a
         component body, so it is not emitted twice.
+
+        Keys are sorted, because an extra field keeps the order it was assigned
+        in and two components holding the same values have to serialize to the
+        same bytes.
         """
-        stored = {
-            k: v for k, v in self.model_dump(exclude_none=True).items() if not _is_series_value(v)
-        }
+        dumped = self.model_dump(exclude_none=True)
+        stored = {k: dumped[k] for k in sorted(dumped) if not is_series_value(dumped[k])}
         # An empty `unmapped` says nothing, and keeping it would add a key to every
         # component of every stored network the first time each is saved again.
         if not stored.get("unmapped"):
@@ -351,7 +340,7 @@ class ComponentModel(NamedModel):
         for k, v in items:
             if k in _NOT_ATTRIBUTES or v is None:
                 continue
-            if _is_series_value(v):
+            if is_series_value(v):
                 # A series is only valid on a series-capable attribute.
                 if not cls.accepts_series(k):
                     raise ValueError(f"attribute {k!r} is not series-capable for this component")
@@ -365,7 +354,7 @@ class ComponentModel(NamedModel):
     @classmethod
     def is_metadata_value(cls, value: Any) -> bool:
         """Check if a value is valid for this model."""
-        return isinstance(value, (bool, int, float, str))
+        return is_metadata_value(value)
 
     # -- parameters ---------------------------------------------------------
 
@@ -469,7 +458,7 @@ class ComponentModel(NamedModel):
         if coordinates:
             return None
         value = getattr(self, attribute, None)
-        if not _is_series_value(value):
+        if not is_series_value(value):
             return None
         return Parameter(attribute=attribute, values=tuple(value))
 
@@ -612,9 +601,9 @@ class ComponentModel(NamedModel):
 
     def _series_field_names(self) -> list[str]:
         """The attributes whose current value is a series."""
-        names = [f for f in type(self).model_fields if _is_series_value(getattr(self, f, None))]
+        names = [f for f in type(self).model_fields if is_series_value(getattr(self, f, None))]
         extra = self.__pydantic_extra__ or {}
-        names += [k for k, v in extra.items() if _is_series_value(v)]
+        names += [k for k, v in extra.items() if is_series_value(v)]
         return names
 
     def _store_series(self, attribute: str, values: tuple[ExtendedFloat, ...]) -> None:
@@ -634,7 +623,7 @@ class ComponentModel(NamedModel):
         # pydantic rejects records nothing.
         if (
             displaced is not None
-            and not _is_series_value(displaced)
+            and not is_series_value(displaced)
             and attribute not in self._static_behind_series
         ):
             self._static_behind_series[attribute] = displaced
@@ -704,15 +693,18 @@ class ComponentType(NamedModel):
     ``p3``, and no fixed list of parameter types reaches either.
     """
 
-    def expanded_output_fields(self, component: ComponentModel) -> list[str]:
-        """The solved outputs ``component`` holds that ``parameter_types`` cannot name.
+    def names_an_output(self, attribute: str) -> bool:
+        declared = any(
+            each.name == attribute and each.is_output_field for each in self.parameter_types
+        )
+        return declared or self._names_an_expanded_output(attribute)
 
-        Read off the component because the set is per instance, not per type.
-        """
+    def _names_an_expanded_output(self, attribute: str) -> bool:
+        """Whether ``attribute`` is a solved output this type grows per component
+        instance, which ``parameter_types`` cannot name."""
         if self.expanded_output_pattern is None:
-            return []
-        matches = re.compile(self.expanded_output_pattern).match
-        return [name for name in component.to_wire() if matches(name)]
+            return False
+        return re.compile(self.expanded_output_pattern).match(attribute) is not None
 
     @property
     def series_fields(self) -> frozenset[str]:

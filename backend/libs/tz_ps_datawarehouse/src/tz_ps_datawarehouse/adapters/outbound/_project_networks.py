@@ -12,7 +12,7 @@ from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, 
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import project_name
-from tz_ps_datawarehouse.errors import UnknownProjectError
+from tz_ps_datawarehouse.errors import ProjectNotFoundError
 
 
 class _NetworkStore(Protocol):
@@ -31,7 +31,7 @@ def require_existing_project(
 ) -> str:
     name = project_name(project)
     if not exists(name):
-        log_and_raise(log, UnknownProjectError(name))
+        log_and_raise(log, ProjectNotFoundError(name))
     return name
 
 
@@ -45,5 +45,5 @@ def add_network_to(
     log: logging.Logger,
 ) -> VersionInfo:
     if not exists(network.project_name):
-        log_and_raise(log, UnknownProjectError(network.project_name))
+        log_and_raise(log, ProjectNotFoundError(network.project_name))
     return networks._insert(network, title=title, description=description)

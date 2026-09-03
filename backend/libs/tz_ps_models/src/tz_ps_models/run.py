@@ -41,6 +41,10 @@ class Run(BaseModel):
     # Only a success stamps this, so it means the results are readable; a run whose
     # attempts all failed keeps None and reports through the latest attempt's status.
     finished_at: datetime | None = None
+    # The version this run wrote its results onto. Held here as well as on that
+    # version, so naming it costs no scan of the network's history. None until the
+    # run reaches a terminal outcome, and for a solve of a model never saved.
+    output_version_id: VersionId | None = None
 
 
 class RunView(BaseModel):
