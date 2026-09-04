@@ -805,18 +805,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   mirror stale. It changes nothing in git, and git never reads what it wrote — the
   mirror carries no version genealogy, the same restriction `JsonNetworkWarehouse`
   always had.
-- **Migrating an existing warehouse into git:** `_git._migrate_all` reads each record's
-  names from its body, skips any record whose refs already exist, and writes the
-  `refs/tz-ps-warehouse/meta/migrated` marker only once every record has succeeded —
-  so an interrupted import resumes instead of being mistaken for a finished one. A
-  file it cannot parse raises `CorruptRecordError`, matching what the JSON adapter
-  does with the same file, rather than being skipped past the marker. The pre-migration
-  JSON file stores no title/description/version_number, so the commit a migration
-  produces always carries fixed values (`""`, `""`, `1`) rather than anything recovered
-  from the source file. An empty root has the marker set at its first construction, with
-  nothing to import, rather than left unset for a later one to find: once the mirror
-  above starts writing its own JSON-layout files, a later construction finding them must
-  not mistake them for a pre-existing warehouse and reimport them.
+- **Migrating an existing warehouse into git runs on every construction, not once.**
+  There is no completed-once marker: a root can move back to `NON_VERSIONED` and gain
+  new records between one construction and the next, and a marker that trusted "already
+  scanned" would hide those from every later construction. `_git._migrate_network_file`
+  reads only a record's key — the same cheap, model-free read a listing uses — before
+  deciding: a key git already holds a ref for costs one ref lookup and nothing more,
+  git's version stands unconditionally, and the full document (with its parquet) is
+  loaded only for a record actually being imported. That is what keeps rerunning the
+  scan on every construction cheap even once the mirror above has written every record
+  git already holds. A file it cannot parse raises `CorruptRecordError`, matching what
+  the JSON adapter does with the same file. The pre-migration JSON file stores no
+  title/description/version_number, so the commit a migration produces always carries
+  fixed values (`""`, `""`, `1`) rather than anything recovered from the source file.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`), never a call each, so they are never

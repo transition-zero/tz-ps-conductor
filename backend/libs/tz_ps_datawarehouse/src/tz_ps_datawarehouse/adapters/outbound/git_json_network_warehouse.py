@@ -496,6 +496,10 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         project, name = _segments_for(key)
         current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
         if _git.resolve_ref(self._root, current_ref) is None:
+            # A prior delete may have removed git's refs but failed to publish the
+            # mirror removal - sweep it up here too, so a retry against an address
+            # git already considers gone still cleans up what it left behind.
+            self._mirror.remove(key)
             log_and_raise(logger, NetworkNotFoundError(key))
         version_refs = _git.list_refs(
             self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)

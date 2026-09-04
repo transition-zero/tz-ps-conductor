@@ -141,6 +141,9 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     def delete(self, name: str) -> None:
         ref = GitJSONProjectWarehouse.project_current_ref(project_segment(name))
         if _git.resolve_ref(self._root, ref) is None:
+            # See GitJSONNetworkWarehouse.delete: sweeps up a mirror record a prior,
+            # partially-failed delete left behind.
+            self._mirror.remove(name)
             log_and_raise(logger, ProjectNotFoundError(name))
         remaining = self._networks.list(name)
         if remaining:

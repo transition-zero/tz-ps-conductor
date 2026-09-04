@@ -34,7 +34,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from tz_ps_models import NetworkModel, ProjectModel
+from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -52,16 +52,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
+from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
 
 logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
-
-
-def ref_migrated() -> str:
-    return f"{REF_ROOT}/meta/migrated"
-
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
 _AUTHORING_RUN_TRAILER = "Authoring-Run"
@@ -97,12 +92,12 @@ def ensure_repo(root: Path) -> bool:
     rather than `git rev-parse --git-dir`, which would otherwise walk up
     to an ancestor repository if `root` happens to be nested inside one.
 
-    Also migrates any pre-existing JSON warehouse files into git, if not already
-    done - checked on every call, not just when the repository is first created,
-    but a no-op past the first once the `refs/tz-ps-warehouse/meta/migrated`
-    marker is set. An empty root has the marker set immediately, with nothing to
-    import: past that point the JSON files this warehouse's own mirror goes on to
-    write are never mistaken for a pre-existing warehouse to import.
+    Also imports any JSON warehouse record git does not hold a ref for yet - checked
+    on every call, not just when the repository is first created, since a root can
+    move back to NON_VERSIONED and gain new records between one construction and the
+    next. Cheap to repeat: a record git already holds costs one ref read, not the
+    full document load a genuine import needs, so this warehouse's own mirror files
+    add no real cost to a later construction.
     """
     root.mkdir(parents=True, exist_ok=True)
 
@@ -585,49 +580,57 @@ def _run_ref_transaction(root: Path, commands: list[str]) -> None:
 
 
 def _migrate_if_needed(root: Path) -> None:
-    if resolve_ref(root, ref_migrated()) is not None:
-        logger.debug("warehouse migration already complete; skipping")
-        return
+    """Import any NON_VERSIONED record git does not hold a ref for yet.
 
+    Runs every time, not once: a root can move back to NON_VERSIONED and gain new
+    records between one construction and the next, and a completed-once marker would
+    hide those from every later construction. Cheap to repeat regardless - see
+    `_migrate_network_file`.
+    """
     network_files = network_records(root)
     project_files = project_records(root)
     if not network_files and not project_files:
-        # Marked here, not left unset: once this warehouse starts writing its own
-        # JSON-layout mirror of "current", a later construction finding those files
-        # must not mistake them for a pre-existing NON_VERSIONED warehouse and
-        # re-import them.
         logger.debug("no pre-existing warehouse files to migrate")
-        _mark_migrated(root, 0, 0)
         return
 
     _migrate_all(root, network_files, project_files)
 
 
 def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path]) -> None:
-    logger.info(
-        "migrating existing JSON warehouse at %s: %d network(s), %d project(s)",
-        root,
-        len(network_files),
-        len(project_files),
-    )
-    for path in network_files:
-        _migrate_network_file(root, path)
-    for path in project_files:
-        _migrate_project_file(root, path)
-    _mark_migrated(root, len(network_files), len(project_files))
+    imported_networks = sum(_migrate_network_file(root, path) for path in network_files)
+    imported_projects = sum(_migrate_project_file(root, path) for path in project_files)
+    if imported_networks or imported_projects:
+        logger.info(
+            "migrated %d network(s) and %d project(s) into git at %s",
+            imported_networks,
+            imported_projects,
+            root,
+        )
 
 
-def _migrate_network_file(root: Path, path: Path) -> None:
-    stored = StoredNetwork.load(path, DuckdbLimits.under(root))
-    network = stored.network
-    key = network.network_key
+def _migrate_network_file(root: Path, path: Path) -> bool:
+    """Import ``path`` if git does not hold this key yet, and report whether it did.
+
+    The key comes from the document alone, read the same cheap way a listing does -
+    with no series joined and no model built - so a record git already holds costs
+    one ref lookup, not the full load (and parquet extraction) a genuine import needs.
+    A record git already holds is left alone entirely: git's version stands, since
+    only git is written to from here on.
+    """
+    payload = StoredNetwork.payload_in(path)
+    try:
+        document = payload["network"]
+        key = NetworkKey(project=document["project_name"], name=document["name"])
+    except (KeyError, TypeError) as exc:
+        raise CorruptRecordError(path) from exc
     project, name = project_segment(key.project), encode_segment(key.name)
     current_ref = f"{REF_ROOT}/networks/{project}/{name}/current"
-    current_sha = resolve_ref(root, current_ref)
-    if current_sha is not None:
-        _report_a_diverged_record(root, name, current_sha, network)
-        return
-    commit_sha = _commit_network(root, name, network, stored.created_at)
+    if resolve_ref(root, current_ref) is not None:
+        logger.debug("network %r (project %r) is already imported", key.name, key.project)
+        return False
+
+    stored = StoredNetwork.load(path, DuckdbLimits.under(root))
+    commit_sha = _commit_network(root, name, stored.network, stored.created_at)
     version_ref = f"{REF_ROOT}/networks/{project}/{name}/versions/{commit_sha}"
     update_refs(
         root,
@@ -637,25 +640,7 @@ def _migrate_network_file(root: Path, path: Path) -> None:
         ],
     )
     logger.info("imported network %r (project %r)", key.name, key.project)
-
-
-def _report_a_diverged_record(
-    root: Path, name_segment: str, current_sha: str, network: NetworkModel
-) -> None:
-    """git keeps its own version of a network it already holds, so a record that moved
-    on while the deployment read it through the JSON adapter is not imported.
-    """
-    # Serialised rather than compared with ==, which ignores the status and the metadata.
-    at_tip = network_in_commit(root, name_segment, current_sha, DuckdbLimits.under(root))
-    if at_tip.model_dump_json() == network.model_dump_json():
-        logger.debug("network %r is already imported and unchanged", network.name)
-        return
-    logger.warning(
-        "network %r (project %r) differs from the version git already holds; git's "
-        "version stands and the record on disk is not imported",
-        network.name,
-        network.project_name,
-    )
+    return True
 
 
 def _commit_network(
@@ -678,16 +663,17 @@ def _commit_network(
     )
 
 
-def _migrate_project_file(root: Path, path: Path) -> None:
+def _migrate_project_file(root: Path, path: Path) -> bool:
     project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
     segment = project_segment(project.name)
     ref = f"{REF_ROOT}/projects/{segment}/current"
     if resolve_ref(root, ref) is not None:
         logger.debug("project %r is already imported", project.name)
-        return
+        return False
     commit_sha = _commit_project(root, segment, project, path.stat().st_mtime)
     update_refs(root, [RefUpdate(ref, commit_sha)])
     logger.info("imported project %r", project.name)
+    return True
 
 
 def _commit_project(root: Path, segment: str, project: ProjectModel, mtime: float) -> str:
@@ -702,16 +688,6 @@ def _commit_project(root: Path, segment: str, project: ProjectModel, mtime: floa
         _MIGRATED_VERSION_NUMBER,
         author_date=datetime.fromtimestamp(mtime, tz=UTC),
     )
-
-
-def _mark_migrated(root: Path, network_count: int, project_count: int) -> None:
-    note = f"migrated {network_count} network(s) and {project_count} project(s)\n"
-    blob_sha = (
-        _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=note.encode("utf-8"))
-        .decode()
-        .strip()
-    )
-    update_refs(root, [RefUpdate(ref_migrated(), blob_sha)])
 
 
 def _split_ref_sha(line: str) -> tuple[str, str]:

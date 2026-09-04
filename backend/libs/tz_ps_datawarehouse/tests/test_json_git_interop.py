@@ -22,8 +22,13 @@ from tz_ps_datawarehouse import (
     SolveOutput,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git, json_network_warehouse
-from tz_ps_datawarehouse.adapters.outbound._paths import network_record, series_directories
+from tz_ps_datawarehouse.adapters.outbound._paths import (
+    network_record,
+    project_record,
+    series_directories,
+)
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_datawarehouse.errors import NetworkNotFoundError, ProjectNotFoundError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -252,3 +257,51 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
+
+    def test_a_retried_delete_sweeps_up_a_mirror_a_first_attempt_left_behind(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        record = network_record(tmp_path, KEY.project, KEY.name)
+        assert record.exists()
+
+        def fails(self: JsonNetworkWarehouse, key: NetworkKey) -> None:
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(JsonNetworkWarehouse, "delete", fails)
+        with pytest.raises(RuntimeError):
+            git.networks.delete(KEY)
+        monkeypatch.undo()
+        # Git already forgot the network; the mirror record is the only thing left.
+        assert not git.networks.exists(KEY)
+        assert record.exists()
+
+        with pytest.raises(NetworkNotFoundError):
+            git.networks.delete(KEY)
+
+        assert not record.exists()
+
+    def test_a_retried_project_delete_sweeps_up_a_mirror_a_first_attempt_left_behind(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        record = project_record(tmp_path, "acme")
+        assert record.exists()
+
+        def fails(self: JsonProjectWarehouse, name: str) -> None:
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(JsonProjectWarehouse, "delete", fails)
+        with pytest.raises(RuntimeError):
+            git.projects.delete("acme")
+        monkeypatch.undo()
+        assert not git.projects.exists("acme")
+        assert record.exists()
+
+        with pytest.raises(ProjectNotFoundError):
+            git.projects.delete("acme")
+
+        assert not record.exists()

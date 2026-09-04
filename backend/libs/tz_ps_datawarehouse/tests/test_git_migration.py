@@ -175,11 +175,11 @@ class TestResume:
         migrate_one = _git._migrate_network_file
         seen: list[Path] = []
 
-        def fails_on_the_second(root: Path, path: Path) -> None:
+        def fails_on_the_second(root: Path, path: Path) -> bool:
             seen.append(path)
             if len(seen) == 2:
                 raise RuntimeError("interrupted")
-            migrate_one(root, path)
+            return migrate_one(root, path)
 
         monkeypatch.setattr(_git, "_migrate_network_file", fails_on_the_second)
         with pytest.raises(RuntimeError):
@@ -190,65 +190,40 @@ class TestResume:
             NetworkKey(project=PROJECT, name=name) for name in ("a", "b", "c")
         ]
 
-    def test_an_interrupted_run_records_no_completion_marker(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _seed(tmp_path, names=("a", "b"))
-
-        def always_fails(root: Path, path: Path) -> None:
-            raise RuntimeError("interrupted")
-
-        monkeypatch.setattr(_git, "_migrate_network_file", always_fails)
-        with pytest.raises(RuntimeError):
-            GitJSONNetworkWarehouse(tmp_path)
-
-        assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is None
-
-    def test_a_completed_run_records_a_marker(self, tmp_path: Path) -> None:
-        _seed(tmp_path)
-
-        GitJSONNetworkWarehouse(tmp_path)
-
-        assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is not None
-
-    def test_a_completed_migration_is_not_run_again(self, tmp_path: Path) -> None:
+    def test_a_record_added_after_migration_is_still_picked_up_later(self, tmp_path: Path) -> None:
+        # There is no completed-once marker: a root can move back to NON_VERSIONED
+        # and gain new records between one construction and the next, and those must
+        # still be found - the scan reruns every construction rather than trusting
+        # that nothing changed since the last one.
         _seed(tmp_path)
         GitJSONNetworkWarehouse(tmp_path)
 
-        # Planted by hand after the marker is set, as though it arrived from
-        # somewhere other than this warehouse's own mirror - a second construction
-        # finding it must not rescan and import it.
         networks = JsonNetworkWarehouse(tmp_path)
         JsonProjectWarehouse(tmp_path, networks).add_network(
             NetworkModel(project_name=PROJECT, name="late", framework_name="pypsa"), title="late"
         )
 
-        assert GitJSONNetworkWarehouse(tmp_path).list() == [KEY]
+        assert sorted(GitJSONNetworkWarehouse(tmp_path).list()) == sorted(
+            [KEY, NetworkKey(project=PROJECT, name="late")]
+        )
 
     def test_an_already_imported_record_is_not_imported_twice(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         GitJSONNetworkWarehouse(tmp_path)
-        _git.delete_refs(tmp_path, [_git.ref_migrated()])
 
         assert len(GitJSONNetworkWarehouse(tmp_path).get_history(KEY)) == 1
 
 
 class TestNothingToDo:
-    def test_marks_an_empty_new_repo_migrated_at_once(self, tmp_path: Path) -> None:
-        # An empty root has nothing to import, but the marker still has to be set here
-        # and not left for a later construction to find: once this warehouse starts
-        # writing its own JSON-layout mirror of "current", a later construction finding
-        # those files must not mistake them for a pre-existing NON_VERSIONED warehouse
-        # and re-import them.
+    def test_does_nothing_for_an_empty_new_repo(self, tmp_path: Path) -> None:
         _git.ensure_repo(tmp_path)
 
         assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.networks_ref()) == []
         assert _git.list_refs(tmp_path, GitJSONProjectWarehouse.projects_ref()) == []
-        assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is not None
 
     def test_a_file_that_is_not_a_record_stops_the_import(self, tmp_path: Path) -> None:
-        # Matches what the JSON adapter does with the same file: neither
-        # backend passes over it, and no marker claims a finished import.
+        # Matches what the JSON adapter does with the same file: neither backend
+        # passes over it.
         _seed(tmp_path)
         stray = network_record(tmp_path, "acme", "stray")
         stray.parent.mkdir(parents=True, exist_ok=True)
@@ -256,7 +231,6 @@ class TestNothingToDo:
 
         with pytest.raises(CorruptRecordError):
             GitJSONNetworkWarehouse(tmp_path)
-        assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is None
 
 
 class TestANetworkHoldingALongSeries:
