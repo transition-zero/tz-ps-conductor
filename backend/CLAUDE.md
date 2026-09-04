@@ -828,6 +828,18 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   file. A fresh import's commit carries fixed, empty title/description — the
   pre-migration JSON file stores neither — while a reconciled one is dated now, when
   the reconciliation happened, not whenever the file on disk was last touched.
+
+  `_migrate_network_file`/`_migrate_project_file` hold the record's own lock for the
+  whole of this, the same lock a live write holds across its own ref move and mirror
+  publish — not just the cheap check. Without it, the scan could read a tip or an mtime
+  a concurrent write has already moved past: racing that write's own ref-guard into a
+  spurious failure, or, worse, succeeding and committing that write's own content again
+  as a phantom version. `delete()` on both git adapters holds the same lock across its
+  existence check, ref deletion and mirror removal for the same reason: unguarded, a
+  concurrent write could move current in the gap between delete reading which refs to
+  remove and delete removing them, so the delete would remove whatever current now
+  points to — the write's own new version — rather than only what delete actually meant
+  to remove.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`), never a call each, so they are never

@@ -129,10 +129,10 @@ class TestConcurrentWriters:
         release = threading.Event()
         real_put = NetworkMirror.put
 
-        def blocking_put(mirror: NetworkMirror, network: NetworkModel, *, created_at: Any) -> None:
+        def blocking_put(mirror: NetworkMirror, network: NetworkModel, *, created_at: Any) -> int:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            real_put(mirror, network, created_at=created_at)
+            return real_put(mirror, network, created_at=created_at)
 
         monkeypatch.setattr(NetworkMirror, "put", blocking_put)
 
@@ -156,6 +156,60 @@ class TestConcurrentWriters:
         assert {component.name for component in tip.components} == {"zone_a", "zone_b"}
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert mirrored == tip
+
+        history_length = len(warehouses.networks.get_history(KEY))
+        # A correctly recorded publish marker means a later construction reads this
+        # as unchanged, not as a divergence to reconcile - pins that blocking_put
+        # above really does return the mtime the real put() produced.
+        GitJSONNetworkWarehouse(tmp_path)
+        assert len(warehouses.networks.get_history(KEY)) == history_length
+
+
+class TestDeleteRacesAConcurrentWrite:
+    """delete() must hold the same record lock update() does, across its own check,
+    ref deletion and mirror removal - not just the mirror-removal step. Otherwise an
+    update racing an in-flight delete can move current between the delete's read of
+    which refs to remove and the delete actually removing them: the delete then
+    deletes whatever current now points to - the write's own new version - taking a
+    reported-successful update down with it."""
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJSONNetworkWarehouse(tmp_path)
+        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+
+    def test_delete_and_a_concurrent_update_serialize_instead_of_interleaving(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        held = _seeded(warehouses)
+        entered = threading.Event()
+        release = threading.Event()
+        real_delete_refs = _git.delete_refs
+
+        def blocking_delete_refs(root: Path, refs: list[str]) -> None:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            real_delete_refs(root, refs)
+
+        monkeypatch.setattr(_git, "delete_refs", blocking_delete_refs)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            deleting = pool.submit(warehouses.networks.delete, KEY)
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), (
+                "delete did not reach its ref transaction"
+            )
+
+            writing = pool.submit(_add_a_bus, warehouses, held, "zone_a")
+            assert not wait([writing], timeout=_BLOCKED_SECONDS).done, (
+                "the write proceeded while delete held the record lock"
+            )
+
+            release.set()
+            deleting.result(timeout=_HELD_WRITE_SECONDS)
+            # The write read the network before delete removed it, so this is the
+            # network having moved from under it, not the write's own absence.
+            with pytest.raises(VersionConflictError):
+                writing.result(timeout=_HELD_WRITE_SECONDS)
 
 
 class TestATipThatMovesDuringTheWrite:

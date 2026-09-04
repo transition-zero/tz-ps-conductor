@@ -42,6 +42,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     network_records,
     project_records,
     project_segment,
+    record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesDataset,
@@ -654,60 +655,67 @@ def _migrate_network_file(root: Path, path: Path) -> bool:
     A change to a record git already holds is not discarded and does not silently
     win over git's version either: it is committed as a new version off git's
     current tip, the newest edit standing as `update()` would leave it.
-    """
-    payload = StoredNetwork.payload_in(path)
-    try:
-        document = payload["network"]
-        key = NetworkKey(project=document["project_name"], name=document["name"])
-    except (KeyError, TypeError) as exc:
-        raise CorruptRecordError(path) from exc
-    project, name = project_segment(key.project), encode_segment(key.name)
-    current_ref = f"{REF_ROOT}/networks/{project}/{name}/current"
-    mirror_ref = network_mirror_ref(project, name)
-    mtime_ns = path.stat().st_mtime_ns
-    current_sha = resolve_ref(root, current_ref)
-    if current_sha is not None and mirror_unchanged_since_publish(root, mirror_ref, mtime_ns):
-        logger.debug("network %r (project %r) is already imported", key.name, key.project)
-        return False
 
-    stored = StoredNetwork.load(path, DuckdbLimits.under(root))
-    if current_sha is None:
-        commit_sha = _commit_network(
+    Held under the record's own lock for the whole of this, the same lock
+    `_json_mirror` holds across a live write's ref move and mirror publish: without
+    it, this could read a stale tip or a stale mtime a live writer has already moved
+    past, and either race that writer's own ref-guard into a spurious failure or,
+    worse, succeed and commit that writer's own content again as a phantom version.
+    """
+    with record_lock(path):
+        payload = StoredNetwork.payload_in(path)
+        try:
+            document = payload["network"]
+            key = NetworkKey(project=document["project_name"], name=document["name"])
+        except (KeyError, TypeError) as exc:
+            raise CorruptRecordError(path) from exc
+        project, name = project_segment(key.project), encode_segment(key.name)
+        current_ref = f"{REF_ROOT}/networks/{project}/{name}/current"
+        mirror_ref = network_mirror_ref(project, name)
+        mtime_ns = path.stat().st_mtime_ns
+        current_sha = resolve_ref(root, current_ref)
+        if current_sha is not None and mirror_unchanged_since_publish(root, mirror_ref, mtime_ns):
+            logger.debug("network %r (project %r) is already imported", key.name, key.project)
+            return False
+
+        stored = StoredNetwork.load(path, DuckdbLimits.under(root))
+        if current_sha is None:
+            commit_sha = _commit_network(
+                root,
+                name,
+                stored.network,
+                parent_sha=None,
+                title="",
+                version_number=_MIGRATED_VERSION_NUMBER,
+                author_date=stored.created_at,
+            )
+            logger.info("imported network %r (project %r)", key.name, key.project)
+        else:
+            version_number = read_commit_metadata(root, current_sha).version_number + 1
+            commit_sha = _commit_network(
+                root,
+                name,
+                stored.network,
+                parent_sha=current_sha,
+                title=_RECONCILED_TITLE,
+                version_number=version_number,
+            )
+            logger.info(
+                "imported an update made outside git to network %r (project %r) as version %d",
+                key.name,
+                key.project,
+                version_number,
+            )
+        version_ref = f"{REF_ROOT}/networks/{project}/{name}/versions/{commit_sha}"
+        update_refs(
             root,
-            name,
-            stored.network,
-            parent_sha=None,
-            title="",
-            version_number=_MIGRATED_VERSION_NUMBER,
-            author_date=stored.created_at,
+            [
+                RefUpdate(version_ref, commit_sha, UNBORN),
+                RefUpdate(current_ref, commit_sha, current_sha or UNBORN),
+            ],
         )
-        logger.info("imported network %r (project %r)", key.name, key.project)
-    else:
-        version_number = read_commit_metadata(root, current_sha).version_number + 1
-        commit_sha = _commit_network(
-            root,
-            name,
-            stored.network,
-            parent_sha=current_sha,
-            title=_RECONCILED_TITLE,
-            version_number=version_number,
-        )
-        logger.info(
-            "imported an update made outside git to network %r (project %r) as version %d",
-            key.name,
-            key.project,
-            version_number,
-        )
-    version_ref = f"{REF_ROOT}/networks/{project}/{name}/versions/{commit_sha}"
-    update_refs(
-        root,
-        [
-            RefUpdate(version_ref, commit_sha, UNBORN),
-            RefUpdate(current_ref, commit_sha, current_sha or UNBORN),
-        ],
-    )
-    record_mirror_publish(root, mirror_ref, mtime_ns)
-    return True
+        record_mirror_publish(root, mirror_ref, mtime_ns)
+        return True
 
 
 def _commit_network(
@@ -741,47 +749,50 @@ def _commit_network(
 
 
 def _migrate_project_file(root: Path, path: Path) -> bool:
-    project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
-    segment = project_segment(project.name)
-    ref = f"{REF_ROOT}/projects/{segment}/current"
-    mirror_ref = project_mirror_ref(segment)
-    mtime_ns = path.stat().st_mtime_ns
-    current_sha = resolve_ref(root, ref)
-    if current_sha is not None and mirror_unchanged_since_publish(root, mirror_ref, mtime_ns):
-        logger.debug("project %r is already imported", project.name)
-        return False
+    """See `_migrate_network_file` - same shape, same reason to hold the record lock
+    for the whole of it."""
+    with record_lock(path):
+        project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
+        segment = project_segment(project.name)
+        ref = f"{REF_ROOT}/projects/{segment}/current"
+        mirror_ref = project_mirror_ref(segment)
+        mtime_ns = path.stat().st_mtime_ns
+        current_sha = resolve_ref(root, ref)
+        if current_sha is not None and mirror_unchanged_since_publish(root, mirror_ref, mtime_ns):
+            logger.debug("project %r is already imported", project.name)
+            return False
 
-    if current_sha is None:
-        commit_sha = _commit_project(
-            root,
-            segment,
-            project,
-            parent_sha=None,
-            title=_GENERIC_PROJECT_TITLE,
-            version_number=_MIGRATED_VERSION_NUMBER,
-            author_date=datetime.fromtimestamp(path.stat().st_mtime, tz=UTC),
-        )
-        logger.info("imported project %r", project.name)
-    else:
-        version_number = read_commit_metadata(root, current_sha).version_number + 1
-        commit_sha = _commit_project(
-            root,
-            segment,
-            project,
-            parent_sha=current_sha,
-            title=_RECONCILED_TITLE,
-            version_number=version_number,
-        )
-        logger.info(
-            "imported an update made outside git to project %r as version %d",
-            project.name,
-            version_number,
-        )
-    # ProjectWarehouse.update is deliberately unguarded on both adapters, so this
-    # carries no expected value for either branch - see git_json_project_warehouse.
-    update_refs(root, [RefUpdate(ref, commit_sha)])
-    record_mirror_publish(root, mirror_ref, mtime_ns)
-    return True
+        if current_sha is None:
+            commit_sha = _commit_project(
+                root,
+                segment,
+                project,
+                parent_sha=None,
+                title=_GENERIC_PROJECT_TITLE,
+                version_number=_MIGRATED_VERSION_NUMBER,
+                author_date=datetime.fromtimestamp(path.stat().st_mtime, tz=UTC),
+            )
+            logger.info("imported project %r", project.name)
+        else:
+            version_number = read_commit_metadata(root, current_sha).version_number + 1
+            commit_sha = _commit_project(
+                root,
+                segment,
+                project,
+                parent_sha=current_sha,
+                title=_RECONCILED_TITLE,
+                version_number=version_number,
+            )
+            logger.info(
+                "imported an update made outside git to project %r as version %d",
+                project.name,
+                version_number,
+            )
+        # ProjectWarehouse.update is deliberately unguarded on both adapters, so this
+        # carries no expected value for either branch - see git_json_project_warehouse.
+        update_refs(root, [RefUpdate(ref, commit_sha)])
+        record_mirror_publish(root, mirror_ref, mtime_ns)
+        return True
 
 
 def _commit_project(

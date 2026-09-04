@@ -140,17 +140,21 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         return ProjectModel.model_validate_json(content)
 
     def delete(self, name: str) -> None:
-        ref = GitJSONProjectWarehouse.project_current_ref(project_segment(name))
-        if _git.resolve_ref(self._root, ref) is None:
-            # See GitJSONNetworkWarehouse.delete: sweeps up a mirror record a prior,
-            # partially-failed delete left behind.
+        # See GitJSONNetworkWarehouse.delete: held across the whole of this so a
+        # concurrent create/update cannot move current in between this deciding
+        # what to remove and this removing it.
+        with self._mirror.held(name):
+            ref = GitJSONProjectWarehouse.project_current_ref(project_segment(name))
+            if _git.resolve_ref(self._root, ref) is None:
+                # A prior delete may have removed git's refs but failed to publish
+                # the mirror removal - sweep it up here too.
+                self._mirror.remove(name)
+                log_and_raise(logger, ProjectNotFoundError(name))
+            remaining = self._networks.list(name)
+            if remaining:
+                log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
+            _git.delete_refs(self._root, [ref, _git.project_mirror_ref(project_segment(name))])
             self._mirror.remove(name)
-            log_and_raise(logger, ProjectNotFoundError(name))
-        remaining = self._networks.list(name)
-        if remaining:
-            log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
-        _git.delete_refs(self._root, [ref, _git.project_mirror_ref(project_segment(name))])
-        self._mirror.remove(name)
         logger.info("deleted project %r", name)
 
     def exists(self, name: str) -> bool:

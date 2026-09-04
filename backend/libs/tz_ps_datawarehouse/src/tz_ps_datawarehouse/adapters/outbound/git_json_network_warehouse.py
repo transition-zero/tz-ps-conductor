@@ -496,27 +496,35 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
 
     def delete(self, key: NetworkKey) -> None:
+        # Held across the whole of this, the same lock a write holds across its own
+        # ref move and mirror publish: without it, a write racing an in-flight
+        # delete could move current between this reading which refs to remove and
+        # this removing them, so the delete would remove whatever current now
+        # points to - the write's own new version - taking a reported-successful
+        # write down with it.
         project, name = _segments_for(key)
-        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
-        if _git.resolve_ref(self._root, current_ref) is None:
-            # A prior delete may have removed git's refs but failed to publish the
-            # mirror removal - sweep it up here too, so a retry against an address
-            # git already considers gone still cleans up what it left behind.
+        with self._mirror.held(key):
+            current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+            if _git.resolve_ref(self._root, current_ref) is None:
+                # A prior delete may have removed git's refs but failed to publish
+                # the mirror removal - sweep it up here too, so a retry against an
+                # address git already considers gone still cleans up what it left
+                # behind.
+                self._mirror.remove(key)
+                log_and_raise(logger, NetworkNotFoundError(key))
+            version_refs = _git.list_refs(
+                self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
+            )
+            _git.delete_refs(
+                self._root,
+                [
+                    *(ref for ref, _ in version_refs),
+                    current_ref,
+                    _git.network_mirror_ref(project, name),
+                    *self._attempt_refs_naming({sha for _, sha in version_refs}),
+                ],
+            )
             self._mirror.remove(key)
-            log_and_raise(logger, NetworkNotFoundError(key))
-        version_refs = _git.list_refs(
-            self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
-        )
-        _git.delete_refs(
-            self._root,
-            [
-                *(ref for ref, _ in version_refs),
-                current_ref,
-                _git.network_mirror_ref(project, name),
-                *self._attempt_refs_naming({sha for _, sha in version_refs}),
-            ],
-        )
-        self._mirror.remove(key)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def _attempt_refs_naming(self, shas: set[str]) -> list[str]:

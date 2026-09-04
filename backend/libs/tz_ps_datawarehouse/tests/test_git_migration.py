@@ -10,8 +10,10 @@ name a lookup actually uses.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import pytest
@@ -269,6 +271,52 @@ class TestAMirrorEditedOutsideGit:
         projects = GitJSONProjectWarehouse(tmp_path, networks)
 
         assert projects.get(PROJECT).description == "edited outside git"
+
+
+class TestTheMigrationScanRacesALiveWriter:
+    def test_a_construction_racing_a_live_write_does_not_create_a_phantom_version(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The scan reads a record's key, its current ref and its mirror's mtime
+        with no lock held; a live write can run in full between those reads and the
+        scan's divergence check, so the check compares the scan's stale captures
+        against a tip and marker the write already moved past - either racing the
+        write's own ref-guard into a spurious failure, or worse, succeeding and
+        committing the write's own content again as a phantom "outside git" version.
+        Holding the record lock for the whole scan is what rules out both.
+        """
+        _seeded_via_git(tmp_path)
+        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        before = len(warehouse.get_history(KEY))
+
+        entered = threading.Event()
+        release = threading.Event()
+        real_check = _git.mirror_unchanged_since_publish
+
+        def blocking_check(root: Path, ref: str, mtime_ns: int) -> bool:
+            entered.set()
+            release.wait(timeout=5.0)
+            return real_check(root, ref, mtime_ns)
+
+        monkeypatch.setattr(_git, "mirror_unchanged_since_publish", blocking_check)
+
+        edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
+        edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            constructing = pool.submit(GitJSONNetworkWarehouse, tmp_path)
+            assert entered.wait(timeout=5.0), "the scan did not reach its divergence check"
+
+            writing = pool.submit(warehouse.update, NetworkSave(edited, "v2"))
+            assert not wait([writing], timeout=0.5).done, (
+                "the write proceeded while the scan held the record lock"
+            )
+
+            release.set()
+            constructing.result(timeout=5.0)
+            writing.result(timeout=5.0)
+
+        assert len(warehouse.get_history(KEY)) == before + 1
 
 
 class TestNothingToDo:
