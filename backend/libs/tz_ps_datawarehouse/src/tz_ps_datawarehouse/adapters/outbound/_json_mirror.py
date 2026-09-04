@@ -64,17 +64,21 @@ class NetworkMirror:
         with record_lock(network_record(self._root, key.project, key.name)):
             yield
 
-    def put(self, network: NetworkModel, *, created_at: datetime) -> None:
+    def put(self, network: NetworkModel, *, created_at: datetime) -> int:
         """Call under ``held(network.network_key)``. ``created_at`` is the record's
         own creation time (its root commit's date on the git side), used only if
         this write turns out to be a fresh insert - an update carries the mirror's
         already-stored value forward instead, the same rule JsonNetworkWarehouse
         applies to every other caller.
+
+        Returns the mirror's resulting mtime (as `JsonNetworkWarehouse` derives its
+        own `version_id`), for the caller to record as this write's publish marker.
         """
         try:
-            self._warehouse._insert(network, title="", created_at=created_at)
+            info = self._warehouse._insert(network, title="", created_at=created_at)
         except NetworkAlreadyExistsError:
-            self._warehouse.update(NetworkSave(network=network, title=""))
+            info = self._warehouse.update(NetworkSave(network=network, title=""))
+        return int(info.version_id)
 
     def remove(self, key: NetworkKey) -> None:
         """Call under ``held(key)``. A mirror record already absent is not a fault -
@@ -94,12 +98,16 @@ class ProjectMirror:
         with record_lock(project_record(self._root, name)):
             yield
 
-    def put(self, project: ProjectModel) -> None:
-        """Call under ``held(project.name)``."""
+    def put(self, project: ProjectModel) -> int:
+        """Call under ``held(project.name)``. Returns the mirror's resulting mtime,
+        for the caller to record as this write's publish marker - JsonProjectWarehouse
+        has no version concept of its own to read one off, unlike NetworkMirror.put.
+        """
         try:
             self._warehouse.create(project)
         except ProjectAlreadyExistsError:
             self._warehouse.update(project)
+        return project_record(self._root, project.name).stat().st_mtime_ns
 
     def remove(self, name: str) -> None:
         """Call under ``held(name)``. See ``NetworkMirror.remove``."""

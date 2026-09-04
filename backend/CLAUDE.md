@@ -802,22 +802,32 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   first writer to finish publishing, rather than racing to overwrite its mirror record.
   A mirror write that then fails is left to raise: the version is already committed to
   git, and a retry commits a second one rather than the call silently leaving the
-  mirror stale. It changes nothing in git, and git never reads what it wrote — the
-  mirror carries no version genealogy, the same restriction `JsonNetworkWarehouse`
-  always had.
-- **Migrating an existing warehouse into git runs on every construction, not once.**
-  There is no completed-once marker: a root can move back to `NON_VERSIONED` and gain
-  new records between one construction and the next, and a marker that trusted "already
-  scanned" would hide those from every later construction. `_git._migrate_network_file`
-  reads only a record's key — the same cheap, model-free read a listing uses — before
-  deciding: a key git already holds a ref for costs one ref lookup and nothing more,
-  git's version stands unconditionally, and the full document (with its parquet) is
-  loaded only for a record actually being imported. That is what keeps rerunning the
-  scan on every construction cheap even once the mirror above has written every record
-  git already holds. A file it cannot parse raises `CorruptRecordError`, matching what
-  the JSON adapter does with the same file. The pre-migration JSON file stores no
-  title/description/version_number, so the commit a migration produces always carries
-  fixed values (`""`, `""`, `1`) rather than anything recovered from the source file.
+  mirror stale. The mirror carries no version genealogy, the same restriction
+  `JsonNetworkWarehouse` always had — but every publish does also write one small blob
+  into git: the mirror file's resulting mtime, at a `mirror` ref beside `current`
+  (`_git.record_mirror_publish`), which is what lets a later migration scan tell an
+  untouched mirror from one edited outside git without loading the document itself.
+- **Migrating an existing warehouse into git runs on every construction, not once,
+  and the newest edit always wins.** There is no completed-once marker: a root can
+  move back to `NON_VERSIONED` and gain new records — or move an existing one — between
+  one construction and the next, and a marker that trusted "already scanned" would hide
+  those from every later construction. `_git._migrate_network_file` reads only a
+  record's key first — the same cheap, model-free read a listing uses — then a second
+  cheap check before paying for anything else: the mirror file's current mtime against
+  the one `record_mirror_publish` recorded the last time this warehouse published to
+  it (`_json_mirror`'s `NetworkMirror.put`/`ProjectMirror.put`, and the migration import
+  itself). A match means nothing has moved since git last published, and the scan costs
+  one ref lookup and one blob read, nothing more. A mismatch means the record moved
+  under `NON_VERSIONED` while this warehouse was not looking — not discarded and not
+  silently kept stale either: the full document (with its parquet) is loaded and
+  committed as a new version off git's current tip, titled `"Imported an update made
+  outside git"`, the same outcome `update()` would leave. That is what keeps rerunning
+  the scan on every construction cheap even once the mirror has written every record
+  git already holds, while still catching a genuine out-of-band edit. A file it cannot
+  parse raises `CorruptRecordError`, matching what the JSON adapter does with the same
+  file. A fresh import's commit carries fixed, empty title/description — the
+  pre-migration JSON file stores neither — while a reconciled one is dated now, when
+  the reconciliation happened, not whenever the file on disk was last touched.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`), never a call each, so they are never

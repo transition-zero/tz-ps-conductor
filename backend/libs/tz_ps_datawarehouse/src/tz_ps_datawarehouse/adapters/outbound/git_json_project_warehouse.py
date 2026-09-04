@@ -78,7 +78,8 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         with self._mirror.held(project.name):
             commit_sha = self._commit_onto(ref, tree_sha, title)
             self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")
-            self._mirror.put(project)
+            mtime_ns = self._mirror.put(project)
+            _git.record_mirror_publish(self._root, _git.project_mirror_ref(segment), mtime_ns)
 
     def _commit_onto(self, ref: str, tree_sha: str, title: str) -> str:
         parent_sha = _git.resolve_ref(self._root, ref)
@@ -148,7 +149,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         remaining = self._networks.list(name)
         if remaining:
             log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
-        _git.delete_refs(self._root, [ref])
+        _git.delete_refs(self._root, [ref, _git.project_mirror_ref(project_segment(name))])
         self._mirror.remove(name)
         logger.info("deleted project %r", name)
 

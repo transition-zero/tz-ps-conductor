@@ -27,6 +27,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_record,
     series_directories,
 )
+from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import NetworkNotFoundError, ProjectNotFoundError
 from tz_ps_models import (
@@ -257,6 +258,26 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
+
+    def test_reconstructing_after_a_normal_update_finds_no_divergence(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The live write path must record the same publish marker the migration
+        # scan checks, or every reconstruction would mistake its own mirror for one
+        # edited outside git and reconcile a phantom diff.
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+
+        def fails(*args: object, **kwargs: object) -> None:
+            raise AssertionError("an unchanged mirror should not be reloaded")
+
+        monkeypatch.setattr(StoredNetwork, "load", fails)
+
+        reconstructed = GitJSONNetworkWarehouse(tmp_path)
+
+        assert len(reconstructed.get_history(KEY)) == 2
 
     def test_a_retried_delete_sweeps_up_a_mirror_a_first_attempt_left_behind(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -176,7 +176,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         return f"{_git.REF_ROOT}/attempts/"
 
     def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
-        _, name = _segments_for(key)
+        project, name = _segments_for(key)
         commit_sha = self._commit_network(name, save)
         if save.current is None:
             # A run's version does not move current, so nothing the mirror holds moves.
@@ -187,8 +187,11 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             # than one a faster writer already published for this record.
             with self._mirror.held(key):
                 self._point_refs_at(key, commit_sha, save)
-                self._mirror.put(
+                mtime_ns = self._mirror.put(
                     save.network, created_at=_git.root_commit_date(self._root, commit_sha)
+                )
+                _git.record_mirror_publish(
+                    self._root, _git.network_mirror_ref(project, name), mtime_ns
                 )
         return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
 
@@ -509,6 +512,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             [
                 *(ref for ref, _ in version_refs),
                 current_ref,
+                _git.network_mirror_ref(project, name),
                 *self._attempt_refs_naming({sha for _, sha in version_refs}),
             ],
         )

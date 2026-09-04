@@ -80,10 +80,10 @@ overwrites that edit. Choose `GIT` if concurrent editing during a solve must not
 `warehouse_kind` to `NON_VERSIONED` — nothing else to run. Only the version history is
 lost, since only git holds it.
 
-Coming back is not a merge. A git warehouse imports a network it has never seen, and
-keeps its own version of one it already holds — so an edit made on `NON_VERSIONED` to a
-network git already knows is not carried back. It is logged as a warning naming the
-network rather than dropped quietly.
+Coming back is not a merge, but the newest edit still wins. A git warehouse imports a
+network it has never seen, and for one it already holds, checks whether the mirror has
+moved since git last published to it. If it has, that edit is committed as a new
+version on top of git's history — logged by name — rather than kept stale or dropped.
 
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:

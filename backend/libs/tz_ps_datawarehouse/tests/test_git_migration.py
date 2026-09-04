@@ -29,6 +29,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     network_record,
     project_segment,
 )
+from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
@@ -212,6 +213,62 @@ class TestResume:
         GitJSONNetworkWarehouse(tmp_path)
 
         assert len(GitJSONNetworkWarehouse(tmp_path).get_history(KEY)) == 1
+
+
+def _seeded_via_git(root: Path) -> None:
+    networks = GitJSONNetworkWarehouse(root)
+    projects = GitJSONProjectWarehouse(root, networks)
+    projects.create(ProjectModel(name=PROJECT))
+    projects.add_network(
+        NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"),
+        title="created baseline",
+    )
+
+
+class TestAMirrorEditedOutsideGit:
+    """A record git already tracks, edited through the JSON adapter directly while
+    this warehouse was not looking: the newest edit wins, reconciled as a new
+    version rather than silently discarded or silently kept stale.
+    """
+
+    def test_an_unchanged_mirror_costs_no_document_load(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _seeded_via_git(tmp_path)
+
+        def fails(*args: object, **kwargs: object) -> None:
+            raise AssertionError("should not load the full record for an unchanged mirror")
+
+        monkeypatch.setattr(StoredNetwork, "load", fails)
+
+        GitJSONNetworkWarehouse(tmp_path)  # a second construction: nothing has changed
+
+    def test_a_diverged_network_edit_becomes_a_new_version(self, tmp_path: Path) -> None:
+        _seeded_via_git(tmp_path)
+        assert len(GitJSONNetworkWarehouse(tmp_path).get_history(KEY)) == 1
+
+        edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
+        edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
+        JsonNetworkWarehouse(tmp_path).update(NetworkSave(edited, "edited outside git"))
+
+        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        history = warehouse.get_history(KEY)
+        assert len(history) == 2
+        assert history[1].parent_version_id == history[0].version_id
+        assert history[1].title == "Imported an update made outside git"
+        stored = warehouse.get_version(KEY).network
+        assert [component.name for component in stored.components] == ["b1"]
+
+    def test_a_diverged_project_edit_becomes_a_new_version(self, tmp_path: Path) -> None:
+        _seeded_via_git(tmp_path)
+        JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).update(
+            ProjectModel(name=PROJECT, description="edited outside git")
+        )
+
+        networks = GitJSONNetworkWarehouse(tmp_path)
+        projects = GitJSONProjectWarehouse(tmp_path, networks)
+
+        assert projects.get(PROJECT).description == "edited outside git"
 
 
 class TestNothingToDo:
