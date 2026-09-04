@@ -115,10 +115,15 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         logger.info("created project %r", project.name)
 
     def update(self, project: ProjectModel) -> None:
+        # The write itself is deliberately unguarded (see _commit_project), so this
+        # existence check is the only thing standing between it and recreating a
+        # project a concurrent delete just removed - held in the same lock
+        # _commit_project reenters, so a delete cannot land between the two.
         ref = GitJSONProjectWarehouse.project_current_ref(project_segment(project.name))
-        if _git.resolve_ref(self._root, ref) is None:
-            log_and_raise(logger, ProjectNotFoundError(project.name))
-        self._commit_project(project, title="Update project", expected=None)
+        with self._mirror.held(project.name):
+            if _git.resolve_ref(self._root, ref) is None:
+                log_and_raise(logger, ProjectNotFoundError(project.name))
+            self._commit_project(project, title="Update project", expected=None)
         logger.info("updated project %r", project.name)
 
     def get(self, name: str) -> ProjectModel:

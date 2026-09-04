@@ -212,6 +212,58 @@ class TestDeleteRacesAConcurrentWrite:
                 writing.result(timeout=_HELD_WRITE_SECONDS)
 
 
+class TestProjectUpdateRacesADelete:
+    """ProjectWarehouse.update is deliberately unguarded - last-writer-wins between
+    concurrent updates, matching the JSON adapter - so its existence check is the
+    only thing standing between it and recreating a project a concurrent delete
+    just removed. That check must be inside the same lock as the write: held for
+    the whole of update's existence-check-then-write, a delete cannot land in
+    between the two and can only run before or after update's entire critical
+    section, never in the middle of it.
+    """
+
+    def test_update_and_a_concurrent_delete_serialize_instead_of_interleaving(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        networks = GitJSONNetworkWarehouse(tmp_path)
+        projects = GitJSONProjectWarehouse(tmp_path, networks)
+        projects.create(ProjectModel(name=PROJECT))
+
+        entered = threading.Event()
+        release = threading.Event()
+        real_commit_project = GitJSONProjectWarehouse._commit_project
+
+        def blocking_commit_project(
+            self: GitJSONProjectWarehouse,
+            project: ProjectModel,
+            *,
+            title: str,
+            expected: str | None,
+        ) -> None:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            real_commit_project(self, project, title=title, expected=expected)
+
+        monkeypatch.setattr(GitJSONProjectWarehouse, "_commit_project", blocking_commit_project)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            updating = pool.submit(projects.update, ProjectModel(name=PROJECT, description="v2"))
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), "update did not reach its write"
+
+            deleting = pool.submit(projects.delete, PROJECT)
+            assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
+                "delete proceeded before update's existence check and write were atomic"
+            )
+
+            release.set()
+            updating.result(timeout=_HELD_WRITE_SECONDS)
+            deleting.result(timeout=_HELD_WRITE_SECONDS)
+
+        # update ran first and held the lock for its whole check-then-write, so it
+        # saw the project still there and succeeded; delete then removed it.
+        assert not projects.exists(PROJECT)
+
+
 class TestATipThatMovesDuringTheWrite:
     """The git adapter's window, forced open rather than raced for: another writer
     lands between reading the tip and pointing it at the new commit."""

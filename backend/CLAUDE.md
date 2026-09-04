@@ -801,8 +801,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   second writer reading the new tip and starting its own write still waits for the
   first writer to finish publishing, rather than racing to overwrite its mirror record.
   A mirror write that then fails is left to raise: the version is already committed to
-  git, and a retry commits a second one rather than the call silently leaving the
-  mirror stale. The mirror carries no version genealogy, the same restriction
+  git, so the caller sees the failure rather than a silently stale mirror. What a retry
+  does next depends on which write failed: `update()`'s is unguarded and always
+  commits, so a retry commits a second version, self-healing the mirror as a side
+  effect; a fresh `_insert()`'s git ref already exists from the failed attempt, so a
+  retry is rejected as `NetworkAlreadyExistsError` before it ever reaches the mirror
+  again — its mirror stays unrepaired until some later `update()` touches the record.
+  The mirror carries no version genealogy, the same restriction
   `JsonNetworkWarehouse` always had — but every publish does also write one small blob
   into git: the mirror file's resulting mtime, at a `mirror` ref beside `current`
   (`_git.record_mirror_publish`), which is what lets a later migration scan tell an
@@ -840,6 +845,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   remove and delete removing them, so the delete would remove whatever current now
   points to — the write's own new version — rather than only what delete actually meant
   to remove.
+
+  `GitJSONProjectWarehouse.update` holds that same lock across its own existence check
+  and its call into `_commit_project`, for a reason specific to projects:
+  `ProjectWarehouse.update` writes unguarded (last-writer-wins, matching the JSON
+  adapter), so unlike a network update — whose write is always guarded by the tip it
+  read — the existence check is the *only* thing standing between it and recreating a
+  project a concurrent delete just removed. Checked outside the lock, a delete landing
+  in the gap would let the unguarded write silently resurrect what it deleted instead
+  of raising `ProjectNotFoundError`; checked inside it, `_commit_project`'s own lock
+  acquisition (which `update`'s hold simply reenters) makes the two atomic without
+  guarding the write itself, so concurrent updates still last-writer-win.
 
   Both migration functions recheck the record still exists immediately after taking
   that lock: the file list they iterate is built before any lock is held, so a
