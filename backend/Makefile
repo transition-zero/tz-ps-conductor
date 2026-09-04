@@ -27,17 +27,18 @@ serve:
 	scripts/serve.sh
 
 test:
-	uv run pytest
+	uv run pytest -n auto
 
 # The acceptance scenarios alone, printed as Given/When/Then. `make test` already
 # runs them, but only prints the generated test ids. Note the reporter marks a
 # whole scenario FAILED without pointing at the step that broke; read the
-# traceback for that.
+# traceback for that. Serial, not -n auto: interleaved worker output would make
+# the Given/When/Then report unreadable.
 test-bdd:
 	uv run pytest tests/test_features.py -vv --gherkin-terminal-reporter
 
 coverage:
-	uv run pytest --cov
+	uv run pytest --cov -n auto
 
 maintainability:
 	uv run python ci_scripts/maintainability_report.py

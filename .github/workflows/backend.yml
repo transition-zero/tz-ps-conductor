@@ -118,7 +118,7 @@ jobs:
       - name: Test with coverage
         # GNU make is not on PATH on the Windows runner image, so call pytest
         # through uv directly rather than `make coverage`.
-        run: uv run pytest --cov
+        run: uv run pytest --cov -n auto
 
   pypsa-registry-drift:
     needs: versions
