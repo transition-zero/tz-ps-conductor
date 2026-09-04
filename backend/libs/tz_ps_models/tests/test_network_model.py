@@ -1284,10 +1284,6 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
                             value_type=ValueType.FLOAT,
                             display_name="AvailabilityFactor",
                             is_output_field=False,
-                            # Declared so the final assertion means something: an
-                            # unstated attribute reads as None even where a default
-                            # exists to be ignored.
-                            default=1.0,
                         ),
                     ),
                 ),
@@ -1308,5 +1304,5 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
     for spelling in ("AvailabilityFactor", "availabilityfactor", "AVAILABILITYFACTOR"):
         assert network.effective_value(_key("b1"), spelling) == 0.85
 
-    # And an attribute it states nothing for reads as None; no default is resolved.
+    # And an attribute it states nothing for reads as None.
     assert network.effective_value(_key("b1"), "unstated") is None

@@ -126,18 +126,6 @@ class ParameterType(NamedModel):
 
     is_output_field: bool = Field(description="Is the field the result of solving the model")
 
-    default: ExtendedFloat | None = Field(
-        default=None,
-        description="A default the framework declares for this attribute. Nothing applies it.",
-    )
-    """A default the framework declares for this attribute.
-
-    Nothing in the composer reads it: a component holding nothing for an
-    attribute reads as ``None``, not as the default. It is ``None`` on every
-    PyPSA parameter type, because the registry generator does not carry PyPSA's
-    own defaults through into it - those stay in the vendored registry file. The
-    field is kept so a framework can declare one."""
-
 
 class Parameter(BaseModel):
     """One attribute's values for one component, frozen.

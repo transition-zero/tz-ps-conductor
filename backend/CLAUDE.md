@@ -684,9 +684,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   match what its framework declares.** All three are checked by `NetworkModel.validate_values()`,
   called explicitly and by save and solve - not when a parameter is attached, because a
   component cannot see the network's timesteps.
-- **A framework default is never resolved, and never stored.** `ParameterType.default`
-  exists so a framework can declare one, but nothing reads it: a component holding nothing
-  for an attribute reads as `None`, and so does one holding a non-numeric value.
+- **No framework default is resolved or stored.** A component holding nothing for an
+  attribute reads as `None`, and so does one holding a non-numeric value. `ParameterType`
+  carries no default field; add one with the code that reads it, not before.
 - **A component cannot reach its framework.** `resolve_series_fields` and
   `resolve_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional
