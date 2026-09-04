@@ -399,7 +399,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             # call raises the corrupt-record error itself, already logged.
             metadata = self._metadata_at(name_segment, commit_sha)
             key = f"{metadata.project_name}/{metadata.name}"
-            log_and_raise(logger, CorruptRecordError(key, identity=key), unreadable)
+            log_and_raise(logger, CorruptRecordError(key), unreadable)
 
     def _metadata_at(self, name_segment: str, commit_sha: str) -> NetworkMetadata:
         """The record-level fields, without validating components or parameters.
@@ -407,9 +407,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         Raises CorruptRecordError when even these are unreadable, naming the blob:
         there is no identity left to name it by, and the ref segments are one-way.
         """
-        content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
         try:
-            return NetworkMetadata.model_validate_json(content)
+            return NetworkMetadata.model_validate(self._document_at(name_segment, commit_sha))
         except ValidationError as unreadable:
             log_and_raise(
                 logger,

@@ -64,12 +64,13 @@ def _detail_of(exc: Exception) -> str:
 
 
 class _NamesARecord(Protocol):
-    """What ``CorruptRecordError`` carries. ``at`` is what could not be read and may
-    be server layout; ``identity`` is the record's key when the adapter knows it, and
-    is the only one of the two safe to publish."""
+    """What ``CorruptRecordError`` publishes: the record's key, when it has one.
 
-    at: object
-    identity: str | None
+    What could not be read is on the error as well, but it may be server layout,
+    so nothing here reads it."""
+
+    @property
+    def identity(self) -> str | None: ...
 
 
 class _CarriesRunId(Protocol):
@@ -85,9 +86,9 @@ class _CarriesRunId(Protocol):
 
 
 def _unreadable_record(exc: Exception) -> str:
-    # `at` may be a filesystem path, which is server layout and must not be
-    # published. `identity` is the record's own key, set only where an adapter
-    # knows it. What could not be read is in the log either way.
+    # `identity` is None when the error names a filesystem path, which is server
+    # layout and must not be published. What could not be read is in the log
+    # either way.
     identity = cast(_NamesARecord, exc).identity
     if identity is None:
         return "a stored network cannot be read by this version of the model"

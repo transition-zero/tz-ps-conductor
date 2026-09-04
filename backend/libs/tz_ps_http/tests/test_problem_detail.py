@@ -50,9 +50,7 @@ def test_an_unreadable_stored_record_names_the_record_rather_than_crashing() -> 
     # 500: the stored data is wrong, and nothing the client sent is.
     assert problem.status == 500
     assert problem.slug == "stored-network-unreadable"
-    assert "acme/baseline" in problem.detail(
-        CorruptRecordError("acme/baseline", identity="acme/baseline")
-    )
+    assert "acme/baseline" in problem.detail(CorruptRecordError("acme/baseline"))
 
 
 def test_an_unreadable_record_does_not_publish_a_filesystem_path() -> None:
@@ -75,5 +73,5 @@ def test_an_unreadable_record_does_not_publish_a_filesystem_path() -> None:
     assert "YWNtZQ==" not in from_a_file
 
     # An adapter that knows the record's identity may name it: that is not layout.
-    named = problem.detail(CorruptRecordError("acme/baseline", identity="acme/baseline"))
+    named = problem.detail(CorruptRecordError("acme/baseline"))
     assert "acme/baseline" in named
