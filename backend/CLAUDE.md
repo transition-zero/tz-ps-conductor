@@ -846,6 +846,16 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   points to — the write's own new version — rather than only what delete actually meant
   to remove.
 
+  Both `delete()`s also remove the mirror record **before** deleting git's refs, not
+  after. If the mirror removal fails, current stays exactly where it was, so the
+  caller sees the exception and a retry is an ordinary delete — never a state where
+  git holds no ref for a file the mirror never actually lost. That ordering matters
+  because the migration scan cannot tell "deleted, mirror cleanup still pending" from
+  "genuinely new": a file with no ref is imported as a fresh record either way. Doing
+  the mirror removal first means that ambiguous state can never arise from `delete()`
+  itself; it can still arise from a root touched outside this warehouse, which is what
+  the existence check's own mirror sweep guards against.
+
   `GitJSONProjectWarehouse.update` holds that same lock across its own existence check
   and its call into `_commit_project`, for a reason specific to projects:
   `ProjectWarehouse.update` writes unguarded (last-writer-wins, matching the JSON

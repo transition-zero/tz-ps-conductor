@@ -29,7 +29,6 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
-from tz_ps_datawarehouse.errors import NetworkNotFoundError, ProjectNotFoundError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -279,7 +278,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         assert len(reconstructed.get_history(KEY)) == 2
 
-    def test_a_retried_delete_sweeps_up_a_mirror_a_first_attempt_left_behind(
+    def test_a_failed_mirror_removal_leaves_the_network_undeleted(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         git = _git_pair(tmp_path)
@@ -295,16 +294,18 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         with pytest.raises(RuntimeError):
             git.networks.delete(KEY)
         monkeypatch.undo()
-        # Git already forgot the network; the mirror record is the only thing left.
-        assert not git.networks.exists(KEY)
+        # The mirror removal is what failed, so git must not have moved either -
+        # otherwise a loose file with no ref left behind would read as a brand
+        # new record on the next construction, resurrecting what was deleted.
+        assert git.networks.exists(KEY)
         assert record.exists()
 
-        with pytest.raises(NetworkNotFoundError):
-            git.networks.delete(KEY)
+        git.networks.delete(KEY)
 
+        assert not git.networks.exists(KEY)
         assert not record.exists()
 
-    def test_a_retried_project_delete_sweeps_up_a_mirror_a_first_attempt_left_behind(
+    def test_a_failed_mirror_removal_leaves_the_project_undeleted(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         git = _git_pair(tmp_path)
@@ -319,10 +320,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         with pytest.raises(RuntimeError):
             git.projects.delete("acme")
         monkeypatch.undo()
-        assert not git.projects.exists("acme")
+        assert git.projects.exists("acme")
         assert record.exists()
 
-        with pytest.raises(ProjectNotFoundError):
-            git.projects.delete("acme")
+        git.projects.delete("acme")
 
+        assert not git.projects.exists("acme")
         assert not record.exists()

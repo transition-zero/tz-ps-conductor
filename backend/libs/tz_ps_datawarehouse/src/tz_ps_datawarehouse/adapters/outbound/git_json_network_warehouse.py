@@ -506,15 +506,18 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         with self._mirror.held(key):
             current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
             if _git.resolve_ref(self._root, current_ref) is None:
-                # A prior delete may have removed git's refs but failed to publish
-                # the mirror removal - sweep it up here too, so a retry against an
-                # address git already considers gone still cleans up what it left
-                # behind.
+                # A mirror record can still exist here with no ref of its own accord
+                # (hand-edited, or a root older than the mirror) - sweep it up too.
                 self._mirror.remove(key)
                 log_and_raise(logger, NetworkNotFoundError(key))
             version_refs = _git.list_refs(
                 self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
             )
+            # Removed before git's refs, not after: if this raises, current stays
+            # exactly where it was, so a retry is an ordinary delete rather than
+            # leaving git with no ref for a file the mirror never actually lost -
+            # which the migration scan would otherwise read as a brand new record.
+            self._mirror.remove(key)
             _git.delete_refs(
                 self._root,
                 [
@@ -524,7 +527,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                     *self._attempt_refs_naming({sha for _, sha in version_refs}),
                 ],
             )
-            self._mirror.remove(key)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def _attempt_refs_naming(self, shas: set[str]) -> list[str]:
