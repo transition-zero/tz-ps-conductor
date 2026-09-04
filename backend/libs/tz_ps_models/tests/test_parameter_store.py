@@ -11,6 +11,7 @@ from tz_ps_models.component import ComponentType
 from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
+    SeriesSupport,
     ValueType,
 )
 
@@ -48,7 +49,7 @@ class _RegisteredFramework(Framework):
                         framework_name="regfw",
                         value_type=ValueType.FLOAT,
                         display_name="p_max_pu",
-                        supports_series=True,
+                        series_support=SeriesSupport.OPTIONAL,
                         is_output_field=False,
                     ),
                     # Declared static, so a constant on it is legal. Stated rather
@@ -59,7 +60,7 @@ class _RegisteredFramework(Framework):
                         framework_name="regfw",
                         value_type=ValueType.FLOAT,
                         display_name="marginal_cost",
-                        supports_series=False,
+                        series_support=SeriesSupport.NONE,
                         is_output_field=False,
                     ),
                 ),

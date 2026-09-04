@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 from tz_ps_models.component import ComponentModel, ComponentType
-from tz_ps_models.parameter import ValueType
+from tz_ps_models.parameter import SeriesSupport, ValueType
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
 from tz_ps_pypsa.models import Bus, Generator, Line
 from tz_ps_pypsa.parameters import (
@@ -56,7 +56,7 @@ def test_input_fields_are_flagged_as_input() -> None:
     by_name = {p.name: p for p in fw.parameters_by_type(fw.require_component_type("Generator"))}
     # p_max_pu is a time-varying input: not an output, and series-capable.
     assert by_name["p_max_pu"].is_output_field is False
-    assert by_name["p_max_pu"].supports_series is True
+    assert by_name["p_max_pu"].series_support is SeriesSupport.OPTIONAL
 
 
 def test_every_parameter_is_scoped_to_pypsa() -> None:

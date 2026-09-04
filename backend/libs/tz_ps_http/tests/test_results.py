@@ -39,7 +39,6 @@ class _StubFramework(Framework):
                         framework_name=FRAMEWORK_NAME,
                         value_type=ValueType.FLOAT,
                         display_name="Capacity Opt",
-                        supports_series=False,
                         is_output_field=True,
                     ),
                 ),

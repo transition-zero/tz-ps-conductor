@@ -68,6 +68,19 @@ class ValueKind(StrEnum):
     CONSTANT = "constant"
 
 
+class SeriesSupport(StrEnum):
+    """Whether a framework lets a parameter carry a per-timestep series.
+
+    Three-valued rather than a bool: ``OPTIONAL`` is a framework declaring an
+    attribute as either static or series, and it has no opinion to contradict.
+    Reading that as ``REQUIRED`` refuses a static value the framework permits.
+    """
+
+    NONE = "none"
+    OPTIONAL = "optional"
+    REQUIRED = "required"
+
+
 class ValueType(StrEnum):
     """The scalar data type of a parameter's value.
 
@@ -86,10 +99,9 @@ class ParameterType(NamedModel):
 
     The first-class type behind a Parameter's ``attribute`` (its ``name`` is the
     attribute, e.g. ``p_max_pu``). ``value_type`` is the scalar data type;
-    ``supports_series`` marks a field that may carry a per-timestep series (so a
-    field's series capability is derivable from its parameter types rather than a
-    separate list). ``requires_series`` narrows that to a field that may carry
-    nothing else.
+    ``series_support`` says whether a per-timestep series is refused, permitted or
+    required, so a field's series capability is derivable from its parameter types
+    rather than from a separate list.
     """
 
     framework_name: str = Field(description="Name of the defining framework")
@@ -103,22 +115,10 @@ class ParameterType(NamedModel):
 
     value_type: ValueType = Field(description="Valid value type of the parameter type")
 
-    supports_series: bool = Field(
-        default=False,
-        description="Whether this parameter may also carry a per-timestep series",
+    series_support: SeriesSupport = Field(
+        default=SeriesSupport.NONE,
+        description="Whether a per-timestep series is refused, permitted or required",
     )
-
-    requires_series: bool = Field(
-        default=False,
-        description="Whether this parameter may carry nothing but a per-timestep series",
-    )
-    """Whether a series is the only kind this parameter may hold.
-
-    Distinct from ``supports_series``, which says a series is *permitted*. A
-    framework declaring an attribute as either static or series has no opinion to
-    contradict, and a single bool cannot say that: it reads as "must be a series"
-    and refuses a static value the framework allows.
-    """
 
     display_name: str = Field(description="Friendly display name of the parameter type")
 

@@ -14,7 +14,7 @@ from tz_ps_models import (
     Outcome,
     RunResult,
 )
-from tz_ps_models.parameter import Parameter, ParameterType, ValueType
+from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueType
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute
 from tz_ps_runner.fold import apply_results, status_of
 
@@ -26,7 +26,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         name=name,
         framework_name="solving_fw",
         value_type=ValueType.FLOAT,
-        supports_series=True,
+        series_support=SeriesSupport.OPTIONAL,
         display_name=name,
         is_output_field=is_output,
     )

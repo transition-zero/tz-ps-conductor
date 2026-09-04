@@ -187,10 +187,27 @@ def _value_type(attr: Attribute) -> str:
 
 
 _IDENTITY_FIELDS = ("name", "component_type")
-_SERIES_TYPES = (FieldType.STATIC_OR_SERIES, FieldType.SERIES)
 
 
-def _parameter_type_spec(attr: Attribute) -> tuple[str, bool]:
+def _series_support(attr: Attribute) -> str:
+    """The SeriesSupport member for a field. Exhaustive over FieldType, no catch-all."""
+    match attr.type:
+        case FieldType.STATIC_OR_SERIES:
+            return "OPTIONAL"
+        case FieldType.SERIES:
+            return "REQUIRED"
+        case (
+            FieldType.FLOAT
+            | FieldType.INT
+            | FieldType.BOOLEAN
+            | FieldType.STRING
+            | FieldType.STATIC
+            | FieldType.GEOMETRY
+        ):
+            return "NONE"
+
+
+def _parameter_type_spec(attr: Attribute) -> tuple[str, str]:
     """The framework-level identity of a parameter type: (scalar type, series capability).
 
     Deliberately excludes input/output status: a name can be an input on one
@@ -198,7 +215,7 @@ def _parameter_type_spec(attr: Attribute) -> tuple[str, bool]:
     strategy on Generator, a solved control type on Bus). Its data type and
     series capability, however, must be consistent across the framework.
     """
-    return (_value_type(attr), attr.type in _SERIES_TYPES)
+    return (_value_type(attr), _series_support(attr))
 
 
 def _display_name(name: str) -> str:
@@ -235,16 +252,16 @@ def _parameter_type_literal(attr: Attribute) -> str:
     """One ParameterType(...) entry for an attribute of a component type.
 
     ``is_output_field`` marks a solver output (known to the metamodel but never
-    imported); ``supports_series`` marks a series-valued field, whether an input
-    static-or-series or a per-timestep output. ``requires_series`` narrows that to
-    one PyPSA types as `series` alone, which may hold nothing else - the difference
-    between "a series is allowed here" and "a series is the only thing allowed".
+    imported); ``series_support`` carries PyPSA's own three-way distinction, so a
+    field PyPSA types as `static or series` stays permitted to hold either.
     ``display_name`` and ``description`` mirror the model field, so these projected
     ParameterTypes are the framework's single source of truth for a component
     type's parameters.
+
+    ``series_support`` is emitted only when it is not the field default, which keeps
+    it off the three quarters of entries that refuse a series.
     """
-    supports_series = attr.type in _SERIES_TYPES
-    requires_series = attr.type is FieldType.SERIES
+    support = _series_support(attr)
     output_field = not attr.is_input
     lines = [
         "ParameterType(",
@@ -256,9 +273,9 @@ def _parameter_type_literal(attr: Attribute) -> str:
     description = _description(attr)
     if description:
         lines += _parameter_description_lines(description)
+    if support != "NONE":
+        lines.append(f"    series_support=SeriesSupport.{support},")
     lines += [
-        f"    supports_series={supports_series},",
-        f"    requires_series={requires_series},",
         f"    is_output_field={output_field},",
         ")",
     ]
@@ -554,7 +571,7 @@ def _init_module(
         "",
         "from pydantic import Field, TypeAdapter",
         "from tz_ps_models import ComponentModel, ComponentType",
-        "from tz_ps_models.parameter import ParameterType, ValueType",
+        "from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType",
         "",
         "from tz_ps_pypsa._constants import FRAMEWORK_NAME",
     ]
@@ -609,7 +626,7 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
     descriptions: dict[str, str] = {}
     parameter_types_by_stem: dict[str, list[str]] = {}
     expansions: dict[str, dict[str, Any] | None] = {}
-    parameter_specs: dict[str, tuple[str, bool]] = {}
+    parameter_specs: dict[str, tuple[str, str]] = {}
     for stem, component in registry["components"].items():
         if stem in stems:
             raise ValueError(

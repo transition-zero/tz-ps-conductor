@@ -19,6 +19,7 @@ from tz_ps_models.errors import AttributeCollisionError
 from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
+    SeriesSupport,
     ValueKind,
 )
 from tz_ps_models.types import ExtendedFloat, NamedModel
@@ -675,7 +676,9 @@ class ComponentType(NamedModel):
         import capability — derived from the parameter types that support a
         series and are not solver outputs."""
         return frozenset(
-            pt.name for pt in self.parameter_types if pt.supports_series and not pt.is_output_field
+            pt.name
+            for pt in self.parameter_types
+            if pt.series_support is not SeriesSupport.NONE and not pt.is_output_field
         )
 
 

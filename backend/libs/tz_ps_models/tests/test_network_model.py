@@ -12,7 +12,7 @@ from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
 from tz_ps_models.network import NetworkKey, NetworkModel
-from tz_ps_models.parameter import Parameter, ParameterType, ValueType
+from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueType
 from tz_ps_models.types import NetworkStatus
 
 # ---------------------------------------------------------------------------
@@ -687,7 +687,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         name=name,
         framework_name="solving_fw",
         value_type=ValueType.FLOAT,
-        supports_series=True,
+        series_support=SeriesSupport.OPTIONAL,
         display_name=name,
         is_output_field=is_output,
     )
@@ -1181,12 +1181,11 @@ def test_a_constant_holds_one_value_whatever_the_timestep_count(framework: Frame
 
 def test_a_kind_the_framework_contradicts_is_refused() -> None:
     # A constant on an attribute the framework says *must* vary loses the axis, and
-    # `requires_series` is what says that. `supports_series` alone means either kind
-    # is legal, which is no opinion to contradict.
-    # exports a row with an empty year cell that only fails for whoever reads it.
+    # `SeriesSupport.REQUIRED` is what says that. `OPTIONAL` means either kind is
+    # legal, which is no opinion to contradict.
     from tz_ps_models.component import ComponentType
     from tz_ps_models.errors import ValueKindError
-    from tz_ps_models.parameter import Parameter, ParameterType, ValueKind, ValueType
+    from tz_ps_models.parameter import ValueKind
 
     class _KindFramework(Framework):
         @property
@@ -1207,16 +1206,15 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
                             value_type=ValueType.FLOAT,
                             display_name="varies",
                             is_output_field=False,
-                            supports_series=True,
-                            requires_series=True,
+                            series_support=SeriesSupport.REQUIRED,
                         ),
                         ParameterType(
                             name="fixed",
                             framework_name="kind_fw",
                             value_type=ValueType.FLOAT,
                             display_name="fixed",
+                            series_support=SeriesSupport.NONE,
                             is_output_field=False,
-                            supports_series=False,
                         ),
                     ),
                 ),

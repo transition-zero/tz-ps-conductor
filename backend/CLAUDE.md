@@ -636,7 +636,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   component, one number per snapshot — and nests them into the wire mapping once, at
   the boundary. A parameter whose kind is `CONSTANT` covers the whole horizon and is
   repeated to the snapshot count. Only fields that are both `is_output_field` and
-  `supports_series` are reported, because the contract shapes outputs as series and a
+  series-capable are reported, because the contract shapes outputs as series and a
   scalar-only result has no snapshot axis. A non-finite value is left out rather than
   widening the contract's numeric series, and is checked with `math.isfinite` as well as
   by its sentinel string, because that sentinel is another package's guarantee. The component types are read
@@ -687,6 +687,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **No framework default is resolved or stored.** A component holding nothing for an
   attribute reads as `None`, and so does one holding a non-numeric value. `ParameterType`
   carries no default field; add one with the code that reads it, not before.
+- **A framework declares series capability with one three-valued `SeriesSupport`**, not
+  with a pair of booleans. `NONE` refuses a series, `REQUIRED` accepts nothing else, and
+  `OPTIONAL` permits either kind - which is no opinion for `validate_values` to
+  contradict, so `resolve_declared_kind` answers `None` for it.
 - **A component cannot reach its framework.** `resolve_series_fields` and
   `resolve_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional

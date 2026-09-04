@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter, ValidationError
 from tz_ps_models.component import ComponentKey
+from tz_ps_models.parameter import SeriesSupport
 from tz_ps_pypsa.models import Bus, Component, Generator, Line, Transformer
 
 Row = Callable[..., dict[str, str]]
@@ -252,7 +253,7 @@ class TestSeriesFieldEmission:
         assert "parameter_types=(" in init
         assert 'name="p_max_pu"' in init
         assert "value_type=ValueType.FLOAT" in init
-        assert "supports_series=True" in init
+        assert "series_support=SeriesSupport.OPTIONAL" in init
 
     def test_no_series_fields_when_no_capable_attribute(self, registry_row: Row) -> None:
         widget = gen.build(_registry(registry_row))["widget.py"]
@@ -344,7 +345,7 @@ class TestSeriesCapability:
         generator = next(ct for ct in models.component_types if ct.name == "Generator")
         p = next(pt for pt in generator.parameter_types if pt.name == "p")
         assert p.is_output_field is True
-        assert p.supports_series is True  # `p` is a per-timestep series (of outputs)
+        assert p.series_support is SeriesSupport.REQUIRED  # `p` is a per-timestep series
         assert "p" not in generator.series_fields  # ... but never imported
 
     # Drift between the committed models and the registry (regeneration produces

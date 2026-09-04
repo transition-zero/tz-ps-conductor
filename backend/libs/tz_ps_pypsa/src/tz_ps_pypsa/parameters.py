@@ -62,7 +62,7 @@ def parameters_for_component_type(component_type: ComponentType) -> list[Paramet
 
     If the ComponentType already carries its ParameterTypes, return those: they
     are built from the pinned registry at codegen, so they know which attributes
-    can vary over time (`supports_series`) and which are solver outputs
+    can vary over time (`series_support`) and which are solver outputs
     (`is_output_field`). Only when it carries none — a framework without codegen —
     fall back to reflecting one ParameterType off each non-identity model field;
     that path has no capability information, so both flags default to False.

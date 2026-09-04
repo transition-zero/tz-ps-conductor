@@ -31,7 +31,7 @@ from tz_ps_models import (
     RunResult,
     VersionId,
 )
-from tz_ps_models.parameter import ValueType
+from tz_ps_models.parameter import SeriesSupport, ValueType
 from tz_ps_ports import SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 
@@ -67,7 +67,7 @@ class _FauxFramework(Framework):
                         name="p",
                         framework_name=_FRAMEWORK,
                         value_type=ValueType.FLOAT,
-                        supports_series=True,
+                        series_support=SeriesSupport.OPTIONAL,
                         display_name="p",
                         is_output_field=True,
                     ),

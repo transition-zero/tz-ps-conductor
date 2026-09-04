@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import ComponentModel, ComponentType
 from tz_ps_models.errors import UnknownComponentTypeError, UnknownFrameworkError
-from tz_ps_models.parameter import ParameterType, ValueKind
+from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.types import NamedModel
 
 if TYPE_CHECKING:
@@ -251,6 +251,13 @@ def _find_parameter_type(
     return None
 
 
+_DECLARED_KIND: dict[SeriesSupport, ValueKind | None] = {
+    SeriesSupport.NONE: ValueKind.CONSTANT,
+    SeriesSupport.OPTIONAL: None,
+    SeriesSupport.REQUIRED: ValueKind.SERIES,
+}
+
+
 def resolve_declared_kind(
     component_type: str, attribute: str, framework_name: str
 ) -> ValueKind | None:
@@ -258,18 +265,10 @@ def resolve_declared_kind(
 
     ``None`` is the answer in two cases, and both mean the framework has no
     opinion to contradict: an attribute it does not declare at all, and one it
-    declares as either static or series. That second case is why this is
-    three-valued rather than a bool - reading "may be a series" as "must be a
-    series" refuses a static value the framework permits.
+    declares as ``SeriesSupport.OPTIONAL``.
 
     Separate from ``resolve_series_fields``, where "not capable" and "not
     declared" are the same empty answer.
     """
     found = _find_parameter_type(component_type, attribute, framework_name)
-    if found is None:
-        return None
-    if found.requires_series:
-        return ValueKind.SERIES
-    if found.supports_series:
-        return None
-    return ValueKind.CONSTANT
+    return None if found is None else _DECLARED_KIND[found.series_support]
