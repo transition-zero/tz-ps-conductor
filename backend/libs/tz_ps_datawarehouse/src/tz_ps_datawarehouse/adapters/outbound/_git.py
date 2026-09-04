@@ -663,6 +663,10 @@ def _migrate_network_file(root: Path, path: Path) -> bool:
     worse, succeed and commit that writer's own content again as a phantom version.
     """
     with record_lock(path):
+        if not path.exists():
+            # Listed before this lock was taken; a concurrent delete can remove
+            # it in between, leaving nothing here to import.
+            return False
         payload = StoredNetwork.payload_in(path)
         try:
             document = payload["network"]
@@ -679,6 +683,21 @@ def _migrate_network_file(root: Path, path: Path) -> bool:
             return False
 
         stored = StoredNetwork.load(path, DuckdbLimits.under(root))
+        if current_sha is not None and _network_matches_git_tip(
+            root, name, current_sha, stored.network
+        ):
+            # record_mirror_publish is its own ref transaction, separate from the
+            # write that just landed - if only that one failed, the content
+            # already matches git's tip. Refresh the marker rather than
+            # committing a duplicate of what git already holds.
+            record_mirror_publish(root, mirror_ref, mtime_ns)
+            logger.debug(
+                "network %r (project %r) publish marker refreshed, not re-imported",
+                key.name,
+                key.project,
+            )
+            return False
+
         if current_sha is None:
             commit_sha = _commit_network(
                 root,
@@ -718,6 +737,18 @@ def _migrate_network_file(root: Path, path: Path) -> bool:
         return True
 
 
+def _network_matches_git_tip(
+    root: Path, name_segment: str, commit_sha: str, network: NetworkModel
+) -> bool:
+    """Whether ``network`` (freshly loaded from the mirror) is exactly what git's
+    current tip already holds - true only when a marker update failed on an
+    otherwise-successful write, never a real edit made outside git.
+    """
+    at_tip = network_in_commit(root, name_segment, commit_sha, DuckdbLimits.under(root))
+    # Serialised rather than compared with ==, which ignores the status and metadata.
+    return at_tip.model_dump_json() == network.model_dump_json()
+
+
 def _commit_network(
     root: Path,
     name_segment: str,
@@ -752,6 +783,8 @@ def _migrate_project_file(root: Path, path: Path) -> bool:
     """See `_migrate_network_file` - same shape, same reason to hold the record lock
     for the whole of it."""
     with record_lock(path):
+        if not path.exists():
+            return False
         project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
         segment = project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"
@@ -760,6 +793,16 @@ def _migrate_project_file(root: Path, path: Path) -> bool:
         current_sha = resolve_ref(root, ref)
         if current_sha is not None and mirror_unchanged_since_publish(root, mirror_ref, mtime_ns):
             logger.debug("project %r is already imported", project.name)
+            return False
+
+        if current_sha is not None and _project_matches_git_tip(
+            root, segment, current_sha, project
+        ):
+            # See _migrate_network_file: only the marker publish failed on an
+            # otherwise-successful write. Refresh it rather than committing a
+            # duplicate of what git already holds.
+            record_mirror_publish(root, mirror_ref, mtime_ns)
+            logger.debug("project %r publish marker refreshed, not re-imported", project.name)
             return False
 
         if current_sha is None:
@@ -793,6 +836,14 @@ def _migrate_project_file(root: Path, path: Path) -> bool:
         update_refs(root, [RefUpdate(ref, commit_sha)])
         record_mirror_publish(root, mirror_ref, mtime_ns)
         return True
+
+
+def _project_matches_git_tip(
+    root: Path, segment: str, commit_sha: str, project: ProjectModel
+) -> bool:
+    """See `_network_matches_git_tip`."""
+    content = read_blob_at_path(root, commit_sha, f"{segment}.json")
+    return ProjectModel.model_validate_json(content) == project
 
 
 def _commit_project(

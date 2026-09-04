@@ -29,6 +29,9 @@ from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     encode_segment,
     network_record,
+    network_records,
+    project_record,
+    project_records,
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
@@ -273,6 +276,84 @@ class TestAMirrorEditedOutsideGit:
         assert projects.get(PROJECT).description == "edited outside git"
 
 
+class TestAFailedPublishMarker:
+    """record_mirror_publish is a second, independently-failable ref transaction
+    after the ref move and mirror write. If it alone fails, the caller sees an
+    error for a write that otherwise fully landed - and the mirror's marker is
+    left stale, so a later scan must not mistake that staleness for a real edit
+    made outside git and reconcile a duplicate version.
+    """
+
+    def test_a_failed_marker_publish_does_not_create_a_phantom_version_later(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _seeded_via_git(tmp_path)
+        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        before = len(warehouse.get_history(KEY))
+
+        def fails(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(_git, "record_mirror_publish", fails)
+        edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
+        edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
+        with pytest.raises(RuntimeError):
+            warehouse.update(NetworkSave(edited, "v2"))
+        monkeypatch.undo()
+
+        # The ref move and mirror write both landed - only the marker publish
+        # failed - so the version is already there despite the raised error.
+        after_failed_write = len(warehouse.get_history(KEY))
+        assert after_failed_write == before + 1
+
+        reconstructed = GitJSONNetworkWarehouse(tmp_path)
+        assert len(reconstructed.get_history(KEY)) == after_failed_write
+        stored = reconstructed.get_version(KEY).network
+        assert [component.name for component in stored.components] == ["b1"]
+
+        # The marker is refreshed, not left stale: a third construction finds
+        # nothing to reconcile either.
+        third = GitJSONNetworkWarehouse(tmp_path)
+        assert len(third.get_history(KEY)) == after_failed_write
+
+    def test_a_failed_project_marker_publish_does_not_create_a_phantom_version_later(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _seeded_via_git(tmp_path)
+        networks = GitJSONNetworkWarehouse(tmp_path)
+        projects = GitJSONProjectWarehouse(tmp_path, networks)
+
+        def fails(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(_git, "record_mirror_publish", fails)
+        with pytest.raises(RuntimeError):
+            projects.update(ProjectModel(name=PROJECT, description="v2"))
+        monkeypatch.undo()
+
+        ref = GitJSONProjectWarehouse.project_current_ref(project_segment(PROJECT))
+        sha_after_failed_write = _git.resolve_ref(tmp_path, ref)
+        assert sha_after_failed_write is not None
+        version_after_failed_write = _git.read_commit_metadata(
+            tmp_path, sha_after_failed_write
+        ).version_number
+
+        GitJSONNetworkWarehouse(tmp_path)  # a reconstruction, triggering the scan
+
+        sha_after_scan = _git.resolve_ref(tmp_path, ref)
+        assert sha_after_scan == sha_after_failed_write
+        assert (
+            _git.read_commit_metadata(tmp_path, sha_after_scan).version_number
+            == version_after_failed_write
+        )
+        assert (
+            GitJSONProjectWarehouse(tmp_path, GitJSONNetworkWarehouse(tmp_path))
+            .get(PROJECT)
+            .description
+            == "v2"
+        )
+
+
 class TestTheMigrationScanRacesALiveWriter:
     def test_a_construction_racing_a_live_write_does_not_create_a_phantom_version(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -325,6 +406,48 @@ class TestNothingToDo:
 
         assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.networks_ref()) == []
         assert _git.list_refs(tmp_path, GitJSONProjectWarehouse.projects_ref()) == []
+
+    def test_a_network_removed_after_listing_is_skipped_not_crashed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # network_records() lists files before any lock is taken; a concurrent
+        # delete landing between that listing and this record's own lock
+        # acquisition leaves nothing here to import - construction must not
+        # crash over it. Removing the file only once listing has already
+        # returned its path is what actually reproduces that race, rather than
+        # the file simply being absent from the listing itself.
+        _seed(tmp_path, names=("a", "b"))
+        target = network_record(tmp_path, PROJECT, "a")
+
+        def racing_network_records(root: Path, project: str | None = None) -> list[Path]:
+            found = network_records(root, project)
+            target.unlink()
+            return found
+
+        monkeypatch.setattr(_git, "network_records", racing_network_records)
+
+        warehouse = GitJSONNetworkWarehouse(tmp_path)
+
+        assert warehouse.list() == [NetworkKey(project=PROJECT, name="b")]
+
+    def test_a_project_removed_after_listing_is_skipped_not_crashed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _seed(tmp_path, project="acme")
+        _seed(tmp_path, project="other", names=("c",))
+        target = project_record(tmp_path, "acme")
+
+        def racing_project_records(root: Path) -> list[Path]:
+            found = project_records(root)
+            target.unlink(missing_ok=True)
+            return found
+
+        monkeypatch.setattr(_git, "project_records", racing_project_records)
+
+        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        projects = GitJSONProjectWarehouse(tmp_path, warehouse)
+
+        assert [project.name for project in projects.list()] == ["other"]
 
     def test_a_file_that_is_not_a_record_stops_the_import(self, tmp_path: Path) -> None:
         # Matches what the JSON adapter does with the same file: neither backend

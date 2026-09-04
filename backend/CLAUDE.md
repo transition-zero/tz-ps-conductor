@@ -840,6 +840,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   remove and delete removing them, so the delete would remove whatever current now
   points to — the write's own new version — rather than only what delete actually meant
   to remove.
+
+  Both migration functions recheck the record still exists immediately after taking
+  that lock: the file list they iterate is built before any lock is held, so a
+  concurrent delete can remove a record between listing and this one reaching it — a
+  bare `FileNotFoundError` would otherwise crash the whole construction over a record
+  the caller was never asking about. And `record_mirror_publish` is its own ref
+  transaction, separate from the ref move and mirror write that precede it — if it
+  alone fails, the write still landed but the marker is left stale, so the next scan
+  finds a mismatch. Rather than trusting a mismatch to mean a real edit, the scan
+  compares the loaded document against what git's tip already holds
+  (`_network_matches_git_tip`/`_project_matches_git_tip`): identical means only the
+  marker missed a previous write, so it is refreshed with no new version; only a
+  genuine difference is reconciled as one.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`), never a call each, so they are never
