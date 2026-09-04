@@ -100,7 +100,9 @@ def ensure_repo(root: Path) -> bool:
     Also migrates any pre-existing JSON warehouse files into git, if not already
     done - checked on every call, not just when the repository is first created,
     but a no-op past the first once the `refs/tz-ps-warehouse/meta/migrated`
-    marker is set.
+    marker is set. An empty root has the marker set immediately, with nothing to
+    import: past that point the JSON files this warehouse's own mirror goes on to
+    write are never mistaken for a pre-existing warehouse to import.
     """
     root.mkdir(parents=True, exist_ok=True)
 
@@ -590,7 +592,12 @@ def _migrate_if_needed(root: Path) -> None:
     network_files = network_records(root)
     project_files = project_records(root)
     if not network_files and not project_files:
+        # Marked here, not left unset: once this warehouse starts writing its own
+        # JSON-layout mirror of "current", a later construction finding those files
+        # must not mistake them for a pre-existing NON_VERSIONED warehouse and
+        # re-import them.
         logger.debug("no pre-existing warehouse files to migrate")
+        _mark_migrated(root, 0, 0)
         return
 
     _migrate_all(root, network_files, project_files)

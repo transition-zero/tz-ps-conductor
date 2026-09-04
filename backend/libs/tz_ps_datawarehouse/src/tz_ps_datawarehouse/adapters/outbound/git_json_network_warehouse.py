@@ -4,11 +4,11 @@ root, one pair of ref namespaces per network
 where each segment is _paths' one-way encoding of the name).
 
 Git is the sole source of truth for content - every Protocol method reads
-via git plumbing. Nothing here writes an on-disk record automatically;
-``conversion.convert_to_non_versioned`` (``make convert-warehouse``) is what
-makes a network readable by JsonNetworkWarehouse, on demand and for its
-current version only - version metadata (title, description, parent) still
-lives only in the commit message and commit graph.
+via git plumbing. Every write that moves current also publishes it through
+``_json_mirror.NetworkMirror`` into the same layout JsonNetworkWarehouse reads, so a
+network is readable there with no separate step; ``add_run_version`` does not, since it
+never moves current. Version metadata (title, description, parent) still lives only in
+the commit message and commit graph - the mirror carries none of it.
 
 A new version can derive from any existing version, not just the current
 one (see update()'s parent_version_id) - the old, bypassed tip stays
@@ -40,6 +40,7 @@ from tz_ps_models import (
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
+from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     encode_segment,
     project_name,
@@ -148,6 +149,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         self._root = root
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.under(root)
+        self._mirror = NetworkMirror(root, max_inline_length, self._limits)
 
     @classmethod
     def networks_ref(cls) -> str:
@@ -176,7 +178,18 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
         _, name = _segments_for(key)
         commit_sha = self._commit_network(name, save)
-        self._point_refs_at(key, commit_sha, save)
+        if save.current is None:
+            # A run's version does not move current, so nothing the mirror holds moves.
+            self._point_refs_at(key, commit_sha, save)
+        else:
+            # Held across the ref transaction and the mirror write, so the two move
+            # together: a writer descheduled in between cannot publish a mirror older
+            # than one a faster writer already published for this record.
+            with self._mirror.held(key):
+                self._point_refs_at(key, commit_sha, save)
+                self._mirror.put(
+                    save.network, created_at=_git.root_commit_date(self._root, commit_sha)
+                )
         return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
 
     def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> None:
@@ -446,6 +459,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         return infos
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
+        # Refuses to delete the current version below, so the mirror - which only
+        # ever holds current - has nothing to update here.
         project, name = _segments_for(key)
         current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
         current_sha = _git.resolve_ref(self._root, current_ref)
@@ -493,6 +508,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 *self._attempt_refs_naming({sha for _, sha in version_refs}),
             ],
         )
+        self._mirror.remove(key)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def _attempt_refs_naming(self, shas: set[str]) -> list[str]:

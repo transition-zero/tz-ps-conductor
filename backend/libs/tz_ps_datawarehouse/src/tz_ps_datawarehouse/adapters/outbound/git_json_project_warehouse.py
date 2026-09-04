@@ -4,9 +4,10 @@ one ref per project (refs/tz-ps-warehouse/projects/<name>/current).
 
 Projects have no version-history Protocol surface (matching the JSON
 adapter), but every write is still committed for an audit trail. Git is
-the sole source of truth for content; a NON_VERSIONED copy is produced only
-by ``conversion.convert_to_non_versioned`` (``make convert-warehouse``),
-never written automatically here.
+the sole source of truth for content; every write also publishes it through
+``_json_mirror.ProjectMirror`` into the layout JsonProjectWarehouse reads, including
+the reserved unassigned project's materialize in ``get``, so a project is readable
+there with no separate step.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, 
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_segment,
 )
@@ -45,6 +47,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         _git.ensure_repo(root)
         self._root = root
         self._networks = networks
+        self._mirror = ProjectMirror(root)
 
     @classmethod
     def projects_ref(cls) -> str:
@@ -61,14 +64,21 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         silently overwriting the first. An update passes None: ProjectWarehouse.update
         writes in place and documents no conflict, and the JSON adapter lets the last
         writer win, so guarding here would make the two adapters disagree.
+
+        The only method every write goes through - create, update, and the reserved
+        unassigned project's materialize in get() - so it is where the mirror
+        publishes: held across the ref transaction and the mirror write, so the two
+        move together for this record.
         """
         segment = project_segment(project.name)
         content = project.model_dump_json(indent=2) + "\n"
         blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
         tree_sha = _git.write_tree(self._root, {f"{segment}.json": blob_sha})
         ref = GitJSONProjectWarehouse.project_current_ref(segment)
-        commit_sha = self._commit_onto(ref, tree_sha, title)
-        self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")
+        with self._mirror.held(project.name):
+            commit_sha = self._commit_onto(ref, tree_sha, title)
+            self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")
+            self._mirror.put(project)
 
     def _commit_onto(self, ref: str, tree_sha: str, title: str) -> str:
         parent_sha = _git.resolve_ref(self._root, ref)
@@ -136,6 +146,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         if remaining:
             log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
         _git.delete_refs(self._root, [ref])
+        self._mirror.remove(name)
         logger.info("deleted project %r", name)
 
     def exists(self, name: str) -> bool:

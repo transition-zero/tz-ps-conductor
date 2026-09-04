@@ -34,6 +34,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
@@ -112,6 +113,49 @@ class TestConcurrentWriters:
         # Not "at least one was refused": how many race is up to the scheduler. The
         # deterministic tests below are what prove a refusal happens at all.
         assert all(isinstance(failure, VersionConflictError) for failure in failures), failures
+
+    def test_the_mirror_never_cites_an_older_version_than_the_tip(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, tmp_path: Path
+    ) -> None:
+        """The ref transaction is lock-free to read, so a second writer can see the
+        first writer's new tip before that first writer has published its mirror.
+        The record lock held across both is what stops the second writer's own write
+        from landing in between: it must wait for the first writer to finish
+        publishing before it can even move the tip again, so the two publish in the
+        same order git settled them in rather than racing to overwrite each other.
+        """
+        held = _seeded(warehouses)
+        entered = threading.Event()
+        release = threading.Event()
+        real_put = NetworkMirror.put
+
+        def blocking_put(mirror: NetworkMirror, network: NetworkModel, *, created_at: Any) -> None:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            real_put(mirror, network, created_at=created_at)
+
+        monkeypatch.setattr(NetworkMirror, "put", blocking_put)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(_add_a_bus, warehouses, held, "zone_a")
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(first)
+
+            # The ref transaction is not behind the mirror lock, so this already sees
+            # the first writer's new tip even though its mirror write is still blocked.
+            tip_after_first = warehouses.networks.get_record(KEY).current_version.version_id
+            second = pool.submit(_add_a_bus, warehouses, tip_after_first, "zone_b")
+            assert not wait([second], timeout=_BLOCKED_SECONDS).done, (
+                "the second write did not wait for the first writer to finish publishing"
+            )
+
+            release.set()
+            first.result(timeout=_HELD_WRITE_SECONDS)
+            second.result(timeout=_HELD_WRITE_SECONDS)
+
+        tip = warehouses.networks.get_version(KEY).network
+        assert {component.name for component in tip.components} == {"zone_a", "zone_b"}
+        mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        assert mirrored == tip
 
 
 class TestATipThatMovesDuringTheWrite:

@@ -213,10 +213,17 @@ class TestResume:
 
     def test_a_completed_migration_is_not_run_again(self, tmp_path: Path) -> None:
         _seed(tmp_path)
-        warehouse = GitJSONNetworkWarehouse(tmp_path)
-        warehouse.delete(KEY)
+        GitJSONNetworkWarehouse(tmp_path)
 
-        assert not GitJSONNetworkWarehouse(tmp_path).exists(KEY)
+        # Planted by hand after the marker is set, as though it arrived from
+        # somewhere other than this warehouse's own mirror - a second construction
+        # finding it must not rescan and import it.
+        networks = JsonNetworkWarehouse(tmp_path)
+        JsonProjectWarehouse(tmp_path, networks).add_network(
+            NetworkModel(project_name=PROJECT, name="late", framework_name="pypsa"), title="late"
+        )
+
+        assert GitJSONNetworkWarehouse(tmp_path).list() == [KEY]
 
     def test_an_already_imported_record_is_not_imported_twice(self, tmp_path: Path) -> None:
         _seed(tmp_path)
@@ -227,9 +234,17 @@ class TestResume:
 
 
 class TestNothingToDo:
-    def test_does_nothing_for_an_empty_new_repo(self, tmp_path: Path) -> None:
+    def test_marks_an_empty_new_repo_migrated_at_once(self, tmp_path: Path) -> None:
+        # An empty root has nothing to import, but the marker still has to be set here
+        # and not left for a later construction to find: once this warehouse starts
+        # writing its own JSON-layout mirror of "current", a later construction finding
+        # those files must not mistake them for a pre-existing NON_VERSIONED warehouse
+        # and re-import them.
         _git.ensure_repo(tmp_path)
-        assert _git.list_refs(tmp_path, "refs/tz-ps-warehouse/") == []
+
+        assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.networks_ref()) == []
+        assert _git.list_refs(tmp_path, GitJSONProjectWarehouse.projects_ref()) == []
+        assert _git.resolve_ref(tmp_path, _git.ref_migrated()) is not None
 
     def test_a_file_that_is_not_a_record_stops_the_import(self, tmp_path: Path) -> None:
         # Matches what the JSON adapter does with the same file: neither

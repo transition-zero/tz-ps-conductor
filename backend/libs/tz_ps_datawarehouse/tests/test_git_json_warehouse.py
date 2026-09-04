@@ -118,6 +118,7 @@ class TestRefWritesAreAtomic:
 
         monkeypatch.undo()
         assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.networks_ref()) == []
+        assert not network_record(tmp_path, "acme", "baseline").exists()
 
 
 class TestUpdate:

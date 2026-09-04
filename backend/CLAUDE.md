@@ -762,18 +762,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   without git installed, construction fails with `GitNotInstalledError` rather than
   quietly keeping one version per network, and that error names both ways out.
 
-  **Switching back is a conversion, not a setting.** `conversion.convert_to_non_versioned`
-  reads through the git adapters and writes through the JSON ones
-  (`make convert-warehouse`); set `warehouse_kind` afterwards. It builds both sides once,
-  before it writes a thing: constructing a git warehouse scans the root for loose JSON
-  records and imports any it finds, so building one *after* the conversion had written
-  its records would import those and set the `migrated` marker, closing the return trip
-  for every network the JSON adapter later creates. It keeps every network at
-  its current version and drops the history, which only git holds — including a results
-  version that is not current — and its `ConversionReport` says how many it left behind.
-  The converted record counts from one, because the warehouse it lands in counts its own
-  saves. It needs git, since only git reads what a git warehouse holds, so a deployment
-  without git has to install it rather than fall back.
+  **Switching back is a setting, not a conversion.** `GIT` keeps a live mirror of every
+  network's and project's *current* version in the layout `NON_VERSIONED` reads
+  (`adapters.outbound._json_mirror`), published on every write that moves current, so
+  `warehouse_kind` can flip to `NON_VERSIONED` with nothing else to run. Only the version
+  history is lost, since only git holds it — including a results version that is not
+  current, which the mirror never carried in the first place.
 
   It sits beside `kind` rather than extending it: a git warehouse is still a local
   root, and `jobs_url()` still puts the runs and jobs database under it.
@@ -799,11 +793,18 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `description=""`, `parent_version_id=None`); `version_id` is derived from the file's
   own mtime, since nothing else distinguishes one write from the next once no
   genealogy is stored.
-- **A git warehouse writes no `JsonNetworkWarehouse` record:** a switch back to
-  `NON_VERSIONED` is a conversion rather than a setting.
-  `conversion.convert_to_non_versioned` (`make convert-warehouse`) writes each
-  network's current version at the path that adapter would use, on demand, and drops
-  the version history. It changes nothing in git, and git never reads what it wrote.
+- **A git warehouse writes a `JsonNetworkWarehouse`/`JsonProjectWarehouse` record on
+  every write that moves current** — `_json_mirror.NetworkMirror`/`ProjectMirror`,
+  called from `_write_version` and `_commit_project` — never on `add_run_version`,
+  which deliberately leaves current alone. Git commits first; the mirror publish is
+  held under the same record lock as the ref transaction that moved current, so a
+  second writer reading the new tip and starting its own write still waits for the
+  first writer to finish publishing, rather than racing to overwrite its mirror record.
+  A mirror write that then fails is left to raise: the version is already committed to
+  git, and a retry commits a second one rather than the call silently leaving the
+  mirror stale. It changes nothing in git, and git never reads what it wrote — the
+  mirror carries no version genealogy, the same restriction `JsonNetworkWarehouse`
+  always had.
 - **Migrating an existing warehouse into git:** `_git._migrate_all` reads each record's
   names from its body, skips any record whose refs already exist, and writes the
   `refs/tz-ps-warehouse/meta/migrated` marker only once every record has succeeded —
@@ -812,7 +813,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   does with the same file, rather than being skipped past the marker. The pre-migration
   JSON file stores no title/description/version_number, so the commit a migration
   produces always carries fixed values (`""`, `""`, `1`) rather than anything recovered
-  from the source file.
+  from the source file. An empty root has the marker set at its first construction, with
+  nothing to import, rather than left unset for a later one to find: once the mirror
+  above starts writing its own JSON-layout files, a later construction finding them must
+  not mistake them for a pre-existing warehouse and reimport them.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`), never a call each, so they are never

@@ -29,7 +29,6 @@ Common tasks are exposed via the `Makefile`:
 | `make coverage`    | Run the test suite with coverage reporting. |
 | `make maintainability` | Score each source file's maintainability index and fail if any drops below grade A. |
 | `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
-| `make convert-warehouse` | Write a git warehouse's current versions where `NON_VERSIONED` reads them. |
 
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
@@ -76,15 +75,10 @@ stays the current model. `NON_VERSIONED` has no second version to put the result
 replaces its one version whatever `parent_version_id` names, so a solve that raced an edit
 overwrites that edit. Choose `GIT` if concurrent editing during a solve must not lose work.
 
-Going back is a conversion rather than a setting:
-
-```bash
-make convert-warehouse
-```
-
-That writes every network's current version where `NON_VERSIONED` reads it, reports how
-many versions it left in git, and changes nothing in git. Set `warehouse_kind` afterwards.
-It needs git, because only git reads what a git warehouse holds.
+`GIT` also keeps every network's and project's current version mirrored in the
+`NON_VERSIONED` layout, written on every save, so going back is just setting
+`warehouse_kind` to `NON_VERSIONED` — nothing else to run. Only the version history is
+lost, since only git holds it.
 
 Coming back is not a merge. A git warehouse imports a network it has never seen, and
 keeps its own version of one it already holds — so an edit made on `NON_VERSIONED` to a
