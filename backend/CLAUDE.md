@@ -637,11 +637,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the boundary. A parameter whose kind is `CONSTANT` covers the whole horizon and is
   repeated to the snapshot count. Only fields that are both `is_output_field` and
   `supports_series` are reported, because the contract shapes outputs as series and a
-  scalar-only result has no snapshot axis. A parameter held at coordinates is left out,
-  because the body keys a series
-  by component alone. A non-finite value is left out rather than widening the contract's
-  numeric series, and is checked with `math.isfinite` as well as by its sentinel string,
-  because that sentinel is another package's guarantee. The component types are read
+  scalar-only result has no snapshot axis. A non-finite value is left out rather than
+  widening the contract's numeric series, and is checked with `math.isfinite` as well as
+  by its sentinel string, because that sentinel is another package's guarantee. The component types are read
   through the framework the `RunResult` names, so a deployment that no longer registers
   it still reports the objective and the snapshots rather than failing the read. The
   outputs mapping is keyed by the url token, which is why `SolvedSeries` names that
