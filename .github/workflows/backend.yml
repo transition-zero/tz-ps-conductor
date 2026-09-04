@@ -117,8 +117,11 @@ jobs:
 
       - name: Test with coverage
         # GNU make is not on PATH on the Windows runner image, so call pytest
-        # through uv directly rather than `make coverage`.
-        run: uv run pytest --cov -n auto
+        # through uv directly rather than `make coverage`. Not -n auto: this
+        # runner reports one usable CPU, so xdist would add coordination
+        # overhead for zero parallelism - confirmed by "created: 1/1 worker"
+        # in a run with it enabled.
+        run: uv run pytest --cov
 
   pypsa-registry-drift:
     needs: versions
