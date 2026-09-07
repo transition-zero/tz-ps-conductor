@@ -396,7 +396,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   The lock is exclusive, so two readers of one record serialise: the pinned filelock
   does offer a shared `ReadWriteLock`, and it counts its lock level per instance rather
   than per thread, so a reader thread holding it makes a writer thread in the same
-  process raise `RuntimeError` instead of waiting. `JsonNetworkWarehouse._load` and
+  process raise `RuntimeError` instead of waiting. `JsonNetworkWarehouse._read` and
   `JsonProjectWarehouse._read` are the single points every read passes through, which is
   where the lock goes.
 
@@ -454,7 +454,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   guarding it in git alone would fail a write the JSON adapter accepts.
 - **A record the models cannot read costs its own row, not the query.** The stored
   models forbid unknown fields and unknown enum members, so a row written by a newer
-  vocabulary fails to validate; `_load` in `sqlite_run_store.py` logs it with the stored
+  vocabulary fails to validate; `_sqlite_records.load_model` logs it with the stored
   value and reports it as absent, rather than letting one row fail a listing of every
   job. The status column is authoritative for what replaces an unreadable outcome: a
   FAILED row still reports a failure, with `UNKNOWN` and fixed wording, and a SUCCEEDED
@@ -598,10 +598,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `get_summary` for what one version says about itself without the values it holds
   (`NetworkSummary`: key, framework name, version, status and metadata, every one of them
   off the stored document), `get_record` for the record-level facts without the model,
-  and `list_records` for those across a project. Nothing calls `get_summary` yet: the
-  network endpoint that reads it lands with the part that stops building a whole model
-  to report a status. An implementer may not build a `NetworkModel` or touch a partition
-  to answer it. There is no plain `get`: it returned a strict subset of `get_version`,
+  and `list_records` for those across a project. `get_summary` is what the network
+  endpoint reads to report a status without building a whole model, through
+  `Project.network_summary`. An implementer may not build a `NetworkModel` or touch a
+  partition to answer it. There is no plain `get`: it returned a strict subset of `get_version`,
   so every implementer carried a method the port did not need. An adapter wanting the
   model alone internally — the git adapter's `diff`, which would otherwise pay a
   `cat-file` for metadata it drops — uses a private helper, not a public method. The
@@ -673,11 +673,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** Being a deployment
-  decision is not the test: `Runner`'s four collaborators all are. `run_store`,
-  `result_warehouse` and `executor` are required because the composition root picks each
-  of them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
-  defaults, because an empty registry is a working one. Do not read the asymmetry as an
-  argument for making that one required too.
+  decision is not the test: `Runner`'s five collaborators all are. `run_store`,
+  `networks`, `executor` and `handover` are required because the composition root
+  derives each of them from config — the first three are an adapter choice a default
+  would hard-wire inside the seam, and `HandoverSpace` needs the storage root and the
+  DuckDB limits, which nothing below the root knows. Only `solvers` defaults, because
+  an empty registry is a working one. Do not read the asymmetry as an argument for
+  making that one required too.
 - **A parameter is identified by its attribute *and* its coordinates.** One attribute may hold
   several series - `CapacityFactor` is one per region and timeslice. Coordinates are canonical:
   names lower-cased and sorted, values left as written. Two coordinate names, or two attribute
@@ -721,7 +723,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   **A port's solved flow is an output no parameter type can name.** The write models
   carry the *input* families; `ComponentType.expanded_output_pattern` is the other half
   of the same declaration, generated from the families marked `input: false`, and
-  `names_an_expanded_output` matches a name against it. `names_an_output` adds those to
+  `_names_an_expanded_output` matches a name against it. `names_an_output` adds those to
   the outputs `parameter_types` declares, so a three-port link reports `p2` and a
   four-port one `p3`. Without it the solver computes the flow and the API drops it. The
   question is asked of the `ComponentType` rather than of the component class, because a
@@ -816,23 +818,28 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   and the newest edit always wins.** There is no completed-once marker: a root can
   move back to `NON_VERSIONED` and gain new records — or move an existing one — between
   one construction and the next, and a marker that trusted "already scanned" would hide
-  those from every later construction. `_git._migrate_network_file` reads only a
-  record's key first — the same cheap, model-free read a listing uses — then a second
-  cheap check before paying for anything else: the mirror file's current mtime against
-  the one `record_mirror_publish` recorded the last time this warehouse published to
-  it (`_json_mirror`'s `NetworkMirror.put`/`ProjectMirror.put`, and the migration import
-  itself). A match means nothing has moved since git last published, and the scan costs
-  one ref lookup and one blob read, nothing more. A mismatch means the record moved
-  under `NON_VERSIONED` while this warehouse was not looking — not discarded and not
-  silently kept stale either: the full document (with its parquet) is loaded and
-  committed as a new version off git's current tip, titled `"Imported an update made
-  outside git"`, the same outcome `update()` would leave. That is what keeps rerunning
-  the scan on every construction cheap even once the mirror has written every record
-  git already holds, while still catching a genuine out-of-band edit. A file it cannot
-  parse raises `CorruptRecordError`, matching what the JSON adapter does with the same
-  file. A fresh import's commit carries fixed, empty title/description — the
-  pre-migration JSON file stores neither — while a reconciled one is dated now, when
-  the reconciliation happened, not whenever the file on disk was last touched.
+  those from every later construction. `_git._migrate_network_file` starts on the
+  cheapest question there is: the mirror file's current mtime against the one
+  `record_mirror_publish` recorded the last time this warehouse published to it
+  (`_json_mirror`'s `NetworkMirror.put`/`ProjectMirror.put`, the reverse
+  reconciliation, and the migration import itself). A match means nothing has moved
+  since git last published, and the record is skipped for one `stat` — no lock and no
+  git call, since the markers were read in bulk beforehand (see below). Only a
+  mismatch pays for anything more: the record's key, read the same cheap, model-free
+  way a listing reads it, and then the full document with its parquet. That document
+  is neither discarded nor silently kept stale — it is committed as a new version off
+  git's current tip, titled `"Imported an update made outside git"`, the same outcome
+  `update()` would leave. That gradient is what keeps rerunning the scan on every
+  construction affordable once the mirror holds every record git does, while still
+  catching a genuine out-of-band edit. A file it cannot parse raises
+  `CorruptRecordError`, matching what the JSON adapter does with the same file — which
+  is why the key read and the segment encoding it feeds sit inside one guard:
+  `NetworkKey` is a `NamedTuple` and validates nothing, so a document naming something
+  that is not a string reaches `encode_segment` intact and fails there.
+
+  A fresh import's commit carries fixed, empty title/description — the pre-migration
+  JSON file stores neither — while a reconciled one is dated now, when the
+  reconciliation happened, not whenever the file on disk was last touched.
 
   **The marker is read for the whole warehouse in two git calls, not two per record.**
   `_git.published_mirror_mtimes` collects every record's recorded mtime with one
