@@ -96,7 +96,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
                 if held or marker is None:
                     self._publish(project, segment, refs.current)
                 else:
-                    self._carry_the_deletion_into_git(project.name, segment)
+                    self._carry_the_deletion_into_git(project, segment, refs.current)
 
     def _publish(self, project: ProjectModel, segment: str, commit_sha: str) -> None:
         mtime_ns = self._mirror.put(project)
@@ -105,15 +105,25 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         )
         logger.info("published project %r where NON_VERSIONED reads it", project.name)
 
-    def _carry_the_deletion_into_git(self, name: str, segment: str) -> None:
+    def _carry_the_deletion_into_git(
+        self, project: ProjectModel, segment: str, commit_sha: str
+    ) -> None:
+        name = project.name
         remaining = self._networks.list(name)
         if remaining:
+            # Keeping it in git is only half the repair: the mirror is the side that
+            # lost the record, and leaving it lost puts *that* backend in the state
+            # this branch exists to avoid - a network under a project that is not
+            # there. A NON_VERSIONED delete cannot reach here on its own, since it
+            # refuses a project holding networks, so the record went some other way
+            # and publishing it back is what makes the two agree again.
             logger.warning(
                 "project %r was deleted where NON_VERSIONED reads it, but git still holds "
-                "%d network(s) in it; keeping the project rather than orphaning them",
+                "%d network(s) in it; keeping the project and publishing it back",
                 name,
                 len(remaining),
             )
+            self._publish(project, segment, commit_sha)
             return
         logger.info(
             "project %r was deleted where NON_VERSIONED reads it; carrying that deletion into git",
