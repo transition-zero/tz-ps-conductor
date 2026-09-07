@@ -83,6 +83,7 @@ class StoredNetwork:
             return StoredNetwork.from_json(raw, path, limits)
         except (
             json.JSONDecodeError,
+            UnicodeDecodeError,
             KeyError,
             TypeError,
             MalformedTimestampError,
@@ -98,7 +99,7 @@ class StoredNetwork:
             with record_lock(path):
                 raw: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
             return raw
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise CorruptRecordError(path) from exc
 
     @classmethod

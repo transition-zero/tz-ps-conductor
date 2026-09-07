@@ -4,11 +4,15 @@ root, one pair of ref namespaces per network
 where each segment is _paths' one-way encoding of the name).
 
 Git is the sole source of truth for content - every Protocol method reads
-via git plumbing. Nothing here writes an on-disk record automatically;
-``conversion.convert_to_non_versioned`` (``make convert-warehouse``) is what
-makes a network readable by JsonNetworkWarehouse, on demand and for its
-current version only - version metadata (title, description, parent) still
-lives only in the commit message and commit graph.
+via git plumbing. Every write that moves current also publishes it through
+``_json_mirror.NetworkMirror`` into the same layout JsonNetworkWarehouse reads, so a
+network is readable there with no separate step; ``add_run_version`` does not, since it
+never moves current. Version metadata (title, description, parent) still lives only in
+the commit message and commit graph - the mirror carries none of it.
+
+Construction reconciles the mirror in both directions: ``_git.ensure_repo`` imports a
+record written under NON_VERSIONED, and ``_reconcile_a_missing_mirror`` below settles
+one git holds that has no mirror record at all.
 
 A new version can derive from any existing version, not just the current
 one (see update()'s parent_version_id) - the old, bypassed tip stays
@@ -40,8 +44,12 @@ from tz_ps_models import (
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
+from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
+    PROJECTS_DIRECTORY,
     encode_segment,
+    network_directory_at,
+    network_record_at,
     project_name,
     project_segment,
 )
@@ -148,6 +156,103 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         self._root = root
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.under(root)
+        self._mirror = NetworkMirror(root, max_inline_length, self._limits)
+        self._reconcile_a_missing_mirror()
+
+    def _reconcile_a_missing_mirror(self) -> None:
+        """The other direction of ``_git.ensure_repo``'s scan, which asks only whether
+        the mirror has an edit to import: this asks whether the mirror holds what git
+        holds at all, and repairs it when it does not.
+
+        Three cases, and the publish marker is what separates them.
+
+        No mirror record and **a marker**: it was deleted under NON_VERSIONED while
+        git was not looking, so the delete is carried into git - the same
+        newest-edit-wins rule an out-of-band edit gets. Without it the record is
+        resurrected on the next construction.
+
+        No mirror record and **no marker**: it was never mirrored, which is every
+        record in a root written before the mirror existed, and also a fresh
+        ``_insert`` whose mirror write failed. Its current version is published now;
+        without that it stays invisible to NON_VERSIONED until some later write
+        happens to touch it.
+
+        A mirror record whose **marker names a version that is no longer current**:
+        a publish that never completed - git moved on and the mirror did not. The
+        current version is published over it. The forward scan cannot see this at
+        all, because the mirror file it would compare is untouched.
+
+        Runs here rather than in ``ensure_repo`` because publishing a mirror needs
+        this adapter's own inline-length and DuckDB limits, which the record would
+        otherwise be split differently by than every later write to it.
+        """
+        held_refs = _git.network_refs(self._root)
+        mirror_root = self._root / PROJECTS_DIRECTORY
+        # Logged for the whole pass, but nothing is decided from it - see the
+        # per-record check below. A root that has never been mirrored looks exactly
+        # like one whose volume is gone, so this is operator signal, not a rule.
+        if held_refs and not mirror_root.is_dir():
+            logger.error(
+                "the NON_VERSIONED mirror root %s is unavailable; keeping every git network "
+                "record that was mirrored before rather than reading its absence as a deletion",
+                mirror_root,
+            )
+        markers = _git.published_mirror_markers(self._root, list(held_refs.items()))
+        for (project, name), refs in held_refs.items():
+            if refs.current is None:
+                continue
+            held = network_record_at(self._root, project, name).exists()
+            marker = markers.get((project, name))
+            if held and (marker is None or marker.commit_sha == refs.current):
+                continue
+            if (
+                not held
+                and marker is not None
+                and not network_directory_at(self._root, project, name).is_dir()
+            ):
+                # This record's own directory, not the shared mirror root: a JSON
+                # delete unlinks the document and leaves that directory (it only
+                # discards the series beside it), so its absence means the tree went
+                # rather than the record. Per-record because the root is not a stable
+                # signal - publishing any *other* record recreates it, so the project
+                # pass would then read a tree the network pass had just rebuilt as
+                # proof that a project it was protecting had been deleted.
+                #
+                # Decided before the lock, not inside it, for that same reason:
+                # `record_lock` creates the record's parent directory.
+                continue
+            key = self._named_at(name, refs.current).key
+            with self._mirror.held(key):
+                # Rechecked under the lock, as everything acting on this decision is:
+                # the listing above is older than the lock, so a live write may have
+                # published the mirror, or a delete removed the record, in between.
+                if not self.exists(key):
+                    continue
+                if network_record_at(self._root, project, name).exists() != held:
+                    continue
+                if held or marker is None:
+                    self._publish_the_current_version(key, project, name)
+                else:
+                    logger.info(
+                        "network %r (project %r) was deleted where NON_VERSIONED reads it; "
+                        "carrying that deletion into git",
+                        key.name,
+                        key.project,
+                    )
+                    self.delete(key)
+
+    def _publish_the_current_version(self, key: NetworkKey, project: str, name: str) -> None:
+        version = self.get_version(key)
+        commit_sha = str(version.version.version_id)
+        mtime_ns = self._mirror.put(
+            version.network, created_at=_git.root_commit_date(self._root, commit_sha)
+        )
+        _git.record_mirror_publish(
+            self._root, _git.network_mirror_ref(project, name), mtime_ns, commit_sha
+        )
+        logger.info(
+            "published network %r (project %r) where NON_VERSIONED reads it", key.name, key.project
+        )
 
     @classmethod
     def networks_ref(cls) -> str:
@@ -174,9 +279,32 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         return f"{_git.REF_ROOT}/attempts/"
 
     def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
-        _, name = _segments_for(key)
+        project, name = _segments_for(key)
         commit_sha = self._commit_network(name, save)
-        self._point_refs_at(key, commit_sha, save)
+        if save.current is None:
+            # A run's version moves no current ref, so nothing the mirror holds
+            # moves - but the version and attempt refs it does write still have to
+            # be settled against a delete. Held for the recheck and the transaction
+            # together, or add_run_version's own existence check passes, a delete
+            # removes every ref it found, and these land afterwards: refs for a
+            # record with no current ref, which a later network of the same name
+            # would report as history it never had.
+            with self._mirror.held(key):
+                if not self.exists(key):
+                    log_and_raise(logger, NetworkNotFoundError(key))
+                self._point_refs_at(key, commit_sha, save)
+        else:
+            # Held across the ref transaction and the mirror write, so the two move
+            # together: a writer descheduled in between cannot publish a mirror older
+            # than one a faster writer already published for this record.
+            with self._mirror.held(key):
+                self._point_refs_at(key, commit_sha, save)
+                mtime_ns = self._mirror.put(
+                    save.network, created_at=_git.root_commit_date(self._root, commit_sha)
+                )
+                _git.record_mirror_publish(
+                    self._root, _git.network_mirror_ref(project, name), mtime_ns, commit_sha
+                )
         return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
 
     def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> None:
@@ -446,6 +574,8 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         return infos
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
+        # Refuses to delete the current version below, so the mirror - which only
+        # ever holds current - has nothing to update here.
         project, name = _segments_for(key)
         current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
         current_sha = _git.resolve_ref(self._root, current_ref)
@@ -478,21 +608,34 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
 
     def delete(self, key: NetworkKey) -> None:
+        # Held across the whole of this, the same lock a write holds across its own
+        # ref move and mirror publish: without it, a write racing an in-flight
+        # delete could move current between this reading which refs to remove and
+        # this removing them, so the delete would remove whatever current now
+        # points to - the write's own new version - taking a reported-successful
+        # write down with it.
         project, name = _segments_for(key)
-        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
-        if _git.resolve_ref(self._root, current_ref) is None:
-            log_and_raise(logger, NetworkNotFoundError(key))
-        version_refs = _git.list_refs(
-            self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
-        )
-        _git.delete_refs(
-            self._root,
-            [
-                *(ref for ref, _ in version_refs),
-                current_ref,
-                *self._attempt_refs_naming({sha for _, sha in version_refs}),
-            ],
-        )
+        with self._mirror.held(key):
+            current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+            if _git.resolve_ref(self._root, current_ref) is None:
+                log_and_raise(logger, NetworkNotFoundError(key))
+            version_refs = _git.list_refs(
+                self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
+            )
+            # Removed before git's refs, not after: if this raises, current stays
+            # exactly where it was, so a retry is an ordinary delete rather than
+            # leaving git with no ref for a file the mirror never actually lost -
+            # which the migration scan would otherwise read as a brand new record.
+            self._mirror.remove(key)
+            _git.delete_refs(
+                self._root,
+                [
+                    *(ref for ref, _ in version_refs),
+                    current_ref,
+                    _git.network_mirror_ref(project, name),
+                    *self._attempt_refs_naming({sha for _, sha in version_refs}),
+                ],
+            )
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def _attempt_refs_naming(self, shas: set[str]) -> list[str]:

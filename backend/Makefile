@@ -4,7 +4,7 @@
 # silently becomes `--with tz-osemosys==`.
 OSEMOSYS_PIN = $(shell python3 -c "import tomllib,pathlib;print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['tool']['tz-ps']['codegen-pins']['tz-osemosys'])")
 
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check osemosys-registry osemosys-registry-check openapi openapi-check models models-check serve convert-warehouse
+.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check osemosys-registry osemosys-registry-check openapi openapi-check models models-check serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -26,21 +26,19 @@ lint-imports:
 serve:
 	scripts/serve.sh
 
-convert-warehouse:
-	scripts/convert-warehouse.sh
-
 test:
-	uv run pytest
+	uv run pytest -n auto
 
 # The acceptance scenarios alone, printed as Given/When/Then. `make test` already
 # runs them, but only prints the generated test ids. Note the reporter marks a
 # whole scenario FAILED without pointing at the step that broke; read the
-# traceback for that.
+# traceback for that. Serial, not -n auto: interleaved worker output would make
+# the Given/When/Then report unreadable.
 test-bdd:
 	uv run pytest tests/test_features.py -vv --gherkin-terminal-reporter
 
 coverage:
-	uv run pytest --cov
+	uv run pytest --cov -n auto
 
 maintainability:
 	uv run python ci_scripts/maintainability_report.py
