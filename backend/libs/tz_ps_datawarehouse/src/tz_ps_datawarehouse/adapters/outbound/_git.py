@@ -769,9 +769,12 @@ def _unchanged_since_publish(
         return False
     try:
         return recorded == str(path.stat().st_mtime_ns)
-    except FileNotFoundError:
-        # Listed before this ran, and a concurrent delete removed it in between.
-        # Absence is the locked path's to report, not this one's.
+    except OSError:
+        # Listed before this ran, and a concurrent write or delete reached it in
+        # between - on Windows a delete-pending file fails the stat with
+        # PermissionError rather than FileNotFoundError. Deciding which it was
+        # belongs to the locked path below, which reports absence properly and
+        # lets a genuine permission problem raise from the read itself.
         return False
 
 
