@@ -70,13 +70,15 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         """
         held_refs = _git.project_refs(self._root)
         mirror_root = self._root / PROJECTS_DIRECTORY
-        if held_refs and not mirror_root.is_dir():
+        # See GitJSONNetworkWarehouse: this suppresses the deletions alone, because a
+        # missing mirror root cannot be told from a root that was never mirrored.
+        mirror_is_available = mirror_root.is_dir()
+        if held_refs and not mirror_is_available:
             logger.error(
-                "cannot reconcile git project records because the NON_VERSIONED mirror root "
-                "%s is unavailable; keeping git records unchanged",
+                "the NON_VERSIONED mirror root %s is unavailable; keeping every git project "
+                "record that was mirrored before rather than reading its absence as a deletion",
                 mirror_root,
             )
-            return
         markers = _git.published_mirror_markers(
             self._root, [((segment,), refs) for segment, refs in held_refs.items()]
         )
@@ -86,6 +88,9 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
             held = project_record_at(self._root, segment).exists()
             marker = markers.get((segment,))
             if held and (marker is None or marker.commit_sha == refs.current):
+                continue
+            if not held and marker is not None and not mirror_is_available:
+                # Before the lock - see GitJSONNetworkWarehouse for why.
                 continue
             project = self._project_at(segment, refs.current)
             with self._mirror.held(project.name):

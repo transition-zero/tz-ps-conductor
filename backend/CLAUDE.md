@@ -913,6 +913,20 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   differing from git's tip and commit that *stale* content as the newest version,
   destroying the edit git kept.
 
+  **A mirror root that is missing altogether suppresses the deletions and nothing
+  else.** An unmounted volume would otherwise present every record as deleted and
+  carry a wholesale deletion into git. But a missing `projects` tree cannot be told
+  from a root this warehouse has never mirrored — one written before the mirror
+  existed has no such tree, since only the JSON adapter writes it — so refusing the
+  whole pass strands every record in that root where `NON_VERSIONED` will never read
+  it, which is the upgrade path the backfill exists for. The marker separates them:
+  a record with none was never published here, so writing its mirror can lose nothing
+  and also recreates the tree, while a record that *was* published keeps its refs and
+  is left for a later construction. The suppression is decided **before** the record
+  lock is taken, because `record_lock` creates the record's parent directory — locking
+  first would recreate the very tree whose absence it is reacting to, and the project
+  pass that runs next reads the same signal.
+
   When both sides have moved — a publish failed, then someone edited the mirror
   directly — the mirror's edit is the newer human action and wins, which falls out of
   the ordering rather than needing a rule: the forward scan runs first, imports that
@@ -970,8 +984,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   because the migration scan cannot tell "deleted, mirror cleanup still pending" from
   "genuinely new": a file with no ref is imported as a fresh record either way. Doing
   the mirror removal first means that ambiguous state can never arise from `delete()`
-  itself; it can still arise from a root touched outside this warehouse, which is what
-  the existence check's own mirror sweep guards against.
+  itself. It can still arise from a root touched outside this warehouse, and
+  `delete()` does **not** sweep such a file up on its way to raising
+  `NetworkNotFoundError` / `ProjectNotFoundError`: a call that reports a record as
+  absent must not delete anything, and the import that follows is the documented
+  answer for a file git holds no ref for.
 
   `GitJSONProjectWarehouse.update` holds that same lock across its own existence check
   and its call into `_commit_project`, for a reason specific to projects:

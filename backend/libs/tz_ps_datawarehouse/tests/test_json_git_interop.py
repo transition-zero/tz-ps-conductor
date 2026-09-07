@@ -447,6 +447,29 @@ class TestAMirrorRecordThatWentMissing:
         assert back.networks.exists(KEY)
         assert sum("mirror root" in record.message for record in caplog.records) == 2
 
+    def test_a_root_that_was_never_mirrored_is_backfilled_with_no_mirror_tree(
+        self, tmp_path: Path
+    ) -> None:
+        """A git root written before the mirror existed has no ``projects`` tree at
+        all - the JSON adapter never wrote one - which the directory alone cannot tell
+        from the unavailable volume above. The publish marker is what separates them:
+        no marker means this warehouse never published here, so writing the mirror can
+        lose nothing, and refusing to write it strands the record where NON_VERSIONED
+        will never read it.
+        """
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme", description="kept"))
+        git.projects.add_network(_network(components=(_bus("b1"),)), title="v1")
+        _strip_the_mirror(tmp_path, KEY)
+        rmtree(tmp_path / "projects")
+
+        _git_pair(tmp_path)
+
+        json_networks = JsonNetworkWarehouse(tmp_path)
+        stored = json_networks.get_version(KEY).network
+        assert [component.name for component in stored.components] == ["b1"]
+        assert JsonProjectWarehouse(tmp_path, json_networks).get("acme").description == "kept"
+
     def test_a_network_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))

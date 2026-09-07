@@ -187,13 +187,20 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         """
         held_refs = _git.network_refs(self._root)
         mirror_root = self._root / PROJECTS_DIRECTORY
-        if held_refs and not mirror_root.is_dir():
+        # Suppresses the deletions alone, not the whole pass. A missing mirror root
+        # cannot be told from a root this warehouse has never mirrored - one written
+        # before the mirror existed has no such tree, since only the JSON adapter
+        # writes it - and returning here strands every record in that root where
+        # NON_VERSIONED will never read it. The marker is what separates the two, so
+        # a record with none is still published (which cannot lose anything, and
+        # recreates the tree), while one that was mirrored before keeps its refs.
+        mirror_is_available = mirror_root.is_dir()
+        if held_refs and not mirror_is_available:
             logger.error(
-                "cannot reconcile git network records because the NON_VERSIONED mirror root "
-                "%s is unavailable; keeping git records unchanged",
+                "the NON_VERSIONED mirror root %s is unavailable; keeping every git network "
+                "record that was mirrored before rather than reading its absence as a deletion",
                 mirror_root,
             )
-            return
         markers = _git.published_mirror_markers(self._root, list(held_refs.items()))
         for (project, name), refs in held_refs.items():
             if refs.current is None:
@@ -201,6 +208,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             held = network_record_at(self._root, project, name).exists()
             marker = markers.get((project, name))
             if held and (marker is None or marker.commit_sha == refs.current):
+                continue
+            if not held and marker is not None and not mirror_is_available:
+                # Decided before the lock, not inside it: `record_lock` creates the
+                # record's parent directory, so locking here would recreate the very
+                # tree whose absence this is reacting to - and the project pass that
+                # runs next reads that same signal.
                 continue
             key = self._named_at(name, refs.current).key
             with self._mirror.held(key):
