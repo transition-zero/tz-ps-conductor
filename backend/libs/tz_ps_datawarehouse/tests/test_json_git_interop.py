@@ -25,7 +25,11 @@ from tz_ps_datawarehouse import (
     NetworkSave,
     SolveOutput,
 )
-from tz_ps_datawarehouse.adapters.outbound import _git, json_network_warehouse
+from tz_ps_datawarehouse.adapters.outbound import (
+    _git,
+    json_network_warehouse,
+    json_project_warehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     encode_segment,
     network_record,
@@ -335,6 +339,17 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         assert not record.exists()
 
 
+def _fail_the_next_mirror_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Land a git write whose mirror publish does not follow it: the ref moves, the
+    mirror file keeps the previous version, and no marker is recorded for the new tip.
+    """
+
+    def fails(path: Path, text: str) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(json_network_warehouse, "atomic_write", fails)
+
+
 def _strip_the_mirror(root: Path, key: NetworkKey | None = None) -> None:
     """Leave the root looking as a git warehouse written before the mirror existed:
     git holds everything and there is no JSON record and no publish marker at all."""
@@ -440,6 +455,90 @@ class TestAMirrorRecordThatWentMissing:
         back = _git_pair(tmp_path)
 
         assert len(back.networks.get_history(KEY)) == 1
+
+    def test_a_mirror_update_that_failed_is_republished(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Git moved but the mirror write did not land, so the marker still names the
+        version before it. The mirror file is untouched, so the forward scan has
+        nothing to import - only the marker naming a tip that is no longer current
+        says the publish never completed."""
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(components=(_bus("v1"),)), title="v1")
+        _fail_the_next_mirror_write(monkeypatch)
+        with pytest.raises(RuntimeError):
+            git.networks.update(NetworkSave(_network(components=(_bus("v2"),)), "v2"))
+        monkeypatch.undo()
+
+        _git_pair(tmp_path)
+
+        stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        assert [component.name for component in stored.components] == ["v2"]
+
+    def test_republishing_commits_no_new_version(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Git is already right - it is the mirror that was behind. Committing the
+        stale mirror as a new version would undo the edit git kept."""
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(components=(_bus("v1"),)), title="v1")
+        _fail_the_next_mirror_write(monkeypatch)
+        with pytest.raises(RuntimeError):
+            git.networks.update(NetworkSave(_network(components=(_bus("v2"),)), "v2"))
+        monkeypatch.undo()
+
+        back = _git_pair(tmp_path)
+
+        assert len(back.networks.get_history(KEY)) == 2
+        assert [c.name for c in back.networks.get_version(KEY).network.components] == ["v2"]
+
+    def test_an_edit_made_under_non_versioned_still_wins_over_a_stale_marker(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Both sides moved since the marker: git has an edit whose publish failed,
+        and the mirror has one made directly. The mirror's is the newer human edit,
+        so it is imported as a new version rather than overwritten by git's."""
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(components=(_bus("v1"),)), title="v1")
+        _fail_the_next_mirror_write(monkeypatch)
+        with pytest.raises(RuntimeError):
+            git.networks.update(NetworkSave(_network(components=(_bus("v2"),)), "v2"))
+        monkeypatch.undo()
+        JsonNetworkWarehouse(tmp_path).update(
+            NetworkSave(_network(components=(_bus("edited_here"),)), "direct")
+        )
+
+        back = _git_pair(tmp_path)
+
+        assert [c.name for c in back.networks.get_version(KEY).network.components] == [
+            "edited_here"
+        ]
+        assert [
+            component.name
+            for component in JsonNetworkWarehouse(tmp_path).get_version(KEY).network.components
+        ] == ["edited_here"]
+
+    def test_a_project_update_that_failed_is_republished(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme", description="first"))
+
+        def fails(path: Path, text: str) -> None:
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(json_project_warehouse, "atomic_write", fails)
+        with pytest.raises(RuntimeError):
+            git.projects.update(ProjectModel(name="acme", description="second"))
+        monkeypatch.undo()
+
+        _git_pair(tmp_path)
+
+        json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
+        assert json_projects.get("acme").description == "second"
 
     def test_a_long_series_survives_the_backfill(self, tmp_path: Path) -> None:
         values = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))

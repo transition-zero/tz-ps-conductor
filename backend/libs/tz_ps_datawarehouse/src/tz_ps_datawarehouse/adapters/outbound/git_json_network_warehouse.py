@@ -158,35 +158,51 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         self._reconcile_a_missing_mirror()
 
     def _reconcile_a_missing_mirror(self) -> None:
-        """The other direction of ``_git.ensure_repo``'s scan: a network git holds
-        that has no mirror record on disk at all.
+        """The other direction of ``_git.ensure_repo``'s scan, which asks only whether
+        the mirror has an edit to import: this asks whether the mirror holds what git
+        holds at all, and repairs it when it does not.
 
-        Two causes, and the publish marker is the only thing that tells them apart.
-        A record this warehouse has published a mirror for was deleted under
-        NON_VERSIONED while git was not looking, so the delete is carried into git -
-        the same "newest edit wins" rule an out-of-band *edit* gets. A record with no
-        marker was never mirrored, which is every record in a root written before the
-        mirror existed, so its current version is published now instead. Without
-        this, the first is resurrected on the next construction and the second is
-        invisible to NON_VERSIONED until some later write happens to touch it.
+        Three cases, and the publish marker is what separates them.
+
+        No mirror record and **a marker**: it was deleted under NON_VERSIONED while
+        git was not looking, so the delete is carried into git - the same
+        newest-edit-wins rule an out-of-band edit gets. Without it the record is
+        resurrected on the next construction.
+
+        No mirror record and **no marker**: it was never mirrored, which is every
+        record in a root written before the mirror existed, and also a fresh
+        ``_insert`` whose mirror write failed. Its current version is published now;
+        without that it stays invisible to NON_VERSIONED until some later write
+        happens to touch it.
+
+        A mirror record whose **marker names a version that is no longer current**:
+        a publish that never completed - git moved on and the mirror did not. The
+        current version is published over it. The forward scan cannot see this at
+        all, because the mirror file it would compare is untouched.
 
         Runs here rather than in ``ensure_repo`` because publishing a mirror needs
         this adapter's own inline-length and DuckDB limits, which the record would
         otherwise be split differently by than every later write to it.
         """
-        for (project, name), refs in _git.network_refs(self._root).items():
-            if refs.current is None or network_record_at(self._root, project, name).exists():
+        held_refs = _git.network_refs(self._root)
+        markers = _git.published_mirror_markers(self._root, list(held_refs.items()))
+        for (project, name), refs in held_refs.items():
+            if refs.current is None:
+                continue
+            held = network_record_at(self._root, project, name).exists()
+            marker = markers.get((project, name))
+            if held and (marker is None or marker.commit_sha == refs.current):
                 continue
             key = self._named_at(name, refs.current).key
             with self._mirror.held(key):
                 # Rechecked under the lock, as everything acting on this decision is:
                 # the listing above is older than the lock, so a live write may have
                 # published the mirror, or a delete removed the record, in between.
-                if network_record_at(self._root, project, name).exists():
-                    continue
                 if not self.exists(key):
                     continue
-                if refs.mirror is None:
+                if network_record_at(self._root, project, name).exists() != held:
+                    continue
+                if held or marker is None:
                     self._publish_the_current_version(key, project, name)
                 else:
                     logger.info(
@@ -199,13 +215,15 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def _publish_the_current_version(self, key: NetworkKey, project: str, name: str) -> None:
         version = self.get_version(key)
+        commit_sha = str(version.version.version_id)
         mtime_ns = self._mirror.put(
-            version.network,
-            created_at=_git.root_commit_date(self._root, str(version.version.version_id)),
+            version.network, created_at=_git.root_commit_date(self._root, commit_sha)
         )
-        _git.record_mirror_publish(self._root, _git.network_mirror_ref(project, name), mtime_ns)
+        _git.record_mirror_publish(
+            self._root, _git.network_mirror_ref(project, name), mtime_ns, commit_sha
+        )
         logger.info(
-            "mirrored network %r (project %r) where NON_VERSIONED reads it", key.name, key.project
+            "published network %r (project %r) where NON_VERSIONED reads it", key.name, key.project
         )
 
     @classmethod
@@ -257,7 +275,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                     save.network, created_at=_git.root_commit_date(self._root, commit_sha)
                 )
                 _git.record_mirror_publish(
-                    self._root, _git.network_mirror_ref(project, name), mtime_ns
+                    self._root, _git.network_mirror_ref(project, name), mtime_ns, commit_sha
                 )
         return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
 

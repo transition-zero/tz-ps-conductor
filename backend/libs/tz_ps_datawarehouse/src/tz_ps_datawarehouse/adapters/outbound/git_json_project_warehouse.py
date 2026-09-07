@@ -67,22 +67,34 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         it would leave those networks under a project that no longer exists, which
         ``add_network`` itself refuses to create.
         """
-        for segment, refs in _git.project_refs(self._root).items():
-            if refs.current is None or project_record_at(self._root, segment).exists():
+        held_refs = _git.project_refs(self._root)
+        markers = _git.published_mirror_markers(
+            self._root, [((segment,), refs) for segment, refs in held_refs.items()]
+        )
+        for segment, refs in held_refs.items():
+            if refs.current is None:
+                continue
+            held = project_record_at(self._root, segment).exists()
+            marker = markers.get((segment,))
+            if held and (marker is None or marker.commit_sha == refs.current):
                 continue
             project = self._project_at(segment, refs.current)
             with self._mirror.held(project.name):
-                if project_record_at(self._root, segment).exists() or not self.exists(project.name):
+                if not self.exists(project.name):
                     continue
-                if refs.mirror is None:
-                    self._publish(project, segment)
+                if project_record_at(self._root, segment).exists() != held:
+                    continue
+                if held or marker is None:
+                    self._publish(project, segment, refs.current)
                 else:
                     self._carry_the_deletion_into_git(project.name, segment)
 
-    def _publish(self, project: ProjectModel, segment: str) -> None:
+    def _publish(self, project: ProjectModel, segment: str, commit_sha: str) -> None:
         mtime_ns = self._mirror.put(project)
-        _git.record_mirror_publish(self._root, _git.project_mirror_ref(segment), mtime_ns)
-        logger.info("mirrored project %r where NON_VERSIONED reads it", project.name)
+        _git.record_mirror_publish(
+            self._root, _git.project_mirror_ref(segment), mtime_ns, commit_sha
+        )
+        logger.info("published project %r where NON_VERSIONED reads it", project.name)
 
     def _carry_the_deletion_into_git(self, name: str, segment: str) -> None:
         remaining = self._networks.list(name)
@@ -136,7 +148,9 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
             commit_sha = self._commit_onto(ref, tree_sha, title)
             self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")
             mtime_ns = self._mirror.put(project)
-            _git.record_mirror_publish(self._root, _git.project_mirror_ref(segment), mtime_ns)
+            _git.record_mirror_publish(
+                self._root, _git.project_mirror_ref(segment), mtime_ns, commit_sha
+            )
 
     def _commit_onto(self, ref: str, tree_sha: str, title: str) -> str:
         parent_sha = _git.resolve_ref(self._root, ref)

@@ -817,17 +817,27 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   second writer reading the new tip and starting its own write still waits for the
   first writer to finish publishing, rather than racing to overwrite its mirror record.
   A mirror write that then fails is left to raise: the version is already committed to
-  git, so the caller sees the failure rather than a silently stale mirror. What a retry
-  does next depends on which write failed: `update()`'s is unguarded and always
-  commits, so a retry commits a second version, self-healing the mirror as a side
-  effect; a fresh `_insert()`'s git ref already exists from the failed attempt, so a
-  retry is rejected as `NetworkAlreadyExistsError` before it ever reaches the mirror
-  again — its mirror stays unrepaired until some later `update()` touches the record.
-  The mirror carries no version genealogy, the same restriction
-  `JsonNetworkWarehouse` always had — but every publish does also write one small blob
-  into git: the mirror file's resulting mtime, at a `mirror` ref beside `current`
-  (`_git.record_mirror_publish`), which is what lets a later migration scan tell an
-  untouched mirror from one edited outside git without loading the document itself.
+  git, so the caller sees the failure rather than a silently stale mirror. Nothing is
+  left permanently stale by it, and no retry is required — the next construction
+  repairs it, because the marker still names the version published before the failure
+  while `current` has moved on, which is exactly the mismatch the reverse
+  reconciliation below republishes. A retry does repair it sooner where one is
+  possible: `update()`'s write is unguarded and always commits, so a retry commits a
+  second version and heals the mirror as a side effect. A fresh `_insert()`'s git ref
+  already exists from the failed attempt, so a retry is rejected as
+  `NetworkAlreadyExistsError` before it ever reaches the mirror again; that record has
+  no marker at all, and is backfilled rather than republished.
+
+  The mirror carries no version genealogy, the same restriction `JsonNetworkWarehouse`
+  always had — but every publish does also write one small blob into git, at a
+  `mirror` ref beside `current` (`_git.record_mirror_publish`): the version it
+  published and the mtime it left the mirror file holding (`_git.MirrorPublish`). Both
+  halves are load-bearing and they answer different questions. The mtime is what lets
+  the migration scan tell an untouched mirror from one edited outside git without
+  loading the document; the commit is what lets the reverse pass tell a mirror nobody
+  has touched from one a failed publish left behind a tip that moved on without it.
+  An mtime alone cannot separate those two, and reading a stale mirror as an edit
+  would commit it over the version git kept.
 - **Migrating an existing warehouse into git runs on every construction, not once,
   and the newest edit always wins.** There is no completed-once marker: a root can
   move back to `NON_VERSIONED` and gain new records — or move an existing one — between
@@ -847,38 +857,67 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   construction affordable once the mirror holds every record git does, while still
   catching a genuine out-of-band edit. A file it cannot parse raises
   `CorruptRecordError`, matching what the JSON adapter does with the same file — which
-  is why the key read and the segment encoding it feeds sit inside one guard:
-  `NetworkKey` is a `NamedTuple` and validates nothing, so a document naming something
-  that is not a string reaches `encode_segment` intact and fails there.
+  is why the scan checks each extracted name is a `str` (`_git._a_string`) instead of
+  handing it straight to `encode_segment`. `NetworkKey` is a `NamedTuple` and validates
+  nothing, and the encoder fails differently depending on what it is given: iterating a
+  number raises `TypeError`, but hashing a list raises `AttributeError`. Turning the
+  check into one `TypeError` up front is what makes every malformed record arrive as a
+  corrupt record rather than as whichever builtin error the value happened to trip.
 
   A fresh import's commit carries fixed, empty title/description — the pre-migration
   JSON file stores neither — while a reconciled one is dated now, when the
   reconciliation happened, not whenever the file on disk was last touched.
 
-  **The marker is read for the whole warehouse in two git calls, not two per record.**
-  `_git.published_mirror_mtimes` collects every record's recorded mtime with one
-  `for-each-ref` and one `cat-file --batch`, and each scanned record starts with an
-  mtime comparison against that snapshot (`_unchanged_since_publish`) — one `stat` and
-  no subprocess. Rerunning the scan on every construction is only affordable that way:
-  a ref read and a marker read per record put a few hundred networks into seconds of
-  start-up, twice over, since both adapters construct. The pre-filter can only ever
-  *skip* work, so it is safe to read outside the record lock — a marker recorded for
-  exactly the mtime on disk says git holds what the file holds, whoever wrote it and
-  however stale the snapshot is. Every other answer, a missing file included, falls
-  through to the authoritative check under the lock, which is where any decision to
-  write is still made.
+  **The markers are read for the whole warehouse, never a pair per record.**
+  `_git.published_mirror_markers` collects every record's marker with one
+  `for-each-ref` per record kind and one `cat-file --batch`, and each scanned record
+  then starts on an mtime comparison against that snapshot
+  (`_unchanged_since_publish`) — one `stat` and no subprocess. Six git calls for a
+  whole construction as this stands, and the number does not move with the record
+  count, which is the property to keep; a test asserts it rather than the six.
+  Rerunning the scan on every construction is only affordable that way: a ref read
+  and a marker read per record put a few hundred networks into seconds of start-up,
+  twice over, since both adapters construct. Pass the refs to
+  `published_mirror_markers` when the caller has already listed them, as both reverse
+  passes do, or it lists them again.
 
-- **A record git holds with no mirror record on disk is reconciled in the other
-  direction**, by `GitJSONNetworkWarehouse._reconcile_a_missing_mirror` and its project
-  twin, run at construction after `ensure_repo`'s scan. The publish marker is the only
-  thing that separates the two causes. A record this warehouse has published a mirror
-  for was **deleted** under `NON_VERSIONED`, so the deletion is carried into git — the
-  same newest-edit-wins rule an out-of-band edit gets, and without it the record is
-  resurrected on the next construction. A record with **no marker** was never mirrored
-  at all, which is every record in a root written before the mirror existed, so its
-  current version is published now — without this it stays invisible to `NON_VERSIONED`
-  until some later write happens to touch it, and the conversion tool that used to
-  cover that case is gone.
+  The pre-filter can only ever *skip* work, so it is safe to read outside the record
+  lock — a marker recorded for exactly the mtime on disk says git holds what the file
+  holds, whoever wrote it and however stale the snapshot is. Every other answer, a
+  missing file included, falls through to the authoritative check under the lock,
+  which is where any decision to write is still made.
+
+- **Whether the mirror holds what git holds is reconciled in the other direction**, by
+  `GitJSONNetworkWarehouse._reconcile_a_missing_mirror` and its project twin, run at
+  construction after `ensure_repo`'s scan. The two passes ask different questions and
+  neither can answer the other's: the forward scan asks whether the mirror *file* has
+  moved since the last publish, and this one asks whether the mirror holds git's
+  current version at all. The publish marker separates three cases.
+
+  No mirror record and **a marker**: it was **deleted** under `NON_VERSIONED`, so the
+  deletion is carried into git — the same newest-edit-wins rule an out-of-band edit
+  gets, and without it the record is resurrected on the next construction.
+
+  No mirror record and **no marker**: it was never mirrored at all — every record in a
+  root written before the mirror existed, and also a fresh `_insert` whose mirror write
+  failed. Its current version is published now; without this it stays invisible to
+  `NON_VERSIONED` until some later write happens to touch it, and the conversion tool
+  that used to cover that case is gone.
+
+  A mirror record whose **marker names a version that is no longer current**: a publish
+  that never completed. Git moved and the mirror did not, so git's current version is
+  published over it. The forward scan is blind to this by construction — the mirror
+  file it compares is untouched, so its mtime still matches the marker — which is why
+  the marker records the version it published and not the mtime alone. Reaching this
+  through the forward scan instead would be actively harmful: it would find the mirror
+  differing from git's tip and commit that *stale* content as the newest version,
+  destroying the edit git kept.
+
+  When both sides have moved — a publish failed, then someone edited the mirror
+  directly — the mirror's edit is the newer human action and wins, which falls out of
+  the ordering rather than needing a rule: the forward scan runs first, imports that
+  edit as a new version, and refreshes the marker to it, so this pass then finds a
+  marker naming current and does nothing.
 
   It lives in the adapters rather than in `ensure_repo` because publishing a mirror
   needs the adapter's own `max_inline_length` and `DuckdbLimits`; built from `root`

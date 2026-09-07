@@ -593,25 +593,54 @@ def project_mirror_ref(segment: str) -> str:
     return f"{REF_ROOT}/projects/{segment}/mirror"
 
 
-def record_mirror_publish(root: Path, ref: str, mtime_ns: int) -> None:
-    """Record that the record's mirror file was just published with this mtime.
+class MirrorPublish(NamedTuple):
+    """What one completed mirror publish recorded about itself: the version it
+    published, and the mtime the mirror file was left holding.
 
-    Read back by the migration scan below to tell an untouched mirror from one
-    edited directly since - a plain blob a ref points straight at, the same shape
-    the removed completed-once marker used, not a commit.
+    Both halves are load-bearing, and they answer different questions. The mtime says
+    whether anything has edited the mirror since (the forward scan's question); the
+    commit says whether the publish ever completed for the version git now holds (the
+    reverse pass's). An mtime alone cannot tell a mirror nobody has touched from one
+    a failed publish left behind a tip that moved on without it.
     """
-    blob_sha = hash_object(root, str(mtime_ns).encode("utf-8"))
-    update_refs(root, [RefUpdate(ref, blob_sha)])
+
+    commit_sha: str
+    mtime_ns: int
+
+
+def record_mirror_publish(root: Path, ref: str, mtime_ns: int, commit_sha: str) -> None:
+    """Record that the mirror was just published at ``commit_sha`` with this mtime.
+
+    A plain blob a ref points straight at, the same shape the removed completed-once
+    marker used, not a commit.
+    """
+    payload = f"{commit_sha} {mtime_ns}"
+    update_refs(root, [RefUpdate(ref, hash_object(root, payload.encode("utf-8")))])
+
+
+def _parse_mirror_publish(recorded: str) -> MirrorPublish | None:
+    """None for anything this did not write, which is treated exactly as no marker at
+    all: the scan reloads the record and republishes one rather than trusting a shape
+    it cannot read."""
+    parts = recorded.strip().split(" ")
+    if len(parts) != 2 or not parts[1].isdigit():
+        return None
+    return MirrorPublish(parts[0], int(parts[1]))
 
 
 def mirror_unchanged_since_publish(root: Path, ref: str, mtime_ns: int) -> bool:
-    """Whether the mirror's current mtime matches what was last published here -
-    cheap, one ref read and one blob read, never the document itself."""
+    """Whether the mirror file's current mtime is the one the last publish left -
+    cheap, one ref read and one blob read, never the document itself.
+
+    Deliberately blind to the commit half: this answers "has anything edited the
+    mirror since", which is what decides whether there is an edit to import. Whether
+    the publish completed for git's current tip is the reverse pass's question.
+    """
     sha = resolve_ref(root, ref)
     if sha is None:
         return False
-    recorded = _run_git(["cat-file", "-p", sha], cwd=root).decode("utf-8")
-    return recorded == str(mtime_ns)
+    recorded = _parse_mirror_publish(_run_git(["cat-file", "-p", sha], cwd=root).decode("utf-8"))
+    return recorded is not None and recorded.mtime_ns == mtime_ns
 
 
 _CURRENT_REF = "current"
@@ -665,30 +694,43 @@ def _with_ref(held: RecordRefs | None, kind: str, ref: str, sha: str) -> RecordR
     return refs
 
 
-def published_mirror_mtimes(root: Path) -> dict[tuple[str, ...], str]:
-    """The mtime each record's mirror was last published with, keyed by the record's
-    path segments - two for a network, one for a project.
+def published_mirror_markers(
+    root: Path, records: list[tuple[tuple[str, ...], RecordRefs]] | None = None
+) -> dict[tuple[str, ...], MirrorPublish]:
+    """What each record's last completed mirror publish recorded, keyed by the
+    record's path segments - two for a network, one for a project.
 
-    Two git calls for the whole warehouse rather than two per record, which is what
-    keeps rerunning the migration scan on every construction affordable once the
-    mirror holds every record git does. A record with no ``current`` ref is left out,
-    so a marker found here always names a record git actually holds.
+    A fixed number of git calls for the whole warehouse rather than a pair per
+    record, which is what keeps rerunning the migration scan on every construction
+    affordable once the mirror holds every record git does. A record with no
+    ``current`` ref is left out, so a marker found here always names a record git
+    actually holds.
+
+    Pass ``records`` when the caller has already listed the refs it cares about, so
+    this reads the marker blobs and lists nothing a second time.
     """
     by_marker: dict[str, list[tuple[str, ...]]] = {}
-    for segments, refs in (
-        *((key, refs) for key, refs in network_refs(root).items()),
-        *(((segment,), refs) for segment, refs in project_refs(root).items()),
-    ):
+    for segments, refs in _every_record(root) if records is None else records:
         if refs.current is None or refs.mirror is None:
             continue
-        by_marker.setdefault(refs.mirror, []).append(tuple(segments))
+        by_marker.setdefault(refs.mirror, []).append(segments)
     contents = read_blobs(root, list(by_marker))
-    return {
-        segments: contents[sha]
-        for sha, every in by_marker.items()
-        if sha in contents
-        for segments in every
-    }
+    markers: dict[tuple[str, ...], MirrorPublish] = {}
+    for sha, every in by_marker.items():
+        recorded = contents.get(sha)
+        parsed = _parse_mirror_publish(recorded) if recorded is not None else None
+        if parsed is None:
+            continue
+        for segments in every:
+            markers[segments] = parsed
+    return markers
+
+
+def _every_record(root: Path) -> list[tuple[tuple[str, ...], RecordRefs]]:
+    return [
+        *network_refs(root).items(),
+        *(((segment,), refs) for segment, refs in project_refs(root).items()),
+    ]
 
 
 def read_blobs(root: Path, shas: list[str]) -> dict[str, str]:
@@ -740,7 +782,7 @@ def _migrate_if_needed(root: Path) -> None:
 
 
 def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path]) -> None:
-    published = published_mirror_mtimes(root)
+    published = published_mirror_markers(root)
     imported_networks = sum(_migrate_network_file(root, path, published) for path in network_files)
     imported_projects = sum(_migrate_project_file(root, path, published) for path in project_files)
     if imported_networks or imported_projects:
@@ -752,8 +794,16 @@ def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path
         )
 
 
+def _a_string(value: object) -> str:
+    """``value`` as the ``str`` the record was supposed to hold, as a TypeError the
+    caller's own corrupt-record guard already catches."""
+    if not isinstance(value, str):
+        raise TypeError(f"expected a string, found {type(value).__name__}")
+    return value
+
+
 def _unchanged_since_publish(
-    path: Path, segments: tuple[str, ...], published: Mapping[tuple[str, ...], str]
+    path: Path, segments: tuple[str, ...], published: Mapping[tuple[str, ...], MirrorPublish]
 ) -> bool:
     """Whether the batched marker for ``segments`` already accounts for the file as it
     sits on disk now - the pre-filter every scanned record starts with, costing one
@@ -768,7 +818,7 @@ def _unchanged_since_publish(
     if recorded is None:
         return False
     try:
-        return recorded == str(path.stat().st_mtime_ns)
+        return recorded.mtime_ns == path.stat().st_mtime_ns
     except OSError:
         # Listed before this ran, and a concurrent write or delete reached it in
         # between - on Windows a delete-pending file fails the stat with
@@ -778,7 +828,9 @@ def _unchanged_since_publish(
         return False
 
 
-def _migrate_network_file(root: Path, path: Path, published: Mapping[tuple[str, ...], str]) -> bool:
+def _migrate_network_file(
+    root: Path, path: Path, published: Mapping[tuple[str, ...], MirrorPublish]
+) -> bool:
     """Import ``path`` if git's version of this key is stale, and report whether it
     changed anything.
 
@@ -810,10 +862,13 @@ def _migrate_network_file(root: Path, path: Path, published: Mapping[tuple[str, 
         payload = StoredNetwork.payload_in(path)
         try:
             document = payload["network"]
-            key = NetworkKey(project=document["project_name"], name=document["name"])
-            # Inside the guard, not after it: NetworkKey is a NamedTuple and
-            # validates nothing, so a document naming something that is not a
-            # string reaches the encoder intact and fails there instead.
+            # Checked, not trusted: NetworkKey is a NamedTuple and validates nothing,
+            # so without this a name holding a container reaches the encoder and dies
+            # inside it - iterating a number raises TypeError, but hashing a list
+            # raises AttributeError, which no caller of this should have to know.
+            key = NetworkKey(
+                project=_a_string(document["project_name"]), name=_a_string(document["name"])
+            )
             project, name = project_segment(key.project), encode_segment(key.name)
         except (KeyError, TypeError) as exc:
             raise CorruptRecordError(path) from exc
@@ -833,7 +888,7 @@ def _migrate_network_file(root: Path, path: Path, published: Mapping[tuple[str, 
             # write that just landed - if only that one failed, the content
             # already matches git's tip. Refresh the marker rather than
             # committing a duplicate of what git already holds.
-            record_mirror_publish(root, mirror_ref, mtime_ns)
+            record_mirror_publish(root, mirror_ref, mtime_ns, current_sha)
             logger.debug(
                 "network %r (project %r) publish marker refreshed, not re-imported",
                 key.name,
@@ -876,7 +931,7 @@ def _migrate_network_file(root: Path, path: Path, published: Mapping[tuple[str, 
                 RefUpdate(current_ref, commit_sha, current_sha or UNBORN),
             ],
         )
-        record_mirror_publish(root, mirror_ref, mtime_ns)
+        record_mirror_publish(root, mirror_ref, mtime_ns, commit_sha)
         return True
 
 
@@ -922,7 +977,9 @@ def _commit_network(
     )
 
 
-def _migrate_project_file(root: Path, path: Path, published: Mapping[tuple[str, ...], str]) -> bool:
+def _migrate_project_file(
+    root: Path, path: Path, published: Mapping[tuple[str, ...], MirrorPublish]
+) -> bool:
     """See `_migrate_network_file` - same shape, same pre-filter, and the same reason
     to hold the record lock for the whole of the rest of it."""
     if _unchanged_since_publish(path, (project_segment_at(path),), published):
@@ -947,7 +1004,7 @@ def _migrate_project_file(root: Path, path: Path, published: Mapping[tuple[str, 
             # See _migrate_network_file: only the marker publish failed on an
             # otherwise-successful write. Refresh it rather than committing a
             # duplicate of what git already holds.
-            record_mirror_publish(root, mirror_ref, mtime_ns)
+            record_mirror_publish(root, mirror_ref, mtime_ns, current_sha)
             logger.debug("project %r publish marker refreshed, not re-imported", project.name)
             return False
 
@@ -980,7 +1037,7 @@ def _migrate_project_file(root: Path, path: Path, published: Mapping[tuple[str, 
         # ProjectWarehouse.update is deliberately unguarded on both adapters, so this
         # carries no expected value for either branch - see git_json_project_warehouse.
         update_refs(root, [RefUpdate(ref, commit_sha)])
-        record_mirror_publish(root, mirror_ref, mtime_ns)
+        record_mirror_publish(root, mirror_ref, mtime_ns, commit_sha)
         return True
 
 

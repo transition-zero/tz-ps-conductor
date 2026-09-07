@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
@@ -183,7 +183,7 @@ class TestResume:
         seen: list[Path] = []
 
         def fails_on_the_second(
-            root: Path, path: Path, published: dict[tuple[str, ...], str]
+            root: Path, path: Path, published: Mapping[tuple[str, ...], _git.MirrorPublish]
         ) -> bool:
             seen.append(path)
             if len(seen) == 2:
@@ -506,25 +506,34 @@ class TestNothingToDo:
         with pytest.raises(CorruptRecordError):
             GitJSONNetworkWarehouse(tmp_path)
 
-    def test_a_record_naming_no_network_stops_the_import_the_same_way(self, tmp_path: Path) -> None:
-        # The fields are there and hold the wrong type, so it is the encoder that
-        # refuses it rather than the read - a corrupt record either way, and the
-        # warehouse must not fail to construct with a raw TypeError.
+    @pytest.mark.parametrize("held", [None, [], {}, 7, True], ids=str)
+    def test_a_record_whose_name_is_not_a_string_stops_the_import(
+        self, tmp_path: Path, held: object
+    ) -> None:
+        # The fields are there and hold the wrong type. These reach different
+        # failures inside the encoder - iterating a non-iterable, or calling .encode
+        # on a container - and every one of them has to arrive as a corrupt record
+        # rather than killing construction with a raw builtin error.
         _seed(tmp_path)
-        stray = network_record(tmp_path, "acme", "stray")
-        stray.parent.mkdir(parents=True, exist_ok=True)
-        stray.write_text(
-            json.dumps(
-                {
-                    "created_at": "2026-01-01T00:00:00Z",
-                    "network": {"project_name": "acme", "name": None},
-                }
-            ),
-            encoding="utf-8",
-        )
+        self._write_a_stray(tmp_path, {"project_name": "acme", "name": held})
 
         with pytest.raises(CorruptRecordError):
             GitJSONNetworkWarehouse(tmp_path)
+
+    def test_a_record_whose_project_is_not_a_string_stops_the_import(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+        self._write_a_stray(tmp_path, {"project_name": [], "name": "stray"})
+
+        with pytest.raises(CorruptRecordError):
+            GitJSONNetworkWarehouse(tmp_path)
+
+    def _write_a_stray(self, root: Path, document: dict[str, object]) -> None:
+        stray = network_record(root, "acme", "stray")
+        stray.parent.mkdir(parents=True, exist_ok=True)
+        stray.write_text(
+            json.dumps({"created_at": "2026-01-01T00:00:00Z", "network": document}),
+            encoding="utf-8",
+        )
 
 
 class TestANetworkHoldingALongSeries:
