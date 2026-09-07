@@ -7,13 +7,21 @@ with **hatchling**. Requires Python >=3.11,<3.14.
 
 ```
 backend/
-  pyproject.toml          # project metadata, deps, and all tool config
+  pyproject.toml          # project metadata, deps, workspace members, all tool config
   Makefile                # common tasks (see below)
+  alembic.ini             # exists for `alembic revision`; nothing reads it at runtime
   src/
     tz_ps_composer/       # the application package (import as `tz_ps_composer`)
+  libs/                   # the workspace members, one package each (tz_ps_models, …)
   tests/                  # pytest suite; shared fixtures live in tests/conftest.py
   ci_scripts/             # dev/CI scripts (e.g. maintainability_report.py)
+  scripts/                # developer entry points (serve.sh)
+  deploy/, Dockerfile     # deployed config.json and the container build
 ```
+
+A member library keeps its own `src/` and `tests/` under `libs/<name>/`, so a
+contract and the adapters implementing it travel together — see **Package
+boundaries** below for which may import which.
 
 This is a **src layout**: the package lives under `src/`, so tests run against the
 *installed* package (via `--import-mode=importlib`), not the working tree. There is
@@ -36,8 +44,13 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
 | `make osemosys-registry` | Regenerate the OSeMOSYS registry in an ephemeral environment. |
 | `make osemosys-registry-check` | Verify the committed OSeMOSYS registry matches its pinned source. |
+| `make openapi` | Project the PyPSA registry into the OpenAPI component schemas. |
+| `make openapi-check` | Verify the committed schemas match the registry (CI drift check). |
+| `make models` | Project the same registry into the generated `tz_ps_pypsa` models. |
+| `make models-check` | Verify the committed models match the registry (CI drift check). |
+| `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
 
-To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_example.py`.
+To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
 ## Conventions
 
@@ -73,8 +86,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   same Given/When/Then wording defined in more than one module, is silently
   overwritten by whichever module is imported last, affecting every scenario in the
   suite rather than just the new one. So give state fixtures feature-specific names
-  (`series_context`, `dispatch_context`) and define shared step wording once. A
-  duplicate step *function* name is harmless, since binding never uses it.
+  (`series_context`, `lifecycle_context`, `vocabulary_context`) and define shared step
+  wording once. A duplicate step *function* name is harmless, since binding never
+  uses it.
 
   Keep unit tests, including member-library tests under `libs/*/tests/`, as normal
   pytest tests. BDD is for app-level acceptance behaviour, not every code path — except
@@ -244,8 +258,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A replayed idempotency key never starts a further attempt.** A key whose run failed
   answers with that failed run, because the key claims the run and the run already
   exists. There is no retry route: a caller wanting another attempt submits again with
-  no key or with a new one, and `contracts/openapi/core-api.yaml` says so on both the
-  `Idempotency-Key` parameter and `create_run`. `RunStore.create_job` is the internal
+  no key or with a new one, and the repo-root `contracts/openapi/core-api.yaml` says so
+  on both the `Idempotency-Key` parameter and `create_run`. `RunStore.create_job` is the internal
   way to add an attempt, and it does not check that the run exists; give it that guard
   if a route ever reaches it.
 - **A job carries the workflow dispatched for it**, and None until one is. An
@@ -319,8 +333,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `FailureReason.INFEASIBLE` already spells it, since the rule is one word per concept.
   A network stored before the field reads back as `NOT_RUN`.
 - **Editing the inputs drops the results.** `NetworkModel.clear_results` runs on every
-  edit the network owns — `add_or_replace`, `remove_if_present` — so a model can never be
-  stored claiming results for inputs it no longer has. What counts as an output is asked
+  edit the network owns — `set_components`, `add_or_replace`, `remove_if_present` — so a
+  model can never be stored claiming results for inputs it no longer has. What counts as an output is asked
   of the `ComponentType`, which already holds that rule for the solver and the results
   reader. A framework this deployment does not register cannot say what an output is, so
   an edit leaves the values alone rather than failing.
