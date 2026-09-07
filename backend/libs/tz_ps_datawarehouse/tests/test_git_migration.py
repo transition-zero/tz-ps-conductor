@@ -506,6 +506,16 @@ class TestNothingToDo:
         with pytest.raises(CorruptRecordError):
             GitJSONNetworkWarehouse(tmp_path)
 
+    def test_an_invalid_project_reports_its_record_path(self, tmp_path: Path) -> None:
+        broken = project_record(tmp_path, "acme")
+        broken.parent.mkdir(parents=True)
+        broken.write_text("{}", encoding="utf-8")
+
+        with pytest.raises(CorruptRecordError) as raised:
+            GitJSONNetworkWarehouse(tmp_path)
+
+        assert raised.value.path == broken
+
     @pytest.mark.parametrize("held", [None, [], {}, 7, True], ids=str)
     def test_a_record_whose_name_is_not_a_string_stops_the_import(
         self, tmp_path: Path, held: object

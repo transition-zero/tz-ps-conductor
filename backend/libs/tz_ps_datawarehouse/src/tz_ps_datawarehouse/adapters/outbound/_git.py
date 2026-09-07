@@ -34,6 +34,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
+from pydantic import ValidationError
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
 from tz_ps_datawarehouse._logging import log_and_raise
@@ -639,7 +640,9 @@ def mirror_unchanged_since_publish(root: Path, ref: str, mtime_ns: int) -> bool:
     sha = resolve_ref(root, ref)
     if sha is None:
         return False
-    recorded = _parse_mirror_publish(_run_git(["cat-file", "-p", sha], cwd=root).decode("utf-8"))
+    recorded = _parse_mirror_publish(
+        _run_git(["cat-file", "-p", sha], cwd=root).decode("utf-8", errors="replace")
+    )
     return recorded is not None and recorded.mtime_ns == mtime_ns
 
 
@@ -988,7 +991,10 @@ def _migrate_project_file(
     with record_lock(path):
         if not path.exists():
             return False
-        project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
+        try:
+            project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
+        except ValidationError as exc:
+            raise CorruptRecordError(path) from exc
         segment = project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"
         mirror_ref = project_mirror_ref(segment)

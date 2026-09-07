@@ -24,6 +24,7 @@ from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
+    PROJECTS_DIRECTORY,
     project_record_at,
     project_segment,
 )
@@ -68,6 +69,14 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         ``add_network`` itself refuses to create.
         """
         held_refs = _git.project_refs(self._root)
+        mirror_root = self._root / PROJECTS_DIRECTORY
+        if held_refs and not mirror_root.is_dir():
+            logger.error(
+                "cannot reconcile git project records because the NON_VERSIONED mirror root "
+                "%s is unavailable; keeping git records unchanged",
+                mirror_root,
+            )
+            return
         markers = _git.published_mirror_markers(
             self._root, [((segment,), refs) for segment, refs in held_refs.items()]
         )
@@ -225,9 +234,6 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         with self._mirror.held(name):
             ref = GitJSONProjectWarehouse.project_current_ref(project_segment(name))
             if _git.resolve_ref(self._root, ref) is None:
-                # A mirror record can still exist here with no ref of its own accord
-                # (hand-edited, or a root older than the mirror) - sweep it up too.
-                self._mirror.remove(name)
                 log_and_raise(logger, ProjectNotFoundError(name))
             remaining = self._networks.list(name)
             if remaining:

@@ -110,6 +110,13 @@ class TestGitNotInstalledError:
         error = GitNotInstalledError()
         assert "git" in str(error).lower()
 
+    def test_message_requires_reconciliation_before_switching(self) -> None:
+        message = str(GitNotInstalledError()).lower()
+
+        assert "construct the git warehouse once" in message
+        assert "reconciliation and backfill complete" in message
+        assert "already reconciled" in message
+
 
 class TestGitCommandError:
     def test_message_includes_args_and_returncode(self) -> None:

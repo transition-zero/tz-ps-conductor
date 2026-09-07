@@ -195,10 +195,11 @@ class GitNotInstalledError(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
             "git is not installed or not on PATH, and the GIT warehouse backend needs it. "
-            "Install git. To stop using it instead, set storage.warehouse_kind to "
-            "NON_VERSIONED - the git adapter keeps every network's current version mirrored "
-            "there already, so nothing else has to be done; only the version history is "
-            "lost, which only git holds."
+            "Install git. To stop using it instead, construct the GIT warehouse once with git "
+            "available so mirror reconciliation and backfill complete, then set "
+            "storage.warehouse_kind to NON_VERSIONED. No action is needed before switching only "
+            "for a warehouse whose mirror is already reconciled; version history is lost because "
+            "only git holds it."
         )
 
 

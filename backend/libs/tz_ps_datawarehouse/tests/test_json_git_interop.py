@@ -12,7 +12,9 @@ missing is reconciled the same way an edited one is
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+from shutil import rmtree
 from typing import NamedTuple
 
 import pytest
@@ -410,6 +412,21 @@ class TestAMirrorRecordThatWentMissing:
 
         assert back.projects.exists("acme")
         assert back.networks.exists(KEY)
+
+    def test_an_unavailable_mirror_root_does_not_delete_git_records(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        rmtree(tmp_path / "projects")
+
+        with caplog.at_level(logging.ERROR):
+            back = _git_pair(tmp_path)
+
+        assert back.projects.exists("acme")
+        assert back.networks.exists(KEY)
+        assert sum("mirror root" in record.message for record in caplog.records) == 2
 
     def test_a_network_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)

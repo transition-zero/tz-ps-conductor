@@ -46,6 +46,7 @@ from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
+    PROJECTS_DIRECTORY,
     encode_segment,
     network_record_at,
     project_name,
@@ -185,6 +186,14 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         otherwise be split differently by than every later write to it.
         """
         held_refs = _git.network_refs(self._root)
+        mirror_root = self._root / PROJECTS_DIRECTORY
+        if held_refs and not mirror_root.is_dir():
+            logger.error(
+                "cannot reconcile git network records because the NON_VERSIONED mirror root "
+                "%s is unavailable; keeping git records unchanged",
+                mirror_root,
+            )
+            return
         markers = _git.published_mirror_markers(self._root, list(held_refs.items()))
         for (project, name), refs in held_refs.items():
             if refs.current is None:
@@ -590,9 +599,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         with self._mirror.held(key):
             current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
             if _git.resolve_ref(self._root, current_ref) is None:
-                # A mirror record can still exist here with no ref of its own accord
-                # (hand-edited, or a root older than the mirror) - sweep it up too.
-                self._mirror.remove(key)
                 log_and_raise(logger, NetworkNotFoundError(key))
             version_refs = _git.list_refs(
                 self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
