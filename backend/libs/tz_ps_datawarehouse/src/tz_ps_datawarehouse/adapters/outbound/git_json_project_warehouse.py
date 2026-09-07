@@ -8,6 +8,9 @@ the sole source of truth for content; every write also publishes it through
 ``_json_mirror.ProjectMirror`` into the layout JsonProjectWarehouse reads, including
 the reserved unassigned project's materialize in ``get``, so a project is readable
 there with no separate step.
+
+Construction reconciles the mirror in both directions, as the network adapter does -
+see ``_reconcile_a_missing_mirror`` below, which runs after that adapter's own.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
+    project_record_at,
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
@@ -48,6 +52,59 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         self._root = root
         self._networks = networks
         self._mirror = ProjectMirror(root)
+        self._reconcile_a_missing_mirror()
+
+    def _reconcile_a_missing_mirror(self) -> None:
+        """See ``GitJSONNetworkWarehouse._reconcile_a_missing_mirror``, which this
+        mirrors for projects - including running after it, since the network
+        warehouse this takes as an argument has already reconciled its own records
+        by the time this is reached, so the network count read below is current.
+
+        One difference: a project whose networks git still holds is kept, with a
+        warning, rather than deleted. ``ProjectHasNetworksError`` is the rule both
+        adapters' ``delete()`` enforce, so a NON_VERSIONED delete cannot have
+        produced this state - the record was removed some other way, and honouring
+        it would leave those networks under a project that no longer exists, which
+        ``add_network`` itself refuses to create.
+        """
+        for segment, refs in _git.project_refs(self._root).items():
+            if refs.current is None or project_record_at(self._root, segment).exists():
+                continue
+            project = self._project_at(segment, refs.current)
+            with self._mirror.held(project.name):
+                if project_record_at(self._root, segment).exists() or not self.exists(project.name):
+                    continue
+                if refs.mirror is None:
+                    self._publish(project, segment)
+                else:
+                    self._carry_the_deletion_into_git(project.name, segment)
+
+    def _publish(self, project: ProjectModel, segment: str) -> None:
+        mtime_ns = self._mirror.put(project)
+        _git.record_mirror_publish(self._root, _git.project_mirror_ref(segment), mtime_ns)
+        logger.info("mirrored project %r where NON_VERSIONED reads it", project.name)
+
+    def _carry_the_deletion_into_git(self, name: str, segment: str) -> None:
+        remaining = self._networks.list(name)
+        if remaining:
+            logger.warning(
+                "project %r was deleted where NON_VERSIONED reads it, but git still holds "
+                "%d network(s) in it; keeping the project rather than orphaning them",
+                name,
+                len(remaining),
+            )
+            return
+        logger.info(
+            "project %r was deleted where NON_VERSIONED reads it; carrying that deletion into git",
+            name,
+        )
+        _git.delete_refs(
+            self._root,
+            [
+                GitJSONProjectWarehouse.project_current_ref(segment),
+                _git.project_mirror_ref(segment),
+            ],
+        )
 
     @classmethod
     def projects_ref(cls) -> str:
@@ -140,8 +197,11 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
                 logger.info("materialized the reserved unassigned project")
                 return model
             log_and_raise(logger, ProjectNotFoundError(name))
-        content = _git.read_blob_at_path(self._root, current_sha, f"{segment}.json")
         logger.debug("read project %r", name)
+        return self._project_at(segment, current_sha)
+
+    def _project_at(self, segment: str, commit_sha: str) -> ProjectModel:
+        content = _git.read_blob_at_path(self._root, commit_sha, f"{segment}.json")
         return ProjectModel.model_validate_json(content)
 
     def delete(self, name: str) -> None:
@@ -198,9 +258,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         for ref, sha in refs:
             if not ref.endswith("/current"):
                 continue
-            segment = ref.split("/")[-2]
-            content = _git.read_blob_at_path(self._root, sha, f"{segment}.json")
-            projects.append(ProjectModel.model_validate_json(content))
+            projects.append(self._project_at(ref.split("/")[-2], sha))
         sorted_projects = sorted(projects, key=lambda project: project.name)
         logger.debug("listed projects: %d found", len(sorted_projects))
         return sorted_projects

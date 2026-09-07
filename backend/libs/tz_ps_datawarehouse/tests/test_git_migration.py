@@ -1,6 +1,6 @@
-"""Tests for _migrate_if_needed(): importing an existing JSON-warehouse
-directory into git the first time a GIT-configured warehouse is pointed
-at it.
+"""Tests for _migrate_if_needed(): importing an existing JSON-warehouse directory
+into git, rerun on every construction rather than once, so a record added or edited
+under NON_VERSIONED between two constructions is still picked up.
 
 Every fixture here seeds the directory through the real JSON adapter. Its
 filenames are lossy slugs, so hand-written paths would not exercise the
@@ -15,6 +15,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -181,11 +182,13 @@ class TestResume:
         migrate_one = _git._migrate_network_file
         seen: list[Path] = []
 
-        def fails_on_the_second(root: Path, path: Path) -> bool:
+        def fails_on_the_second(
+            root: Path, path: Path, published: dict[tuple[str, ...], str]
+        ) -> bool:
             seen.append(path)
             if len(seen) == 2:
                 raise RuntimeError("interrupted")
-            return migrate_one(root, path)
+            return migrate_one(root, path, published)
 
         monkeypatch.setattr(_git, "_migrate_network_file", fails_on_the_second)
         with pytest.raises(RuntimeError):
@@ -369,6 +372,10 @@ class TestTheMigrationScanRacesALiveWriter:
         _seeded_via_git(tmp_path)
         warehouse = GitJSONNetworkWarehouse(tmp_path)
         before = len(warehouse.get_history(KEY))
+        # The mtime pre-filter skips a record whose marker still matches before any
+        # lock is taken, so the scan needs a record that looks moved to check at all.
+        # Only the mtime moves here, so the check itself still finds git's own content.
+        network_record(tmp_path, PROJECT, NETWORK).touch()
 
         entered = threading.Event()
         release = threading.Event()
@@ -398,6 +405,45 @@ class TestTheMigrationScanRacesALiveWriter:
             writing.result(timeout=5.0)
 
         assert len(warehouse.get_history(KEY)) == before + 1
+
+
+class TestTheScanStaysCheapToRepeat:
+    """The scan reruns on every construction, so a record git already holds must cost
+    no git call at all - the mtime pre-filter answers for it before any lock or
+    subprocess. One ref read and one marker read per record is what a warehouse of a
+    few hundred networks cannot pay every time a process starts.
+    """
+
+    def _git_calls_while_constructing(self, root: Path) -> int:
+        calls = 0
+        real_run, real_resolve = _git._run_git, _git.resolve_ref
+
+        def counting_run(*args: Any, **kwargs: Any) -> bytes:
+            nonlocal calls
+            calls += 1
+            return real_run(*args, **kwargs)
+
+        def counting_resolve(*args: Any, **kwargs: Any) -> str | None:
+            nonlocal calls
+            calls += 1
+            return real_resolve(*args, **kwargs)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(_git, "_run_git", counting_run)
+            patch.setattr(_git, "resolve_ref", counting_resolve)
+            GitJSONNetworkWarehouse(root)
+        return calls
+
+    def test_reconstructing_costs_the_same_whatever_the_record_count(self, tmp_path: Path) -> None:
+        few, many = tmp_path / "few", tmp_path / "many"
+        _seed(few, names=("a", "b"))
+        _seed(many, names=tuple(f"n{index}" for index in range(12)))
+        # The import itself is the expensive pass; these are its markers being laid
+        # down, which is what every construction after it reads instead.
+        GitJSONNetworkWarehouse(few)
+        GitJSONNetworkWarehouse(many)
+
+        assert self._git_calls_while_constructing(many) == self._git_calls_while_constructing(few)
 
 
 class TestNothingToDo:
@@ -456,6 +502,26 @@ class TestNothingToDo:
         stray = network_record(tmp_path, "acme", "stray")
         stray.parent.mkdir(parents=True, exist_ok=True)
         stray.write_text(json.dumps({"not": "a record"}), encoding="utf-8")
+
+        with pytest.raises(CorruptRecordError):
+            GitJSONNetworkWarehouse(tmp_path)
+
+    def test_a_record_naming_no_network_stops_the_import_the_same_way(self, tmp_path: Path) -> None:
+        # The fields are there and hold the wrong type, so it is the encoder that
+        # refuses it rather than the read - a corrupt record either way, and the
+        # warehouse must not fail to construct with a raw TypeError.
+        _seed(tmp_path)
+        stray = network_record(tmp_path, "acme", "stray")
+        stray.parent.mkdir(parents=True, exist_ok=True)
+        stray.write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "network": {"project_name": "acme", "name": None},
+                }
+            ),
+            encoding="utf-8",
+        )
 
         with pytest.raises(CorruptRecordError):
             GitJSONNetworkWarehouse(tmp_path)

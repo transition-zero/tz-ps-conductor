@@ -27,14 +27,17 @@ from tz_ps_datawarehouse import (
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     NetworkSave,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectWarehouse,
+    SolveOutput,
     VersionConflictError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
+from tz_ps_datawarehouse.adapters.outbound._paths import encode_segment, project_segment
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
@@ -210,6 +213,75 @@ class TestDeleteRacesAConcurrentWrite:
             # network having moved from under it, not the write's own absence.
             with pytest.raises(VersionConflictError):
                 writing.result(timeout=_HELD_WRITE_SECONDS)
+
+
+class TestAddRunVersionRacesADelete:
+    """add_run_version moves no current ref, so it publishes no mirror - but it does
+    write a version ref and an attempt ref, and those have to be settled against a
+    delete the same way. Unguarded, it passes its own existence check, then delete
+    lists the refs to remove and removes them, and this write lands afterwards:
+    version and attempt refs for a network that no longer has a current ref. Nothing
+    reads them until a network of the same name is created again, which then reports
+    a version authored by the incarnation that was deleted.
+    """
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJSONNetworkWarehouse(tmp_path)
+        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+
+    def _solved(self, held: VersionId) -> SolveOutput:
+        return SolveOutput(
+            network=_network("solved"),
+            title="run output",
+            run_id="run-1",
+            attempt_id="attempt-1",
+            parent_version_id=held,
+        )
+
+    def test_a_run_version_racing_a_delete_leaves_nothing_behind(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, tmp_path: Path
+    ) -> None:
+        held = _seeded(warehouses)
+        entered = threading.Event()
+        release = threading.Event()
+        real_delete_refs = _git.delete_refs
+
+        def blocking_delete_refs(root: Path, refs: list[str]) -> None:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            real_delete_refs(root, refs)
+
+        monkeypatch.setattr(_git, "delete_refs", blocking_delete_refs)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            deleting = pool.submit(warehouses.networks.delete, KEY)
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), (
+                "delete did not reach its ref transaction"
+            )
+
+            publishing = pool.submit(warehouses.networks.add_run_version, self._solved(held))
+            assert not wait([publishing], timeout=_BLOCKED_SECONDS).done, (
+                "the run version proceeded while delete held the record lock"
+            )
+
+            release.set()
+            deleting.result(timeout=_HELD_WRITE_SECONDS)
+            # Blocked until the delete finished and then rechecked under the lock, so
+            # the network being gone is what it reports rather than writing refs for
+            # a record that no longer exists. Deterministic only because the wait
+            # above pins the interleaving: reaching _version_sha_of first instead is
+            # a legitimate VersionNotFoundError, since that parent really is gone.
+            with pytest.raises(NetworkNotFoundError):
+                publishing.result(timeout=_HELD_WRITE_SECONDS)
+
+        monkeypatch.undo()
+        project, name = project_segment(PROJECT), encode_segment(NETWORK)
+        assert (
+            _git.list_refs(tmp_path, GitJSONNetworkWarehouse.network_versions_prefix(project, name))
+            == []
+        )
+        assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
 
 
 class TestProjectUpdateRacesADelete:

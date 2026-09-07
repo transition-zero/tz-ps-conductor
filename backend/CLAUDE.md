@@ -28,7 +28,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make install` | `uv sync --all-packages --all-extras` + install the pre-commit hook. |
 | `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict), nbstripout, import-linter. |
 | `make lint-imports` | Package-boundary contracts only (import-linter). |
-| `make test` | `uv run pytest`. |
+| `make test` | `uv run pytest -n auto` (xdist, one worker per core). |
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
@@ -834,6 +834,48 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   pre-migration JSON file stores neither — while a reconciled one is dated now, when
   the reconciliation happened, not whenever the file on disk was last touched.
 
+  **The marker is read for the whole warehouse in two git calls, not two per record.**
+  `_git.published_mirror_mtimes` collects every record's recorded mtime with one
+  `for-each-ref` and one `cat-file --batch`, and each scanned record starts with an
+  mtime comparison against that snapshot (`_unchanged_since_publish`) — one `stat` and
+  no subprocess. Rerunning the scan on every construction is only affordable that way:
+  a ref read and a marker read per record put a few hundred networks into seconds of
+  start-up, twice over, since both adapters construct. The pre-filter can only ever
+  *skip* work, so it is safe to read outside the record lock — a marker recorded for
+  exactly the mtime on disk says git holds what the file holds, whoever wrote it and
+  however stale the snapshot is. Every other answer, a missing file included, falls
+  through to the authoritative check under the lock, which is where any decision to
+  write is still made.
+
+- **A record git holds with no mirror record on disk is reconciled in the other
+  direction**, by `GitJSONNetworkWarehouse._reconcile_a_missing_mirror` and its project
+  twin, run at construction after `ensure_repo`'s scan. The publish marker is the only
+  thing that separates the two causes. A record this warehouse has published a mirror
+  for was **deleted** under `NON_VERSIONED`, so the deletion is carried into git — the
+  same newest-edit-wins rule an out-of-band edit gets, and without it the record is
+  resurrected on the next construction. A record with **no marker** was never mirrored
+  at all, which is every record in a root written before the mirror existed, so its
+  current version is published now — without this it stays invisible to `NON_VERSIONED`
+  until some later write happens to touch it, and the conversion tool that used to
+  cover that case is gone.
+
+  It lives in the adapters rather than in `ensure_repo` because publishing a mirror
+  needs the adapter's own `max_inline_length` and `DuckdbLimits`; built from `root`
+  alone, a backfilled record would be split differently from every later write to it.
+  The project pass therefore runs after the network one, which the constructor
+  signature already forces — `GitJSONProjectWarehouse` takes the network warehouse as
+  an argument, so the network count it reads is current. A project whose networks git
+  still holds is kept with a warning instead of deleted: `ProjectHasNetworksError` is
+  the rule both adapters' `delete()` enforce, so a `NON_VERSIONED` delete cannot have
+  produced that state, and honouring it would leave networks under a project
+  `add_network` itself refuses to create.
+
+  A live `update()` writing a mirror record it finds missing is the other half of this,
+  and the two do not disagree: an update self-heals a mirror write that failed
+  mid-flight, while reconciliation at construction is what reads a *deliberate*
+  out-of-band delete. Only one backend is configured at a time, so the sequence that
+  reaches the second is switch away, delete, switch back, restart.
+
   `_migrate_network_file`/`_migrate_project_file` hold the record's own lock for the
   whole of this, the same lock a live write holds across its own ref move and mirror
   publish — not just the cheap check. Without it, the scan could read a tip or an mtime
@@ -845,6 +887,21 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   remove and delete removing them, so the delete would remove whatever current now
   points to — the write's own new version — rather than only what delete actually meant
   to remove.
+
+  **`add_run_version` takes that lock too, even though it publishes no mirror.** It
+  moves no current ref, so nothing the mirror holds moves — but it does write a version
+  ref and an attempt ref, and those have to be settled against a delete like anything
+  else: unguarded, its existence check passes, a delete removes every ref it found, and
+  those two land afterwards, leaving a version and an attempt ref for a record with no
+  current ref. Nothing reads them until a network of the same name is created again,
+  which then reports a version authored by the incarnation that was deleted, and
+  answers a replayed publish with it. The lock is taken in `_write_version`'s
+  no-current branch, around a recheck of existence and the ref transaction only — the
+  commit itself stays outside it, exactly as the current-moving branch already does,
+  since a solve's publish can be writing a year of hourly results and must not hold the
+  record against an interactive edit while it does. `_version_sha_of` stays outside as
+  well, so a parent version a concurrent delete removed still reports
+  `VersionNotFoundError` rather than being reported as the network's absence.
 
   Both `delete()`s also remove the mirror record **before** deleting git's refs, not
   after. If the mirror removal fails, current stays exactly where it was, so the

@@ -80,10 +80,17 @@ overwrites that edit. Choose `GIT` if concurrent editing during a solve must not
 `warehouse_kind` to `NON_VERSIONED` — nothing else to run. Only the version history is
 lost, since only git holds it.
 
-Coming back is not a merge, but the newest edit still wins. A git warehouse imports a
-network it has never seen, and for one it already holds, checks whether the mirror has
-moved since git last published to it. If it has, that edit is committed as a new
-version on top of git's history — logged by name — rather than kept stale or dropped.
+Coming back is not a merge, but the newest edit still wins. On every construction a git
+warehouse imports a network it has never seen, and for one it already holds, checks
+whether the mirror has moved since git last published to it. If it has, that edit is
+committed as a new version on top of git's history — logged by name — rather than kept
+stale or dropped. A record whose mirror was *deleted* is reconciled the same way, by
+carrying that deletion into git; the exception is a project whose networks git still
+holds, which is kept, with a warning, rather than orphaning them.
+
+A git warehouse written before the mirror existed holds records it has never published
+one for. Those are backfilled on the next construction, so `NON_VERSIONED` reads them
+too — there is no separate conversion step to run.
 
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:

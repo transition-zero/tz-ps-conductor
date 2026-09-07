@@ -40,8 +40,10 @@ from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     encode_segment,
     network_records,
+    network_segments_at,
     project_records,
     project_segment,
+    project_segment_at,
     record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -612,6 +614,114 @@ def mirror_unchanged_since_publish(root: Path, ref: str, mtime_ns: int) -> bool:
     return recorded == str(mtime_ns)
 
 
+_CURRENT_REF = "current"
+_MIRROR_REF = "mirror"
+_VERSIONS_REF = "versions"
+
+
+class RecordRefs(NamedTuple):
+    """Every ref one record's namespace holds, split by what each means: ``current``
+    names the version a reader gets, ``mirror`` records the last mirror publish, and
+    ``versions`` is every version ref with the sha it points at.
+    """
+
+    current: str | None = None
+    mirror: str | None = None
+    versions: tuple[tuple[str, str], ...] = ()
+
+
+def network_refs(root: Path) -> dict[tuple[str, str], RecordRefs]:
+    """Every network git holds, keyed by its (project, name) path segments, in one
+    ``for-each-ref`` rather than a call per record."""
+    grouped: dict[tuple[str, str], RecordRefs] = {}
+    for ref, sha in list_refs(root, f"{REF_ROOT}/networks/"):
+        parts = ref.removeprefix(f"{REF_ROOT}/networks/").split("/")
+        if len(parts) < 3:
+            continue
+        project, name, kind = parts[0], parts[1], parts[2]
+        grouped[project, name] = _with_ref(grouped.get((project, name)), kind, ref, sha)
+    return grouped
+
+
+def project_refs(root: Path) -> dict[str, RecordRefs]:
+    """See ``network_refs``: every project git holds, keyed by its path segment."""
+    grouped: dict[str, RecordRefs] = {}
+    for ref, sha in list_refs(root, f"{REF_ROOT}/projects/"):
+        parts = ref.removeprefix(f"{REF_ROOT}/projects/").split("/")
+        if len(parts) < 2:
+            continue
+        grouped[parts[0]] = _with_ref(grouped.get(parts[0]), parts[1], ref, sha)
+    return grouped
+
+
+def _with_ref(held: RecordRefs | None, kind: str, ref: str, sha: str) -> RecordRefs:
+    refs = held or RecordRefs()
+    if kind == _CURRENT_REF:
+        return refs._replace(current=sha)
+    if kind == _MIRROR_REF:
+        return refs._replace(mirror=sha)
+    if kind == _VERSIONS_REF:
+        return refs._replace(versions=(*refs.versions, (ref, sha)))
+    return refs
+
+
+def published_mirror_mtimes(root: Path) -> dict[tuple[str, ...], str]:
+    """The mtime each record's mirror was last published with, keyed by the record's
+    path segments - two for a network, one for a project.
+
+    Two git calls for the whole warehouse rather than two per record, which is what
+    keeps rerunning the migration scan on every construction affordable once the
+    mirror holds every record git does. A record with no ``current`` ref is left out,
+    so a marker found here always names a record git actually holds.
+    """
+    by_marker: dict[str, list[tuple[str, ...]]] = {}
+    for segments, refs in (
+        *((key, refs) for key, refs in network_refs(root).items()),
+        *(((segment,), refs) for segment, refs in project_refs(root).items()),
+    ):
+        if refs.current is None or refs.mirror is None:
+            continue
+        by_marker.setdefault(refs.mirror, []).append(tuple(segments))
+    contents = read_blobs(root, list(by_marker))
+    return {
+        segments: contents[sha]
+        for sha, every in by_marker.items()
+        if sha in contents
+        for segments in every
+    }
+
+
+def read_blobs(root: Path, shas: list[str]) -> dict[str, str]:
+    """The contents of every sha, in one ``cat-file --batch``. A sha git cannot find
+    is left out rather than raising: a ref read a moment ago can name an object a
+    concurrent prune has since removed."""
+    if not shas:
+        return {}
+    payload = "\n".join(shas) + "\n"
+    output = _run_git(["cat-file", "--batch"], cwd=root, input_bytes=payload.encode("utf-8"))
+    return _parse_batch(output)
+
+
+def _parse_batch(output: bytes) -> dict[str, str]:
+    """`<sha> <type> <size>\\n<contents>\\n` per object, or `<sha> missing\\n`. The
+    size is in bytes and the contents are not escaped, so the body has to be taken
+    by length rather than by splitting on newlines."""
+    contents: dict[str, str] = {}
+    position = 0
+    while position < len(output):
+        end_of_header = output.find(b"\n", position)
+        if end_of_header == -1:
+            break
+        header = output[position:end_of_header].decode("utf-8").split(" ")
+        position = end_of_header + 1
+        if len(header) < 3:
+            continue
+        sha, size = header[0], int(header[2])
+        contents[sha] = output[position : position + size].decode("utf-8")
+        position += size + 1
+    return contents
+
+
 def _migrate_if_needed(root: Path) -> None:
     """Import any NON_VERSIONED record git does not hold a ref for yet.
 
@@ -630,8 +740,9 @@ def _migrate_if_needed(root: Path) -> None:
 
 
 def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path]) -> None:
-    imported_networks = sum(_migrate_network_file(root, path) for path in network_files)
-    imported_projects = sum(_migrate_project_file(root, path) for path in project_files)
+    published = published_mirror_mtimes(root)
+    imported_networks = sum(_migrate_network_file(root, path, published) for path in network_files)
+    imported_projects = sum(_migrate_project_file(root, path, published) for path in project_files)
     if imported_networks or imported_projects:
         logger.info(
             "migrated %d network(s) and %d project(s) into git at %s",
@@ -641,7 +752,30 @@ def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path
         )
 
 
-def _migrate_network_file(root: Path, path: Path) -> bool:
+def _unchanged_since_publish(
+    path: Path, segments: tuple[str, ...], published: Mapping[tuple[str, ...], str]
+) -> bool:
+    """Whether the batched marker for ``segments`` already accounts for the file as it
+    sits on disk now - the pre-filter every scanned record starts with, costing one
+    stat and no git call at all.
+
+    Only ever skips work: a marker recorded for this exact mtime says git holds what
+    the file holds, whoever wrote it and however stale this snapshot is. Every other
+    answer falls through to the authoritative check under the record's own lock,
+    which is where a decision to write anything has to be made.
+    """
+    recorded = published.get(segments)
+    if recorded is None:
+        return False
+    try:
+        return recorded == str(path.stat().st_mtime_ns)
+    except FileNotFoundError:
+        # Listed before this ran, and a concurrent delete removed it in between.
+        # Absence is the locked path's to report, not this one's.
+        return False
+
+
+def _migrate_network_file(root: Path, path: Path, published: Mapping[tuple[str, ...], str]) -> bool:
     """Import ``path`` if git's version of this key is stale, and report whether it
     changed anything.
 
@@ -662,6 +796,9 @@ def _migrate_network_file(root: Path, path: Path) -> bool:
     past, and either race that writer's own ref-guard into a spurious failure or,
     worse, succeed and commit that writer's own content again as a phantom version.
     """
+    if _unchanged_since_publish(path, network_segments_at(path), published):
+        return False
+
     with record_lock(path):
         if not path.exists():
             # Listed before this lock was taken; a concurrent delete can remove
@@ -671,9 +808,12 @@ def _migrate_network_file(root: Path, path: Path) -> bool:
         try:
             document = payload["network"]
             key = NetworkKey(project=document["project_name"], name=document["name"])
+            # Inside the guard, not after it: NetworkKey is a NamedTuple and
+            # validates nothing, so a document naming something that is not a
+            # string reaches the encoder intact and fails there instead.
+            project, name = project_segment(key.project), encode_segment(key.name)
         except (KeyError, TypeError) as exc:
             raise CorruptRecordError(path) from exc
-        project, name = project_segment(key.project), encode_segment(key.name)
         current_ref = f"{REF_ROOT}/networks/{project}/{name}/current"
         mirror_ref = network_mirror_ref(project, name)
         mtime_ns = path.stat().st_mtime_ns
@@ -779,9 +919,12 @@ def _commit_network(
     )
 
 
-def _migrate_project_file(root: Path, path: Path) -> bool:
-    """See `_migrate_network_file` - same shape, same reason to hold the record lock
-    for the whole of it."""
+def _migrate_project_file(root: Path, path: Path, published: Mapping[tuple[str, ...], str]) -> bool:
+    """See `_migrate_network_file` - same shape, same pre-filter, and the same reason
+    to hold the record lock for the whole of the rest of it."""
+    if _unchanged_since_publish(path, (project_segment_at(path),), published):
+        return False
+
     with record_lock(path):
         if not path.exists():
             return False
