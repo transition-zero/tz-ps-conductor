@@ -124,3 +124,7 @@ from the code — deleting the line is not enough once it is in history.
 
 To bypass the local hook for a single commit (use sparingly, e.g. an offline
 commit): `SKIP=trufflehog git commit ...`.
+
+## Agentic Review
+
+We are trialling CodeRabbit for automated PR process.
