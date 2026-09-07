@@ -545,6 +545,46 @@ class TestNothingToDo:
             encoding="utf-8",
         )
 
+    def test_a_network_record_that_is_not_utf8_stops_the_import(self, tmp_path: Path) -> None:
+        # Read before any parsing, so this raises out of `read_text` rather than out
+        # of the JSON decode the guard was written for.
+        _seed(tmp_path)
+        network_record(tmp_path, PROJECT, NETWORK).write_bytes(b'{"created_at": "\xff\xfe"}')
+
+        with pytest.raises(CorruptRecordError):
+            GitJSONNetworkWarehouse(tmp_path)
+
+    def test_a_project_record_that_is_not_utf8_stops_the_import(self, tmp_path: Path) -> None:
+        _seed(tmp_path)
+        project_record(tmp_path, PROJECT).write_bytes(b'{"name": "\xff\xfe"}')
+
+        with pytest.raises(CorruptRecordError):
+            GitJSONNetworkWarehouse(tmp_path)
+
+
+class TestAPublishMarkerNothingHereWrote:
+    """The marker is read back as a plain blob at a ref, so what it holds is only ever
+    as trustworthy as the ref. `_parse_mirror_publish` already answers None for a
+    payload this did not write - the decode in front of it has to let it."""
+
+    def test_a_marker_holding_no_valid_utf8_is_treated_as_absent(self, tmp_path: Path) -> None:
+        networks = GitJSONNetworkWarehouse(tmp_path)
+        projects = GitJSONProjectWarehouse(tmp_path, networks)
+        projects.create(ProjectModel(name=PROJECT))
+        projects.add_network(
+            NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"),
+            title="v1",
+        )
+        ref = _git.network_mirror_ref(project_segment(PROJECT), encode_segment(NETWORK))
+        _git.update_refs(tmp_path, [_git.RefUpdate(ref, _git.hash_object(tmp_path, b"\xff\xfe"))])
+
+        # Constructing must not die on the decode; the record is simply republished.
+        back = GitJSONNetworkWarehouse(tmp_path)
+        GitJSONProjectWarehouse(tmp_path, back)
+
+        assert back.exists(KEY)
+        assert JsonNetworkWarehouse(tmp_path).exists(KEY)
+
 
 class TestANetworkHoldingALongSeries:
     """A long series left the JSON document for parquet beside it, so the import has

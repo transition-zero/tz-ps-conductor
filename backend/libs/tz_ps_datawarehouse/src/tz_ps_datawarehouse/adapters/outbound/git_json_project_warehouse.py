@@ -271,9 +271,21 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     def add_network(
         self, network: NetworkModel, *, title: str, description: str = ""
     ) -> VersionInfo:
-        return add_network_to(
-            self.exists, self._networks, network, title=title, description=description, log=logger
-        )
+        # The project lock covers the existence check *and* the network write, because
+        # neither guard sees the other otherwise: `delete()` and the reconciliation
+        # both check for remaining networks under this lock, so without it a create
+        # that has passed its own check can land a network after the delete has seen
+        # none and removed the project - the one state add_network exists to refuse.
+        # Project lock outside, network lock inside, the order `_paths` documents.
+        with self._mirror.held(network.project_name):
+            return add_network_to(
+                self.exists,
+                self._networks,
+                network,
+                title=title,
+                description=description,
+                log=logger,
+            )
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         name = require_existing_project(self.exists, project, log=logger)

@@ -762,7 +762,11 @@ def _parse_batch(output: bytes) -> dict[str, str]:
         if len(header) < 3:
             continue
         sha, size = header[0], int(header[2])
-        contents[sha] = output[position : position + size].decode("utf-8")
+        # Tolerant, like the single-blob read in mirror_unchanged_since_publish: the
+        # ref decides which blob this is, so its bytes are only as trustworthy as the
+        # ref. `_parse_mirror_publish` already answers None for a payload nothing here
+        # wrote, and raising in front of it would fail construction instead.
+        contents[sha] = output[position : position + size].decode("utf-8", errors="replace")
         position += size + 1
     return contents
 
@@ -992,8 +996,10 @@ def _migrate_project_file(
         if not path.exists():
             return False
         try:
+            # UnicodeDecodeError too: the read happens before any parsing, so a file
+            # that is not text at all fails there rather than in the validation.
             project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
-        except ValidationError as exc:
+        except (UnicodeDecodeError, ValidationError) as exc:
             raise CorruptRecordError(path) from exc
         segment = project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"

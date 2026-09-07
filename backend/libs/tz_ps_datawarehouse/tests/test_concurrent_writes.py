@@ -31,6 +31,7 @@ from tz_ps_datawarehouse import (
     NetworkSave,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
+    ProjectHasNetworksError,
     ProjectWarehouse,
     SolveOutput,
     VersionConflictError,
@@ -282,6 +283,59 @@ class TestAddRunVersionRacesADelete:
             == []
         )
         assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
+
+
+class TestAddNetworkRacesAProjectDelete:
+    """add_network validates the project and then writes the network; a project delete
+    checks for remaining networks and then removes the project's ref. Neither guard
+    sees the other unless both are held under the same project lock, and then they
+    interleave into the one state add_network exists to refuse: the create sees the
+    project, the delete sees no networks, and the network lands after the ref is gone.
+
+    Project lock outside, network lock inside, which is the order `_paths` documents
+    and `JsonProjectWarehouse.delete` already nests them in.
+    """
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJSONNetworkWarehouse(tmp_path)
+        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+
+    def test_a_project_delete_waits_for_a_network_being_added(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        warehouses.projects.create(ProjectModel(name=PROJECT))
+        entered = threading.Event()
+        release = threading.Event()
+        networks = warehouses.networks
+        assert isinstance(networks, GitJSONNetworkWarehouse)
+        real_commit = networks._commit_network
+
+        def blocking_commit(name_segment: str, save: Any) -> str:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            return str(real_commit(name_segment, save))
+
+        monkeypatch.setattr(networks, "_commit_network", blocking_commit)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            adding = pool.submit(warehouses.projects.add_network, _network(), title="create")
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(adding)
+
+            deleting = pool.submit(warehouses.projects.delete, PROJECT)
+            assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
+                "the delete proceeded while add_network held the project lock"
+            )
+
+            release.set()
+            adding.result(timeout=_HELD_WRITE_SECONDS)
+            # The network landed first, so the delete now has a reason to refuse -
+            # rather than removing the project from under it.
+            with pytest.raises(ProjectHasNetworksError):
+                deleting.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert warehouses.projects.exists(PROJECT)
+        assert warehouses.networks.exists(KEY)
 
 
 class TestProjectUpdateRacesADelete:
