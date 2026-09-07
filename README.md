@@ -127,4 +127,4 @@ commit): `SKIP=trufflehog git commit ...`.
 
 ## Agentic Review
 
-We are trialling CodeRabbit for automated PR process.
+We are trialling CodeRabbit for automated PR processes.
