@@ -413,6 +413,25 @@ class TestAMirrorRecordThatWentMissing:
         assert back.projects.exists("acme")
         assert back.networks.exists(KEY)
 
+    def test_a_project_kept_for_its_networks_is_republished(self, tmp_path: Path) -> None:
+        """Keeping it in git is only half the repair. The mirror is the side that lost
+        the record, and leaving it lost is the very state the keep-it rule exists to
+        avoid - a network under a project that is not there - only on the other
+        backend. A NON_VERSIONED delete cannot reach this state itself, since it
+        refuses a project that holds networks, so the record went some other way and
+        publishing it back is what makes the two agree again.
+        """
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme", description="kept"))
+        git.projects.add_network(_network(), title="v1")
+        project_record(tmp_path, "acme").unlink()
+
+        _git_pair(tmp_path)
+
+        json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
+        assert json_projects.exists("acme")
+        assert json_projects.get("acme").description == "kept"
+
     def test_an_unavailable_mirror_root_does_not_delete_git_records(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
