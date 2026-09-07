@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from pydantic import ValidationError
 from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, VersionInfo
 
 from tz_ps_datawarehouse._logging import log_and_raise
@@ -28,6 +29,7 @@ from tz_ps_datawarehouse.adapters.outbound._project_networks import (
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.errors import (
+    CorruptRecordError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
@@ -96,9 +98,20 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def _read(self, path: Path) -> ProjectModel:
         """Every read of a project file passes through here, so a read takes the lock
         here and no caller can forget it; one already holding it re-enters.
+
+        A file it cannot read is `CorruptRecordError`, naming the path, because the git
+        adapter answers that for the same file (`_git._migrate_project_file`) and a
+        record kind's two backends must not disagree about it. Wider than the network
+        record's rule, where a body the model refuses stays a `ValidationError` and
+        only a parse failure is corrupt: `model_validate_json` reports a JSON syntax
+        error and a refused field as one exception, so telling them apart here would
+        mean reading pydantic's error types.
         """
         with record_lock(path):
-            return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
+            try:
+                return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
+            except (UnicodeDecodeError, ValidationError) as exc:
+                log_and_raise(logger, CorruptRecordError(path), exc)
 
     def delete(self, name: str) -> None:
         # The only place that nests a network record lock inside a project's; anything

@@ -474,6 +474,24 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   FAILED row still reports a failure, with `UNKNOWN` and fixed wording, and a SUCCEEDED
   row reports no outcome, since the reference to its results is what was lost. The stored
   value stays in the log, as it does for an unmapped error.
+
+  **A warehouse record on disk is the opposite: one unreadable file fails the whole
+  read.** A listing of records raises rather than reporting the readable ones as the
+  answer, because a warehouse record is the modelling data the system exists to hold,
+  where a job row is bookkeeping about one attempt. What "unreadable" means is a
+  per-record-kind rule, and the two differ deliberately. A **network** separates them:
+  a parse failure — bad JSON, bad bytes, a missing key, a malformed timestamp or
+  series name — is `CorruptRecordError` (`StoredNetwork.load`/`payload_in`), while a
+  body the *model* refuses stays pydantic's `ValidationError`, one `except` away and
+  carrying the field detail. A **project** cannot draw that line:
+  `ProjectModel.model_validate_json` reports a JSON syntax error and a refused field
+  as the same exception, so both are `CorruptRecordError`, and separating them would
+  mean reading pydantic's error types. What must hold either way is that a record
+  kind's two backends agree — `_git._migrate_project_file` and
+  `JsonProjectWarehouse._read` answer alike for the same file, as do the network pair.
+  Neither `CorruptRecordError` nor pydantic's `ValidationError` is in
+  `_PROBLEM_BY_ERROR`, so both reach the transport as an unmapped 500; give
+  `CorruptRecordError` a slug if a route ever needs to distinguish them.
 - **Config:** one JSON document, one top-level key per package. A package owns the config
   it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
   from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole
