@@ -25,6 +25,7 @@ from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
+    project_directory_at,
     project_record_at,
     project_segment,
 )
@@ -70,10 +71,10 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         """
         held_refs = _git.project_refs(self._root)
         mirror_root = self._root / PROJECTS_DIRECTORY
-        # See GitJSONNetworkWarehouse: this suppresses the deletions alone, because a
-        # missing mirror root cannot be told from a root that was never mirrored.
-        mirror_is_available = mirror_root.is_dir()
-        if held_refs and not mirror_is_available:
+        # See GitJSONNetworkWarehouse: operator signal only, since by the time this
+        # runs the network pass may have recreated the root by publishing a record of
+        # its own. What each record is judged on is its own directory, below.
+        if held_refs and not mirror_root.is_dir():
             logger.error(
                 "the NON_VERSIONED mirror root %s is unavailable; keeping every git project "
                 "record that was mirrored before rather than reading its absence as a deletion",
@@ -89,8 +90,15 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
             marker = markers.get((segment,))
             if held and (marker is None or marker.commit_sha == refs.current):
                 continue
-            if not held and marker is not None and not mirror_is_available:
-                # Before the lock - see GitJSONNetworkWarehouse for why.
+            if (
+                not held
+                and marker is not None
+                and not project_directory_at(self._root, segment).is_dir()
+            ):
+                # This project's own directory, and before the lock - see
+                # GitJSONNetworkWarehouse for both reasons. `JsonProjectWarehouse`
+                # unlinks the document and leaves the directory, so its absence means
+                # the tree went rather than the project.
                 continue
             project = self._project_at(segment, refs.current)
             with self._mirror.held(project.name):

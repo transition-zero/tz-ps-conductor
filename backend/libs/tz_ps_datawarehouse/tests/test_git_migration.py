@@ -584,6 +584,14 @@ class TestAPublishMarkerNothingHereWrote:
 
         assert back.exists(KEY)
         assert JsonNetworkWarehouse(tmp_path).exists(KEY)
+        # Both of those held before the reconstruction too, so they only pin the
+        # no-crash half. This is what says the unreadable marker was replaced rather
+        # than left to be re-read on every future construction.
+        marker = _git.published_mirror_markers(tmp_path)[
+            (project_segment(PROJECT), encode_segment(NETWORK))
+        ]
+        assert marker.commit_sha == str(back.get_record(KEY).current_version.version_id)
+        assert marker.mtime_ns == network_record(tmp_path, PROJECT, NETWORK).stat().st_mtime_ns
 
 
 class TestANetworkHoldingALongSeries:

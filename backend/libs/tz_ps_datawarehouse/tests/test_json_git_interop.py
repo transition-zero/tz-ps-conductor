@@ -447,6 +447,36 @@ class TestAMirrorRecordThatWentMissing:
         assert back.networks.exists(KEY)
         assert sum("mirror root" in record.message for record in caplog.records) == 2
 
+    def test_an_unavailable_root_keeps_a_marked_project_a_backfill_recreated_it_for(
+        self, tmp_path: Path
+    ) -> None:
+        """The two passes must not read each other's writes as evidence. Backfilling
+        an unmarked network recreates the mirror tree, and a project the tree's absence
+        was protecting would then read as a confirmed deletion - so what is checked is
+        the *record's own* directory, which no other record's backfill can create.
+        A JSON delete unlinks the file and leaves that directory, so a real deletion is
+        still told apart from a tree that is gone.
+        """
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        git.projects.create(ProjectModel(name="untouched"))
+        # The network looks legacy - published to git before markers existed - while
+        # the two projects were both published by this warehouse.
+        _git.delete_refs(
+            tmp_path,
+            [_git.network_mirror_ref(project_segment(KEY.project), encode_segment(KEY.name))],
+        )
+        rmtree(tmp_path / "projects")
+
+        back = _git_pair(tmp_path)
+
+        # The unmarked network backfills, which recreates `projects/`...
+        assert JsonNetworkWarehouse(tmp_path).exists(KEY)
+        # ...and neither project is read as deleted off the back of it.
+        assert back.projects.exists("untouched")
+        assert back.projects.exists("acme")
+
     def test_a_root_that_was_never_mirrored_is_backfilled_with_no_mirror_tree(
         self, tmp_path: Path
     ) -> None:

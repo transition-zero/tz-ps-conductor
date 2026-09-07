@@ -93,15 +93,25 @@ def network_record(root: Path, project: str, name: str) -> Path:
     return network_directory(root, project, name) / NETWORK_FILE
 
 
+def project_directory_at(root: Path, segment: str) -> Path:
+    """A project's directory from a segment already encoded - the form a git ref
+    carries, which ``project_directory`` would encode a second time."""
+    return root / PROJECTS_DIRECTORY / segment
+
+
 def project_record_at(root: Path, segment: str) -> Path:
-    """A project's record from a segment already encoded - the form a git ref carries,
-    which ``project_record`` would encode a second time."""
-    return root / PROJECTS_DIRECTORY / segment / PROJECT_FILE
+    """See ``project_directory_at``."""
+    return project_directory_at(root, segment) / PROJECT_FILE
+
+
+def network_directory_at(root: Path, project: str, name: str) -> Path:
+    """See ``project_directory_at``: both segments are already encoded."""
+    return project_directory_at(root, project) / NETWORKS_DIRECTORY / name
 
 
 def network_record_at(root: Path, project: str, name: str) -> Path:
-    """See ``project_record_at``: both segments are already encoded."""
-    return root / PROJECTS_DIRECTORY / project / NETWORKS_DIRECTORY / name / NETWORK_FILE
+    """See ``project_directory_at``: both segments are already encoded."""
+    return network_directory_at(root, project, name) / NETWORK_FILE
 
 
 def network_segments_at(record: Path) -> tuple[str, str]:
