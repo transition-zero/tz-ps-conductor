@@ -27,13 +27,18 @@ from tz_ps_datawarehouse import (
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     NetworkSave,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
+    ProjectHasNetworksError,
     ProjectWarehouse,
+    SolveOutput,
     VersionConflictError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
+from tz_ps_datawarehouse.adapters.outbound._paths import encode_segment, project_segment
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
@@ -112,6 +117,277 @@ class TestConcurrentWriters:
         # Not "at least one was refused": how many race is up to the scheduler. The
         # deterministic tests below are what prove a refusal happens at all.
         assert all(isinstance(failure, VersionConflictError) for failure in failures), failures
+
+    def test_the_mirror_never_cites_an_older_version_than_the_tip(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, tmp_path: Path
+    ) -> None:
+        """The ref transaction is lock-free to read, so a second writer can see the
+        first writer's new tip before that first writer has published its mirror.
+        The record lock held across both is what stops the second writer's own write
+        from landing in between: it must wait for the first writer to finish
+        publishing before it can even move the tip again, so the two publish in the
+        same order git settled them in rather than racing to overwrite each other.
+        """
+        held = _seeded(warehouses)
+        entered = threading.Event()
+        release = threading.Event()
+        real_put = NetworkMirror.put
+
+        def blocking_put(mirror: NetworkMirror, network: NetworkModel, *, created_at: Any) -> int:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            return real_put(mirror, network, created_at=created_at)
+
+        monkeypatch.setattr(NetworkMirror, "put", blocking_put)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(_add_a_bus, warehouses, held, "zone_a")
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(first)
+
+            # The ref transaction is not behind the mirror lock, so this already sees
+            # the first writer's new tip even though its mirror write is still blocked.
+            tip_after_first = warehouses.networks.get_record(KEY).current_version.version_id
+            second = pool.submit(_add_a_bus, warehouses, tip_after_first, "zone_b")
+            assert not wait([second], timeout=_BLOCKED_SECONDS).done, (
+                "the second write did not wait for the first writer to finish publishing"
+            )
+
+            release.set()
+            first.result(timeout=_HELD_WRITE_SECONDS)
+            second.result(timeout=_HELD_WRITE_SECONDS)
+
+        tip = warehouses.networks.get_version(KEY).network
+        assert {component.name for component in tip.components} == {"zone_a", "zone_b"}
+        mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        assert mirrored == tip
+
+        history_length = len(warehouses.networks.get_history(KEY))
+        # A correctly recorded publish marker means a later construction reads this
+        # as unchanged, not as a divergence to reconcile - pins that blocking_put
+        # above really does return the mtime the real put() produced.
+        GitJSONNetworkWarehouse(tmp_path)
+        assert len(warehouses.networks.get_history(KEY)) == history_length
+
+
+class TestDeleteRacesAConcurrentWrite:
+    """delete() must hold the same record lock update() does, across its own check,
+    ref deletion and mirror removal - not just the mirror-removal step. Otherwise an
+    update racing an in-flight delete can move current between the delete's read of
+    which refs to remove and the delete actually removing them: the delete then
+    deletes whatever current now points to - the write's own new version - taking a
+    reported-successful update down with it."""
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJSONNetworkWarehouse(tmp_path)
+        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+
+    def test_delete_and_a_concurrent_update_serialize_instead_of_interleaving(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        held = _seeded(warehouses)
+        entered = threading.Event()
+        release = threading.Event()
+        real_delete_refs = _git.delete_refs
+
+        def blocking_delete_refs(root: Path, refs: list[str]) -> None:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            real_delete_refs(root, refs)
+
+        monkeypatch.setattr(_git, "delete_refs", blocking_delete_refs)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            deleting = pool.submit(warehouses.networks.delete, KEY)
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), (
+                "delete did not reach its ref transaction"
+            )
+
+            writing = pool.submit(_add_a_bus, warehouses, held, "zone_a")
+            assert not wait([writing], timeout=_BLOCKED_SECONDS).done, (
+                "the write proceeded while delete held the record lock"
+            )
+
+            release.set()
+            deleting.result(timeout=_HELD_WRITE_SECONDS)
+            # The write read the network before delete removed it, so this is the
+            # network having moved from under it, not the write's own absence.
+            with pytest.raises(VersionConflictError):
+                writing.result(timeout=_HELD_WRITE_SECONDS)
+
+
+class TestAddRunVersionRacesADelete:
+    """add_run_version moves no current ref, so it publishes no mirror - but it does
+    write a version ref and an attempt ref, and those have to be settled against a
+    delete the same way. Unguarded, it passes its own existence check, then delete
+    lists the refs to remove and removes them, and this write lands afterwards:
+    version and attempt refs for a network that no longer has a current ref. Nothing
+    reads them until a network of the same name is created again, which then reports
+    a version authored by the incarnation that was deleted.
+    """
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJSONNetworkWarehouse(tmp_path)
+        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+
+    def _solved(self, held: VersionId) -> SolveOutput:
+        return SolveOutput(
+            network=_network("solved"),
+            title="run output",
+            run_id="run-1",
+            attempt_id="attempt-1",
+            parent_version_id=held,
+        )
+
+    def test_a_run_version_racing_a_delete_leaves_nothing_behind(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, tmp_path: Path
+    ) -> None:
+        held = _seeded(warehouses)
+        entered = threading.Event()
+        release = threading.Event()
+        real_delete_refs = _git.delete_refs
+
+        def blocking_delete_refs(root: Path, refs: list[str]) -> None:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            real_delete_refs(root, refs)
+
+        monkeypatch.setattr(_git, "delete_refs", blocking_delete_refs)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            deleting = pool.submit(warehouses.networks.delete, KEY)
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), (
+                "delete did not reach its ref transaction"
+            )
+
+            publishing = pool.submit(warehouses.networks.add_run_version, self._solved(held))
+            assert not wait([publishing], timeout=_BLOCKED_SECONDS).done, (
+                "the run version proceeded while delete held the record lock"
+            )
+
+            release.set()
+            deleting.result(timeout=_HELD_WRITE_SECONDS)
+            # Blocked until the delete finished and then rechecked under the lock, so
+            # the network being gone is what it reports rather than writing refs for
+            # a record that no longer exists. Deterministic only because the wait
+            # above pins the interleaving: reaching _version_sha_of first instead is
+            # a legitimate VersionNotFoundError, since that parent really is gone.
+            with pytest.raises(NetworkNotFoundError):
+                publishing.result(timeout=_HELD_WRITE_SECONDS)
+
+        monkeypatch.undo()
+        project, name = project_segment(PROJECT), encode_segment(NETWORK)
+        assert (
+            _git.list_refs(tmp_path, GitJSONNetworkWarehouse.network_versions_prefix(project, name))
+            == []
+        )
+        assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
+
+
+class TestAddNetworkRacesAProjectDelete:
+    """add_network validates the project and then writes the network; a project delete
+    checks for remaining networks and then removes the project's ref. Neither guard
+    sees the other unless both are held under the same project lock, and then they
+    interleave into the one state add_network exists to refuse: the create sees the
+    project, the delete sees no networks, and the network lands after the ref is gone.
+
+    Project lock outside, network lock inside, which is the order `_paths` documents
+    and `JsonProjectWarehouse.delete` already nests them in.
+    """
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJSONNetworkWarehouse(tmp_path)
+        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+
+    def test_a_project_delete_waits_for_a_network_being_added(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        warehouses.projects.create(ProjectModel(name=PROJECT))
+        entered = threading.Event()
+        release = threading.Event()
+        networks = warehouses.networks
+        assert isinstance(networks, GitJSONNetworkWarehouse)
+        real_commit = networks._commit_network
+
+        def blocking_commit(name_segment: str, save: Any) -> str:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            return str(real_commit(name_segment, save))
+
+        monkeypatch.setattr(networks, "_commit_network", blocking_commit)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            adding = pool.submit(warehouses.projects.add_network, _network(), title="create")
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(adding)
+
+            deleting = pool.submit(warehouses.projects.delete, PROJECT)
+            assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
+                "the delete proceeded while add_network held the project lock"
+            )
+
+            release.set()
+            adding.result(timeout=_HELD_WRITE_SECONDS)
+            # The network landed first, so the delete now has a reason to refuse -
+            # rather than removing the project from under it.
+            with pytest.raises(ProjectHasNetworksError):
+                deleting.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert warehouses.projects.exists(PROJECT)
+        assert warehouses.networks.exists(KEY)
+
+
+class TestProjectUpdateRacesADelete:
+    """ProjectWarehouse.update is deliberately unguarded - last-writer-wins between
+    concurrent updates, matching the JSON adapter - so its existence check is the
+    only thing standing between it and recreating a project a concurrent delete
+    just removed. That check must be inside the same lock as the write: held for
+    the whole of update's existence-check-then-write, a delete cannot land in
+    between the two and can only run before or after update's entire critical
+    section, never in the middle of it.
+    """
+
+    def test_update_and_a_concurrent_delete_serialize_instead_of_interleaving(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        networks = GitJSONNetworkWarehouse(tmp_path)
+        projects = GitJSONProjectWarehouse(tmp_path, networks)
+        projects.create(ProjectModel(name=PROJECT))
+
+        entered = threading.Event()
+        release = threading.Event()
+        real_commit_project = GitJSONProjectWarehouse._commit_project
+
+        def blocking_commit_project(
+            self: GitJSONProjectWarehouse,
+            project: ProjectModel,
+            *,
+            title: str,
+            expected: str | None,
+        ) -> None:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            real_commit_project(self, project, title=title, expected=expected)
+
+        monkeypatch.setattr(GitJSONProjectWarehouse, "_commit_project", blocking_commit_project)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            updating = pool.submit(projects.update, ProjectModel(name=PROJECT, description="v2"))
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), "update did not reach its write"
+
+            deleting = pool.submit(projects.delete, PROJECT)
+            assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
+                "delete proceeded before update's existence check and write were atomic"
+            )
+
+            release.set()
+            updating.result(timeout=_HELD_WRITE_SECONDS)
+            deleting.result(timeout=_HELD_WRITE_SECONDS)
+
+        # update ran first and held the lock for its whole check-then-write, so it
+        # saw the project still there and succeeded; delete then removed it.
+        assert not projects.exists(PROJECT)
 
 
 class TestATipThatMovesDuringTheWrite:

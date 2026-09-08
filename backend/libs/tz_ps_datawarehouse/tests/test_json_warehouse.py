@@ -31,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     discard_series_except,
     network_record,
     network_records,
+    project_record,
     project_records,
     series_directories,
 )
@@ -875,6 +876,60 @@ class TestCorruptRecord:
         _rewrite(path, network={"name": "baseline", "timesteps": "not a list"})
         with pytest.raises(ValidationError):
             network_warehouse.get_version(_network().network_key)
+
+
+class TestACorruptProjectRecord:
+    """The git project adapter answers `CorruptRecordError` for a project file it
+    cannot read (`_git._migrate_project_file`), so this adapter has to as well: a
+    record kind's two backends must not disagree about what an unreadable file raises.
+
+    A wider net than the *network* record's, deliberately. There, a body the model
+    refuses stays a `ValidationError` and only a parse failure is a corrupt record -
+    see `TestCorruptRecord` above. `ProjectModel.model_validate_json` reports a JSON
+    syntax error and a refused field as the same exception, so separating them here
+    would mean reading pydantic's error types, and the git side already chose the
+    wider net for this record kind.
+    """
+
+    def test_get_raises_on_a_file_that_is_not_utf8(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_record(tmp_path, "acme").write_bytes(b'{"name": "\xff\xfe"}')
+
+        with pytest.raises(CorruptRecordError):
+            project_warehouse.get("acme")
+
+    def test_get_raises_on_a_malformed_file(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_record(tmp_path, "acme").write_text("{not valid json", encoding="utf-8")
+
+        with pytest.raises(CorruptRecordError):
+            project_warehouse.get("acme")
+
+    def test_get_raises_on_a_body_the_model_refuses(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        project_warehouse.create(_project())
+        project_record(tmp_path, "acme").write_text(
+            json.dumps({"description": "no name at all"}), encoding="utf-8"
+        )
+
+        with pytest.raises(CorruptRecordError):
+            project_warehouse.get("acme")
+
+    def test_list_raises_rather_than_passing_over_the_record(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        """Matching the network listing, which fails on one unreadable record rather
+        than reporting the rest as the whole answer."""
+        project_warehouse.create(_project())
+        project_record(tmp_path, "acme").write_text("{not valid json", encoding="utf-8")
+
+        with pytest.raises(CorruptRecordError):
+            project_warehouse.list()
 
 
 class TestPersistsAcrossInstances:

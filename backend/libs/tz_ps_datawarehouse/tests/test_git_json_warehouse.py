@@ -17,6 +17,8 @@ from tz_ps_datawarehouse import (
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
     GitNotInstalledError,
+    JsonNetworkWarehouse,
+    JsonProjectWarehouse,
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -231,6 +233,7 @@ class TestRefWritesAreAtomic:
 
         monkeypatch.undo()
         assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.networks_ref()) == []
+        assert not network_record(tmp_path, "acme", "baseline").exists()
 
 
 class TestUpdate:
@@ -401,6 +404,17 @@ class TestDelete:
         with pytest.raises(NetworkNotFoundError):
             warehouse.delete(_network().network_key)
 
+    def test_delete_unknown_network_leaves_a_shared_mirror_record(
+        self, tmp_path: Path, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
+        mirror = JsonNetworkWarehouse(tmp_path)
+        mirror._insert(_network(), title="outside git")
+
+        with pytest.raises(NetworkNotFoundError):
+            warehouse.delete(_network().network_key)
+
+        assert mirror.exists(_network().network_key)
+
 
 class TestExists:
     def test_exists_reflects_creation(self, warehouse: GitJSONNetworkWarehouse) -> None:
@@ -558,6 +572,17 @@ class TestProjectDelete:
     ) -> None:
         with pytest.raises(ProjectNotFoundError):
             project_warehouse.delete("acme")
+
+    def test_delete_unknown_project_leaves_a_shared_mirror_record(
+        self, tmp_path: Path, project_warehouse: GitJSONProjectWarehouse
+    ) -> None:
+        mirror = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
+        mirror.create(_project())
+
+        with pytest.raises(ProjectNotFoundError):
+            project_warehouse.delete("acme")
+
+        assert mirror.exists("acme")
 
     def test_delete_with_networks_raises(
         self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse

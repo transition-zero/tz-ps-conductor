@@ -7,13 +7,21 @@ with **hatchling**. Requires Python >=3.11,<3.14.
 
 ```
 backend/
-  pyproject.toml          # project metadata, deps, and all tool config
+  pyproject.toml          # project metadata, deps, workspace members, all tool config
   Makefile                # common tasks (see below)
+  alembic.ini             # exists for `alembic revision`; nothing reads it at runtime
   src/
     tz_ps_composer/       # the application package (import as `tz_ps_composer`)
+  libs/                   # the workspace members, one package each (tz_ps_models, …)
   tests/                  # pytest suite; shared fixtures live in tests/conftest.py
   ci_scripts/             # dev/CI scripts (e.g. maintainability_report.py)
+  scripts/                # developer entry points (serve.sh)
+  deploy/, Dockerfile     # deployed config.json and the container build
 ```
+
+A member library keeps its own `src/` and `tests/` under `libs/<name>/`, so a
+contract and the adapters implementing it travel together — see **Package
+boundaries** below for which may import which.
 
 This is a **src layout**: the package lives under `src/`, so tests run against the
 *installed* package (via `--import-mode=importlib`), not the working tree. There is
@@ -28,14 +36,19 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make install` | `uv sync --all-packages --all-extras` + install the pre-commit hook. |
 | `make lint` | All pre-commit hooks: ruff check, ruff format, mypy (strict), nbstripout, import-linter. |
 | `make lint-imports` | Package-boundary contracts only (import-linter). |
-| `make test` | `uv run pytest`. |
+| `make test` | `uv run pytest -n auto` (xdist, one worker per core). |
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
+| `make openapi` | Project the PyPSA registry into the OpenAPI component schemas. |
+| `make openapi-check` | Verify the committed schemas match the registry (CI drift check). |
+| `make models` | Project the same registry into the generated `tz_ps_pypsa` models. |
+| `make models-check` | Verify the committed models match the registry (CI drift check). |
+| `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
 
-To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_example.py`.
+To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
 ## Conventions
 
@@ -71,8 +84,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   same Given/When/Then wording defined in more than one module, is silently
   overwritten by whichever module is imported last, affecting every scenario in the
   suite rather than just the new one. So give state fixtures feature-specific names
-  (`series_context`, `dispatch_context`) and define shared step wording once. A
-  duplicate step *function* name is harmless, since binding never uses it.
+  (`series_context`, `lifecycle_context`, `vocabulary_context`) and define shared step
+  wording once. A duplicate step *function* name is harmless, since binding never
+  uses it.
 
   Keep unit tests, including member-library tests under `libs/*/tests/`, as normal
   pytest tests. BDD is for app-level acceptance behaviour, not every code path — except
@@ -241,8 +255,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A replayed idempotency key never starts a further attempt.** A key whose run failed
   answers with that failed run, because the key claims the run and the run already
   exists. There is no retry route: a caller wanting another attempt submits again with
-  no key or with a new one, and `contracts/openapi/core-api.yaml` says so on both the
-  `Idempotency-Key` parameter and `create_run`. `RunStore.create_job` is the internal
+  no key or with a new one, and the repo-root `contracts/openapi/core-api.yaml` says so
+  on both the `Idempotency-Key` parameter and `create_run`. `RunStore.create_job` is the internal
   way to add an attempt, and it does not check that the run exists; give it that guard
   if a route ever reaches it.
 - **A job carries the workflow dispatched for it**, and None until one is. An
@@ -316,8 +330,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `FailureReason.INFEASIBLE` already spells it, since the rule is one word per concept.
   A network stored before the field reads back as `NOT_RUN`.
 - **Editing the inputs drops the results.** `NetworkModel.clear_results` runs on every
-  edit the network owns — `add_or_replace`, `remove_if_present` — so a model can never be
-  stored claiming results for inputs it no longer has. What counts as an output is asked
+  edit the network owns — `set_components`, `add_or_replace`, `remove_if_present` — so a
+  model can never be stored claiming results for inputs it no longer has. What counts as an output is asked
   of the `ComponentType`, which already holds that rule for the solver and the results
   reader. A framework this deployment does not register cannot say what an output is, so
   an edit leaves the values alone rather than failing.
@@ -393,7 +407,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   The lock is exclusive, so two readers of one record serialise: the pinned filelock
   does offer a shared `ReadWriteLock`, and it counts its lock level per instance rather
   than per thread, so a reader thread holding it makes a writer thread in the same
-  process raise `RuntimeError` instead of waiting. `JsonNetworkWarehouse._load` and
+  process raise `RuntimeError` instead of waiting. `JsonNetworkWarehouse._read` and
   `JsonProjectWarehouse._read` are the single points every read passes through, which is
   where the lock goes.
 
@@ -451,12 +465,30 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   guarding it in git alone would fail a write the JSON adapter accepts.
 - **A record the models cannot read costs its own row, not the query.** The stored
   models forbid unknown fields and unknown enum members, so a row written by a newer
-  vocabulary fails to validate; `_load` in `sqlite_run_store.py` logs it with the stored
+  vocabulary fails to validate; `_sqlite_records.load_model` logs it with the stored
   value and reports it as absent, rather than letting one row fail a listing of every
   job. The status column is authoritative for what replaces an unreadable outcome: a
   FAILED row still reports a failure, with `UNKNOWN` and fixed wording, and a SUCCEEDED
   row reports no outcome, since the reference to its results is what was lost. The stored
   value stays in the log, as it does for an unmapped error.
+
+  **A warehouse record on disk is the opposite: one unreadable file fails the whole
+  read.** A listing of records raises rather than reporting the readable ones as the
+  answer, because a warehouse record is the modelling data the system exists to hold,
+  where a job row is bookkeeping about one attempt. What "unreadable" means is a
+  per-record-kind rule, and the two differ deliberately. A **network** separates them:
+  a parse failure — bad JSON, bad bytes, a missing key, a malformed timestamp or
+  series name — is `CorruptRecordError` (`StoredNetwork.load`/`payload_in`), while a
+  body the *model* refuses stays pydantic's `ValidationError`, one `except` away and
+  carrying the field detail. A **project** cannot draw that line:
+  `ProjectModel.model_validate_json` reports a JSON syntax error and a refused field
+  as the same exception, so both are `CorruptRecordError`, and separating them would
+  mean reading pydantic's error types. What must hold either way is that a record
+  kind's two backends agree — `_git._migrate_project_file` and
+  `JsonProjectWarehouse._read` answer alike for the same file, as do the network pair.
+  Neither `CorruptRecordError` nor pydantic's `ValidationError` is in
+  `_PROBLEM_BY_ERROR`, so both reach the transport as an unmapped 500; give
+  `CorruptRecordError` a slug if a route ever needs to distinguish them.
 - **Config:** one JSON document, one top-level key per package. A package owns the config
   it consumes: it subclasses `Config` (tz_ps_models), declares the `key` it is read
   from, and asks for it by type with `get_config(MyConfig)`. Nothing sees the whole
@@ -595,10 +627,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `get_summary` for what one version says about itself without the values it holds
   (`NetworkSummary`: key, framework name, version, status and metadata, every one of them
   off the stored document), `get_record` for the record-level facts without the model,
-  and `list_records` for those across a project. Nothing calls `get_summary` yet: the
-  network endpoint that reads it lands with the part that stops building a whole model
-  to report a status. An implementer may not build a `NetworkModel` or touch a partition
-  to answer it. There is no plain `get`: it returned a strict subset of `get_version`,
+  and `list_records` for those across a project. `get_summary` is what the network
+  endpoint reads to report a status without building a whole model, through
+  `Project.network_summary`. An implementer may not build a `NetworkModel` or touch a
+  partition to answer it. There is no plain `get`: it returned a strict subset of `get_version`,
   so every implementer carried a method the port did not need. An adapter wanting the
   model alone internally — the git adapter's `diff`, which would otherwise pay a
   `cat-file` for metadata it drops — uses a private helper, not a public method. The
@@ -668,11 +700,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** Being a deployment
-  decision is not the test: `Runner`'s four collaborators all are. `run_store`,
-  `result_warehouse` and `executor` are required because the composition root picks each
-  of them, so a default would hard-wire an adapter choice inside the seam; only `solvers`
-  defaults, because an empty registry is a working one. Do not read the asymmetry as an
-  argument for making that one required too.
+  decision is not the test: `Runner`'s five collaborators all are. `run_store`,
+  `networks`, `executor` and `handover` are required because the composition root
+  derives each of them from config — the first three are an adapter choice a default
+  would hard-wire inside the seam, and `HandoverSpace` needs the storage root and the
+  DuckDB limits, which nothing below the root knows. Only `solvers` defaults, because
+  an empty registry is a working one. Do not read the asymmetry as an argument for
+  making that one required too.
 - **A parameter is identified by its attribute alone.** Two attribute spellings differing
   only by case are refused rather than one silently winning.
 - **A series is encoded in its component field; a constant is kept as an explicit
@@ -720,7 +754,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   **A port's solved flow is an output no parameter type can name.** The write models
   carry the *input* families; `ComponentType.expanded_output_pattern` is the other half
   of the same declaration, generated from the families marked `input: false`, and
-  `names_an_expanded_output` matches a name against it. `names_an_output` adds those to
+  `_names_an_expanded_output` matches a name against it. `names_an_output` adds those to
   the outputs `parameter_types` declares, so a three-port link reports `p2` and a
   four-port one `p3`. Without it the solver computes the flow and the API drops it. The
   question is asked of the `ComponentType` rather than of the component class, because a
@@ -761,18 +795,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   without git installed, construction fails with `GitNotInstalledError` rather than
   quietly keeping one version per network, and that error names both ways out.
 
-  **Switching back is a conversion, not a setting.** `conversion.convert_to_non_versioned`
-  reads through the git adapters and writes through the JSON ones
-  (`make convert-warehouse`); set `warehouse_kind` afterwards. It builds both sides once,
-  before it writes a thing: constructing a git warehouse scans the root for loose JSON
-  records and imports any it finds, so building one *after* the conversion had written
-  its records would import those and set the `migrated` marker, closing the return trip
-  for every network the JSON adapter later creates. It keeps every network at
-  its current version and drops the history, which only git holds — including a results
-  version that is not current — and its `ConversionReport` says how many it left behind.
-  The converted record counts from one, because the warehouse it lands in counts its own
-  saves. It needs git, since only git reads what a git warehouse holds, so a deployment
-  without git has to install it rather than fall back.
+  **Switching back is a setting, not a conversion.** `GIT` keeps a live mirror of every
+  network's and project's *current* version in the layout `NON_VERSIONED` reads
+  (`adapters.outbound._json_mirror`), published on every write that moves current, so
+  `warehouse_kind` can flip to `NON_VERSIONED` with nothing else to run. Only the version
+  history is lost, since only git holds it — including a results version that is not
+  current, which the mirror never carried in the first place.
 
   It sits beside `kind` rather than extending it: a git warehouse is still a local
   root, and `jobs_url()` still puts the runs and jobs database under it.
@@ -798,20 +826,210 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `description=""`, `parent_version_id=None`); `version_id` is derived from the file's
   own mtime, since nothing else distinguishes one write from the next once no
   genealogy is stored.
-- **A git warehouse writes no `JsonNetworkWarehouse` record:** a switch back to
-  `NON_VERSIONED` is a conversion rather than a setting.
-  `conversion.convert_to_non_versioned` (`make convert-warehouse`) writes each
-  network's current version at the path that adapter would use, on demand, and drops
-  the version history. It changes nothing in git, and git never reads what it wrote.
-- **Migrating an existing warehouse into git:** `_git._migrate_all` reads each record's
-  names from its body, skips any record whose refs already exist, and writes the
-  `refs/tz-ps-warehouse/meta/migrated` marker only once every record has succeeded —
-  so an interrupted import resumes instead of being mistaken for a finished one. A
-  file it cannot parse raises `CorruptRecordError`, matching what the JSON adapter
-  does with the same file, rather than being skipped past the marker. The pre-migration
-  JSON file stores no title/description/version_number, so the commit a migration
-  produces always carries fixed values (`""`, `""`, `1`) rather than anything recovered
-  from the source file.
+- **A git warehouse writes a `JsonNetworkWarehouse`/`JsonProjectWarehouse` record on
+  every write that moves current** — `_json_mirror.NetworkMirror`/`ProjectMirror`,
+  called from `_write_version` and `_commit_project` — never on `add_run_version`,
+  which deliberately leaves current alone. Git commits first; the mirror publish is
+  held under the same record lock as the ref transaction that moved current, so a
+  second writer reading the new tip and starting its own write still waits for the
+  first writer to finish publishing, rather than racing to overwrite its mirror record.
+  A mirror write that then fails is left to raise: the version is already committed to
+  git, so the caller sees the failure rather than a silently stale mirror. Nothing is
+  left permanently stale by it, and no retry is required — the next construction
+  repairs it, because the marker still names the version published before the failure
+  while `current` has moved on, which is exactly the mismatch the reverse
+  reconciliation below republishes. A retry does repair it sooner where one is
+  possible: `update()`'s write is unguarded and always commits, so a retry commits a
+  second version and heals the mirror as a side effect. A fresh `_insert()`'s git ref
+  already exists from the failed attempt, so a retry is rejected as
+  `NetworkAlreadyExistsError` before it ever reaches the mirror again; that record has
+  no marker at all, and is backfilled rather than republished.
+
+  The mirror carries no version genealogy, the same restriction `JsonNetworkWarehouse`
+  always had — but every publish does also write one small blob into git, at a
+  `mirror` ref beside `current` (`_git.record_mirror_publish`): the version it
+  published and the mtime it left the mirror file holding (`_git.MirrorPublish`). Both
+  halves are load-bearing and they answer different questions. The mtime is what lets
+  the migration scan tell an untouched mirror from one edited outside git without
+  loading the document; the commit is what lets the reverse pass tell a mirror nobody
+  has touched from one a failed publish left behind a tip that moved on without it.
+  An mtime alone cannot separate those two, and reading a stale mirror as an edit
+  would commit it over the version git kept.
+- **Migrating an existing warehouse into git runs on every construction, not once,
+  and the newest edit always wins.** There is no completed-once marker: a root can
+  move back to `NON_VERSIONED` and gain new records — or move an existing one — between
+  one construction and the next, and a marker that trusted "already scanned" would hide
+  those from every later construction. `_git._migrate_network_file` starts on the
+  cheapest question there is: the mirror file's current mtime against the one
+  `record_mirror_publish` recorded the last time this warehouse published to it
+  (`_json_mirror`'s `NetworkMirror.put`/`ProjectMirror.put`, the reverse
+  reconciliation, and the migration import itself). A match means nothing has moved
+  since git last published, and the record is skipped for one `stat` — no lock and no
+  git call, since the markers were read in bulk beforehand (see below). Only a
+  mismatch pays for anything more: the record's key, read the same cheap, model-free
+  way a listing reads it, and then the full document with its parquet. That document
+  is neither discarded nor silently kept stale — it is committed as a new version off
+  git's current tip, titled `"Imported an update made outside git"`, the same outcome
+  `update()` would leave. That gradient is what keeps rerunning the scan on every
+  construction affordable once the mirror holds every record git does, while still
+  catching a genuine out-of-band edit. A file it cannot parse raises
+  `CorruptRecordError`, matching what the JSON adapter does with the same file — which
+  is why the scan checks each extracted name is a `str` (`_git._a_string`) instead of
+  handing it straight to `encode_segment`. `NetworkKey` is a `NamedTuple` and validates
+  nothing, and the encoder fails differently depending on what it is given: iterating a
+  number raises `TypeError`, but hashing a list raises `AttributeError`. Turning the
+  check into one `TypeError` up front is what makes every malformed record arrive as a
+  corrupt record rather than as whichever builtin error the value happened to trip.
+
+  A fresh import's commit carries fixed, empty title/description — the pre-migration
+  JSON file stores neither — while a reconciled one is dated now, when the
+  reconciliation happened, not whenever the file on disk was last touched.
+
+  **The markers are read for the whole warehouse, never a pair per record.**
+  `_git.published_mirror_markers` collects every record's marker with one
+  `for-each-ref` per record kind and one `cat-file --batch`, and each scanned record
+  then starts on an mtime comparison against that snapshot
+  (`_unchanged_since_publish`) — one `stat` and no subprocess. Six git calls for a
+  whole construction as this stands, and the number does not move with the record
+  count, which is the property to keep; a test asserts it rather than the six.
+  Rerunning the scan on every construction is only affordable that way: a ref read
+  and a marker read per record put a few hundred networks into seconds of start-up,
+  twice over, since both adapters construct. Pass the refs to
+  `published_mirror_markers` when the caller has already listed them, as both reverse
+  passes do, or it lists them again.
+
+  The pre-filter can only ever *skip* work, so it is safe to read outside the record
+  lock — a marker recorded for exactly the mtime on disk says git holds what the file
+  holds, whoever wrote it and however stale the snapshot is. Every other answer, a
+  missing file included, falls through to the authoritative check under the lock,
+  which is where any decision to write is still made.
+
+- **Whether the mirror holds what git holds is reconciled in the other direction**, by
+  `GitJSONNetworkWarehouse._reconcile_a_missing_mirror` and its project twin, run at
+  construction after `ensure_repo`'s scan. The two passes ask different questions and
+  neither can answer the other's: the forward scan asks whether the mirror *file* has
+  moved since the last publish, and this one asks whether the mirror holds git's
+  current version at all. The publish marker separates three cases.
+
+  No mirror record and **a marker**: it was **deleted** under `NON_VERSIONED`, so the
+  deletion is carried into git — the same newest-edit-wins rule an out-of-band edit
+  gets, and without it the record is resurrected on the next construction.
+
+  No mirror record and **no marker**: it was never mirrored at all — every record in a
+  root written before the mirror existed, and also a fresh `_insert` whose mirror write
+  failed. Its current version is published now; without this it stays invisible to
+  `NON_VERSIONED` until some later write happens to touch it, and the conversion tool
+  that used to cover that case is gone.
+
+  A mirror record whose **marker names a version that is no longer current**: a publish
+  that never completed. Git moved and the mirror did not, so git's current version is
+  published over it. The forward scan is blind to this by construction — the mirror
+  file it compares is untouched, so its mtime still matches the marker — which is why
+  the marker records the version it published and not the mtime alone. Reaching this
+  through the forward scan instead would be actively harmful: it would find the mirror
+  differing from git's tip and commit that *stale* content as the newest version,
+  destroying the edit git kept.
+
+  **A mirror root that is missing altogether suppresses the deletions and nothing
+  else.** An unmounted volume would otherwise present every record as deleted and
+  carry a wholesale deletion into git. But a missing `projects` tree cannot be told
+  from a root this warehouse has never mirrored — one written before the mirror
+  existed has no such tree, since only the JSON adapter writes it — so refusing the
+  whole pass strands every record in that root where `NON_VERSIONED` will never read
+  it, which is the upgrade path the backfill exists for. The marker separates them:
+  a record with none was never published here, so writing its mirror can lose nothing
+  and also recreates the tree, while a record that *was* published keeps its refs and
+  is left for a later construction. The suppression is decided **before** the record
+  lock is taken, because `record_lock` creates the record's parent directory — locking
+  first would recreate the very tree whose absence it is reacting to, and the project
+  pass that runs next reads the same signal.
+
+  When both sides have moved — a publish failed, then someone edited the mirror
+  directly — the mirror's edit is the newer human action and wins, which falls out of
+  the ordering rather than needing a rule: the forward scan runs first, imports that
+  edit as a new version, and refreshes the marker to it, so this pass then finds a
+  marker naming current and does nothing.
+
+  It lives in the adapters rather than in `ensure_repo` because publishing a mirror
+  needs the adapter's own `max_inline_length` and `DuckdbLimits`; built from `root`
+  alone, a backfilled record would be split differently from every later write to it.
+  The project pass therefore runs after the network one, which the constructor
+  signature already forces — `GitJSONProjectWarehouse` takes the network warehouse as
+  an argument, so the network count it reads is current. A project whose networks git
+  still holds is kept with a warning instead of deleted: `ProjectHasNetworksError` is
+  the rule both adapters' `delete()` enforce, so a `NON_VERSIONED` delete cannot have
+  produced that state, and honouring it would leave networks under a project
+  `add_network` itself refuses to create.
+
+  A live `update()` writing a mirror record it finds missing is the other half of this,
+  and the two do not disagree: an update self-heals a mirror write that failed
+  mid-flight, while reconciliation at construction is what reads a *deliberate*
+  out-of-band delete. Only one backend is configured at a time, so the sequence that
+  reaches the second is switch away, delete, switch back, restart.
+
+  `_migrate_network_file`/`_migrate_project_file` hold the record's own lock for the
+  whole of this, the same lock a live write holds across its own ref move and mirror
+  publish — not just the cheap check. Without it, the scan could read a tip or an mtime
+  a concurrent write has already moved past: racing that write's own ref-guard into a
+  spurious failure, or, worse, succeeding and committing that write's own content again
+  as a phantom version. `delete()` on both git adapters holds the same lock across its
+  existence check, ref deletion and mirror removal for the same reason: unguarded, a
+  concurrent write could move current in the gap between delete reading which refs to
+  remove and delete removing them, so the delete would remove whatever current now
+  points to — the write's own new version — rather than only what delete actually meant
+  to remove.
+
+  **`add_run_version` takes that lock too, even though it publishes no mirror.** It
+  moves no current ref, so nothing the mirror holds moves — but it does write a version
+  ref and an attempt ref, and those have to be settled against a delete like anything
+  else: unguarded, its existence check passes, a delete removes every ref it found, and
+  those two land afterwards, leaving a version and an attempt ref for a record with no
+  current ref. Nothing reads them until a network of the same name is created again,
+  which then reports a version authored by the incarnation that was deleted, and
+  answers a replayed publish with it. The lock is taken in `_write_version`'s
+  no-current branch, around a recheck of existence and the ref transaction only — the
+  commit itself stays outside it, exactly as the current-moving branch already does,
+  since a solve's publish can be writing a year of hourly results and must not hold the
+  record against an interactive edit while it does. `_version_sha_of` stays outside as
+  well, so a parent version a concurrent delete removed still reports
+  `VersionNotFoundError` rather than being reported as the network's absence.
+
+  Both `delete()`s also remove the mirror record **before** deleting git's refs, not
+  after. If the mirror removal fails, current stays exactly where it was, so the
+  caller sees the exception and a retry is an ordinary delete — never a state where
+  git holds no ref for a file the mirror never actually lost. That ordering matters
+  because the migration scan cannot tell "deleted, mirror cleanup still pending" from
+  "genuinely new": a file with no ref is imported as a fresh record either way. Doing
+  the mirror removal first means that ambiguous state can never arise from `delete()`
+  itself. It can still arise from a root touched outside this warehouse, and
+  `delete()` does **not** sweep such a file up on its way to raising
+  `NetworkNotFoundError` / `ProjectNotFoundError`: a call that reports a record as
+  absent must not delete anything, and the import that follows is the documented
+  answer for a file git holds no ref for.
+
+  `GitJSONProjectWarehouse.update` holds that same lock across its own existence check
+  and its call into `_commit_project`, for a reason specific to projects:
+  `ProjectWarehouse.update` writes unguarded (last-writer-wins, matching the JSON
+  adapter), so unlike a network update — whose write is always guarded by the tip it
+  read — the existence check is the *only* thing standing between it and recreating a
+  project a concurrent delete just removed. Checked outside the lock, a delete landing
+  in the gap would let the unguarded write silently resurrect what it deleted instead
+  of raising `ProjectNotFoundError`; checked inside it, `_commit_project`'s own lock
+  acquisition (which `update`'s hold simply reenters) makes the two atomic without
+  guarding the write itself, so concurrent updates still last-writer-win.
+
+  Both migration functions recheck the record still exists immediately after taking
+  that lock: the file list they iterate is built before any lock is held, so a
+  concurrent delete can remove a record between listing and this one reaching it — a
+  bare `FileNotFoundError` would otherwise crash the whole construction over a record
+  the caller was never asking about. And `record_mirror_publish` is its own ref
+  transaction, separate from the ref move and mirror write that precede it — if it
+  alone fails, the write still landed but the marker is left stale, so the next scan
+  finds a mismatch. Rather than trusting a mismatch to mean a real edit, the scan
+  compares the loaded document against what git's tip already holds
+  (`_network_matches_git_tip`/`_project_matches_git_tip`): identical means only the
+  marker missed a previous write, so it is refreshed with no new version; only a
+  genuine difference is reconciled as one.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`), never a call each, so they are never

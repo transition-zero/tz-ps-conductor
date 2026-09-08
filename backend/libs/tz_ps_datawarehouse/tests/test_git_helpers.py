@@ -250,6 +250,12 @@ class TestRefs:
         refs = _git.list_refs(repo, version_prefix)
         assert refs == [(ref, commit_sha)]
 
+    def test_an_invalid_utf8_publish_marker_is_treated_as_unreadable(self, repo: Path) -> None:
+        marker = "refs/tz-ps-warehouse/networks/acme/baseline/mirror"
+        _git.update_refs(repo, [_git.RefUpdate(marker, _git.hash_object(repo, b"\xff"))])
+
+        assert not _git.mirror_unchanged_since_publish(repo, marker, 1)
+
 
 class TestRefTransactions:
     def _commit(self, repo: Path) -> str:

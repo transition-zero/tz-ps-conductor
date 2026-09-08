@@ -1,25 +1,52 @@
-"""Records written for NON_VERSIONED, imported into git.
+"""Interop between the two backends, in both directions, so switching
+``warehouse_kind`` needs no separate step either way.
 
-One direction only. A git warehouse writes nothing the JSON adapter reads, so going
-the other way is ``conversion.convert_to_non_versioned`` and is covered there.
+Records written for NON_VERSIONED are imported into git by a scan that reruns on
+every construction rather than once (``TestTheImportLeavesItsSource`` - see
+``test_git_migration.py``); every git write that moves "current" mirrors itself into
+the same JSON/parquet layout NON_VERSIONED reads
+(``TestTheGitWarehouseWritesWhatJsonReads``); and a mirror record that has gone
+missing is reconciled the same way an edited one is
+(``TestAMirrorRecordThatWentMissing``).
 """
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+from shutil import rmtree
 from typing import NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import (
+    GitCommandError,
     GitJSONNetworkWarehouse,
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
+    NetworkSave,
+    SolveOutput,
 )
+from tz_ps_datawarehouse.adapters.outbound import (
+    _git,
+    json_network_warehouse,
+    json_project_warehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound._paths import (
+    encode_segment,
+    network_record,
+    project_record,
+    project_segment,
+    series_directories,
+)
+from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
+from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
+    ComponentKey,
     ComponentModel,
     NetworkKey,
     NetworkModel,
+    Parameter,
     ProjectModel,
 )
 
@@ -73,3 +100,550 @@ class TestTheImportLeavesItsSource:
         _git_pair(tmp_path)
 
         assert _json_pair(tmp_path).projects.get("acme").description == "kept"
+
+
+class TestTheGitWarehouseWritesWhatJsonReads:
+    """The mirror: a write through the git adapters that moves "current" is
+    immediately readable through the JSON adapters, with no conversion step."""
+
+    def test_a_network_created_through_git_is_readable_on_json(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(components=(_bus("b1"),)), title="v1")
+
+        stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        assert [component.name for component in stored.components] == ["b1"]
+
+    def test_an_update_moves_what_json_reads(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+
+        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+
+        stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        assert [component.name for component in stored.components] == ["b1"]
+
+    def test_add_run_version_does_not_touch_the_json_record(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        created = git.projects.add_network(_network(), title="v1")
+        before = JsonNetworkWarehouse(tmp_path).get_version(KEY).version.version_id
+
+        git.networks.add_run_version(
+            SolveOutput(
+                network=_network(components=(_bus("solved"),)),
+                title="run output",
+                run_id="run-1",
+                attempt_id="attempt-1",
+                parent_version_id=created.version_id,
+            )
+        )
+
+        mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
+        assert mirrored.network.components == ()
+        assert mirrored.version.version_id == before
+
+    def test_deleting_a_network_removes_its_json_record(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        record = network_record(tmp_path, KEY.project, KEY.name)
+        assert record.exists()
+
+        git.networks.delete(KEY)
+
+        assert not record.exists()
+        assert series_directories(record) == []
+
+    def test_a_project_created_through_git_is_readable_on_json(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+
+        git.projects.create(ProjectModel(name="acme", description="kept"))
+
+        assert JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).get(
+            "acme"
+        ).description == ("kept")
+
+    def test_updating_a_project_moves_what_json_reads(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme", description="first"))
+
+        git.projects.update(ProjectModel(name="acme", description="second"))
+
+        json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
+        assert json_projects.get("acme").description == "second"
+
+    def test_deleting_a_project_removes_its_json_record(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+
+        git.projects.delete("acme")
+
+        json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
+        assert not json_projects.exists("acme")
+
+    def test_materializing_the_unassigned_project_writes_its_record(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+
+        git.projects.get("")
+
+        assert "" in [
+            project.name
+            for project in JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).list()
+        ]
+
+    def test_a_long_series_reaches_the_json_record_as_parquet(self, tmp_path: Path) -> None:
+        values = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+        network = _network()
+        network.timesteps = tuple(f"t{index}" for index in range(len(values)))
+        generator = ComponentModel(name="gas", component_type="Generator")
+        network.add_or_replace(generator)
+        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+
+        git.projects.add_network(network, title="v1")
+
+        record = network_record(tmp_path, KEY.project, KEY.name)
+        assert len(series_directories(record)) == 1
+        stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        held = stored.get(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        assert {each.attribute: each.values for each in held.parameters}["p"] == values
+
+    def test_the_json_record_carries_gits_creation_time(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        created_at = git.networks.get_record(KEY).created_at
+
+        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+
+        assert JsonNetworkWarehouse(tmp_path).get_record(KEY).created_at == created_at
+
+    def test_a_rejected_ref_write_writes_no_json_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        git = GitJSONNetworkWarehouse(tmp_path)
+
+        def rejected(root: Path, updates: list[_git.RefUpdate]) -> None:
+            raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
+
+        monkeypatch.setattr(_git, "update_refs", rejected)
+
+        with pytest.raises(GitCommandError):
+            git._insert(_network(), title="v1")
+
+        monkeypatch.undo()
+        assert not network_record(tmp_path, KEY.project, KEY.name).exists()
+
+    def test_a_failed_mirror_write_fails_the_call(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fails(path: Path, text: str) -> None:
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(json_network_warehouse, "atomic_write", fails)
+        git = GitJSONNetworkWarehouse(tmp_path)
+
+        with pytest.raises(RuntimeError):
+            git._insert(_network(), title="v1")
+
+        monkeypatch.undo()
+        # Git already committed - the failure is the mirror's alone, and the caller
+        # sees it rather than a silently stale mirror.
+        assert git.exists(KEY)
+        assert not network_record(tmp_path, KEY.project, KEY.name).exists()
+
+    def test_updating_a_network_git_holds_without_a_json_record_writes_one(
+        self, tmp_path: Path
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        JsonNetworkWarehouse(tmp_path).delete(KEY)
+        assert not JsonNetworkWarehouse(tmp_path).exists(KEY)
+
+        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+
+        stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        assert [component.name for component in stored.components] == ["b1"]
+
+    def test_reconstructing_after_a_normal_update_finds_no_divergence(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The live write path must record the same publish marker the migration
+        # scan checks, or every reconstruction would mistake its own mirror for one
+        # edited outside git and reconcile a phantom diff.
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+
+        def fails(*args: object, **kwargs: object) -> None:
+            raise AssertionError("an unchanged mirror should not be reloaded")
+
+        monkeypatch.setattr(StoredNetwork, "load", fails)
+
+        reconstructed = GitJSONNetworkWarehouse(tmp_path)
+
+        assert len(reconstructed.get_history(KEY)) == 2
+
+    def test_a_failed_mirror_removal_leaves_the_network_undeleted(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        record = network_record(tmp_path, KEY.project, KEY.name)
+        assert record.exists()
+
+        def fails(self: JsonNetworkWarehouse, key: NetworkKey) -> None:
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(JsonNetworkWarehouse, "delete", fails)
+        with pytest.raises(RuntimeError):
+            git.networks.delete(KEY)
+        monkeypatch.undo()
+        # The mirror removal is what failed, so git must not have moved either -
+        # otherwise a loose file with no ref left behind would read as a brand
+        # new record on the next construction, resurrecting what was deleted.
+        assert git.networks.exists(KEY)
+        assert record.exists()
+
+        git.networks.delete(KEY)
+
+        assert not git.networks.exists(KEY)
+        assert not record.exists()
+
+    def test_a_failed_mirror_removal_leaves_the_project_undeleted(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        record = project_record(tmp_path, "acme")
+        assert record.exists()
+
+        def fails(self: JsonProjectWarehouse, name: str) -> None:
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(JsonProjectWarehouse, "delete", fails)
+        with pytest.raises(RuntimeError):
+            git.projects.delete("acme")
+        monkeypatch.undo()
+        assert git.projects.exists("acme")
+        assert record.exists()
+
+        git.projects.delete("acme")
+
+        assert not git.projects.exists("acme")
+        assert not record.exists()
+
+
+def _fail_the_next_mirror_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Land a git write whose mirror publish does not follow it: the ref moves, the
+    mirror file keeps the previous version, and no marker is recorded for the new tip.
+    """
+
+    def fails(path: Path, text: str) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(json_network_warehouse, "atomic_write", fails)
+
+
+def _strip_the_mirror(root: Path, key: NetworkKey | None = None) -> None:
+    """Leave the root looking as a git warehouse written before the mirror existed:
+    git holds everything and there is no JSON record and no publish marker at all."""
+    refs = [_git.project_mirror_ref(project_segment("acme"))]
+    project_record(root, "acme").unlink()
+    if key is not None:
+        refs.append(_git.network_mirror_ref(project_segment(key.project), encode_segment(key.name)))
+        network_record(root, key.project, key.name).unlink()
+    _git.delete_refs(root, refs)
+
+
+class TestAMirrorRecordThatWentMissing:
+    """The other half of "the newest edit wins": a record git published a mirror for
+    and can no longer find one is a delete made under NON_VERSIONED, reconciled by
+    removing it from git. A record git holds that was never mirrored at all - a root
+    written before the mirror existed - is the opposite, and is backfilled instead.
+    The publish marker is what tells the two apart.
+    """
+
+    def test_a_network_deleted_on_json_is_removed_from_git(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        JsonNetworkWarehouse(tmp_path).delete(KEY)
+
+        assert not _git_pair(tmp_path).networks.exists(KEY)
+
+    def test_the_deleted_networks_versions_go_with_it(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+        JsonNetworkWarehouse(tmp_path).delete(KEY)
+
+        back = _git_pair(tmp_path)
+        back.projects.add_network(_network(), title="created again")
+
+        # Not three: a version ref left behind would read as history this record
+        # never had, authored by the incarnation that was deleted.
+        assert len(back.networks.get_history(KEY)) == 1
+
+    def test_a_project_deleted_on_json_is_removed_from_git(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).delete("acme")
+
+        assert not _git_pair(tmp_path).projects.exists("acme")
+
+    def test_a_project_whose_networks_remain_is_kept(self, tmp_path: Path) -> None:
+        """Removing it would leave those networks under a project that no longer
+        exists - a state add_network itself refuses to create."""
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        project_record(tmp_path, "acme").unlink()
+
+        back = _git_pair(tmp_path)
+
+        assert back.projects.exists("acme")
+        assert back.networks.exists(KEY)
+
+    def test_a_project_kept_for_its_networks_is_republished(self, tmp_path: Path) -> None:
+        """Keeping it in git is only half the repair. The mirror is the side that lost
+        the record, and leaving it lost is the very state the keep-it rule exists to
+        avoid - a network under a project that is not there - only on the other
+        backend. A NON_VERSIONED delete cannot reach this state itself, since it
+        refuses a project that holds networks, so the record went some other way and
+        publishing it back is what makes the two agree again.
+        """
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme", description="kept"))
+        git.projects.add_network(_network(), title="v1")
+        project_record(tmp_path, "acme").unlink()
+
+        _git_pair(tmp_path)
+
+        json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
+        assert json_projects.exists("acme")
+        assert json_projects.get("acme").description == "kept"
+
+    def test_an_unavailable_mirror_root_does_not_delete_git_records(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        rmtree(tmp_path / "projects")
+
+        with caplog.at_level(logging.ERROR):
+            back = _git_pair(tmp_path)
+
+        assert back.projects.exists("acme")
+        assert back.networks.exists(KEY)
+        assert sum("mirror root" in record.message for record in caplog.records) == 2
+
+    def test_an_unavailable_root_keeps_a_marked_project_a_backfill_recreated_it_for(
+        self, tmp_path: Path
+    ) -> None:
+        """The two passes must not read each other's writes as evidence. Backfilling
+        an unmarked network recreates the mirror tree, and a project the tree's absence
+        was protecting would then read as a confirmed deletion - so what is checked is
+        the *record's own* directory, which no other record's backfill can create.
+        A JSON delete unlinks the file and leaves that directory, so a real deletion is
+        still told apart from a tree that is gone.
+        """
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        git.projects.create(ProjectModel(name="untouched"))
+        # The network looks legacy - published to git before markers existed - while
+        # the two projects were both published by this warehouse.
+        _git.delete_refs(
+            tmp_path,
+            [_git.network_mirror_ref(project_segment(KEY.project), encode_segment(KEY.name))],
+        )
+        rmtree(tmp_path / "projects")
+
+        back = _git_pair(tmp_path)
+
+        # The unmarked network backfills, which recreates `projects/`...
+        assert JsonNetworkWarehouse(tmp_path).exists(KEY)
+        # ...and neither project is read as deleted off the back of it.
+        assert back.projects.exists("untouched")
+        assert back.projects.exists("acme")
+
+    def test_a_root_that_was_never_mirrored_is_backfilled_with_no_mirror_tree(
+        self, tmp_path: Path
+    ) -> None:
+        """A git root written before the mirror existed has no ``projects`` tree at
+        all - the JSON adapter never wrote one - which the directory alone cannot tell
+        from the unavailable volume above. The publish marker is what separates them:
+        no marker means this warehouse never published here, so writing the mirror can
+        lose nothing, and refusing to write it strands the record where NON_VERSIONED
+        will never read it.
+        """
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme", description="kept"))
+        git.projects.add_network(_network(components=(_bus("b1"),)), title="v1")
+        _strip_the_mirror(tmp_path, KEY)
+        rmtree(tmp_path / "projects")
+
+        _git_pair(tmp_path)
+
+        json_networks = JsonNetworkWarehouse(tmp_path)
+        stored = json_networks.get_version(KEY).network
+        assert [component.name for component in stored.components] == ["b1"]
+        assert JsonProjectWarehouse(tmp_path, json_networks).get("acme").description == "kept"
+
+    def test_a_network_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(components=(_bus("b1"),)), title="v1")
+        _strip_the_mirror(tmp_path, KEY)
+
+        _git_pair(tmp_path)
+
+        stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        assert [component.name for component in stored.components] == ["b1"]
+
+    def test_the_backfilled_record_keeps_gits_creation_time(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        created_at = git.networks.get_record(KEY).created_at
+        _strip_the_mirror(tmp_path, KEY)
+
+        _git_pair(tmp_path)
+
+        assert JsonNetworkWarehouse(tmp_path).get_record(KEY).created_at == created_at
+
+    def test_a_project_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme", description="kept"))
+        _strip_the_mirror(tmp_path)
+
+        _git_pair(tmp_path)
+
+        json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
+        assert json_projects.get("acme").description == "kept"
+
+    def test_a_backfilled_record_is_not_committed_again(self, tmp_path: Path) -> None:
+        """Writing the mirror leaves a marker like any other publish, so the forward
+        scan reads it as unchanged rather than as an edit to reconcile."""
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(), title="v1")
+        _strip_the_mirror(tmp_path, KEY)
+
+        _git_pair(tmp_path)
+        back = _git_pair(tmp_path)
+
+        assert len(back.networks.get_history(KEY)) == 1
+
+    def test_a_mirror_update_that_failed_is_republished(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Git moved but the mirror write did not land, so the marker still names the
+        version before it. The mirror file is untouched, so the forward scan has
+        nothing to import - only the marker naming a tip that is no longer current
+        says the publish never completed."""
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(components=(_bus("v1"),)), title="v1")
+        _fail_the_next_mirror_write(monkeypatch)
+        with pytest.raises(RuntimeError):
+            git.networks.update(NetworkSave(_network(components=(_bus("v2"),)), "v2"))
+        monkeypatch.undo()
+
+        _git_pair(tmp_path)
+
+        stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        assert [component.name for component in stored.components] == ["v2"]
+
+    def test_republishing_commits_no_new_version(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Git is already right - it is the mirror that was behind. Committing the
+        stale mirror as a new version would undo the edit git kept."""
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(components=(_bus("v1"),)), title="v1")
+        _fail_the_next_mirror_write(monkeypatch)
+        with pytest.raises(RuntimeError):
+            git.networks.update(NetworkSave(_network(components=(_bus("v2"),)), "v2"))
+        monkeypatch.undo()
+
+        back = _git_pair(tmp_path)
+
+        assert len(back.networks.get_history(KEY)) == 2
+        assert [c.name for c in back.networks.get_version(KEY).network.components] == ["v2"]
+
+    def test_an_edit_made_under_non_versioned_still_wins_over_a_stale_marker(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Both sides moved since the marker: git has an edit whose publish failed,
+        and the mirror has one made directly. The mirror's is the newer human edit,
+        so it is imported as a new version rather than overwritten by git's."""
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(_network(components=(_bus("v1"),)), title="v1")
+        _fail_the_next_mirror_write(monkeypatch)
+        with pytest.raises(RuntimeError):
+            git.networks.update(NetworkSave(_network(components=(_bus("v2"),)), "v2"))
+        monkeypatch.undo()
+        JsonNetworkWarehouse(tmp_path).update(
+            NetworkSave(_network(components=(_bus("edited_here"),)), "direct")
+        )
+
+        back = _git_pair(tmp_path)
+
+        assert [c.name for c in back.networks.get_version(KEY).network.components] == [
+            "edited_here"
+        ]
+        assert [
+            component.name
+            for component in JsonNetworkWarehouse(tmp_path).get_version(KEY).network.components
+        ] == ["edited_here"]
+
+    def test_a_project_update_that_failed_is_republished(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme", description="first"))
+
+        def fails(path: Path, text: str) -> None:
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(json_project_warehouse, "atomic_write", fails)
+        with pytest.raises(RuntimeError):
+            git.projects.update(ProjectModel(name="acme", description="second"))
+        monkeypatch.undo()
+
+        _git_pair(tmp_path)
+
+        json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
+        assert json_projects.get("acme").description == "second"
+
+    def test_a_long_series_survives_the_backfill(self, tmp_path: Path) -> None:
+        values = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+        network = _network()
+        network.timesteps = tuple(f"t{index}" for index in range(len(values)))
+        generator = ComponentModel(name="gas", component_type="Generator")
+        network.add_or_replace(generator)
+        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.projects.add_network(network, title="v1")
+        _strip_the_mirror(tmp_path, KEY)
+
+        _git_pair(tmp_path)
+
+        stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        held = stored.get(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        assert {each.attribute: each.values for each in held.parameters}["p"] == values
