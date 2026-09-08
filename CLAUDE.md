@@ -11,7 +11,6 @@ tz-ps-composer/
   contracts/     # the published OpenAPI contract; backend CI checks itself against it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
   ci_scripts/    # repo-wide hook scripts (check_action_pins.sh, trufflehog.sh)
-  code-review/   # standing review guidance and its ledger
   .github/
     workflows/   # CI lives here — see below.
   .gitignore     # single shared ignore file for the whole repo
