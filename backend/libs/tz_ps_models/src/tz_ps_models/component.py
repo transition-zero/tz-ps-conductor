@@ -9,6 +9,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
+    ValidationError,
     ValidationInfo,
     field_serializer,
     model_validator,
@@ -16,12 +17,10 @@ from pydantic import (
 
 from tz_ps_models.errors import AttributeCollisionError
 from tz_ps_models.parameter import (
-    Coordinates,
     Parameter,
     ParameterType,
+    SeriesSupport,
     ValueKind,
-    coordinates_key,
-    normalise_coordinates,
 )
 from tz_ps_models.types import ExtendedFloat, NamedModel
 from tz_ps_models.values import (
@@ -37,15 +36,6 @@ if TYPE_CHECKING:
 # Declared fields that are not component attributes: two identify the component,
 # and `unmapped` holds a mapping rather than one attribute's value.
 _NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
-
-
-def _is_series_without_coordinates(parameter: Parameter) -> bool:
-    """Whether a component field can represent this parameter directly.
-
-    A field carrying a series carries the values alone, with nowhere to record
-    coordinates or a kind.
-    """
-    return parameter.value_kind is ValueKind.SERIES and not parameter.has_coordinates
 
 
 _EXTENDED_FLOAT_SENTINELS = ("Infinity", "-Infinity", "NaN")
@@ -140,17 +130,16 @@ class ComponentModel(NamedModel):
     series overwrote has nowhere to be written down. A reloaded network reverts
     to nothing rather than to the scalar the original started with.
 
-    A parameter at no coordinates and a static scalar share one field slot, so
-    attaching one displaces any scalar there. Remembering it lets ``remove_series`` revert
-    the field to that scalar (its default behaviour) instead of leaving it unset.
-    Recorded once, when the first series overwrites a scalar."""
+    A series and a static scalar share one field slot, so attaching one displaces
+    any scalar there. Remembering it lets ``remove_series`` revert the field to
+    that scalar (its default behaviour) instead of leaving it unset. Recorded
+    once, when the first series overwrites a scalar."""
 
-    _explicit_parameters: dict[tuple[str, str], Parameter] = PrivateAttr(default_factory=dict)
-    """Parameters kept as explicit ``Parameter`` objects, keyed by
-    ``(attribute, coordinates_key)``.
+    _explicit_parameters: dict[str, Parameter] = PrivateAttr(default_factory=dict)
+    """Parameters kept as explicit ``Parameter`` objects, keyed by attribute.
 
-    A series without coordinates is encoded in its component field instead, and
-    projected back into a ``Parameter`` on read."""
+    A series is encoded in its component field instead, and projected back into a
+    ``Parameter`` on read."""
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         """A copy with its own parameter stores.
@@ -365,12 +354,12 @@ class ComponentModel(NamedModel):
         check_capability: bool = True,
         capable: frozenset[str] | None = None,
     ) -> Parameter | None:
-        """Attach a parameter, replacing any at the same attribute and coordinates.
+        """Attach a parameter, replacing any on the same attribute.
 
-        Returns the displaced parameter, or None. A series without coordinates
-        goes in the component field; anything else is kept as an explicit
-        parameter, unless it holds no values, which removes it. Refuses an
-        attribute a held one differs from only by case.
+        Returns the displaced parameter, or None. A series goes in the component
+        field, and a series holding no values clears it; a constant is kept as an
+        explicit parameter. Refuses an attribute a held one differs from only by
+        case.
 
         ``check_capability`` rejects a series on an attribute this component's own
         ``series_fields`` does not list - the same local check ``__setattr__``
@@ -389,40 +378,41 @@ class ComponentModel(NamedModel):
         that absence as a denial would refuse a legitimate write.
         """
         self._reject_a_second_spelling(parameter.attribute)
-        governs_this = parameter.value_kind is ValueKind.SERIES
+        holds_a_series = parameter.value_kind is ValueKind.SERIES
         allowed = type(self).series_fields if capable is None else capable
         # The union of the two, not one instead of the other. A resolved set is
         # incomplete rather than exhaustive for a type whose ports expand per
         # network instance: nothing can enumerate `efficiency2`.
         accepted = parameter.attribute in allowed or type(self).accepts_series(parameter.attribute)
-        if check_capability and governs_this and not accepted:
+        if check_capability and holds_a_series and not accepted:
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
             )
-        displaced = self.get_parameter(parameter.attribute, parameter.coordinates)
-        if _is_series_without_coordinates(parameter):
+        displaced = self.get_parameter(parameter.attribute)
+        if holds_a_series:
             self._release_explicit_slot(parameter.attribute)
             self._store_series(parameter.attribute, parameter.values)
+        elif parameter.value_kind is ValueKind.CONSTANT:
+            # A constant cannot live in the component field, which carries values
+            # alone with nowhere to record that they are not a series. Its `values`
+            # is non-empty because `Parameter` validates a constant as holding
+            # exactly one value.
+            self._explicit_parameters[parameter.attribute] = parameter
+            # The component field is the other half of this slot: empty it,
+            # remembering the scalar it held so removal can revert to it.
+            self._remember_displaced_static(
+                parameter.attribute, getattr(self, parameter.attribute, None)
+            )
+            self._write_field(parameter.attribute, None)
         else:
-            key = self._key(parameter.attribute, parameter.coordinates)
-            # An empty series means "no series" in the component field too, so it
-            # removes the entry rather than storing a parameter holding nothing.
-            if parameter.values:
-                self._explicit_parameters[key] = parameter
-            else:
-                self._explicit_parameters.pop(key, None)
-            if not parameter.has_coordinates:
-                # The component field is the other half of this slot: empty it,
-                # remembering the scalar it held so removal can revert to it.
-                self._remember_displaced_static(
-                    parameter.attribute, getattr(self, parameter.attribute, None)
-                )
-                self._write_field(parameter.attribute, None)
+            # Tested on the kind rather than on "not a series" so that a kind added
+            # later fails here instead of being stored as though it were a constant.
+            raise ValueError(f"no store for value kind {parameter.value_kind!r}")
         return displaced
 
     def _reject_a_second_spelling(self, attribute: str) -> None:
         held = (
-            {name for name, _ in self._explicit_parameters}
+            set(self._explicit_parameters)
             | set(type(self).model_fields)
             | set(self.__pydantic_extra__ or {})
         )
@@ -437,44 +427,21 @@ class ComponentModel(NamedModel):
             )
 
     def _release_explicit_slot(self, attribute: str) -> bool:
-        # At no coordinates the component field and the explicit entry are one
-        # logical slot, so writing either must empty the other, or the attribute
-        # holds two parameters with identical identity and the network saves but
-        # cannot be reloaded. Reports whether an entry was there.
-        return self._explicit_parameters.pop(self._key(attribute, ()), None) is not None
+        # The component field and the explicit entry are one logical slot, so
+        # writing either must empty the other, or the attribute holds two
+        # parameters with identical identity and the network saves but cannot be
+        # reloaded. Reports whether an entry was there.
+        return self._explicit_parameters.pop(attribute, None) is not None
 
-    @staticmethod
-    def _key(attribute: str, coordinates: Coordinates) -> tuple[str, str]:
-        # Normalise here as well as on the Parameter: a caller reading by
-        # coordinates writes them the way their data does, not the way the
-        # stored parameter happens to have been built.
-        return (attribute, coordinates_key(normalise_coordinates(coordinates)))
-
-    def get_parameter(self, attribute: str, coordinates: Coordinates = ()) -> Parameter | None:
-        """The parameter attached to this attribute at these coordinates, or None."""
-        found = self._explicit_parameters.get(self._key(attribute, coordinates))
+    def get_parameter(self, attribute: str) -> Parameter | None:
+        """The parameter attached to this attribute, or None."""
+        found = self._explicit_parameters.get(attribute)
         if found is not None:
             return found
-        if coordinates:
-            return None
         value = getattr(self, attribute, None)
         if not is_series_value(value):
             return None
         return Parameter(attribute=attribute, values=tuple(value))
-
-    def parameters_for(self, attribute: str) -> tuple[Parameter, ...]:
-        """Every parameter held for an attribute, across all of its coordinates.
-
-        A lookup by attribute alone cannot answer with one parameter once several
-        coordinate combinations exist, and answering with an arbitrary one would
-        lose data as silently as holding only one did.
-        """
-        held = [p for (name, _), p in self._explicit_parameters.items() if name == attribute]
-        if not any(not p.has_coordinates for p in held):
-            without_coordinates = self.get_parameter(attribute)
-            if without_coordinates is not None:
-                held.append(without_coordinates)
-        return tuple(sorted(held, key=lambda p: p.coordinates_key))
 
     def effective_value(self, attribute: str) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
         """The value in force for an attribute: series if present, else static.
@@ -483,11 +450,7 @@ class ComponentModel(NamedModel):
         else ``None``. The registry default is not materialised: a missing static
         value stays ``None``.
 
-        Parameters *at coordinates* are deliberately not consulted. An attribute
-        with several coordinate combinations has no single value in force - which
-        one would ``capacity_factor`` be, the day slice or the night one - so
-        reading those goes through ``parameters_for``, which returns all of them.
-        A constant at no coordinates is consulted, and reads as its single value.
+        A constant is consulted, and reads as its single value.
         """
         parameter = self.get_parameter(attribute)
         if parameter is not None:
@@ -501,56 +464,38 @@ class ComponentModel(NamedModel):
     def attribute_spelled(self, attribute: str) -> str | None:
         """How this component spells an attribute, ignoring case, or None.
 
-        A framework and a caller may disagree on case - the OSeMOSYS importer
-        stores ``CapitalCost`` while a notebook asks for ``capitalcost`` - and a
-        lookup that misses reads as "nothing held" rather than as a miss.
+        A framework and a caller may disagree on case - a stored attribute may be
+        ``CapitalCost`` while a notebook asks for ``capitalcost`` - and a lookup
+        that misses reads as "nothing held" rather than as a miss.
         """
         wanted = attribute.lower()
         for name in (*type(self).model_fields, *(self.__pydantic_extra__ or {})):
             if name.lower() == wanted:
                 return name
-        for name, _ in self._explicit_parameters:
+        for name in self._explicit_parameters:
             if name.lower() == wanted:
                 return name
         return None
-
-    def holds_a_value(self, attribute: str) -> bool:
-        """Whether this component states anything for an attribute.
-
-        Distinct from ``effective_value``, which answers with a number and so
-        reports ``None`` for a value that is stated but is not numeric - a
-        boolean flag, a string. A default must only fill in for a component that
-        states nothing, so absence is asked here rather than inferred from a
-        ``None`` value.
-        """
-        if self.parameters_for(attribute):
-            return True
-        return getattr(self, attribute, None) is not None
 
     def remove_series(
         self,
         attribute: str,
         *,
-        coordinates: Coordinates = (),
         mode: SeriesRemoval = SeriesRemoval.REVERT_TO_STATIC,
     ) -> Parameter | None:
         """Remove and return a parameter, or None if there is none.
 
-        ``coordinates`` picks which one; at no coordinates this also removes a
-        constant. ``mode`` applies only there, because only there does a
-        parameter share the field's slot: ``REVERT_TO_STATIC`` (the default)
-        restores the scalar the field held beforehand, ``CLEAR`` leaves it unset.
-        At coordinates the field is untouched and ``mode`` does not apply.
+        Also removes a constant. ``mode`` decides what the field becomes:
+        ``REVERT_TO_STATIC`` (the default) restores the scalar the field held
+        beforehand, ``CLEAR`` leaves it unset.
         """
-        if coordinates:
-            return self._explicit_parameters.pop(self._key(attribute, coordinates), None)
-        removed = self._explicit_parameters.pop(self._key(attribute, ()), None)
+        removed = self._explicit_parameters.pop(attribute, None)
         if removed is None:
             removed = self.get_parameter(attribute)
         if removed is None:
             return None
-        # At no coordinates the removed parameter shared the field's slot, so it
-        # may have displaced a scalar - revert to it unless asked to clear.
+        # The removed parameter shared the field's slot, so it may have displaced
+        # a scalar - revert to it unless asked to clear.
         remembered = self._static_behind_series.pop(attribute, None)
         self._write_field(attribute, remembered if mode is SeriesRemoval.REVERT_TO_STATIC else None)
         return removed
@@ -559,8 +504,7 @@ class ComponentModel(NamedModel):
     def parameters(self) -> tuple[Parameter, ...]:
         """Every parameter attached to this component, from both stores.
 
-        Several per attribute where it is held at coordinates, and constants as
-        well as series. Ordered by attribute and coordinates so the network's
+        Constants as well as series. Ordered by attribute so the network's
         assembled list is deterministic.
         """
         projected: list[Parameter] = [
@@ -568,7 +512,7 @@ class ComponentModel(NamedModel):
             for attribute in self._series_field_names()
         ]
         projected += self._explicit_parameters.values()
-        return tuple(sorted(projected, key=lambda p: (p.attribute, p.coordinates_key)))
+        return tuple(sorted(projected, key=lambda p: p.attribute))
 
     @property
     def has_parameters(self) -> bool:
@@ -587,12 +531,32 @@ class ComponentModel(NamedModel):
         """Reconstruct a parameter from its wire body and attach it (restore path).
 
         ``body`` is one serialized parameter with its component identity already
-        stripped. Rejects a second parameter at the same attribute *and*
-        coordinates - a duplicate in the payload - and trusts the write-time
-        capability validation.
+        stripped. Rejects a second parameter on the same attribute - a duplicate
+        in the payload - and trusts the write-time capability validation.
+
+        Also rejects an entry holding no values. In memory that means "clear this
+        attribute", but nothing here can write one: clearing removes the entry, and
+        a constant holding no values cannot be constructed. On the wire it is a
+        hand edit or corruption, and accepting it would drop the entry silently.
         """
-        parameter = Parameter.model_validate(body)
-        if self.get_parameter(parameter.attribute, parameter.coordinates) is not None:
+        if not body.get("values", ()):
+            raise ValueError(
+                f"parameter {body.get('attribute')!r} on component {self.name!r} of type "
+                f"{self.component_type!r} holds no values; a stored parameter holds at "
+                f"least one."
+            )
+        try:
+            parameter = Parameter.model_validate(body)
+        except ValidationError as refused:
+            # The identity was stripped before `body` got here, so pydantic's own
+            # error names only the offending key. A stored network holds hundreds
+            # of these, and there is no migration path: without the component and
+            # attribute the operator cannot tell which entry to repair.
+            raise ValueError(
+                f"parameter {body.get('attribute')!r} on component {self.name!r} of type "
+                f"{self.component_type!r} was refused: {refused}"
+            ) from refused
+        if self.get_parameter(parameter.attribute) is not None:
             raise ValueError(
                 f"duplicate parameter for attribute {parameter.attribute!r} on "
                 f"component {self.name!r}"
@@ -712,7 +676,9 @@ class ComponentType(NamedModel):
         import capability — derived from the parameter types that support a
         series and are not solver outputs."""
         return frozenset(
-            pt.name for pt in self.parameter_types if pt.supports_series and not pt.is_output_field
+            pt.name
+            for pt in self.parameter_types
+            if pt.series_support is not SeriesSupport.NONE and not pt.is_output_field
         )
 
 

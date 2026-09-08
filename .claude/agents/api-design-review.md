@@ -233,9 +233,9 @@ you would delete first.
 
 - Private helpers, test code, fixtures, and scripts. Their names matter far less. A
   script that is a documented entry point for an operator is public; judge it as such.
-- Anything under a rule in `code-review/never-flag.md` — in particular, this project is
-  in alpha, so never ask for a migration, a shim, a deprecation window, or a note about
-  a broken caller. A public shape may change freely.
+- Migrations, shims, deprecation windows, and notes about a broken caller. This project
+  is in alpha: nothing is deployed and no caller depends on a published shape, so a
+  public shape may change freely.
 - Correctness, concurrency, performance, or test coverage. Not yours.
 - Style, formatting, or comment density. Tooling and `CLAUDE.md` cover those.
 - A shape that a documented convention in `CLAUDE.md` requires — *unless* the convention

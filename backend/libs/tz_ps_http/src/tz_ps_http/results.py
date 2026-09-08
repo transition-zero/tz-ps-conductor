@@ -85,8 +85,6 @@ def _series_of(
     url_token: str, snapshot_count: int, key: ComponentKey, parameters: Sequence[Parameter]
 ) -> Iterator[SolvedSeries]:
     for parameter in parameters:
-        if parameter.has_coordinates:
-            continue
         values = _aligned(parameter, snapshot_count)
         if not values:
             _log_non_finite(parameter, url_token, key.name)

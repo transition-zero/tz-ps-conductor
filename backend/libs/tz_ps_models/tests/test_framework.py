@@ -10,7 +10,7 @@ from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import ComponentModelFramework, Framework, resolve_series_fields
-from tz_ps_models.parameter import ParameterType, ValueType
+from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 
 
 class MockFramework(Framework):
@@ -324,7 +324,7 @@ def _generator_type() -> ComponentType:
                 framework_name="pypsa",
                 value_type=ValueType.FLOAT,
                 display_name="p_max_pu",
-                supports_series=True,
+                series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
             ),
         ),

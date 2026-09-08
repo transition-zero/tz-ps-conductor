@@ -29,35 +29,6 @@ def test_every_root_package_has_a_layer() -> None:
     assert set(config["root_packages"]) == _layered_packages(config)
 
 
-def _forbidden(config: dict[str, Any], name: str) -> dict[str, Any]:
-    contract: dict[str, Any] | None = next(
-        (c for c in config["contracts"] if c["name"] == name), None
-    )
-    assert contract is not None, f"no contract named {name!r}"
-    return contract
-
-
-def test_the_two_framework_packages_cannot_reach_each_other() -> None:
-    # Siblings in one layer, separated by `|`: independent adapters onto the same
-    # model, so neither may build on the other.
-    config = _import_linter_config()
-    assert "tz_ps_osemosys" in config["root_packages"]
-    layered = next(c for c in config["contracts"] if c["type"] == "layers")
-    siblings = next(layer for layer in layered["layers"] if "tz_ps_pypsa" in layer)
-    assert "tz_ps_osemosys" in siblings
-
-
-def test_nothing_above_a_framework_may_name_the_osemosys_package() -> None:
-    config = _import_linter_config()
-    for name in (
-        "the runner does not know about frameworks",
-        "tz_ps_http must not import the framework or solver packages",
-        "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, "
-        "and tz_ps_datawarehouse",
-    ):
-        assert "tz_ps_osemosys" in _forbidden(config, name)["forbidden_modules"]
-
-
 def _sync_invocations(text: str) -> list[str]:
     """The `uv sync` commands a shell or Dockerfile actually runs.
 
@@ -124,7 +95,9 @@ def _framework_distributions(root: Path) -> list[str]:
 @pytest.mark.parametrize("deployment", ["Dockerfile", "scripts/serve.sh"])
 def test_every_framework_package_is_installed_by_the_deployment(deployment: str) -> None:
     """A framework installed but never discovered reads as having no component
-    types at all: defaults resolve to nothing and no error says why.
+    types at all. A stored network still loads, because the restore path trusts
+    write-time validation, but every component degrades to a generic one and a
+    later series write is refused without naming the framework as the cause.
 
     CI syncs every extra, so it cannot catch a framework a deployment does not
     install. This reads what the deployment actually runs.

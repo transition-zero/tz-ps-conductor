@@ -32,14 +32,13 @@ def test_every_installed_framework_is_registered_by_the_composition_root() -> No
         "from tz_ps_models.framework import Framework; "
         "print(sorted(Framework.get_names()))"
     )
-    assert "OSeMOSYS" in registered
     assert "PyPSA" in registered
 
 
 def test_the_composer_still_names_no_framework_package() -> None:
     # The discovery is by entry point precisely so this stays true.
     found = subprocess.run(
-        ["git", "grep", "-l", "-E", "tz_ps_pypsa|tz_ps_osemosys", "--", "src"],
+        ["git", "grep", "-l", "tz_ps_pypsa", "--", "src"],
         cwd=_BACKEND,
         capture_output=True,
         text=True,

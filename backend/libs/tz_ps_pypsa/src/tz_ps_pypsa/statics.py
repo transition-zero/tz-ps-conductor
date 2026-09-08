@@ -91,8 +91,8 @@ def _report_case_clashes(
 
     Both are kept: the framework keeps them as separate columns too, and nothing here
     can tell a mis-spelling of a declared attribute from a quantity of its own that
-    happens to collide. But `holds_a_value` and `attribute_spelled` do not look in
-    `unmapped`, so without this the split is invisible to the caller who most needs it.
+    happens to collide. But `attribute_spelled` does not look in `unmapped`, so
+    without this the split is invisible to the caller who most needs it.
     """
     by_tidied = {name.lower(): name for name in declared}
     for column in undeclared:

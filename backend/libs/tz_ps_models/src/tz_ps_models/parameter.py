@@ -1,7 +1,7 @@
 """The Parameter value type: one attribute's values, attached to a component.
 
 A Parameter carries one attribute's values for one component; within its
-component it is identified by that attribute and its coordinates.
+component it is identified by that attribute alone.
 
 ``ValueKind`` says whether those values vary: a series aligns to the network's
 timesteps, a constant is a single value. A repeating daily or weekly profile
@@ -12,12 +12,10 @@ Framework-neutral: no pandas/pypsa import.
 
 from __future__ import annotations
 
-import json
 import math
-from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any
 
 from pydantic import (
     BaseModel,
@@ -29,7 +27,7 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.errors import CoordinateCollisionError, ValueCountError
+from tz_ps_models.errors import ValueCountError
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
 if TYPE_CHECKING:
@@ -58,47 +56,6 @@ def _finite_or_sentinel(value: Any) -> Any:
     return value
 
 
-Coordinates: TypeAlias = tuple[tuple[str, str], ...]
-CoordinatesInput: TypeAlias = "Mapping[str, str] | Iterable[tuple[str, str]] | None"
-
-
-def normalise_coordinates(value: CoordinatesInput) -> Coordinates:
-    """Coordinates in canonical form: names lower-cased, pairs sorted by name.
-
-    Values keep the case they were written in. A region code or a fuel name is
-    meaningful as written - ``NG`` and ``ng`` may be different fuels - whereas a
-    coordinate name is not, so ``REGION`` and ``region`` are the same coordinate.
-    """
-    if value is None:
-        return ()
-    pairs = value.items() if isinstance(value, Mapping) else value
-    normalised = []
-    for name, member in pairs:
-        if member is None:
-            # str(None) would turn a missing value into the real coordinate
-            # "None", which a row genuinely naming "None" would then collide with.
-            raise CoordinateCollisionError(f"coordinate {str(name).lower()!r} has no value")
-        normalised.append((str(name).lower(), str(member)))
-    collisions = sorted(
-        name for name, count in Counter(name for name, _ in normalised).items() if count > 1
-    )
-    if collisions:
-        raise CoordinateCollisionError(
-            f"coordinate name(s) {', '.join(collisions)} given more than once, "
-            f"differing only by case"
-        )
-    return tuple(sorted(normalised))
-
-
-def coordinates_key(coordinates: Coordinates) -> str:
-    """A canonical string for a coordinate set, usable as a lookup key.
-
-    Compact JSON with sorted keys, so two coordinate sets written in a different
-    order produce the same key and can be compared or stored as one.
-    """
-    return json.dumps(dict(coordinates), sort_keys=True, separators=(",", ":"))
-
-
 class ValueKind(StrEnum):
     """Whether a parameter's values vary over the network's timesteps.
 
@@ -109,6 +66,19 @@ class ValueKind(StrEnum):
 
     SERIES = "series"
     CONSTANT = "constant"
+
+
+class SeriesSupport(StrEnum):
+    """Whether a framework lets a parameter carry a per-timestep series.
+
+    Three-valued rather than a bool: ``OPTIONAL`` is a framework declaring an
+    attribute as either static or series, and it has no opinion to contradict.
+    Reading that as ``REQUIRED`` refuses a static value the framework permits.
+    """
+
+    NONE = "none"
+    OPTIONAL = "optional"
+    REQUIRED = "required"
 
 
 class ValueType(StrEnum):
@@ -129,9 +99,9 @@ class ParameterType(NamedModel):
 
     The first-class type behind a Parameter's ``attribute`` (its ``name`` is the
     attribute, e.g. ``p_max_pu``). ``value_type`` is the scalar data type;
-    ``supports_series`` marks a static-or-series field that may also carry a
-    per-timestep series (so a field's series capability is derivable from its
-    parameter types rather than a separate list).
+    ``series_support`` says whether a per-timestep series is refused, permitted or
+    required, so a field's series capability is derivable from its parameter types
+    rather than from a separate list.
     """
 
     framework_name: str = Field(description="Name of the defining framework")
@@ -145,9 +115,9 @@ class ParameterType(NamedModel):
 
     value_type: ValueType = Field(description="Valid value type of the parameter type")
 
-    supports_series: bool = Field(
-        default=False,
-        description="Whether this parameter may also carry a per-timestep series",
+    series_support: SeriesSupport = Field(
+        default=SeriesSupport.NONE,
+        description="Whether a per-timestep series is refused, permitted or required",
     )
 
     display_name: str = Field(description="Friendly display name of the parameter type")
@@ -155,18 +125,6 @@ class ParameterType(NamedModel):
     description: str = Field(default_factory=str, description="Description of the parameter type")
 
     is_output_field: bool = Field(description="Is the field the result of solving the model")
-
-    default: ExtendedFloat | None = Field(
-        default=None,
-        description="Value in force when a component states none. Never stored on a component.",
-    )
-    """The framework's default for this attribute.
-
-    Sparse sources state only the values that differ from it, so a component
-    holding nothing is not missing data - it is using the default. Resolution
-    happens on read (``NetworkModel.effective_value``); nothing is written, which
-    is what keeps a 23-technology, 27-year model at hundreds of stored rows
-    rather than tens of thousands."""
 
 
 class Parameter(BaseModel):
@@ -178,17 +136,14 @@ class Parameter(BaseModel):
     each wire entry still says which component it belongs to.
     """
 
-    model_config = ConfigDict(frozen=True)
+    # extra="forbid" so a stored payload carrying a field this model no longer
+    # declares is refused rather than loaded with the field quietly dropped and
+    # written back without it.
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     attribute: str
-    coordinates: Coordinates = ()
     value_kind: ValueKind = ValueKind.SERIES
     values: tuple[ExtendedFloat, ...]
-
-    @field_validator("coordinates", mode="before")
-    @classmethod
-    def _normalise_coordinates(cls, value: Any) -> Any:
-        return normalise_coordinates(value)
 
     @model_validator(mode="after")
     def _a_constant_holds_exactly_one_value(self) -> Parameter:
@@ -209,14 +164,6 @@ class Parameter(BaseModel):
             return super().model_copy(deep=deep)
         return type(self).model_validate({**dict(self), **dict(update)})
 
-    @property
-    def has_coordinates(self) -> bool:
-        return bool(self.coordinates)
-
-    @property
-    def coordinates_key(self) -> str:
-        return coordinates_key(self.coordinates)
-
     @field_validator("values", mode="before")
     @classmethod
     def _coerce_non_finite_values(cls, value: Any) -> Any:
@@ -233,10 +180,11 @@ class Parameter(BaseModel):
 
     @model_serializer(mode="wrap")
     def _serialize_model(self, handler: Any) -> dict[str, Any]:
-        """Omit coordinates and value kind from the wire when they are the default."""
+        """Omit the value kind from the wire when it carries the field's default."""
         data: dict[str, Any] = handler(self)
-        if not self.has_coordinates:
-            data.pop("coordinates", None)
-        if self.value_kind is ValueKind.SERIES:
+        # Read from the field rather than restating SERIES: changing the default
+        # would otherwise make this omit a non-default value, and a series would
+        # load back as whatever the new default is.
+        if self.value_kind is type(self).model_fields["value_kind"].default:
             data.pop("value_kind", None)
         return data

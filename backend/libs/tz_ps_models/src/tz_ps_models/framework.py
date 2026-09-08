@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import ComponentModel, ComponentType
 from tz_ps_models.errors import UnknownComponentTypeError, UnknownFrameworkError
-from tz_ps_models.parameter import ParameterType, ValueKind
-from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueKind
+from tz_ps_models.types import NamedModel
 
 if TYPE_CHECKING:
     from tz_ps_models.network import NetworkModel
@@ -251,17 +251,11 @@ def _find_parameter_type(
     return None
 
 
-def resolve_default(
-    component_type: str, attribute: str, framework_name: str
-) -> ExtendedFloat | None:
-    """The framework's declared default for an attribute, or None.
-
-    Lives here rather than on the component because only something holding the
-    framework name can resolve a framework fact, and a component has no route to
-    its framework.
-    """
-    found = _find_parameter_type(component_type, attribute, framework_name)
-    return None if found is None else found.default
+_DECLARED_KIND: dict[SeriesSupport, ValueKind | None] = {
+    SeriesSupport.NONE: ValueKind.CONSTANT,
+    SeriesSupport.OPTIONAL: None,
+    SeriesSupport.REQUIRED: ValueKind.SERIES,
+}
 
 
 def resolve_declared_kind(
@@ -269,12 +263,12 @@ def resolve_declared_kind(
 ) -> ValueKind | None:
     """The kind a framework says an attribute has, or None if it says nothing.
 
-    ``None`` is the answer for an attribute the framework does not declare - it
-    cannot contradict what it has no opinion about - and is why this is separate
-    from ``resolve_series_fields``, where "not capable" and "not declared" are
-    the same empty answer.
+    ``None`` is the answer in two cases, and both mean the framework has no
+    opinion to contradict: an attribute it does not declare at all, and one it
+    declares as ``SeriesSupport.OPTIONAL``.
+
+    Separate from ``resolve_series_fields``, where "not capable" and "not
+    declared" are the same empty answer.
     """
     found = _find_parameter_type(component_type, attribute, framework_name)
-    if found is None:
-        return None
-    return ValueKind.SERIES if found.supports_series else ValueKind.CONSTANT
+    return None if found is None else _DECLARED_KIND[found.series_support]

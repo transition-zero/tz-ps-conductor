@@ -357,7 +357,7 @@ class TestStorageConfig:
 
 
 def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> None:
-    """The importer's dropped-parameter warning is the only signal that data was
+    """A framework package's own warnings are the only signal that data was
     discarded, and the framework-load traceback the only signal a framework is
     missing. Both must reach the configured sink, not Python's lastResort stderr.
     """
@@ -373,12 +373,12 @@ def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> 
                 {"console_level": "CRITICAL", "file": {"path": str(log_file), "level": "INFO"}}
             )
         )
-        logging.getLogger("tz_ps_osemosys.importer").warning("dropped 5 row(s)")
+        logging.getLogger("tz_ps_pypsa.dynamics").warning("dropped 5 row(s)")
         logging.getLogger("tz_ps_composer.dependencies").warning("framework failed to load")
         logging.getLogger("tz_ps_datawarehouse.x").warning("warehouse warning")
         for handler in logging.getLogger("tz_ps_datawarehouse").handlers:
             handler.flush()
-        for name in ("tz_ps_osemosys", "tz_ps_composer"):
+        for name in ("tz_ps_pypsa", "tz_ps_composer"):
             for handler in logging.getLogger(name).handlers:
                 handler.flush()
     finally:

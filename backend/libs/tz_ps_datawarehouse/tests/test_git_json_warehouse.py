@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
+    CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
     GitCommandError,
     GitJSONNetworkWarehouse,
@@ -52,6 +53,118 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture()
 def warehouse(tmp_path: Path) -> GitJSONNetworkWarehouse:
     return GitJSONNetworkWarehouse(tmp_path)
+
+
+class TestAListingSurvivesAnUnreadableRecord:
+    """A listing reports a key, a framework and a timestamp.
+
+    Reaching those by validating the whole document means one network stored in a
+    shape the current model refuses takes the whole listing with it, and the
+    healthy networks become invisible too.
+    """
+
+    @staticmethod
+    def _plant_a_legacy_record(
+        warehouse: GitJSONNetworkWarehouse, root: Path, *, drop: str | None = None
+    ) -> None:
+        """Commit a blob the current model refuses.
+
+        By default it carries a parameter field the model no longer declares, which
+        leaves the identity readable. ``drop`` removes a top-level field instead, so
+        the identity is unreadable too.
+        """
+        # Ref path segments are name-plus-hash, and the blob is named by the same
+        # segment, so both come from the adapter's own encoding rather than a guess.
+        from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+            _segments_for,
+        )
+
+        key = NetworkKey(project="acme", name="baseline")
+        project_segment, name_segment = _segments_for(key)
+        ref = GitJSONNetworkWarehouse.network_current_ref(project_segment, name_segment)
+        parent = _git.resolve_ref(root, ref)
+        assert parent is not None
+        entry = f"{name_segment}.json"
+        stored = json.loads(_git.read_blob_at_path(root, parent, entry))
+        if drop is not None:
+            del stored[drop]
+            tree = _git.write_tree(
+                root,
+                {entry: _git.hash_object(root, (json.dumps(stored, indent=2) + "\n").encode())},
+            )
+            commit = _git.commit_tree(root, tree, parent, "legacy", "", 2)
+            _git.update_refs(root, [_git.RefUpdate(ref, commit, parent)])
+            return
+        stored["parameters"] = [
+            {
+                "component_type": "Generator",
+                "component_name": "solar",
+                "attribute": "p_max_pu",
+                "values": [0.1, 0.2],
+                "coordinates": {"region": "R1"},
+            }
+        ]
+        tree = _git.write_tree(
+            root, {entry: _git.hash_object(root, (json.dumps(stored, indent=2) + "\n").encode())}
+        )
+        commit = _git.commit_tree(root, tree, parent, "legacy", "", 2)
+        _git.update_refs(root, [_git.RefUpdate(ref, commit, parent)])
+
+    def test_the_record_listing_still_reports_it(
+        self, warehouse: GitJSONNetworkWarehouse, tmp_path: Path
+    ) -> None:
+        warehouse._insert(_network(), title="first")
+        self._plant_a_legacy_record(warehouse, tmp_path)
+
+        records = warehouse.list_records("acme")
+
+        assert [record.key.name for record in records] == ["baseline"]
+        assert records[0].framework_name == "pypsa"
+
+    def test_the_key_listing_still_reports_it(
+        self, warehouse: GitJSONNetworkWarehouse, tmp_path: Path
+    ) -> None:
+        warehouse._insert(_network(), title="first")
+        self._plant_a_legacy_record(warehouse, tmp_path)
+
+        assert warehouse.list("acme") == [NetworkKey(project="acme", name="baseline")]
+
+    def test_a_record_refused_for_an_identity_field_is_still_reported_as_corrupt(
+        self, warehouse: GitJSONNetworkWarehouse, tmp_path: Path
+    ) -> None:
+        """The metadata read cannot be the recovery path for every refusal.
+
+        When what the model refused is an identity field, reading the metadata
+        fails for the same reason, so a handler that recovers by reading metadata
+        lets a raw validation error escape: no corrupt-record answer, no warning
+        logged, and the transport reports a generic internal error.
+        """
+        warehouse._insert(_network(), title="first")
+        self._plant_a_legacy_record(warehouse, tmp_path, drop="framework_name")
+
+        with pytest.raises(CorruptRecordError):
+            warehouse.get_version(NetworkKey(project="acme", name="baseline"))
+
+    def test_a_listing_of_a_record_with_no_readable_identity_reports_corruption(
+        self, warehouse: GitJSONNetworkWarehouse, tmp_path: Path
+    ) -> None:
+        warehouse._insert(_network(), title="first")
+        self._plant_a_legacy_record(warehouse, tmp_path, drop="framework_name")
+
+        with pytest.raises(CorruptRecordError):
+            warehouse.list_records("acme")
+
+    def test_loading_it_still_fails(
+        self, warehouse: GitJSONNetworkWarehouse, tmp_path: Path
+    ) -> None:
+        # Metadata reads tolerate it; using the network must not. Reported as a
+        # corrupt record naming the network, the same answer the file-backed adapter
+        # gives, rather than as a raw validation error.
+        warehouse._insert(_network(), title="first")
+        self._plant_a_legacy_record(warehouse, tmp_path)
+
+        with pytest.raises(CorruptRecordError, match="acme/baseline"):
+            warehouse.get_version(NetworkKey(project="acme", name="baseline"))
 
 
 class TestConstruction:

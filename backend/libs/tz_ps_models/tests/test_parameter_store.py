@@ -11,8 +11,8 @@ from tz_ps_models.component import ComponentType
 from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
+    SeriesSupport,
     ValueType,
-    normalise_coordinates,
 )
 
 
@@ -49,7 +49,18 @@ class _RegisteredFramework(Framework):
                         framework_name="regfw",
                         value_type=ValueType.FLOAT,
                         display_name="p_max_pu",
-                        supports_series=True,
+                        series_support=SeriesSupport.OPTIONAL,
+                        is_output_field=False,
+                    ),
+                    # Declared static, so a constant on it is legal. Stated rather
+                    # than left absent: the constant round-trip test needs an
+                    # attribute this framework does not call a series.
+                    ParameterType(
+                        name="marginal_cost",
+                        framework_name="regfw",
+                        value_type=ValueType.FLOAT,
+                        display_name="marginal_cost",
+                        series_support=SeriesSupport.NONE,
                         is_output_field=False,
                     ),
                 ),
@@ -113,7 +124,7 @@ class TestParameter:
     def test_parameter_carries_no_component_identity(self) -> None:
         # component_type / component_name are not fields on Parameter; identity
         # lives on the owning component.
-        assert set(Parameter.model_fields) == {"attribute", "coordinates", "value_kind", "values"}
+        assert set(Parameter.model_fields) == {"attribute", "value_kind", "values"}
 
     def test_non_finite_values_use_the_extended_float_sentinels(self) -> None:
         assert _param(values=["NaN", "Infinity", -1.0]).values == ("NaN", "Infinity", -1.0)
@@ -454,6 +465,87 @@ class TestRoundTrip:
         restored = NetworkModel.model_validate(network.model_dump())
         assert restored == network
 
+    def test_a_constant_keeps_its_kind_across_the_wire(self) -> None:
+        """A series omits `value_kind` from the wire because SERIES is the default;
+        a constant must not, or it loads back as a one-value series.
+
+        The load itself would still succeed - nothing validates value counts on
+        load - so the network would save, reload wrong, and fail its next save or
+        solve. The assertions below pin the kind on both sides of the wire, which
+        is what catches it; the timestep count only makes `validate_values` a
+        second witness.
+        """
+        from tz_ps_models.parameter import ValueKind
+
+        Framework.register(_RegisteredFramework())
+        network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0", "s1", "s2"))
+        network.set_components([_Gen(name="solar", component_type="Generator")])
+        _solar(network).set_parameter(
+            Parameter(attribute="marginal_cost", value_kind=ValueKind.CONSTANT, values=(10.0,))
+        )
+
+        dumped = network.model_dump()
+        assert dumped["parameters"][0]["value_kind"] == "constant"
+
+        restored = NetworkModel.model_validate(dumped)
+        reloaded = restored.parameters_for(_solar_key())[0]
+        assert reloaded.value_kind is ValueKind.CONSTANT
+        assert reloaded.values == (10.0,)
+        restored.validate_values()
+
+    def test_an_empty_series_clears_an_attribute_held_as_a_constant(self) -> None:
+        # The other slot has to be released, not just the field cleared. Without
+        # that, "clear this attribute" leaves the constant in place and reads back
+        # as though nothing was asked.
+        from tz_ps_models.parameter import ValueKind
+
+        network = _registered_network()
+        solar = _solar(network)
+        solar.set_parameter(
+            Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(7.0,))
+        )
+        assert solar.get_parameter("p_max_pu") is not None
+
+        solar.set_parameter(Parameter(attribute="p_max_pu", values=()))
+
+        assert solar.get_parameter("p_max_pu") is None
+
+    def test_a_refused_parameter_names_the_component_that_held_it(self) -> None:
+        """A stored network holds hundreds of parameters across dozens of components.
+
+        Pydantic names only the offending key, and the component identity is
+        stripped from the entry before `Parameter` ever sees it, so on its own the
+        refusal cannot say which entry to edit.
+        """
+        network = _registered_network()
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        dumped = network.model_dump()
+        dumped["parameters"][0]["coordinates"] = {"region": "R1"}
+
+        with pytest.raises((ValueError, ValidationError)) as refused:
+            NetworkModel.model_validate(dumped)
+
+        message = str(refused.value)
+        assert "coordinates" in message
+        assert "solar" in message, message
+        assert "p_max_pu" in message, message
+
+    def test_a_wire_entry_holding_no_values_is_refused(self) -> None:
+        """Nothing this project writes can produce one.
+
+        Clearing a slot removes the entry, and a constant holding no values cannot
+        be constructed, so an empty list on the wire is a hand edit, a foreign
+        writer, or corruption. Loading it drops the entry and reports nothing,
+        which is the failure a retired key is refused to prevent.
+        """
+        network = _registered_network()
+        _solar(network).set_parameter(_param(values=(0.1, 0.2)))
+        dumped = network.model_dump()
+        dumped["parameters"][0]["values"] = []
+
+        with pytest.raises((ValueError, ValidationError), match="p_max_pu"):
+            NetworkModel.model_validate(dumped)
+
     def test_duplicate_serialised_parameter_keys_are_rejected(self) -> None:
         network = _registered_network()
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
@@ -548,109 +640,25 @@ class TestRoundTrip:
         assert restored.effective_value(_solar_key(), "p_max_pu") == (0.1, 0.2)
 
 
-def test_two_coordinate_combinations_for_one_attribute_coexist() -> None:
-    generator = _Gen(name="g1", component_type="generator")
-    day = Parameter(
-        attribute="p_max_pu",
-        coordinates=normalise_coordinates({"region": "R1", "timeslice": "DAY"}),
-        values=(0.6, 0.6),
-    )
-    night = Parameter(
-        attribute="p_max_pu",
-        coordinates=normalise_coordinates({"region": "R1", "timeslice": "NIGHT"}),
-        values=(0.4, 0.4),
-    )
-
-    assert generator.set_parameter(day) is None
-    assert generator.set_parameter(night) is None
-
-    held = generator.parameters_for("p_max_pu")
-    assert {p.values for p in held} == {(0.6, 0.6), (0.4, 0.4)}
-
-
-def test_an_attribute_with_several_coordinate_combinations_returns_them_all() -> None:
-    generator = _Gen(name="g1", component_type="generator")
-    for timeslice in ("DAY", "NIGHT", "PEAK"):
-        generator.set_parameter(
-            Parameter(
-                attribute="p_max_pu",
-                coordinates=normalise_coordinates({"region": "R1", "timeslice": timeslice}),
-                values=(0.5, 0.5),
-            )
-        )
-
-    assert len(generator.parameters_for("p_max_pu")) == 3
-    # A lookup by attribute alone must not answer with one of the three.
-    assert generator.get_parameter("p_max_pu") is None
-
-
-def test_parameters_with_coordinates_survive_a_network_round_trip() -> None:
-    network = _registered_network()
-    for timeslice in ("DAY", "NIGHT"):
-        _solar(network).set_parameter(
-            Parameter(
-                attribute="p_max_pu",
-                coordinates=normalise_coordinates({"region": "R1", "timeslice": timeslice}),
-                values=(0.6, 0.4),
-            )
-        )
-
-    dumped = network.model_dump()
-    assert len(dumped["parameters"]) == 2
-    assert {tuple(p["coordinates"][1]) for p in dumped["parameters"]} == {
-        ("timeslice", "DAY"),
-        ("timeslice", "NIGHT"),
-    }
-
-    restored = NetworkModel.model_validate(dumped)
-    assert len(_solar(restored).parameters_for("p_max_pu")) == 2
-
-
-def test_an_empty_series_at_coordinates_means_no_series() -> None:
-    generator = _Gen(name="g1", component_type="generator")
-    coordinates = normalise_coordinates({"region": "R1"})
-    generator.set_parameter(
-        Parameter(attribute="p_max_pu", coordinates=coordinates, values=(0.5, 0.5))
-    )
-    generator.set_parameter(Parameter(attribute="p_max_pu", coordinates=coordinates, values=()))
-
-    # An empty series clears the field; at coordinates it must mean the same
-    # rather than store a parameter holding nothing.
-    assert generator.parameters_for("p_max_pu") == ()
-    assert generator.has_parameters is False
-
-
-def test_a_coordinate_collision_on_the_wire_is_refused() -> None:
-    # Built directly, the typed error reaches the caller. Through pydantic
-    # validation it arrives wrapped as a ValidationError, which is what a
-    # transport already maps - so both paths refuse, and this pins which is which.
-    with pytest.raises(ValidationError):
-        Parameter.model_validate(
-            {"attribute": "p_max_pu", "coordinates": {"region": "R1", "REGION": "R2"}, "values": []}
-        )
-
-
 def test_changing_an_attributes_value_kind_replaces_it_and_says_so() -> None:
     from tz_ps_models.parameter import ValueKind
 
     generator = _Gen(name="g1", component_type="generator")
-    coordinates = normalise_coordinates({"region": "R1"})
     constant = Parameter(
         attribute="p_max_pu",
-        coordinates=coordinates,
         value_kind=ValueKind.CONSTANT,
         values=(30.0,),
     )
     generator.set_parameter(constant)
 
-    # Value kind is a property of the parameter, not part of its identity, so
-    # the key is still (attribute, coordinates) and this is a plain overwrite.
-    displaced = generator.set_parameter(
-        Parameter(attribute="p_max_pu", coordinates=coordinates, values=(0.5, 0.5))
-    )
+    # Value kind is a property of the parameter, not part of its identity, so the
+    # key is still the attribute alone and this is a plain overwrite.
+    displaced = generator.set_parameter(Parameter(attribute="p_max_pu", values=(0.5, 0.5)))
 
     assert displaced == constant
-    assert len(generator.parameters_for("p_max_pu")) == 1
+    held = generator.get_parameter("p_max_pu")
+    assert held is not None
+    assert held.values == (0.5, 0.5)
 
 
 def test_a_constant_replaces_a_series_on_the_same_attribute() -> None:
@@ -662,10 +670,12 @@ def test_a_constant_replaces_a_series_on_the_same_attribute() -> None:
         Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(30.0,))
     )
 
-    # Same attribute, same (empty) coordinates: one slot, whichever store backs it.
+    # Same attribute: one slot, whichever store backs it.
     assert displaced is not None and displaced.values == (0.1, 0.2)
     assert len(generator.parameters) == 1
-    assert len(generator.parameters_for("p_max_pu")) == 1
+    held = generator.get_parameter("p_max_pu")
+    assert held is not None
+    assert held.value_kind is ValueKind.CONSTANT
 
 
 def test_a_constant_can_be_removed_again() -> None:
@@ -735,20 +745,6 @@ def test_removing_a_constant_can_clear_the_slot_instead() -> None:
     assert component.effective_value("operating_life") is None
 
 
-def test_a_component_holding_only_values_at_coordinates_holds_a_value() -> None:
-    generator = _Gen(name="g1", component_type="generator")
-    generator.set_parameter(
-        Parameter(
-            attribute="p_max_pu",
-            coordinates=normalise_coordinates({"timeslice": "DAY"}),
-            values=(0.6, 0.4),
-        )
-    )
-    # Otherwise a network read falls through to the framework's default for an
-    # attribute the component explicitly states.
-    assert generator.holds_a_value("p_max_pu") is True
-
-
 def test_assigning_a_series_over_a_constant_replaces_it() -> None:
     from tz_ps_models.parameter import ValueKind
 
@@ -816,25 +812,32 @@ def test_a_scalar_written_over_a_constant_becomes_what_removal_reverts_to() -> N
 def test_a_copied_component_does_not_share_its_parameters() -> None:
     # model_copy(update=...) is how this project updates a frozen model, so a
     # copy that writes through to the original is the shape most likely to bite.
+    from tz_ps_models.parameter import ValueKind
+
+    # A constant, so both land in the explicit store rather than the component
+    # field - that store is what a shared reference would leak through.
     renamed = _Gen(name="g1", component_type="generator")
     renamed.set_parameter(
-        Parameter(
-            attribute="p_max_pu",
-            coordinates=normalise_coordinates({"region": "R1"}),
-            values=(1.0, 2.0),
-        )
+        Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(1.0,))
     )
     other = renamed.model_copy(update={"name": "g2"})
+
+    # The copy inherits the original's parameters. Asserted before it writes its
+    # own, because overwriting the same attribute gives identical results whether
+    # the inherited store arrived or was empty.
+    inherited = other.get_parameter("p_max_pu")
+    assert inherited is not None and inherited.values == (1.0,)
+
     other.set_parameter(
-        Parameter(
-            attribute="p_max_pu",
-            coordinates=normalise_coordinates({"region": "R2"}),
-            values=(3.0, 4.0),
-        )
+        Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(3.0,))
     )
 
-    assert len(renamed.parameters_for("p_max_pu")) == 1
-    assert len(other.parameters_for("p_max_pu")) == 2
+    original = renamed.get_parameter("p_max_pu")
+    copied = other.get_parameter("p_max_pu")
+    assert original is not None
+    assert copied is not None
+    assert original.values == (1.0,)
+    assert copied.values == (3.0,)
 
 
 def test_two_spellings_of_one_attribute_are_refused() -> None:
@@ -845,8 +848,8 @@ def test_two_spellings_of_one_attribute_are_refused() -> None:
         Parameter(attribute="CapitalCost", values=(1.0, 2.0)), check_capability=False
     )
 
-    # Coordinates already refuse two names differing only by case; an attribute
-    # is identity too, and two spellings would each hold half the data.
+    # An attribute is a parameter's whole identity, so two spellings differing
+    # only by case would each hold half the data.
     with pytest.raises(AttributeCollisionError, match="CapitalCost"):
         component.set_parameter(
             Parameter(attribute="capitalcost", values=(3.0, 4.0)), check_capability=False
@@ -886,7 +889,6 @@ def test_a_second_spelling_is_refused_on_assignment_too() -> None:
     component.set_parameter(
         Parameter(
             attribute="CapitalCost",
-            coordinates=(("region", "R1"),),
             value_kind=ValueKind.CONSTANT,
             values=(5.0,),
         ),
@@ -915,7 +917,7 @@ def test_two_spellings_given_at_construction_are_refused() -> None:
 
 
 def test_a_series_evicts_the_constant_sharing_its_slot() -> None:
-    """At no coordinates the component field and the explicit entry are one slot.
+    """The component field and the explicit entry are one slot.
 
     Without the eviction the attribute holds two parameters of identical
     identity: the network still saves, and fails to load.
@@ -943,7 +945,7 @@ def test_a_series_evicts_the_constant_sharing_its_slot() -> None:
     assert len(reloaded.parameters) == 1
 
 
-def test_a_series_without_coordinates_is_held_in_the_component_field() -> None:
+def test_a_series_is_held_in_the_component_field() -> None:
     """The routing rule, asserted from outside.
 
     Route this to the explicit store instead and the wire is identical - the
@@ -974,7 +976,7 @@ def test_a_second_spelling_is_refused_when_a_series_is_assigned() -> None:
 
     generator = _Gen(name="solar", component_type="Generator")
     generator.set_parameter(
-        Parameter(attribute="P_max_pu", coordinates=(("region", "R1"),), values=(1.0, 2.0)),
+        Parameter(attribute="P_max_pu", values=(1.0, 2.0)),
         check_capability=False,
     )
 
@@ -1009,9 +1011,8 @@ def test_model_copy_will_not_smuggle_past_the_write_guards() -> None:
 
 def test_model_copy_evicts_what_it_replaces() -> None:
     # Checking the update is not enough: it must take the same route an
-    # assignment does. A series copied over an explicit constant at no
-    # coordinates leaves both, two parameters of one identity, and the network
-    # saves and cannot be loaded.
+    # assignment does. A series copied over an explicit constant leaves both,
+    # two parameters of one identity, and the network saves and cannot be loaded.
     from tz_ps_models.network import NetworkModel
     from tz_ps_models.parameter import Parameter, ValueKind
 

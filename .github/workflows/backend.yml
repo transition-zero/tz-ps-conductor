@@ -155,30 +155,6 @@ jobs:
       - name: Check the vendored PyPSA registry matches its pinned source
         run: make registry-check
 
-  osemosys-registry-drift:
-    needs: versions
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Set up Python ${{ needs.versions.outputs.latest }}
-        run: uv python install ${{ needs.versions.outputs.latest }}
-
-      # No `uv sync`: the generator runs in its own ephemeral environment and
-      # imports nothing from this workspace. tz-osemosys pins a solver stack that
-      # conflicts with the PyPSA one, so it must never enter the project env.
-      - name: Check the vendored registry matches its pinned source
-        run: make osemosys-registry-check
-
   maintainability:
     needs: versions
     runs-on: ubuntu-latest

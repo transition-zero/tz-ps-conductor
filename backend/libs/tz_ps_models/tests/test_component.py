@@ -15,16 +15,21 @@ from tz_ps_models.component import (
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
-from tz_ps_models.parameter import ParameterType, ValueType
+from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 
 
-def _pt(name: str, *, supports_series: bool = False, output_field: bool = False) -> ParameterType:
+def _pt(
+    name: str,
+    *,
+    series_support: SeriesSupport = SeriesSupport.NONE,
+    output_field: bool = False,
+) -> ParameterType:
     return ParameterType(
         name=name,
         framework_name="pypsa",
         value_type=ValueType.FLOAT,
         display_name=name,
-        supports_series=supports_series,
+        series_support=series_support,
         is_output_field=output_field,
     )
 
@@ -369,9 +374,9 @@ def test_component_type_series_fields_derive_from_parameter_types() -> None:
         framework_name="pypsa",
         list_name="generators",
         parameter_types=(
-            _pt("p_max_pu", supports_series=True),
-            _pt("marginal_cost", supports_series=True),
-            _pt("p_nom", supports_series=False),  # static-only -> excluded
+            _pt("p_max_pu", series_support=SeriesSupport.OPTIONAL),
+            _pt("marginal_cost", series_support=SeriesSupport.OPTIONAL),
+            _pt("p_nom"),  # static-only -> excluded
         ),
     )
     assert ct.series_fields == frozenset({"marginal_cost", "p_max_pu"})
@@ -385,8 +390,8 @@ def test_series_fields_exclude_output_parameter_types() -> None:
         framework_name="pypsa",
         list_name="generators",
         parameter_types=(
-            _pt("p_max_pu", supports_series=True),
-            _pt("p", supports_series=True, output_field=True),
+            _pt("p_max_pu", series_support=SeriesSupport.OPTIONAL),
+            _pt("p", series_support=SeriesSupport.OPTIONAL, output_field=True),
         ),
     )
     assert ct.series_fields == frozenset({"p_max_pu"})
@@ -400,8 +405,8 @@ def test_component_type_parameter_types_serialise_as_an_ordered_list() -> None:
         framework_name="pypsa",
         list_name="generators",
         parameter_types=(
-            _pt("p_max_pu", supports_series=True),
-            _pt("marginal_cost", supports_series=True),
+            _pt("p_max_pu", series_support=SeriesSupport.OPTIONAL),
+            _pt("marginal_cost", series_support=SeriesSupport.OPTIONAL),
         ),
     )
     dumped = ct.model_dump()
@@ -411,10 +416,10 @@ def test_component_type_parameter_types_serialise_as_an_ordered_list() -> None:
 
 class TestParameterType:
     def test_construction_and_defaults(self) -> None:
-        pt = _pt("p_max_pu", supports_series=True)
+        pt = _pt("p_max_pu", series_support=SeriesSupport.OPTIONAL)
         assert pt.name == "p_max_pu"
         assert pt.value_type is ValueType.FLOAT
-        assert pt.supports_series is True
+        assert pt.series_support is SeriesSupport.OPTIONAL
         assert pt.is_output_field is False
 
 

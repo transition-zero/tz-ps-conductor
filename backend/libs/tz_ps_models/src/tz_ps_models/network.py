@@ -28,8 +28,8 @@ from tz_ps_models.component import (
     ComponentType,
     component_type_name,
 )
-from tz_ps_models.errors import NoSingleValueError, ValueCountError, ValueKindError
-from tz_ps_models.framework import Framework, resolve_declared_kind, resolve_default
+from tz_ps_models.errors import ValueCountError, ValueKindError
+from tz_ps_models.framework import Framework, resolve_declared_kind
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import (
     ExtendedFloat,
@@ -482,7 +482,7 @@ class NetworkModel(NamedModel):
             return
         for parameter in component.parameters:
             if component_type.names_an_output(parameter.attribute):
-                component.remove_series(parameter.attribute, coordinates=parameter.coordinates)
+                component.remove_series(parameter.attribute)
 
     def component_type_named(self, name: str) -> ComponentType | None:
         """The component type this network's framework declares under ``name``, or None.
@@ -531,15 +531,14 @@ class NetworkModel(NamedModel):
 
     @staticmethod
     def _describe_value_count(key: ComponentKey, parameter: Parameter, expected: int) -> str:
-        where = f" at {dict(parameter.coordinates)}" if parameter.has_coordinates else ""
         if parameter.value_kind is ValueKind.CONSTANT:
             return (
                 f"{key.component_type} {key.name!r} holds {len(parameter.values)} values for "
-                f"constant {parameter.attribute!r}{where}, but a constant holds exactly one"
+                f"constant {parameter.attribute!r}, but a constant holds exactly one"
             )
         return (
             f"{key.component_type} {key.name!r} holds {len(parameter.values)} values for "
-            f"{parameter.attribute!r}{where}, but the network has {expected} timesteps"
+            f"{parameter.attribute!r}, but the network has {expected} timesteps"
         )
 
     def parameters_for(self, key: ComponentKey) -> list[Parameter]:
@@ -561,41 +560,16 @@ class NetworkModel(NamedModel):
     ) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
         """The value in force for a component attribute.
 
-        In order: the component's series, its static scalar, then the framework's
-        declared default. ``None`` when the component is absent or nothing
-        declares a default. The default is resolved here rather than on the
-        component because only something holding the framework name can resolve a
-        framework fact.
-
-        Raises ``NoSingleValueError`` when the attribute is held at coordinates:
-        there is no one value to answer with, and ``None`` would be
-        indistinguishable from holding nothing.
+        In order: the component's series, then its static scalar. ``None`` when
+        the component is absent or holds neither.
         """
         component = self._components.get(key)
         if component is None:
             return None
-        # Matched the way resolve_default matches below, or a differently-cased
-        # spelling would skip this and fall through to the default.
-        wanted = NamedModel.normalise_name(attribute, "attribute")
-        at_coordinates = [
-            p
-            for p in component.parameters
-            if p.has_coordinates and NamedModel.normalise_name(p.attribute, "attribute") == wanted
-        ]
-        if at_coordinates:
-            raise NoSingleValueError(
-                f"{key.component_type} {key.name!r} holds {attribute!r} at "
-                f"{len(at_coordinates)} coordinate combination(s), so no single value is "
-                f"in force; read them with parameters_for."
-            )
-        # Read under the spelling the component actually holds. The coordinate
-        # check above and the default lookup below both normalise case, so a
-        # caller asking in another case would otherwise find nothing held and be
-        # answered with the default instead of the value that is there.
+        # Read under the spelling the component actually holds: a caller asking in
+        # another case would otherwise find nothing held and be answered with None.
         held_as = component.attribute_spelled(attribute)
-        if held_as is not None and component.holds_a_value(held_as):
-            return component.effective_value(held_as)
-        return resolve_default(component.component_type, attribute, self.framework_name)
+        return None if held_as is None else component.effective_value(held_as)
 
     def remove_if_present(self, key: ComponentKey) -> ComponentModel | None:
         """Remove an attached component from the network if present.
@@ -656,6 +630,27 @@ class NetworkModel(NamedModel):
             for c in self._components.values()
             if NamedModel.normalise_name(c.component_type, type_label) == normalised_type
         ]
+
+
+class NetworkMetadata(BaseModel):
+    """A stored network's identity, read without validating the rest of the document.
+
+    ``extra="ignore"`` on purpose, against the convention its siblings follow: the
+    whole point is to read three fields out of a document whose components and
+    parameters this class must not judge. A listing reports a key and a framework,
+    and validating them in full lets one network stored in a shape the current model
+    refuses hide every readable network in the same project.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    name: str
+    project_name: str
+    framework_name: str
+
+    @property
+    def network_key(self) -> NetworkKey:
+        return NetworkKey(project=self.project_name, name=self.name)
 
 
 class NetworkRecord(BaseModel):

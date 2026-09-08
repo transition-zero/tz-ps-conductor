@@ -14,6 +14,7 @@ from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
+    CorruptRecordError,
     IdempotencyConflictError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
@@ -62,6 +63,16 @@ def _detail_of(exc: Exception) -> str:
     return str(exc)
 
 
+class _NamesARecord(Protocol):
+    """What ``CorruptRecordError`` publishes: the record's key, when it has one.
+
+    What could not be read is on the error as well, but it may be server layout,
+    so nothing here reads it."""
+
+    @property
+    def identity(self) -> str | None: ...
+
+
 class _CarriesRunId(Protocol):
     """The shape of the two errors that know which run they are about.
 
@@ -72,6 +83,16 @@ class _CarriesRunId(Protocol):
     """
 
     run_id: str
+
+
+def _unreadable_record(exc: Exception) -> str:
+    # `identity` is None when the error names a filesystem path, which is server
+    # layout and must not be published. What could not be read is in the log
+    # either way.
+    identity = cast(_NamesARecord, exc).identity
+    if identity is None:
+        return "a stored network cannot be read by this version of the model"
+    return f"the stored network {identity!r} cannot be read by this version of the model"
 
 
 def _no_such_run(exc: Exception) -> str:
@@ -188,6 +209,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     # disagree, and nothing the caller sent is wrong. Mapped rather than left to the
     # catch-all so the response carries the `ambiguous-component-type` slug a client can
     # match on; either way the unexpected-error handler would log the detail.
+    CorruptRecordError: Problem(
+        500,
+        "stored-network-unreadable",
+        "Stored network cannot be read",
+        _unreadable_record,
+    ),
     AmbiguousComponentTypeError: Problem(
         500, "ambiguous-component-type", "Ambiguous component type"
     ),

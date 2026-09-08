@@ -74,9 +74,10 @@ def _tidied(name: str) -> str:
 def every_spelling() -> list[tuple[str, str]]:
     """Both spellings of every registered component type, as (url token, type name).
 
-    A client is given both because no single rule turns one into the other across every
-    framework: PyPSA's pairs are a plain lowercase-and-pluralise (`Bus`/`buses`), but
-    OSeMOSYS's are not (`storage`/`storage`, `technology`/`technologies`).
+    Each entry carries both spellings of a component type. PyPSA's own pairs happen to
+    follow one rule, snake_case the type name and pluralise it, but that is PyPSA's
+    business rather than the API's: a framework may pair them any way it likes, and a
+    client must not have to implement a pluralisation rule to address a collection.
 
     Raises AmbiguousComponentTypeError when the two spellings do not pair up one to one,
     in either direction. A client builds a map each way, so either clash would leave one

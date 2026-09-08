@@ -63,16 +63,16 @@ def _handover(directory: Path, series: dict[str, tuple[float, ...]]) -> SolvedSe
 
     directory.mkdir(parents=True, exist_ok=True)
     rows = [
-        ("Generator", "gas", attribute, "", index, value)
+        ("Generator", "gas", attribute, index, value)
         for attribute, values in series.items()
         for index, value in enumerate(values)
     ]
     with duckdb.connect() as connection:
         connection.execute(
             "CREATE TABLE handover (component_type VARCHAR, component_name VARCHAR, "
-            "attribute VARCHAR, coordinates VARCHAR, timestep_index INTEGER, value DOUBLE)"
+            "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
         )
-        connection.executemany("INSERT INTO handover VALUES (?, ?, ?, ?, ?, ?)", rows)
+        connection.executemany("INSERT INTO handover VALUES (?, ?, ?, ?, ?)", rows)
         connection.execute(
             f"COPY (SELECT * FROM handover) TO '{(directory / 'solved.parquet').as_posix()}' "
             "(FORMAT PARQUET)"

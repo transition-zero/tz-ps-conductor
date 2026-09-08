@@ -12,7 +12,7 @@ from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
 from tz_ps_models.network import NetworkKey, NetworkModel
-from tz_ps_models.parameter import Parameter, ParameterType, ValueType
+from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueType
 from tz_ps_models.types import NetworkStatus
 
 # ---------------------------------------------------------------------------
@@ -687,7 +687,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         name=name,
         framework_name="solving_fw",
         value_type=ValueType.FLOAT,
-        supports_series=True,
+        series_support=SeriesSupport.OPTIONAL,
         display_name=name,
         is_output_field=is_output,
     )
@@ -1179,184 +1179,13 @@ def test_a_constant_holds_one_value_whatever_the_timestep_count(framework: Frame
     assert held.values == (30.0,)
 
 
-@pytest.mark.parametrize(
-    ("stated", "expected"),
-    [(None, 1.0), (0.85, 0.85), (0.0, 0.0)],
-)
-def test_an_unstated_value_resolves_to_the_frameworks_default(
-    stated: float | None, expected: float
-) -> None:
-    from tz_ps_models.component import ComponentType
-    from tz_ps_models.parameter import ParameterType, ValueType
-
-    class _DefaultingFramework(Framework):
-        @property
-        def name(self) -> str:
-            return "defaulting_fw"
-
-        @property
-        def component_types(self) -> tuple[ComponentType, ...]:
-            return (
-                ComponentType(
-                    name="bus",
-                    framework_name="defaulting_fw",
-                    list_name="buses",
-                    parameter_types=(
-                        ParameterType(
-                            name="availability_factor",
-                            framework_name="defaulting_fw",
-                            value_type=ValueType.FLOAT,
-                            display_name="availability_factor",
-                            is_output_field=False,
-                            default=1.0,
-                        ),
-                    ),
-                ),
-            )
-
-        def make_component(self, data: dict[str, Any]) -> ComponentModel:
-            return ComponentModel(**data)
-
-        def import_network(self, network: Any) -> NetworkModel:
-            raise NotImplementedError
-
-    Framework.register(_DefaultingFramework())
-    network = NetworkModel(name="n", framework_name="defaulting_fw")
-    component = ComponentModel(name="b1", component_type="bus")
-    if stated is not None:
-        component.availability_factor = stated
-    network.add_or_replace(component)
-
-    # A stated 0.0 is data, not absence: it must beat the default.
-    assert network.effective_value(_key("b1"), "availability_factor") == expected
-
-
-def test_a_stated_non_numeric_value_also_beats_the_default() -> None:
-    # The same invariant as the 0.0 row above, for a value that is stated but is
-    # not a number. "Absent" must mean the component holds nothing, not that what
-    # it holds failed to look like a float.
-    #
-    # effective_value answers with numbers only, so a stated boolean reads as
-    # None rather than as False. What matters here is that it does not read as
-    # the framework's default: a component that states something is not using
-    # the default, whatever that something is.
-    from tz_ps_models.component import ComponentType
-    from tz_ps_models.parameter import ParameterType, ValueType
-
-    class _FlagFramework(Framework):
-        @property
-        def name(self) -> str:
-            return "flag_fw"
-
-        @property
-        def component_types(self) -> tuple[ComponentType, ...]:
-            return (
-                ComponentType(
-                    name="bus",
-                    framework_name="flag_fw",
-                    list_name="buses",
-                    parameter_types=(
-                        ParameterType(
-                            name="committable",
-                            framework_name="flag_fw",
-                            value_type=ValueType.BOOL,
-                            display_name="committable",
-                            is_output_field=False,
-                            default=1.0,
-                        ),
-                    ),
-                ),
-            )
-
-        def make_component(self, data: dict[str, Any]) -> ComponentModel:
-            return ComponentModel(**data)
-
-        def import_network(self, network: Any) -> NetworkModel:
-            raise NotImplementedError
-
-    Framework.register(_FlagFramework())
-    network = NetworkModel(name="n", framework_name="flag_fw")
-    component = ComponentModel(name="b1", component_type="bus")
-    component.committable = False
-    network.add_or_replace(component)
-
-    assert network.effective_value(_key("b1"), "committable") is None
-
-
-def test_resolving_a_default_writes_nothing_to_the_component(framework: Framework) -> None:
-    # A guard rather than a red: "nothing is written" is the absence of code, so
-    # it cannot fail before the feature exists. It exists to stop a later change
-    # materialising defaults, which would turn a sparse model into a dense one
-    # and erase the difference between unstated and stated-at-the-default.
-    network = _network()
-    component = _component("b1")
-    network.add_or_replace(component)
-
-    network.effective_value(_key("b1"), "availability_factor")
-
-    assert component.parameters == ()
-    assert getattr(component, "availability_factor", None) is None
-
-
-def test_reading_an_attribute_held_at_coordinates_does_not_answer_none(
-    framework: Framework,
-) -> None:
-    # None means "nothing in force". A component holding six series for an
-    # attribute is not that, and answering None makes it indistinguishable from
-    # a component holding nothing at all.
-    from tz_ps_models.errors import NoSingleValueError
-    from tz_ps_models.parameter import Parameter, normalise_coordinates
-
-    network = _network(timesteps=("2025", "2030"))
-    component = _SeriesComponent(name="g1", component_type="bus")
-    for region in ("R1", "R2"):
-        component.set_parameter(
-            Parameter(
-                attribute="p_max_pu",
-                coordinates=normalise_coordinates({"region": region}),
-                values=(0.6, 0.4),
-            )
-        )
-    network.add_or_replace(component)
-
-    with pytest.raises(NoSingleValueError, match="p_max_pu"):
-        network.effective_value(_key("g1"), "p_max_pu")
-
-    # An attribute it states nothing for still reads as nothing.
-    assert network.effective_value(_key("g1"), "availability_factor") is None
-
-
-def test_reading_an_attribute_at_coordinates_is_refused_whatever_its_case(
-    framework: Framework,
-) -> None:
-    # The default lookup normalises case, so a differently-cased spelling would
-    # skip the refusal and fall through to the default - the silent answer this
-    # guard exists to replace.
-    from tz_ps_models.errors import NoSingleValueError
-    from tz_ps_models.parameter import Parameter, normalise_coordinates
-
-    network = _network(timesteps=("2025", "2030"))
-    component = _SeriesComponent(name="g1", component_type="bus")
-    component.set_parameter(
-        Parameter(
-            attribute="p_max_pu",
-            coordinates=normalise_coordinates({"region": "R1"}),
-            values=(0.6, 0.4),
-        )
-    )
-    network.add_or_replace(component)
-
-    for spelling in ("p_max_pu", "P_MAX_PU", "P_max_pu"):
-        with pytest.raises(NoSingleValueError):
-            network.effective_value(_key("g1"), spelling)
-
-
 def test_a_kind_the_framework_contradicts_is_refused() -> None:
-    # A constant on an attribute the framework says varies loses the axis, and
-    # exports a row with an empty year cell that only fails for whoever reads it.
+    # A constant on an attribute the framework says *must* vary loses the axis, and
+    # `SeriesSupport.REQUIRED` is what says that. `OPTIONAL` means either kind is
+    # legal, which is no opinion to contradict.
     from tz_ps_models.component import ComponentType
     from tz_ps_models.errors import ValueKindError
-    from tz_ps_models.parameter import Parameter, ParameterType, ValueKind, ValueType
+    from tz_ps_models.parameter import ValueKind
 
     class _KindFramework(Framework):
         @property
@@ -1377,15 +1206,15 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
                             value_type=ValueType.FLOAT,
                             display_name="varies",
                             is_output_field=False,
-                            supports_series=True,
+                            series_support=SeriesSupport.REQUIRED,
                         ),
                         ParameterType(
                             name="fixed",
                             framework_name="kind_fw",
                             value_type=ValueType.FLOAT,
                             display_name="fixed",
+                            series_support=SeriesSupport.NONE,
                             is_output_field=False,
-                            supports_series=False,
                         ),
                     ),
                 ),
@@ -1428,9 +1257,9 @@ def test_an_attribute_the_framework_does_not_declare_is_left_alone(
 
 
 def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
-    # The coordinate check and the default lookup both normalise case. The two
-    # reads between them did not, so a differently-cased spelling found nothing
-    # held and answered with the default instead of the stated value.
+    # `NetworkModel.effective_value` reads under the spelling the component actually
+    # holds, so a caller asking in another case would otherwise find nothing held and
+    # be answered None instead of the stated value.
     from tz_ps_models.component import ComponentType
     from tz_ps_models.parameter import ParameterType, ValueType
 
@@ -1453,7 +1282,6 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
                             value_type=ValueType.FLOAT,
                             display_name="AvailabilityFactor",
                             is_output_field=False,
-                            default=1.0,
                         ),
                     ),
                 ),
@@ -1474,5 +1302,5 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
     for spelling in ("AvailabilityFactor", "availabilityfactor", "AVAILABILITYFACTOR"):
         assert network.effective_value(_key("b1"), spelling) == 0.85
 
-    # And an attribute it genuinely states nothing for still reads as the default.
+    # And an attribute it states nothing for reads as None.
     assert network.effective_value(_key("b1"), "unstated") is None

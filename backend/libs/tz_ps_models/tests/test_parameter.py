@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -118,61 +118,51 @@ def test_framework_raises_for_unregistered_framework() -> None:
         _ = p.framework
 
 
-def test_coordinates_identify_a_parameter_regardless_of_how_they_were_written() -> None:
-    from tz_ps_models.parameter import coordinates_key, normalise_coordinates
-
-    written_plainly = normalise_coordinates({"region": "R1", "fuel": "NG"})
-    reordered = normalise_coordinates({"fuel": "NG", "region": "R1"})
-    upper_cased_names = normalise_coordinates({"REGION": "R1", "FUEL": "NG"})
-    lower_cased_value = normalise_coordinates({"region": "R1", "fuel": "ng"})
-
-    assert coordinates_key(written_plainly) == coordinates_key(reordered)
-    assert coordinates_key(written_plainly) == coordinates_key(upper_cased_names)
-    # Values are meaningful as written: NG and ng may be different fuels.
-    assert coordinates_key(written_plainly) != coordinates_key(lower_cased_value)
-
-
-def test_coordinate_names_that_collide_on_case_are_refused() -> None:
-    from tz_ps_models.errors import CoordinateCollisionError
-    from tz_ps_models.parameter import normalise_coordinates
-
-    with pytest.raises(CoordinateCollisionError, match="region"):
-        normalise_coordinates({"region": "R1", "REGION": "R2"})
-
-
-def test_a_coordinate_value_that_is_not_a_string_is_refused() -> None:
-    from tz_ps_models.errors import CoordinateCollisionError
-    from tz_ps_models.parameter import normalise_coordinates
-
-    # str(None) would make a missing value into the real coordinate "None", and
-    # a row genuinely naming "None" would then collide with it.
-    # cast: the annotation forbids this, but wire data is not type-checked and
-    # a missing value is exactly what arrives from a sparse source.
-    with pytest.raises((CoordinateCollisionError, ValueError), match="region"):
-        normalise_coordinates(cast(Any, {"region": None}))
-
-
-def test_model_copy_normalises_coordinates_it_is_given() -> None:
-    # model_copy(update=...) is how this project updates a frozen model, so a
-    # caller reaching for it must not end up with a parameter whose coordinates
-    # disagree with the key it is stored under.
-    from tz_ps_models.parameter import Parameter
-
-    original = Parameter(attribute="CapitalCost", values=(1.0,), coordinates=(("region", "R1"),))
-    copied = original.model_copy(update={"coordinates": (("REGION", "R1"),)})
-
-    assert copied.coordinates == (("region", "R1"),)
-
-
 def test_a_constant_holding_other_than_one_value_is_refused() -> None:
     # Unlike a series, this needs no network to judge: a constant is one value by
     # definition, so nothing is gained by deferring it to save or solve.
     from tz_ps_models.parameter import Parameter, ValueKind
 
     # Pydantic wraps an error raised inside a validator, so the typed class is
-    # lost at construction - as it already is for a coordinate collision.
+    # lost at construction.
     with pytest.raises(ValueError, match="holds exactly one"):
         Parameter(attribute="OperationalLife", value_kind=ValueKind.CONSTANT, values=(1.0, 2.0))
+
+
+def test_a_retired_field_on_the_wire_is_refused() -> None:
+    """A stored parameter carrying `coordinates` is refused, not quietly stripped.
+
+    Coordinates were removed from the model. Pydantic's default is to drop an
+    undeclared key, which would let a network saved before the removal load
+    without them and be written back without them, reporting nothing.
+    """
+    from tz_ps_models.parameter import Parameter
+
+    # Asserted on the error's structure, not by matching text: pydantic echoes the
+    # input into its message, so a text match could be satisfied by the word
+    # appearing in the payload rather than by the key being refused.
+    with pytest.raises(ValidationError) as refused:
+        Parameter.model_validate(
+            {"attribute": "p_max_pu", "values": [0.5, 0.6], "coordinates": {"region": "R1"}}
+        )
+
+    (error,) = refused.value.errors()
+    assert error["type"] == "extra_forbidden"
+    assert error["loc"] == ("coordinates",)
+
+
+def test_the_current_wire_shape_still_loads() -> None:
+    # The other half of refusing extras: both kinds a parameter can be must still
+    # round-trip, including a series, whose value_kind is omitted from the wire.
+    from tz_ps_models.parameter import Parameter, ValueKind
+
+    series = Parameter.model_validate({"attribute": "p_max_pu", "values": [0.5, 0.6]})
+    constant = Parameter.model_validate(
+        {"attribute": "marginal_cost", "value_kind": "constant", "values": [10.0]}
+    )
+
+    assert series.value_kind is ValueKind.SERIES and series.values == (0.5, 0.6)
+    assert constant.value_kind is ValueKind.CONSTANT and constant.values == (10.0,)
 
 
 def test_model_copy_revalidates_the_whole_parameter() -> None:

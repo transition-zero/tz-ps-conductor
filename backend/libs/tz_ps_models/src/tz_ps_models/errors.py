@@ -16,14 +16,6 @@ class ValueCountError(ModelsError):
     constant needs no network to judge, so that case is checked at construction."""
 
 
-class CoordinateCollisionError(ModelsError): ...
-
-
-class NoSingleValueError(ModelsError):
-    """Raised rather than answering ``None``, which a caller could not tell from
-    holding nothing. Read the values with ``parameters_for``."""
-
-
 class AttributeCollisionError(ModelsError): ...
 
 

@@ -14,7 +14,7 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
-from tz_ps_models.parameter import Parameter
+from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NetworkStatus
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
@@ -585,3 +585,58 @@ class TestSetParameterClearsTheResults:
 
 class _SeriesBus(ComponentModel):
     series_fields = frozenset({"p_max_pu"})
+
+
+class TestSetParameter:
+    def test_a_parameter_on_a_component_this_network_does_not_hold_is_refused(self) -> None:
+        # The parameter would attach to a detached object, and the caller would see
+        # nothing wrong until the network came back without it.
+        network = Network(name="here", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ("2025",)
+        other = Network(name="elsewhere", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        other.add("Bus", "zone_1")
+        stray = other.add("Generator", "gen_1", bus="zone_1")
+
+        with pytest.raises(ValueError, match="gen_1"):
+            network.set_parameter(
+                stray,
+                Parameter(
+                    attribute="marginal_cost",
+                    value_kind=ValueKind.CONSTANT,
+                    values=(10.0,),
+                ),
+            )
+
+    def _with_a_generic_generator(self) -> tuple[Network, ComponentModel]:
+        """A network holding a `Generator` as a plain `ComponentModel`.
+
+        Deliberately not the generated `Generator` class, whose own
+        `series_fields` already lists `p_max_pu`: on that class both tests below
+        would pass with the framework capability resolution removed.
+        """
+        network = Network(name="here", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ("2025", "2026")
+        generic = network.add_component(ComponentModel(component_type="Generator", name="gen_1"))
+        assert not type(generic).series_fields
+        return network, generic
+
+    def test_a_series_the_framework_declares_capable_is_attached(self) -> None:
+        network, generic = self._with_a_generic_generator()
+
+        network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
+
+        held = generic.get_parameter("p_max_pu")
+        assert held is not None and held.values == (0.4, 0.5)
+        network.model.validate_values()
+
+    def test_a_series_on_an_attribute_the_framework_calls_static_is_refused(self) -> None:
+        network, generic = self._with_a_generic_generator()
+
+        with pytest.raises(ValueError, match="not series-capable"):
+            network.set_parameter(generic, Parameter(attribute="p_nom", values=(1.0, 2.0)))
+
+        # The framework's own classification is what refuses, not a resolution that
+        # refuses everything: the same component takes a series on the attribute
+        # PyPSA does declare as series-capable.
+        network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
+        assert generic.get_parameter("p_max_pu") is not None

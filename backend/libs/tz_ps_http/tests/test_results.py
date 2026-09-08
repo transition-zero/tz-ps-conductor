@@ -39,7 +39,6 @@ class _StubFramework(Framework):
                         framework_name=FRAMEWORK_NAME,
                         value_type=ValueType.FLOAT,
                         display_name="Capacity Opt",
-                        supports_series=False,
                         is_output_field=True,
                     ),
                 ),
@@ -87,16 +86,3 @@ def test_a_whole_horizon_output_is_repeated_across_the_snapshots(widget_framewor
     result = _widget_ran(_constant("capacity_opt", 7.0))
 
     assert outputs_of(result) == {"widgets": {"capacity_opt": {"w1": [7.0, 7.0]}}}
-
-
-def test_an_output_held_at_coordinates_stays_out_of_the_outputs(widget_framework: None) -> None:
-    # The body keys a series by component alone, so there is nowhere to say which
-    # coordinates this one is for.
-    held_at_coordinates = Parameter(
-        attribute="capacity_opt",
-        coordinates=(("region", "north"),),
-        value_kind=ValueKind.CONSTANT,
-        values=(7.0,),
-    )
-
-    assert outputs_of(_widget_ran(held_at_coordinates)) == {}

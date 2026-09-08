@@ -42,8 +42,6 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
-| `make osemosys-registry` | Regenerate the OSeMOSYS registry in an ephemeral environment. |
-| `make osemosys-registry-check` | Verify the committed OSeMOSYS registry matches its pinned source. |
 | `make openapi` | Project the PyPSA registry into the OpenAPI component schemas. |
 | `make openapi-check` | Verify the committed schemas match the registry (CI drift check). |
 | `make models` | Project the same registry into the generated `tz_ps_pypsa` models. |
@@ -122,20 +120,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A framework advertises itself by entry point; the composition root discovers it.**
   Each framework package declares `[project.entry-points."tz_ps_composer.frameworks"]`, and
   `dependencies.discover_frameworks()` loads them once per process, logging and skipping one
-  that fails. A framework installed but never discovered is the failure to watch for: its
-  defaults read as nothing and no error says why.
-- **Each framework is its own package.** `tz_ps_pypsa` and `tz_ps_osemosys` are siblings in the
-  import-linter layers: neither may import the other, and nothing above may name either. PyPSA
-  generates a typed class per component; OSeMOSYS keeps generic `ComponentModel`s keyed by
-  attribute and coordinates.
-- **OSeMOSYS's registry is generated from tz-osemosys and vendored**, never hand-edited. It
-  answers what a data file cannot: which entity owns a parameter, its index columns, and its
-  default. tz-osemosys pins a conflicting solver stack, so the generator runs in an ephemeral
-  environment and CI checks the artefact for drift (`make osemosys-registry-check`).
-- **Reading an OSeMOSYS model needs a configuration as well as the registry.** otoole's
-  `config.yaml` says what a data file's columns mean, and it can disagree with the registry, so
-  it is checked when loaded. Which *sets* index a parameter is compared, never their order -
-  the configuration is authoritative for order.
+  that fails. A framework installed but never discovered is the failure to watch for.
+  Creating a network against it is refused by name (422 `unknown-framework`), but one
+  already stored loads with its series intact, because the restore path trusts the
+  validation done when they were written. What breaks is quieter: every component
+  degrades to a generic `ComponentModel`, `validate_values` stops checking value kinds
+  because nothing declares one, and a later series write is refused as not
+  series-capable without naming the framework as the cause.
+- **Each framework is its own package.** Framework packages are siblings in the
+  import-linter layers: none may import another, and nothing above may name one. How a
+  package declares component capability is its own choice - PyPSA generates a typed class
+  per component, and a framework may instead keep generic `ComponentModel`s, holding
+  their parameters keyed by attribute, and declare capability from a vendored registry.
+  `resolve_series_fields` resolves both.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`)
   live in `tz_ps_datawarehouse` beside the adapters that implement them, so a contract
@@ -671,12 +668,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   component, one number per snapshot — and nests them into the wire mapping once, at
   the boundary. A parameter whose kind is `CONSTANT` covers the whole horizon and is
   repeated to the snapshot count. Only fields that are both `is_output_field` and
-  `supports_series` are reported, because the contract shapes outputs as series and a
-  scalar-only result has no snapshot axis. A parameter held at coordinates is left out,
-  because the body keys a series
-  by component alone. A non-finite value is left out rather than widening the contract's
-  numeric series, and is checked with `math.isfinite` as well as by its sentinel string,
-  because that sentinel is another package's guarantee. The component types are read
+  series-capable are reported, because the contract shapes outputs as series and a
+  scalar-only result has no snapshot axis. A non-finite value is left out rather than
+  widening the contract's numeric series, and is checked with `math.isfinite` as well as
+  by its sentinel string, because that sentinel is another package's guarantee. The component types are read
   through the framework the `RunResult` names, so a deployment that no longer registers
   it still reports the objective and the snapshots rather than failing the read. The
   outputs mapping is keyed by the url token, which is why `SolvedSeries` names that
@@ -712,23 +707,27 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   DuckDB limits, which nothing below the root knows. Only `solvers` defaults, because
   an empty registry is a working one. Do not read the asymmetry as an argument for
   making that one required too.
-- **A parameter is identified by its attribute *and* its coordinates.** One attribute may hold
-  several series - `CapacityFactor` is one per region and timeslice. Coordinates are canonical:
-  names lower-cased and sorted, values left as written. Two coordinate names, or two attribute
-  spellings, differing only by case are refused rather than one silently winning.
-- **A series without coordinates is encoded in its component field; every other parameter is
-  kept as an explicit `Parameter`.** At no coordinates the field and the explicit entry are
-  one logical slot: writing either empties the other, or the attribute would hold two
-  parameters with the same identity.
+- **A parameter is identified by its attribute alone.** Two attribute spellings differing
+  only by case are refused rather than one silently winning.
+- **A series is encoded in its component field; a constant is kept as an explicit
+  `Parameter`.** For any attribute the field and the explicit entry are one logical slot:
+  writing either empties the other, and a series holding no values clears the slot
+  rather than occupying it. Occupy both and the attribute holds two parameters with the
+  same identity, which saves and then fails to load.
 - **A series holds one value per timestep, a constant exactly one, and a parameter's kind must
   match what its framework declares.** All three are checked by `NetworkModel.validate_values()`,
   called explicitly and by save and solve - not when a parameter is attached, because a
   component cannot see the network's timesteps.
-- **Framework defaults resolve on read, and are never stored**, which is what keeps a sparse
-  model sparse. Absence is asked with `holds_a_value`, never inferred from `None`. An attribute
-  held at coordinates raises rather than answering: there is no single value in force.
-- **A component cannot reach its framework.** `resolve_default` and `resolve_series_fields`
-  live in `framework.py` and take the framework name; `set_parameter` takes an optional
+- **No framework default is resolved or stored.** A component holding nothing for an
+  attribute reads as `None`, and so does one holding a non-numeric value. `ParameterType`
+  carries no default field; add one with the code that reads it, not before.
+- **A framework declares series capability with one three-valued `SeriesSupport`**, not
+  with a pair of booleans. `NONE` refuses a series, `REQUIRED` accepts nothing else, and
+  `OPTIONAL` permits either kind - which is no opinion for `validate_values` to
+  contradict, so `resolve_declared_kind` answers `None` for it.
+- **A component cannot reach its framework.** `resolve_series_fields` and
+  `resolve_declared_kind` live in `framework.py` and take the framework name;
+  `set_parameter` takes an optional
   `capable` set so a caller that has already resolved capability can hand it in.
 - **Multi-port components:** PyPSA grows a Link or Process extra ports per network
   instance - `bus2`, `efficiency2`, `p2` - from a rule in its Python, not a row in

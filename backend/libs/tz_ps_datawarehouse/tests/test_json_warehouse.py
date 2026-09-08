@@ -1088,3 +1088,20 @@ class TestTheDocumentPublishesThePartitions:
                 )
 
         assert self._series_of(network_warehouse) == _long_values()
+
+
+def test_a_record_whose_network_block_lacks_an_identity_reports_corruption(tmp_path: Path) -> None:
+    """`list` and `list_records` must agree on the same file: both read the record's
+    identity off the raw document, and a record missing it is corrupt to either."""
+    warehouse = JsonNetworkWarehouse(tmp_path)
+    record = network_record(tmp_path, "acme", "baseline")
+    record.parent.mkdir(parents=True)
+    record.write_text(
+        json.dumps({"created_at": "2025-01-01T00:00:00", "network": {"name": "baseline"}}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CorruptRecordError):
+        warehouse.list_records("acme")
+    with pytest.raises(CorruptRecordError):
+        warehouse.list("acme")

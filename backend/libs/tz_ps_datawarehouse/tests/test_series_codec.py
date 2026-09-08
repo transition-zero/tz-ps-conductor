@@ -32,7 +32,6 @@ def _parameter(attribute: str, values: tuple[float, ...], **identity: str) -> di
         "component_type": identity.get("component_type", "Generator"),
         "component_name": identity.get("component_name", "gas"),
         "attribute": attribute,
-        "coordinates": [],
         "value_kind": "series",
         "values": list(values),
     }
@@ -218,42 +217,6 @@ class TestTheRoundTripAnAdapterMakes:
         by_attribute = {each["attribute"]: each["values"] for each in restored["parameters"]}
         assert by_attribute["p"] == list(_long())
         assert by_attribute["p_max_pu"] == [0.1, 0.2, 0.3]
-
-    def test_a_series_held_at_coordinates_keeps_its_own_numbers(
-        self, dataset: SeriesDataset
-    ) -> None:
-        first = _parameter("CapacityFactor", _long())
-        first["coordinates"] = [["region", "north"]]
-        second = _parameter("CapacityFactor", tuple(reversed(_long())))
-        second["coordinates"] = [["region", "south"]]
-        split = split_long_series(_network(first, second))
-
-        restored = restore_long_series(split.document, _written(dataset, split.rows))
-
-        by_region = {each["coordinates"][0][1]: each["values"] for each in restored["parameters"]}
-        assert by_region["north"] == list(_long())
-        assert by_region["south"] == list(reversed(_long()))
-
-    def test_two_coordinate_sets_that_flatten_alike_stay_apart(
-        self, dataset: SeriesDataset
-    ) -> None:
-        """A ``name=value;...`` key is not injective, and a collision stores two series
-        as one that no read can take apart again."""
-        first = _parameter("CapacityFactor", _long())
-        # As a Parameter normalises them: names sorted, values left as written.
-        first["coordinates"] = [["fuel", "gas"], ["region", "north"]]
-        second = _parameter("CapacityFactor", tuple(reversed(_long())))
-        second["coordinates"] = [["fuel", "gas;region=north"]]
-        split = split_long_series(_network(first, second))
-
-        restored = restore_long_series(split.document, _written(dataset, split.rows))
-
-        by_coordinates = {
-            tuple(tuple(pair) for pair in each["coordinates"]): each["values"]
-            for each in restored["parameters"]
-        }
-        assert by_coordinates[(("fuel", "gas"), ("region", "north"))] == list(_long())
-        assert by_coordinates[(("fuel", "gas;region=north"),)] == list(reversed(_long()))
 
     def test_a_read_longer_than_one_chunk_comes_back_whole(self, dataset: SeriesDataset) -> None:
         """The read fetches a chunk at a time rather than the whole result, so nothing

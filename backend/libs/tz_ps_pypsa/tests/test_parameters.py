@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 from tz_ps_models.component import ComponentModel, ComponentType
-from tz_ps_models.parameter import ValueType
+from tz_ps_models.parameter import SeriesSupport, ValueType
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
 from tz_ps_pypsa.models import Bus, Generator, Line
 from tz_ps_pypsa.parameters import (
@@ -56,7 +56,7 @@ def test_input_fields_are_flagged_as_input() -> None:
     by_name = {p.name: p for p in fw.parameters_by_type(fw.require_component_type("Generator"))}
     # p_max_pu is a time-varying input: not an output, and series-capable.
     assert by_name["p_max_pu"].is_output_field is False
-    assert by_name["p_max_pu"].supports_series is True
+    assert by_name["p_max_pu"].series_support is SeriesSupport.OPTIONAL
 
 
 def test_every_parameter_is_scoped_to_pypsa() -> None:
@@ -141,9 +141,9 @@ def test_model_class_for_rejects_a_component_type_with_no_generated_model() -> N
 
 
 def test_pypsa_capability_still_comes_from_its_generated_registry() -> None:
-    # A guard: OSeMOSYS declares capability from its own registry and hands it to
-    # set_parameter. PyPSA must keep getting it from its generated component
-    # classes, with no framework registered and nothing handed in.
+    # A guard: a framework may instead declare capability from its own registry and
+    # hand it to set_parameter. PyPSA must keep getting it from its generated
+    # component classes, with no framework registered and nothing handed in.
     from tz_ps_models.framework import resolve_series_fields
     from tz_ps_pypsa.models import Generator
 
@@ -187,3 +187,107 @@ def test_a_declared_field_counts_as_a_spelling_already_held() -> None:
         generator.set_parameter(
             Parameter(attribute="P_max_pu", values=(0.1, 0.2)), check_capability=False
         )
+
+
+class TestDeclaredValueKinds:
+    """`resolve_declared_kind` reports what a framework says an attribute's kind is,
+    and `NetworkModel.validate_values` refuses a parameter that contradicts it.
+
+    PyPSA declares three classes, not two: an attribute is static, must vary, or may
+    be either. The third is the common case for an input, and the framework has no
+    opinion to contradict there.
+    """
+
+    def test_an_attribute_pypsa_calls_static_or_series_gets_no_declared_kind(self) -> None:
+        from tz_ps_models.framework import resolve_declared_kind
+
+        assert resolve_declared_kind("Generator", "p_max_pu", FRAMEWORK_NAME) is None
+
+    def test_a_static_attribute_is_declared_constant(self) -> None:
+        from tz_ps_models.framework import resolve_declared_kind
+        from tz_ps_models.parameter import ValueKind
+
+        assert resolve_declared_kind("Generator", "p_nom", FRAMEWORK_NAME) is ValueKind.CONSTANT
+
+    def test_a_series_only_output_is_declared_series(self) -> None:
+        from tz_ps_models.framework import resolve_declared_kind
+        from tz_ps_models.parameter import ValueKind
+
+        assert resolve_declared_kind("Bus", "p", FRAMEWORK_NAME) is ValueKind.SERIES
+
+    def test_a_series_on_a_static_attribute_is_refused_on_restore(self) -> None:
+        """The restore path lowers the capability check, so this is the only guard.
+
+        `attach_from_wire` calls `set_parameter(check_capability=False)`, trusting the
+        validation done when the parameter was written.
+        """
+        from tz_ps_models import NetworkModel
+        from tz_ps_models.errors import ValueKindError
+
+        wire = {
+            "name": "n",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ["a", "b"],
+            "components": [
+                {"component_type": "Bus", "name": "z"},
+                {"component_type": "Generator", "name": "wind", "bus": "z"},
+            ],
+            "parameters": [
+                {
+                    "component_type": "Generator",
+                    "component_name": "wind",
+                    "attribute": "p_nom",
+                    "values": [1.0, 2.0],
+                }
+            ],
+        }
+
+        with pytest.raises(ValueKindError, match="p_nom"):
+            NetworkModel.model_validate(wire).validate_values()
+
+    def test_a_constant_on_a_series_only_output_is_refused_on_restore(self) -> None:
+        # A constant is not a series, so excluding outputs from the series-capable
+        # set does not stand between a caller and this payload. Only the declared
+        # kind refuses it.
+        from tz_ps_models import NetworkModel
+        from tz_ps_models.errors import ValueKindError
+
+        wire = {
+            "name": "n",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ["a", "b"],
+            "components": [{"component_type": "Bus", "name": "z"}],
+            "parameters": [
+                {
+                    "component_type": "Bus",
+                    "component_name": "z",
+                    "attribute": "p",
+                    "value_kind": "constant",
+                    "values": [1.0],
+                }
+            ],
+        }
+
+        with pytest.raises(ValueKindError, match="'p'"):
+            NetworkModel.model_validate(wire).validate_values()
+
+    def test_a_static_value_is_accepted_where_pypsa_permits_either(self) -> None:
+        # A single static `p_max_pu` is ordinary PyPSA. Declaring the attribute a
+        # series refused it.
+        from tz_ps_models import ComponentKey, NetworkModel
+        from tz_ps_models.parameter import Parameter, ValueKind
+
+        network = NetworkModel(name="n", framework_name=FRAMEWORK_NAME, timesteps=("a", "b", "c"))
+        network.set_components(
+            [
+                Bus(name="z", component_type="Bus"),
+                Generator(name="wind", component_type="Generator", bus="z"),
+            ]
+        )
+        component = network.get(ComponentKey(component_type="Generator", name="wind"))
+        assert component is not None
+        component.set_parameter(
+            Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(0.9,))
+        )
+
+        network.validate_values()
