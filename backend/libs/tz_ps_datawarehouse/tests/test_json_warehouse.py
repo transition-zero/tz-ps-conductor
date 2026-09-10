@@ -357,7 +357,7 @@ class TestProjectListing:
         assert project_warehouse.list() == []
 
 
-class TestProjectAddNetwork:
+class TestAdd:
     def test_returns_first_version(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:

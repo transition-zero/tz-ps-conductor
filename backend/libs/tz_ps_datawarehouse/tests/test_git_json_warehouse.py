@@ -610,8 +610,8 @@ class TestProjectExists:
         assert not project_warehouse.exists("../../etc/passwd")
 
 
-class TestProjectAddNetwork:
-    def test_add_network_creates_the_first_version(
+class TestAdd:
+    def test_add_creates_the_first_version(
         self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
@@ -619,7 +619,7 @@ class TestProjectAddNetwork:
         assert info.version_number == 1
         assert warehouse.exists(_network().network_key)
 
-    def test_add_network_unknown_project_raises(
+    def test_add_unknown_project_raises(
         self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         with pytest.raises(ProjectNotFoundError):

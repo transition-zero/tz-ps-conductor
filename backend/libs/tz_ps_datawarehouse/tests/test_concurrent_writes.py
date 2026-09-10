@@ -285,7 +285,7 @@ class TestAddRunVersionRacesADelete:
         assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
 
 
-class TestAddNetworkRacesAProjectDelete:
+class TestAddRacesAProjectDelete:
     """NetworkWarehouse.add validates the project and then writes the network; a
     project delete checks for remaining networks and then removes the project's ref.
     Neither guard sees the other unless both are held under the same project lock,

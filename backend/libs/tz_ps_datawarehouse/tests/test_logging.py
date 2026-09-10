@@ -400,7 +400,7 @@ class TestProjectErrorLogging:
             project_warehouse.delete("acme")
         _assert_warning_logged(caplog)
 
-    def test_add_network_unknown_project_logs_warning(
+    def test_add_unknown_project_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         with (
