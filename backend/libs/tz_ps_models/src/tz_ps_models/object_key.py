@@ -1,10 +1,7 @@
-"""A handover is one network in the object store, as two objects: a JSON document that
-holds everything except the long series, and a parquet table that holds the series.
-"""
+"""The name of one object in an object store."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 from pydantic import GetCoreSchemaHandler
@@ -51,9 +48,3 @@ def _refuse_an_unusable_segment(key: str) -> None:
         raise ValueError(f"object key {key!r} has an empty segment")
     if _RELATIVE_SEGMENTS.intersection(segments):
         raise ValueError(f"object key {key!r} reads as a relative path rather than as a key")
-
-
-@dataclass(frozen=True)
-class HandoverNetworkLocation:
-    network_document: ObjectKey
-    series_table: ObjectKey

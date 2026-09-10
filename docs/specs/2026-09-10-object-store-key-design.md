@@ -19,8 +19,7 @@ A workflow that recovers on a different machine reads a path with no meaning on 
 machine.
 
 Issue #208 replaces the filesystem with an object store. An object store addresses an
-object by a key. This document designs the key, and the type that says where one
-handover sits.
+object by a key. This document designs that key.
 
 ## 2. Scope
 
@@ -33,18 +32,21 @@ the solver and the warehouse already agree on it.
 ## 3. Decisions
 
 Each decision below is a choice of convention. The repository records such a choice, so
-that nobody decides it again. Both go into the `Conventions` section of
-`backend/CLAUDE.md` with this work, because both are specific to the backend stack.
+that nobody decides it again. All three go into the `Conventions` section of
+`backend/CLAUDE.md` with this work, because all three are specific to the backend stack.
 
 1. **The key is a value type, `ObjectKey`.** It is not a plain `str` and not a
    `NewType`. One place refuses a bad key, before any adapter sees the key.
-2. **A `clear_results` for a stored network document lives in `tz_ps_models`.** It does
+2. **`ObjectKey` stays in `tz_ps_models`, and `tz_ps_models` never uses it.** This is
+   the position that `SERIES_COLUMNS` already holds. `tz_ps_models` is where two
+   packages above it record what they agree on.
+3. **A `clear_results` for a stored network document lives in `tz_ps_models`.** It does
    not live in `tz_ps_datawarehouse`. This puts the work in this issue, not in stack
    position 4.
 
 ## 4. `ObjectKey`
 
-New module `libs/tz_ps_models/src/tz_ps_models/handover.py`.
+New module `libs/tz_ps_models/src/tz_ps_models/object_key.py`.
 
 `ObjectKey` subclasses `str`. The constructor refuses a key that:
 
@@ -69,48 +71,36 @@ pydantic refuses to build a schema for the class. The method makes pydantic vali
 text as a string, then call the constructor. A key therefore gets its check twice: once
 when a caller builds it, and again when pydantic reads it back.
 
-## 5. `HandoverNetworkLocation`
+## 5. Where the handover pair lives, and why it is not here
 
-The same module holds the second type:
+A handover puts one network into the object store as exactly two objects: a JSON
+document that holds everything except the long series, and a parquet table that holds
+the series. Section 6 of #208 says that both directions of a solve use this shape.
 
-```python
-@dataclass(frozen=True)
-class HandoverNetworkLocation:
-    network_document: ObjectKey
-    series_table: ObjectKey
-```
+An earlier draft of this design put a `HandoverNetworkLocation` here, holding the two
+keys. Stack position 2 replaced it with `HandoverNetworkStores`, which holds two live
+`ObjectStore` values rather than two keys. `ObjectStore` is a Protocol in `tz_ps_ports`,
+and the layers contract puts `tz_ps_ports` above `tz_ps_models`, so `tz_ps_models` can
+never name that type. The handover pair therefore lives in `tz_ps_ports`.
 
-A handover puts one network into the object store as exactly two objects.
-`HandoverNetworkLocation` says where both of them are.
-
-- `network_document` names the JSON object. That object holds everything except the
-  long series: the network structure, the constants, the metadata, the status and the
-  timesteps.
-- `series_table` names the parquet object. That object holds every long series in
-  long-table form, with one row for each single number. The columns are the ones that
-  `SERIES_COLUMNS` names.
-
-Section 6 of #208 says that both directions of a solve use this shape. The input of a
-solve and the output of a solve are each one document and one parquet file.
-
-The name says `Handover`, because two objects is the handover form and not the general
-one. A stored network in the warehouse spans one document and many parquet partitions.
-A type named for a network alone would claim that wider case.
+`ObjectKey` stays here, and decision 2 in section 3 says why.
 
 ## 6. `RunResult`
 
-`RunResult.series: SolvedSeriesSet | None` becomes:
+`RunResult.series: SolvedSeriesSet | None` goes, and nothing replaces it.
 
-```python
-location: HandoverNetworkLocation | None = None
-```
+`SolvedSeriesSet` goes with it. The class holds one field, and after #208 that field is
+neither a path nor a key: the solver hands back two open object stores.
 
-`SolvedSeriesSet` goes. The class holds one field, and after this change that field is
-a key. Two types would then mean the same thing: `HandoverNetworkLocation`, and a
-wrapper around one of its two halves.
+`RunResult` then has one job again. It is the read path type. `Runner.result(run_id)`
+returns it, and `tz_ps_http/results.py` reads every solved number out of
+`result_parameters` to build the response body. Section 10 of #208 leaves that path as
+it is.
 
-The field keeps `| None` and its `None` default. Stack position 6 owns the question of
-whether a solver may report no location at all.
+That single job is the point. `RunResult` may hold one Python object for each number,
+because the read path is allowed to. The solve boundary is the boundary that #208 exists
+to make small. A type that sits on both boundaries takes the weaker of the two rules, so
+this type sits on one.
 
 ## 7. `document_without_results`
 
@@ -172,14 +162,15 @@ second file would copy both:
 - An unregistered framework keeps every parameter.
 - The input document does not change.
 
-A new file, `tests/test_run_result.py`:
+A new file, `tests/test_object_key.py`, covers the key itself. Nothing else in
+`tz_ps_models` holds an `ObjectKey`, so these tests are the only cover for its rules:
 
-- A `RunResult` that holds a `HandoverNetworkLocation` survives a JSON round trip. Both
-  keys come back as an `ObjectKey`.
-- The JSON holds the two keys as plain strings. This test protects the choice in
-  section 4.
-
-There is no test for the `ObjectKey` rules.
+- A key is the text that it was built from.
+- Each of the seven refusal rules in section 4 raises.
+- A pydantic model reads a key back as an `ObjectKey` and not as a `str`. This test
+  protects `__get_pydantic_core_schema__`, which is easy to delete as dead code.
+- A pydantic model refuses an unusable key.
+- A key is written to JSON as a plain string.
 
 ## 9. What fails after this change
 
