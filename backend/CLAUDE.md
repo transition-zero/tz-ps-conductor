@@ -1145,9 +1145,9 @@ Three notes on the table.
 - **A read that substitutes a default is neither `get_` nor `find_`.** It never fails and
   it never answers `None`, so it must name the fallback, as
   `get_framework_or_fallback` does.
-- **A verb the table does not hold.** A name may use a domain verb when it names an action
-  of the domain: `solve`, `publish`, `commit`, `submit`, `import`, `migrate`, `discover`.
-  Every other verb must come from the table, and no verb gets a synonym.
+- **A domain verb is not in the table.** A name may use a domain verb when it names an
+  action of the domain: `solve`, `publish`, `commit`, `submit`, `discover`. Every other
+  verb must come from the table. **Adding a verb** below says what to do when none fits.
 
 ### Making a new thing: `build_`, `create_`, `add_`
 
@@ -1230,12 +1230,42 @@ declares the attribute `idx`, so the generated model carries `idx`.
 
 ### A name must not say the wrong thing
 
-- **A factory must say that it builds.** `X.at(...)` or `X.using(...)` that answers a
-  factory reads as a modifier of `X`, and hides the object it makes.
-- **A converter must say that it reads.** `X.from_json(...)` that also opens a file on the
-  disk hides the read. Name it `load_` (see the table).
-- **A `get_x()` that builds on the first call is allowed in the composition root only**,
-  and **Reaching a dependency** above states that shape.
+- **A factory must say that it builds.** A classmethod called `at(root)` or
+  `using(warehouse)` reads as a setting applied to the class. It does not tell the reader
+  that a second object comes back. When a call makes a new object, the name must start
+  with `build_`, and the rest of the name must say what it makes.
+- **A converter must say that it reads a source.** A name like `from_json(...)` promises
+  that the call takes text and returns an object. When the same call also opens a file on
+  the disk, the name hides the read, and a caller cannot see that the call can fail on
+  the disk. A call that reads a source and returns a whole model is `load_`.
+- **A call must not do more than its verb says.** `get_` promises a read, so a `get_x()`
+  that builds `x` the first time it is called breaks that promise. It is allowed in the
+  composition root and nowhere else, which **Reaching a dependency** above describes.
+
+### Adding a verb
+
+The table is the whole vocabulary. A verb that is not in it, and is not a domain verb,
+must not appear in a name.
+
+When you need a verb the table does not hold, add it to the table in the same pull request
+that first uses it. Never use it first and write it down later, because the next author
+reads the table and not the code.
+
+A new verb must earn its row. Two questions decide it.
+
+1. **Does a verb in the table already hold this meaning?** If one does, use that verb. A
+   second word for one meaning is the problem this vocabulary exists to remove. `fetch_`,
+   `retrieve_` and `lookup_` are all `get_` or `find_`. `make_` and `construct_` are
+   `build_`. `verify_`, `validate_` and `refuse_` are all `reject_`.
+2. **Can the new row answer both questions the vocabulary asks?** Say what the call does,
+   and say what happens when the thing is absent. A verb that cannot answer the second
+   question is too vague to name anything.
+
+Write the new row with all four columns filled in, and say in the pull request description
+which existing verb you rejected and why it does not fit.
+
+The same rule holds for a noun. A type that joins the series family takes a row in **The
+series nouns** above.
 
 ### The carve-outs
 
