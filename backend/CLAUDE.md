@@ -1220,9 +1220,12 @@ Do not name a type `...Set` unless it holds a set.
 
 - **A property takes a noun name.** `Project.name` and `NetworkModel.components` are the
   shape. A property that answers `bool` takes `is_` or `has_`.
-- **A method that takes an argument takes a verb.** A noun-named method reads as a property
-  that it is not. `Project.get_network_record(name)` and
-  `Project.list_network_records()` each say what a bare noun hides.
+- **A method that takes an argument takes a verb.** A bare noun in front of an argument
+  list reads as a property that it is not. `Project.get_network_record(name)` and
+  `Project.get_network_history(name)` each say the read that a bare noun hides.
+
+  The rule stops there on purpose. A method that takes no argument may keep a noun name,
+  so this vocabulary does not decide between `SolveRun.status()` and a `status` property.
 
 ### A name must not abbreviate
 
