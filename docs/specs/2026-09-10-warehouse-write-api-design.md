@@ -477,7 +477,9 @@ renames, so both can coexist with their replacement while callers move. Only
 `update`'s own signature is a genuine cutover — one method cannot hold two shapes —
 so it is isolated in step 5 and nothing else moves with it.
 
-Seven commits on `fix/no-ticket-single-warehouse-write-api`:
+Seven stages, in order. Each is a self-contained change that leaves the suite green,
+so each can be one commit — but the branch may carry more than seven, because review
+fixes land as their own commits on top of the stage they correct:
 
 1. `tz_ps_models`: `VersionId` becomes a class with the `LATEST` sentinel and the
    pydantic hook, and `RunAttempt` is added. Lands first and alone, because every
@@ -496,5 +498,5 @@ Seven commits on `fix/no-ticket-single-warehouse-write-api`:
    `validate_run_facts`; delete `SolveOutput` and `add_run_version`.
 7. Documentation.
 
-`make -C backend test` and `make -C backend lint` pass at the end of **every** commit,
-not just the last.
+`make -C backend test` and `make -C backend lint` pass at the end of **every stage**,
+not just the last. That is the property the ordering exists to buy.

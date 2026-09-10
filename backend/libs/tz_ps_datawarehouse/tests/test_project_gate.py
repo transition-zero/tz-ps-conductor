@@ -1,5 +1,3 @@
-"""The project-existence check and lock the network adapters use to guard a create."""
-
 from __future__ import annotations
 
 from tz_ps_datawarehouse import GitJSONProjectWarehouse
