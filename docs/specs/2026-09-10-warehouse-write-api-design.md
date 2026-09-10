@@ -463,7 +463,18 @@ parent_version_id=held)` becomes `(stored, f"add {name}", parent_version_id=held
 No re-keywording, and the tests read the same afterwards. Even so, each file is
 migrated and its suite run individually rather than by one repo-wide substitution.
 
-Eight commits on `fix/no-ticket-single-warehouse-write-api`:
+Sequenced as a **parallel change**, not layer by layer. Ordering the commits by layer
+— port, then adapters, then callers — leaves the suite broken for four commits in a
+row, because a `Protocol` signature change and its ~250 call sites cannot land apart.
+Instead each step adds the new entry point beside the old one, migrates the callers,
+then deletes the old one, so every commit is green.
+
+`add_network → networks.add` and `add_run_version → update(authored_by=…)` are
+renames, so both can coexist with their replacement while callers move. Only
+`update`'s own signature is a genuine cutover — one method cannot hold two shapes —
+so it is isolated in step 5 and nothing else moves with it.
+
+Seven commits on `fix/no-ticket-single-warehouse-write-api`:
 
 1. `tz_ps_models`: `VersionId` becomes a class with the `LATEST` sentinel and the
    pydantic hook, and `RunAttempt` is added. Lands first and alone, because every
@@ -471,13 +482,16 @@ Eight commits on `fix/no-ticket-single-warehouse-write-api`:
    disturb serialization — the existing `tz_ps_models` suite plus the backend's
    OpenAPI contract check are what prove it did not.
 2. `_project_gate` module, with `GitJSONProjectWarehouse` delegating its ref names.
-3. The port: new signatures, `validate_run_facts`, deleted types and exports,
-   rewritten docstrings.
-4. `JsonNetworkWarehouse` and `JsonProjectWarehouse`.
-5. `GitJSONNetworkWarehouse` and `GitJSONProjectWarehouse`.
-6. Composer, `_json_mirror`, and the `_SupersededNetworks` fake.
-7. Test call sites, per file.
-8. Documentation.
+   Unused by anything yet.
+3. `NetworkWarehouse.add` on both adapters, with `ProjectWarehouse.add_network`
+   delegating to it. A pure addition.
+4. Migrate the `add_network` callers, then delete `add_network`.
+5. `update` takes plain arguments: `NetworkSave` deleted, `parent_version_id`
+   defaulting to `VersionId.LATEST`, both adapters, all callers and all ~86 call
+   sites together.
+6. Fold `add_run_version` into `update` via `authored_by` and `series`, with
+   `validate_run_facts`; delete `SolveOutput` and `add_run_version`.
+7. Documentation.
 
-`make -C backend test` and `make -C backend lint` pass before the branch is opened
-for review.
+`make -C backend test` and `make -C backend lint` pass at the end of **every** commit,
+not just the last.
