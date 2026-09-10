@@ -165,9 +165,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> VersionInfo:
         """Create the first version of a network record.
 
-        Not part of the NetworkWarehouse Protocol: the only public entry
-        point for creating a network is ProjectWarehouse.add_network(),
-        which validates the project exists before delegating here.
+        Not part of the NetworkWarehouse Protocol: `add()` validates the
+        project exists before delegating here.
         """
         path = self._path_for(network.network_key)
         with record_lock(path):

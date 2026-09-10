@@ -139,9 +139,7 @@ class Project:
         parent_version_id: VersionId | None,
     ) -> VersionInfo:
         if parent_version_id is None:
-            return self._warehouse.projects.add_network(
-                network.model, title=title, description=description
-            )
+            return self._warehouse.networks.add(network.model, title, description=description)
         return self._warehouse.networks.update(
             NetworkSave(
                 network=network.model,

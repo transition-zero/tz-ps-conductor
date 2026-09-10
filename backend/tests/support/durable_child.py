@@ -55,7 +55,7 @@ def _stored() -> NetworkRef:
     if not warehouse.projects.exists("acme"):
         Project.using(warehouse).create("acme")
     network = NetworkModel(project_name="acme", name="crash-me", framework_name=FRAMEWORK)
-    version = warehouse.projects.add_network(network, title="create network")
+    version = warehouse.networks.add(network, "create network")
     return NetworkRef(project="acme", name="crash-me", version_id=version.version_id)
 
 

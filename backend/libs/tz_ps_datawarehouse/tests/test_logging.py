@@ -392,7 +392,7 @@ class TestProjectErrorLogging:
         network_warehouse: JsonNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
             pytest.raises(ProjectHasNetworksError),
@@ -401,13 +401,13 @@ class TestProjectErrorLogging:
         _assert_warning_logged(caplog)
 
     def test_add_network_unknown_project_logs_warning(
-        self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
+        self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
             pytest.raises(ProjectNotFoundError),
         ):
-            project_warehouse.add_network(_network(project="ghost"), title="v1")
+            network_warehouse.add(_network(project="ghost"), "v1")
         _assert_warning_logged(caplog)
 
     def test_list_networks_unknown_project_logs_warning(

@@ -168,8 +168,8 @@ class TestCaseSensitivity:
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(name="baseline"), title="v1")
-        project_warehouse.add_network(_network(name="Baseline"), title="v1")
+        network_warehouse.add(_network(name="baseline"), "v1")
+        network_warehouse.add(_network(name="Baseline"), "v1")
         assert {key.name for key in network_warehouse.list("acme")} == {"baseline", "Baseline"}
 
     def test_a_network_is_not_found_under_a_different_case(
@@ -178,7 +178,7 @@ class TestCaseSensitivity:
         network_warehouse: JsonNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(name="baseline"), title="v1")
+        network_warehouse.add(_network(name="baseline"), "v1")
         key = NetworkKey(project="acme", name="Baseline")
         assert not network_warehouse.exists(key)
         with pytest.raises(NetworkNotFoundError):
@@ -191,7 +191,7 @@ class TestCaseSensitivity:
         # file bodies: "a:b" and "a_b" share a slug, and "Baseline" is lowercased.
         project_warehouse.create(_project(name="acme"))
         for name in ["a:b", "a_b", "Baseline"]:
-            project_warehouse.add_network(_network(name=name), title="v1")
+            network_warehouse.add(_network(name=name), "v1")
         assert {key.name for key in network_warehouse.list("acme")} == {"a:b", "a_b", "Baseline"}
         assert {key.name for key in network_warehouse.list()} == {"a:b", "a_b", "Baseline"}
 
@@ -260,10 +260,10 @@ class TestProjectDelete:
             project_warehouse.delete("acme")
 
     def test_delete_refuses_when_networks_exist(
-        self, project_warehouse: JsonProjectWarehouse
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         with pytest.raises(ProjectHasNetworksError):
             project_warehouse.delete("acme")
 
@@ -271,7 +271,7 @@ class TestProjectDelete:
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         network_warehouse.delete(_network().network_key)
         project_warehouse.delete("acme")
         assert not project_warehouse.exists("acme")
@@ -358,51 +358,60 @@ class TestProjectListing:
 
 
 class TestProjectAddNetwork:
-    def test_returns_first_version(self, project_warehouse: JsonProjectWarehouse) -> None:
+    def test_returns_first_version(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
         project_warehouse.create(_project())
-        info = project_warehouse.add_network(_network(), title="Initial version")
+        info = network_warehouse.add(_network(), "Initial version")
         assert info.version_number == 1
 
     def test_title_and_description_are_not_persisted(
-        self, project_warehouse: JsonProjectWarehouse
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         # There is no version history for this backend, so a title/description
         # (commit-message-like data) has nowhere meaningful to live.
         project_warehouse.create(_project())
-        info = project_warehouse.add_network(
-            _network(), title="Initial version", description="notes"
-        )
+        info = network_warehouse.add(_network(), "Initial version", description="notes")
         assert info.title == ""
         assert info.description == ""
 
-    def test_rejects_unknown_project(self, project_warehouse: JsonProjectWarehouse) -> None:
+    def test_rejects_unknown_project(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
         with pytest.raises(ProjectNotFoundError):
-            project_warehouse.add_network(_network(project="nonexistent"), title="Initial version")
+            network_warehouse.add(_network(project="nonexistent"), "Initial version")
 
     def test_succeeds_for_the_default_empty_project(
-        self, project_warehouse: JsonProjectWarehouse
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         # NetworkModel.project_name defaults to "" - the reserved, always-
         # existing "unassigned" project, auto-created on demand.
-        info = project_warehouse.add_network(_network(project=""), title="v1")
+        info = network_warehouse.add(_network(project=""), "v1")
         assert info.version_number == 1
 
-    def test_twice_raises_already_exists(self, project_warehouse: JsonProjectWarehouse) -> None:
+    def test_twice_raises_already_exists(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="Initial version")
+        network_warehouse.add(_network(), "Initial version")
         with pytest.raises(NetworkAlreadyExistsError):
-            project_warehouse.add_network(_network(), title="Second attempt")
+            network_warehouse.add(_network(), "Second attempt")
 
-    def test_has_no_parent(self, project_warehouse: JsonProjectWarehouse) -> None:
+    def test_has_no_parent(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
         project_warehouse.create(_project())
-        info = project_warehouse.add_network(_network(), title="Initial version")
+        info = network_warehouse.add(_network(), "Initial version")
         assert info.parent_version_id is None
 
     def test_writes_a_json_file_under_the_networks_root(
-        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         files = [
             each for each in network_records(tmp_path) if each.parent.name.startswith("baseline-")
         ]
@@ -410,15 +419,19 @@ class TestProjectAddNetwork:
 
 
 class TestProjectListNetworks:
-    def test_lists_networks_by_project_name(self, project_warehouse: JsonProjectWarehouse) -> None:
+    def test_lists_networks_by_project_name(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
         project_warehouse.create(_project(name="acme"))
-        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
+        network_warehouse.add(_network(project="acme", name="a"), "v1")
         assert project_warehouse.list_networks("acme") == [NetworkKey(project="acme", name="a")]
 
-    def test_lists_networks_by_project_model(self, project_warehouse: JsonProjectWarehouse) -> None:
+    def test_lists_networks_by_project_model(
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
         project = _project(name="acme")
         project_warehouse.create(project)
-        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
+        network_warehouse.add(_network(project="acme", name="a"), "v1")
         assert project_warehouse.list_networks(project) == [NetworkKey(project="acme", name="a")]
 
     def test_unknown_project_raises(self, project_warehouse: JsonProjectWarehouse) -> None:
@@ -430,9 +443,9 @@ class TestProjectListNetworks:
             project_warehouse.list_networks(123)  # type: ignore[arg-type]
 
     def test_lists_networks_under_the_unassigned_project(
-        self, project_warehouse: JsonProjectWarehouse
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        project_warehouse.add_network(_network(project="", name="a"), title="v1")
+        network_warehouse.add(_network(project="", name="a"), "v1")
         assert project_warehouse.list_networks("") == [NetworkKey(project="", name="a")]
 
 
@@ -441,7 +454,7 @@ class TestUpdate:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="Initial version")
+        network_warehouse.add(_network(), "Initial version")
         updated = _network()
         bus = ComponentModel(name="bus_1", component_type="Bus")
         updated.set_components([bus])
@@ -458,7 +471,7 @@ class TestUpdate:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         second = network_warehouse.update(NetworkSave(_network(), "v2"))
         assert second.parent_version_id is None
 
@@ -466,7 +479,7 @@ class TestUpdate:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
+        first = network_warehouse.add(_network(), "v1")
         second = network_warehouse.update(
             NetworkSave(_network(), "v2", parent_version_id=first.version_id)
         )
@@ -478,7 +491,7 @@ class TestUpdate:
         # There is no optimistic-concurrency check for this backend: a write is
         # last-write-wins regardless of what parent_version_id names.
         project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
+        first = network_warehouse.add(_network(), "v1")
         network_warehouse.update(NetworkSave(_network(), "v2"))
         third = network_warehouse.update(
             NetworkSave(_network(), "v3", parent_version_id=first.version_id)
@@ -489,7 +502,7 @@ class TestUpdate:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         second = network_warehouse.update(
             NetworkSave(_network(), "v2", parent_version_id=VersionId("nope"))
         )
@@ -501,7 +514,7 @@ class TestGetVersion:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         updated = _network()
         updated.set_components([ComponentModel(name="bus_1", component_type="Bus")])
         second = network_warehouse.update(NetworkSave(updated, "v2"))
@@ -512,7 +525,7 @@ class TestGetVersion:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
+        first = network_warehouse.add(_network(), "v1")
         stored = network_warehouse.get_version(_network().network_key, version_id=first.version_id)
         assert (stored.network, stored.version) == (_network(), first)
 
@@ -520,7 +533,7 @@ class TestGetVersion:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
+        first = network_warehouse.add(_network(), "v1")
         network_warehouse.update(NetworkSave(_network(), "v2"))
         with pytest.raises(VersionNotFoundError):
             network_warehouse.get_version(_network().network_key, version_id=first.version_id)
@@ -533,7 +546,7 @@ class TestGetVersion:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         with pytest.raises(VersionNotFoundError):
             network_warehouse.get_version(_network().network_key, version_id=VersionId("nope"))
 
@@ -543,7 +556,7 @@ class TestDiff:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         result = network_warehouse.diff(_network())
         assert result.framework_name_changed is False
         assert result.timesteps_changed is False
@@ -555,7 +568,7 @@ class TestDiff:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         incoming = _network()
         bus = ComponentModel(name="bus_1", component_type="Bus")
         incoming.set_components([bus])
@@ -566,7 +579,7 @@ class TestDiff:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
+        first = network_warehouse.add(_network(), "v1")
         network_warehouse.update(NetworkSave(_network(), "v2"))
         with pytest.raises(VersionNotFoundError):
             network_warehouse.diff(_network(), version_id=first.version_id)
@@ -581,7 +594,7 @@ class TestDelete:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         network_warehouse.delete(_network().network_key)
         assert not network_warehouse.exists(_network().network_key)
 
@@ -597,7 +610,7 @@ class TestDeleteVersion:
         # There is always at most one version stored, so it is always "the
         # last one" - delete() removes the whole network instead.
         project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
+        first = network_warehouse.add(_network(), "v1")
         with pytest.raises(LastVersionError):
             network_warehouse.delete_version(_network().network_key, first.version_id)
 
@@ -605,7 +618,7 @@ class TestDeleteVersion:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="v1")
+        first = network_warehouse.add(_network(), "v1")
         network_warehouse.update(NetworkSave(_network(), "v2"))
         with pytest.raises(VersionNotFoundError):
             network_warehouse.delete_version(_network().network_key, first.version_id)
@@ -623,7 +636,7 @@ class TestExists:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         assert network_warehouse.exists(_network().network_key)
 
     def test_false_for_a_path_traversal_key(self, network_warehouse: JsonNetworkWarehouse) -> None:
@@ -632,7 +645,7 @@ class TestExists:
     def test_true_for_a_network_under_the_unassigned_project(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        project_warehouse.add_network(_network(project="", name="baseline"), title="v1")
+        network_warehouse.add(_network(project="", name="baseline"), "v1")
         assert network_warehouse.exists(NetworkKey(project="", name="baseline"))
 
 
@@ -641,7 +654,7 @@ class TestGetHistory:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         network_warehouse.update(NetworkSave(_network(), "v2"))
         network_warehouse.update(NetworkSave(_network(), "v3"))
         versions = network_warehouse.get_history(_network().network_key)
@@ -661,7 +674,7 @@ class TestRecords:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         v2 = network_warehouse.update(NetworkSave(_network(), "v2"))
         record = network_warehouse.get_record(_network().network_key)
         assert record.key == _network().network_key
@@ -674,7 +687,7 @@ class TestRecords:
         # The version's own created_at no longer exists as a separate stamp: with
         # no version block stored, it is the same carried-forward record timestamp.
         project_warehouse.create(_project())
-        v1 = project_warehouse.add_network(_network(), title="v1")
+        v1 = network_warehouse.add(_network(), "v1")
         network_warehouse.update(NetworkSave(_network(), "v2"))
         record = network_warehouse.get_record(_network().network_key)
         assert record.created_at == v1.created_at
@@ -691,8 +704,8 @@ class TestRecords:
     ) -> None:
         project_warehouse.create(_project(name="acme"))
         project_warehouse.create(_project(name="beta"))
-        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
-        project_warehouse.add_network(_network(project="beta", name="c"), title="v1")
+        network_warehouse.add(_network(project="acme", name="a"), "v1")
+        network_warehouse.add(_network(project="beta", name="c"), "v1")
         assert [r.key for r in network_warehouse.list_records()] == network_warehouse.list()
         assert [r.key for r in network_warehouse.list_records("acme")] == network_warehouse.list(
             "acme"
@@ -705,9 +718,9 @@ class TestListing:
     ) -> None:
         project_warehouse.create(_project(name="acme"))
         project_warehouse.create(_project(name="beta"))
-        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
-        project_warehouse.add_network(_network(project="acme", name="b"), title="v1")
-        project_warehouse.add_network(_network(project="beta", name="c"), title="v1")
+        network_warehouse.add(_network(project="acme", name="a"), "v1")
+        network_warehouse.add(_network(project="acme", name="b"), "v1")
+        network_warehouse.add(_network(project="beta", name="c"), "v1")
         assert set(network_warehouse.list("acme")) == {
             NetworkKey(project="acme", name="a"),
             NetworkKey(project="acme", name="b"),
@@ -717,7 +730,7 @@ class TestListing:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project(name="acme"))
-        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
+        network_warehouse.add(_network(project="acme", name="a"), "v1")
         assert set(network_warehouse.list(_project(name="acme"))) == {
             NetworkKey(project="acme", name="a"),
         }
@@ -727,8 +740,8 @@ class TestListing:
     ) -> None:
         project_warehouse.create(_project(name="acme"))
         project_warehouse.create(_project(name="beta"))
-        project_warehouse.add_network(_network(project="acme", name="a"), title="v1")
-        project_warehouse.add_network(_network(project="beta", name="c"), title="v1")
+        network_warehouse.add(_network(project="acme", name="a"), "v1")
+        network_warehouse.add(_network(project="beta", name="c"), "v1")
         assert set(network_warehouse.list()) == {
             NetworkKey(project="acme", name="a"),
             NetworkKey(project="beta", name="c"),
@@ -759,7 +772,7 @@ class TestListing:
     def test_list_scoped_to_the_unassigned_project(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        project_warehouse.add_network(_network(project="", name="a"), title="v1")
+        network_warehouse.add(_network(project="", name="a"), "v1")
         assert network_warehouse.list("") == [NetworkKey(project="", name="a")]
 
     def test_unfiltered_list_reports_the_unassigned_project_as_empty_string(
@@ -768,13 +781,17 @@ class TestListing:
         # The on-disk segment for "" is an internal implementation detail
         # (see _paths.project_segment) - it must never leak into a returned
         # NetworkKey.
-        project_warehouse.add_network(_network(project="", name="a"), title="v1")
+        network_warehouse.add(_network(project="", name="a"), "v1")
         assert network_warehouse.list() == [NetworkKey(project="", name="a")]
 
 
-def _stored_file(tmp_path: Path, project_warehouse: JsonProjectWarehouse) -> Path:
+def _stored_file(
+    tmp_path: Path,
+    project_warehouse: JsonProjectWarehouse,
+    network_warehouse: JsonNetworkWarehouse,
+) -> Path:
     project_warehouse.create(_project())
-    project_warehouse.add_network(_network(), title="v1")
+    network_warehouse.add(_network(), "v1")
     return network_record(tmp_path, "acme", "baseline")
 
 
@@ -817,7 +834,7 @@ class TestCorruptRecord:
         network_warehouse: JsonNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         path = network_record(tmp_path, "acme", "baseline")
         path.write_text("{}", encoding="utf-8")
         with pytest.raises(CorruptRecordError):
@@ -832,7 +849,7 @@ class TestCorruptRecord:
         """What a save that wrote the document and then died would leave. Reading the
         series as empty instead would lose every number without saying so."""
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network_with_a_long_series(), title="v1")
+        network_warehouse.add(_network_with_a_long_series(), "v1")
         discard_series_except(network_record(tmp_path, "acme", "baseline"), keep=None)
 
         with pytest.raises(CorruptRecordError):
@@ -844,7 +861,7 @@ class TestCorruptRecord:
         project_warehouse: JsonProjectWarehouse,
         network_warehouse: JsonNetworkWarehouse,
     ) -> None:
-        path = _stored_file(tmp_path, project_warehouse)
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
         _rewrite(path, created_at="the day before yesterday")
         with pytest.raises(CorruptRecordError):
             network_warehouse.get_version(_network().network_key)
@@ -857,7 +874,7 @@ class TestCorruptRecord:
     ) -> None:
         # created_at is required now: there is no version block left to fall
         # back to for a record written before creation time was tracked.
-        path = _stored_file(tmp_path, project_warehouse)
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
         stored = json.loads(path.read_text(encoding="utf-8"))
         del stored["created_at"]
         path.write_text(json.dumps(stored), encoding="utf-8")
@@ -872,7 +889,7 @@ class TestCorruptRecord:
     ) -> None:
         """A body the model cannot read is a model failure, not a corrupt record:
         ValidationError is a ValueError, so the two are one `except` apart."""
-        path = _stored_file(tmp_path, project_warehouse)
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
         _rewrite(path, network={"name": "baseline", "timesteps": "not a list"})
         with pytest.raises(ValidationError):
             network_warehouse.get_version(_network().network_key)
@@ -943,7 +960,7 @@ class TestPersistsAcrossInstances:
         bus = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
         network = _network()
         network.set_components([bus])
-        first_projects.add_network(network, title="Initial version")
+        first_networks.add(network, "Initial version")
 
         second_networks = JsonNetworkWarehouse(tmp_path)
         second_projects = JsonProjectWarehouse(tmp_path, second_networks)
@@ -953,16 +970,16 @@ class TestPersistsAcrossInstances:
 
 class TestReferentialIntegrity:
     def test_network_create_requires_existing_project(
-        self, project_warehouse: JsonProjectWarehouse
+        self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         with pytest.raises(ProjectNotFoundError):
-            project_warehouse.add_network(_network(project="ghost"), title="v1")
+            network_warehouse.add(_network(project="ghost"), "v1")
 
     def test_network_create_succeeds_once_project_exists(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         assert network_warehouse.exists(_network().network_key)
 
     def test_project_list_includes_projects_with_no_networks(
@@ -982,7 +999,7 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        first = project_warehouse.add_network(_network(), title="create network")
+        first = network_warehouse.add(_network(), "create network")
 
         results = network_warehouse.add_run_version(
             SolveOutput(
@@ -1002,7 +1019,7 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        solved_input = project_warehouse.add_network(_network(), title="create network")
+        solved_input = network_warehouse.add(_network(), "create network")
         edited = _network()
         edited.set_components([ComponentModel(name="bus_1", component_type="Bus")])
         network_warehouse.update(NetworkSave(edited, "add a bus"))
@@ -1032,7 +1049,7 @@ def test_a_lowered_limit_sends_a_short_series_to_parquet(tmp_path: Path) -> None
     generator.set_parameter(
         Parameter(attribute="p", values=(1.0, 2.0, 3.0)), check_capability=False
     )
-    projects.add_network(network, title="create network")
+    networks.add(network, "create network")
 
     assert list(tmp_path.rglob("*.parquet"))
     held = networks.get_version(network.network_key).network.get(
@@ -1060,7 +1077,7 @@ class TestTheDocumentPublishesThePartitions:
         network_warehouse: JsonNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network_with_a_long_series(), title="v1")
+        network_warehouse.add(_network_with_a_long_series(), "v1")
 
         network_warehouse.update(NetworkSave(_network_with_a_long_series(_long_values(1.0)), "v2"))
 
@@ -1074,7 +1091,7 @@ class TestTheDocumentPublishesThePartitions:
         """The previous document still names the previous partitions and nothing has
         removed those, so the version reads back exactly as it did before."""
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network_with_a_long_series(), title="v1")
+        network_warehouse.add(_network_with_a_long_series(), "v1")
 
         def _refuse(*args: object, **kwargs: object) -> None:
             raise OSError("the disk filled up")

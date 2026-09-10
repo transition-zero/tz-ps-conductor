@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, VersionInfo
+from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -130,11 +130,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
         with record_lock_if_present(self._path_for(name)) as found:
             logger.debug("exists check for project %r: %s", name, found)
             return found
-
-    def add_network(
-        self, network: NetworkModel, *, title: str, description: str = ""
-    ) -> VersionInfo:
-        return self._networks.add(network, title, description=description)
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         name = require_existing_project(self.exists, project, log=logger)

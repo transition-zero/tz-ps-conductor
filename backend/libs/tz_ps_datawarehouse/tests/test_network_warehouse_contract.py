@@ -55,7 +55,7 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 def stored(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkWarehouse:
     """The network warehouse, holding one network at its first version."""
     projects.create(ProjectModel(name=KEY.project))
-    projects.add_network(_network(), title="create network")
+    networks.add(_network(), "create network")
     return networks
 
 
@@ -400,7 +400,7 @@ class TestALongSeriesSurvives:
     ) -> None:
         network, values = self._with_a_series(length)
         projects.create(ProjectModel(name=KEY.project))
-        projects.add_network(network, title="create network")
+        networks.add(network, "create network")
 
         read = networks.get_version(KEY).network
 
@@ -413,7 +413,7 @@ class TestALongSeriesSurvives:
     ) -> None:
         network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
         projects.create(ProjectModel(name=KEY.project))
-        first = projects.add_network(network, title="create network")
+        first = networks.add(network, "create network")
         networks.update(NetworkSave(network, "again", parent_version_id=first.version_id))
 
         read = networks.get_version(KEY).network
@@ -427,30 +427,32 @@ class TestTheVersionCarriesTheStatus:
     """A listing and a history both hold VersionInfo but no model, so the status has to
     travel with the version or neither can report it without loading every network."""
 
-    def _saved_with(self, projects: ProjectWarehouse, status: NetworkStatus) -> None:
+    def _saved_with(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, status: NetworkStatus
+    ) -> None:
         network = _network()
         network.status = status
         projects.create(ProjectModel(name=KEY.project))
-        projects.add_network(network, title="create network")
+        networks.add(network, "create network")
 
     def test_the_version_reports_what_the_network_it_stored_said(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        self._saved_with(projects, NetworkStatus.SUCCEEDED)
+        self._saved_with(projects, networks, NetworkStatus.SUCCEEDED)
 
         assert networks.get_record(KEY).current_version.status is NetworkStatus.SUCCEEDED
 
     def test_the_history_reports_it_too(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        self._saved_with(projects, NetworkStatus.INFEASIBLE)
+        self._saved_with(projects, networks, NetworkStatus.INFEASIBLE)
 
         assert networks.get_history(KEY)[-1].status is NetworkStatus.INFEASIBLE
 
     def test_an_authored_version_reports_the_status_it_was_written_with(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        self._saved_with(projects, NetworkStatus.NOT_RUN)
+        self._saved_with(projects, networks, NetworkStatus.NOT_RUN)
         parent = networks.get_record(KEY).current_version.version_id
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
@@ -466,7 +468,7 @@ class TestTheVersionCarriesTheStatus:
     ) -> None:
         """Two copies of one fact, so the one writer that sets them has to keep them
         together."""
-        self._saved_with(projects, NetworkStatus.FAILED)
+        self._saved_with(projects, networks, NetworkStatus.FAILED)
 
         read = networks.get_version(KEY)
         assert read.version.status is read.network.status

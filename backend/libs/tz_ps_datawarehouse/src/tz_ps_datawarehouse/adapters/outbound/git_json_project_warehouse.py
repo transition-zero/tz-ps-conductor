@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, VersionInfo
+from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git, _project_gate
@@ -66,7 +66,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         adapters' ``delete()`` enforce, so a NON_VERSIONED delete cannot have
         produced this state - the record was removed some other way, and honouring
         it would leave those networks under a project that no longer exists, which
-        ``add_network`` itself refuses to create.
+        ``NetworkWarehouse.add`` itself refuses to create.
         """
         held_refs = _git.project_refs(self._root)
         mirror_root = self._root / PROJECTS_DIRECTORY
@@ -274,11 +274,6 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         found = _git.resolve_ref(self._root, ref) is not None
         logger.debug("exists check for project %r: %s", name, found)
         return found
-
-    def add_network(
-        self, network: NetworkModel, *, title: str, description: str = ""
-    ) -> VersionInfo:
-        return self._networks.add(network, title, description=description)
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         name = require_existing_project(self.exists, project, log=logger)

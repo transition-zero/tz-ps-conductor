@@ -201,7 +201,7 @@ class TestProjectErrorLogging:
         network_warehouse: GitJSONNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
             pytest.raises(ProjectHasNetworksError),

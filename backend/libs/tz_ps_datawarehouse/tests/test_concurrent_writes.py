@@ -73,7 +73,7 @@ def _network(*components: str) -> NetworkModel:
 
 def _seeded(warehouses: Warehouses) -> VersionId:
     warehouses.projects.create(ProjectModel(name=PROJECT))
-    return warehouses.projects.add_network(_network(), title="create network").version_id
+    return warehouses.networks.add(_network(), "create network").version_id
 
 
 def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> None:
@@ -286,11 +286,12 @@ class TestAddRunVersionRacesADelete:
 
 
 class TestAddNetworkRacesAProjectDelete:
-    """add_network validates the project and then writes the network; a project delete
-    checks for remaining networks and then removes the project's ref. Neither guard
-    sees the other unless both are held under the same project lock, and then they
-    interleave into the one state add_network exists to refuse: the create sees the
-    project, the delete sees no networks, and the network lands after the ref is gone.
+    """NetworkWarehouse.add validates the project and then writes the network; a
+    project delete checks for remaining networks and then removes the project's ref.
+    Neither guard sees the other unless both are held under the same project lock,
+    and then they interleave into the one state ``add`` exists to refuse: the create
+    sees the project, the delete sees no networks, and the network lands after the
+    ref is gone.
 
     Project lock outside, network lock inside, which is the order `_paths` documents
     and `JsonProjectWarehouse.delete` already nests them in.
@@ -319,12 +320,12 @@ class TestAddNetworkRacesAProjectDelete:
         monkeypatch.setattr(networks, "_commit_network", blocking_commit)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            adding = pool.submit(warehouses.projects.add_network, _network(), title="create")
+            adding = pool.submit(warehouses.networks.add, _network(), title="create")
             assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(adding)
 
             deleting = pool.submit(warehouses.projects.delete, PROJECT)
             assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
-                "the delete proceeded while add_network held the project lock"
+                "the delete proceeded while add held the project lock"
             )
 
             release.set()
@@ -446,7 +447,7 @@ class TestACreateThatLosesTheRace:
         _let_another_creator_land_mid_commit(warehouses)
 
         with pytest.raises(NetworkAlreadyExistsError):
-            warehouses.projects.add_network(_network(), title="create network")
+            warehouses.networks.add(_network(), "create network")
 
     def test_a_project_another_writer_created_is_a_duplicate(self, tmp_path: Path) -> None:
         warehouses = self._git(tmp_path)
@@ -460,7 +461,7 @@ class TestACreateThatLosesTheRace:
         warehouses.projects.create(ProjectModel(name=PROJECT))
         _let_another_creator_land_mid_commit(warehouses)
         with pytest.raises(NetworkAlreadyExistsError):
-            warehouses.projects.add_network(_network(), title="create network")
+            warehouses.networks.add(_network(), "create network")
 
         assert warehouses.networks.get_version(KEY).version.title == "the other create"
 
@@ -478,7 +479,7 @@ class TestACreateThatLosesTheRace:
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(_git, "update_refs", refuse)
             with pytest.raises(GitCommandError):
-                warehouses.projects.add_network(_network(), title="create network")
+                warehouses.networks.add(_network(), "create network")
 
 
 def _let_another_creator_land_mid_commit(warehouses: Warehouses) -> None:
@@ -490,7 +491,7 @@ def _let_another_creator_land_mid_commit(warehouses: Warehouses) -> None:
     def commit_then_hand_over(name_segment: str, save: object) -> str:
         networks._commit_network = commit_network  # type: ignore[method-assign]
         commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
-        warehouses.projects.add_network(_network(), title="the other create")
+        warehouses.networks.add(_network(), "the other create")
         return commit_sha
 
     networks._commit_network = commit_then_hand_over  # type: ignore[method-assign]

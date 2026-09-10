@@ -376,10 +376,9 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
 
-        Not part of the NetworkWarehouse Protocol: the only public entry
-        point for creating a network is ProjectWarehouse.add_network(),
-        which validates the project exists before delegating here -
-        mirrors JsonNetworkWarehouse._insert.
+        Not part of the NetworkWarehouse Protocol: `add()` validates the
+        project exists before delegating here - mirrors
+        JsonNetworkWarehouse._insert.
         """
         key = network.network_key
         project, name = _segments_for(key)

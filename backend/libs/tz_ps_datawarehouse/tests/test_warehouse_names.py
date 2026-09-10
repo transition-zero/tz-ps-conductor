@@ -91,7 +91,7 @@ class TestAwkwardNames:
         warehouses.projects.create(ProjectModel(name=HOLDER))
         key = NetworkKey(project=HOLDER, name=name)
 
-        warehouses.projects.add_network(_network(HOLDER, name), title="v1")
+        warehouses.networks.add(_network(HOLDER, name), "v1")
 
         assert warehouses.networks.exists(key)
         assert warehouses.networks.get_version(key).network.name == name
@@ -103,7 +103,7 @@ class TestAwkwardNames:
         warehouses.projects.create(ProjectModel(name=name))
         key = NetworkKey(project=name, name="baseline")
 
-        warehouses.projects.add_network(_network(name, "baseline"), title="v1")
+        warehouses.networks.add(_network(name, "baseline"), "v1")
 
         assert warehouses.projects.list_networks(name) == [key]
         assert warehouses.networks.get_version(key).network.project_name == name
@@ -139,8 +139,8 @@ class TestReservedAndColliding:
 
     def test_case_only_network_names_stay_separate(self, warehouses: Warehouses) -> None:
         warehouses.projects.create(ProjectModel(name=HOLDER))
-        warehouses.projects.add_network(_network(HOLDER, "baseline"), title="v1")
-        warehouses.projects.add_network(_network(HOLDER, "Baseline"), title="v1")
+        warehouses.networks.add(_network(HOLDER, "baseline"), "v1")
+        warehouses.networks.add(_network(HOLDER, "Baseline"), "v1")
 
         assert warehouses.networks.list(HOLDER) == [
             NetworkKey(project=HOLDER, name="Baseline"),

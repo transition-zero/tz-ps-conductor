@@ -61,9 +61,9 @@ def _seed(root: Path, *, project: str = PROJECT, names: tuple[str, ...] = (NETWO
     projects = JsonProjectWarehouse(root, networks)
     projects.create(ProjectModel(name=project, description="seeded"))
     for name in names:
-        projects.add_network(
+        networks.add(
             NetworkModel(project_name=project, name=name, framework_name="pypsa"),
-            title=f"created {name}",
+            f"created {name}",
             description="from the json warehouse",
         )
 
@@ -148,7 +148,7 @@ class TestMigratesUnderTheOriginalNames:
     def test_migrated_networks_get_no_title_or_description(self, tmp_path: Path) -> None:
         # The pre-migration JSON file never stored a title/description (there is no
         # version block in it), so the commit the migration produces can only carry
-        # the fixed, empty values - not whatever a caller passed to add_network().
+        # the fixed, empty values - not whatever a caller passed to add().
         _seed(tmp_path)
 
         history = GitJSONNetworkWarehouse(tmp_path).get_history(KEY)
@@ -208,8 +208,8 @@ class TestResume:
         GitJSONNetworkWarehouse(tmp_path)
 
         networks = JsonNetworkWarehouse(tmp_path)
-        JsonProjectWarehouse(tmp_path, networks).add_network(
-            NetworkModel(project_name=PROJECT, name="late", framework_name="pypsa"), title="late"
+        networks.add(
+            NetworkModel(project_name=PROJECT, name="late", framework_name="pypsa"), "late"
         )
 
         assert sorted(GitJSONNetworkWarehouse(tmp_path).list()) == sorted(
@@ -227,9 +227,8 @@ def _seeded_via_git(root: Path) -> None:
     networks = GitJSONNetworkWarehouse(root)
     projects = GitJSONProjectWarehouse(root, networks)
     projects.create(ProjectModel(name=PROJECT))
-    projects.add_network(
-        NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"),
-        title="created baseline",
+    networks.add(
+        NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "created baseline"
     )
 
 
@@ -571,10 +570,7 @@ class TestAPublishMarkerNothingHereWrote:
         networks = GitJSONNetworkWarehouse(tmp_path)
         projects = GitJSONProjectWarehouse(tmp_path, networks)
         projects.create(ProjectModel(name=PROJECT))
-        projects.add_network(
-            NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"),
-            title="v1",
-        )
+        networks.add(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v1")
         ref = _git.network_mirror_ref(project_segment(PROJECT), encode_segment(NETWORK))
         _git.update_refs(tmp_path, [_git.RefUpdate(ref, _git.hash_object(tmp_path, b"\xff\xfe"))])
 
@@ -608,7 +604,7 @@ class TestANetworkHoldingALongSeries:
         generator = ComponentModel(name="gas", component_type="Generator")
         network.add_or_replace(generator)
         generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
-        projects.add_network(network, title="created baseline")
+        networks.add(network, "created baseline")
         return values
 
     def test_the_warehouse_constructs(self, tmp_path: Path) -> None:

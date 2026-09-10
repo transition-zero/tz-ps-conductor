@@ -332,7 +332,7 @@ class TestGetHistory:
         warehouse = GitJSONNetworkWarehouse(tmp_path)
         projects = GitJSONProjectWarehouse(tmp_path, warehouse)
         projects.create(ProjectModel(name="acme"))
-        read = projects.add_network(_network(), title="create network")
+        read = warehouse.add(_network(), "create network")
 
         written = [
             warehouse.add_run_version(
@@ -588,7 +588,7 @@ class TestProjectDelete:
         self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        warehouse.add(_network(), "v1")
         with pytest.raises(ProjectHasNetworksError):
             project_warehouse.delete("acme")
 
@@ -615,21 +615,23 @@ class TestProjectAddNetwork:
         self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        info = project_warehouse.add_network(_network(), title="v1")
+        info = warehouse.add(_network(), "v1")
         assert info.version_number == 1
         assert warehouse.exists(_network().network_key)
 
     def test_add_network_unknown_project_raises(
-        self, project_warehouse: GitJSONProjectWarehouse
+        self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         with pytest.raises(ProjectNotFoundError):
-            project_warehouse.add_network(_network(project="ghost"), title="v1")
+            warehouse.add(_network(project="ghost"), "v1")
 
 
 class TestProjectListNetworks:
-    def test_list_networks_for_a_project(self, project_warehouse: GitJSONProjectWarehouse) -> None:
+    def test_list_networks_for_a_project(
+        self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        warehouse.add(_network(), "v1")
         assert project_warehouse.list_networks("acme") == [_network().network_key]
 
     def test_list_networks_unknown_project_raises(
@@ -671,7 +673,7 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
         warehouse = GitJSONNetworkWarehouse(root)
         projects = GitJSONProjectWarehouse(root, warehouse)
         projects.create(ProjectModel(name="acme"))
-        projects.add_network(_network(), title="create network")
+        warehouse.add(_network(), "create network")
         return warehouse
 
     def test_the_edit_made_during_the_solve_stays_the_latest_version(self, tmp_path: Path) -> None:
@@ -736,7 +738,7 @@ class TestTheAttemptRefGoesWithTheVersion:
         warehouse = GitJSONNetworkWarehouse(root)
         projects = GitJSONProjectWarehouse(root, warehouse)
         projects.create(ProjectModel(name="acme"))
-        first = projects.add_network(_network(), title="create network")
+        first = warehouse.add(_network(), "create network")
         warehouse.add_run_version(
             SolveOutput(
                 _network(),
