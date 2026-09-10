@@ -13,7 +13,6 @@ import pytest
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
-    NetworkSave,
     NetworkWarehouse,
     ProjectNotFoundError,
     ProjectWarehouse,
@@ -296,7 +295,7 @@ class TestAddAuthoredVersion:
         assert (info.title, info.description) == written
 
     def test_a_version_a_person_saved_names_no_run(self, stored: NetworkWarehouse) -> None:
-        assert stored.update(NetworkSave(_network(), "add wind")).authoring_run_id is None
+        assert stored.update(_network(), "add wind").authoring_run_id is None
 
     def test_the_version_hangs_off_the_parent_it_was_given(
         self, stored: NetworkWarehouse, keeps_every_version: bool
@@ -374,7 +373,7 @@ class TestStatusIsStored:
         solved = _network()
         solved.status = status
 
-        stored.update(NetworkSave(solved, f"set {status.value}"))
+        stored.update(solved, f"set {status.value}")
 
         assert stored.get_version(KEY).network.status is status
 
@@ -414,7 +413,7 @@ class TestALongSeriesSurvives:
         network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
         projects.create(ProjectModel(name=KEY.project))
         first = networks.add(network, "create network")
-        networks.update(NetworkSave(network, "again", parent_version_id=first.version_id))
+        networks.update(network, "again", parent_version_id=first.version_id)
 
         read = networks.get_version(KEY).network
 
@@ -506,7 +505,7 @@ class TestGetSummary:
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
         solved.metadata = {"objective": 1234.5}
-        stored.update(NetworkSave(solved, "solved"))
+        stored.update(solved, "solved")
 
         summary = stored.get_summary(KEY)
 
@@ -517,9 +516,7 @@ class TestGetSummary:
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Refusing every DuckDB connection is what proves no partition is decoded."""
-        stored.update(
-            NetworkSave(self._with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
-        )
+        stored.update(self._with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
 
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("a summary must decode no partition")
@@ -536,7 +533,7 @@ class TestGetSummary:
         first = stored.get_version(KEY).version
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
-        stored.update(NetworkSave(solved, "solved"))
+        stored.update(solved, "solved")
 
         wanted = (
             first.version_id if keeps_every_version else stored.get_version(KEY).version.version_id

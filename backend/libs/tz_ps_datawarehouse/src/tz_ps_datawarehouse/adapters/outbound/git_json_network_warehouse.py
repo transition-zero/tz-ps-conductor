@@ -75,7 +75,7 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkSave, NetworkWarehouse, SolveOutput
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse, SolveOutput
 
 logger = logging.getLogger(__name__)
 
@@ -400,16 +400,22 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-    def update(self, save: NetworkSave) -> VersionInfo:
-        key = save.network.network_key
+    def update(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        parent_version_id: VersionId = VersionId.LATEST,
+    ) -> VersionInfo:
+        key = network.network_key
         guard = self._tip_guard_for(key)
-        if save.parent_version_id is None:
+        if parent_version_id == VersionId.LATEST:
             parent_sha = guard.expected
         else:
-            parent_sha = self._version_sha_of(key, save.parent_version_id)
+            parent_sha = self._version_sha_of(key, parent_version_id)
         info = self._write_version(
-            key,
-            _Save(save.network, save.title, save.description, parent_sha, current=guard),
+            key, _Save(network, title, description, parent_sha, current=guard)
         )
         logger.info(
             "updated network %r (project %r) to version %d",

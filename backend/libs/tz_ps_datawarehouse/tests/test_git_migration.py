@@ -24,7 +24,6 @@ from tz_ps_datawarehouse import (
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
-    NetworkSave,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -105,9 +104,7 @@ def test_a_migrated_version_dates_its_trailer_and_its_author_line_alike(
 
 def test_a_migrated_naive_timestamp_leaves_the_history_oldest_first(tmp_path: Path) -> None:
     warehouse = _migrated_from_a_naive_timestamp(tmp_path)
-    warehouse.update(
-        NetworkSave(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v2")
-    )
+    warehouse.update(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v2")
 
     assert [info.version_number for info in warehouse.get_history(KEY)] == [1, 2]
 
@@ -256,7 +253,7 @@ class TestAMirrorEditedOutsideGit:
 
         edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
         edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
-        JsonNetworkWarehouse(tmp_path).update(NetworkSave(edited, "edited outside git"))
+        JsonNetworkWarehouse(tmp_path).update(edited, "edited outside git")
 
         warehouse = GitJSONNetworkWarehouse(tmp_path)
         history = warehouse.get_history(KEY)
@@ -300,7 +297,7 @@ class TestAFailedPublishMarker:
         edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
         edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
         with pytest.raises(RuntimeError):
-            warehouse.update(NetworkSave(edited, "v2"))
+            warehouse.update(edited, "v2")
         monkeypatch.undo()
 
         # The ref move and mirror write both landed - only the marker publish
@@ -394,7 +391,7 @@ class TestTheMigrationScanRacesALiveWriter:
             constructing = pool.submit(GitJSONNetworkWarehouse, tmp_path)
             assert entered.wait(timeout=5.0), "the scan did not reach its divergence check"
 
-            writing = pool.submit(warehouse.update, NetworkSave(edited, "v2"))
+            writing = pool.submit(warehouse.update, edited, "v2")
             assert not wait([writing], timeout=0.5).done, (
                 "the write proceeded while the scan held the record lock"
             )

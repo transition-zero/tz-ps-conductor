@@ -28,7 +28,6 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
-    NetworkSave,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
@@ -80,7 +79,7 @@ def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> None:
     """One request's work: read, append a component, write at the version read."""
     stored = warehouses.networks.get_version(KEY).network
     stored.add_or_replace(ComponentModel(component_type="Bus", name=name))
-    warehouses.networks.update(NetworkSave(stored, f"add {name}", parent_version_id=held))
+    warehouses.networks.update(stored, f"add {name}", parent_version_id=held)
 
 
 class TestConcurrentWriters:
@@ -561,7 +560,7 @@ class _AGuardedRecord(NamedTuple):
 
 
 def _write_a_network(warehouses: Warehouses, marker: str) -> None:
-    warehouses.networks.update(NetworkSave(_network(marker), f"write {marker}"))
+    warehouses.networks.update(_network(marker), f"write {marker}")
 
 
 def _read_a_network(warehouses: Warehouses) -> str:

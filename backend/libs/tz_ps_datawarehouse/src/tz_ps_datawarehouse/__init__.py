@@ -46,7 +46,6 @@ from tz_ps_datawarehouse.run_store import (
     RunSubmission,
 )
 from tz_ps_datawarehouse.warehouse import (
-    NetworkSave,
     NetworkWarehouse,
     ProjectWarehouse,
     SolveOutput,
@@ -66,7 +65,6 @@ __all__ = [
     # contracts
     "DurableRunStore",
     "NetworkWarehouse",
-    "NetworkSave",
     "ProjectWarehouse",
     "SolveOutput",
     "RunRequest",

@@ -15,7 +15,6 @@ from tz_ps_datawarehouse import (
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
-    NetworkSave,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
@@ -86,7 +85,7 @@ class TestNetworkActivityLogging:
     ) -> None:
         network_warehouse._insert(_network(), title="v1")
         with caplog.at_level(logging.INFO, logger=_NETWORK_LOGGER):
-            network_warehouse.update(NetworkSave(_network(), "v2"))
+            network_warehouse.update(_network(), "v2")
         assert any(
             record.levelno == logging.INFO and "updated network" in record.message
             for record in caplog.records
@@ -176,7 +175,7 @@ class TestNetworkErrorLogging:
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(NetworkNotFoundError),
         ):
-            network_warehouse.update(NetworkSave(_network(), "v2"))
+            network_warehouse.update(_network(), "v2")
         _assert_warning_logged(caplog)
 
     def test_get_unknown_network_logs_warning(

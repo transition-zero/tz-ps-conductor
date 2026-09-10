@@ -35,16 +35,6 @@ from tz_ps_models import (
 
 
 @dataclass(frozen=True)
-class NetworkSave:
-    network: NetworkModel
-    title: str
-    description: str = ""
-
-    parent_version_id: VersionId | None = None
-    """Which existing version this save branches from, or the current one when None."""
-
-
-@dataclass(frozen=True)
 class SolveOutput:
     network: NetworkModel
     title: str
@@ -150,31 +140,36 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def update(self, save: NetworkSave) -> VersionInfo:
+    def update(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        parent_version_id: VersionId = VersionId.LATEST,
+    ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``save.parent_version_id`` selects which existing version this save
-        branches from. If omitted, it attaches to the current latest version, so
-        the linear "append to the tip" behaviour holds unless a caller opts into
-        branching by passing an explicit parent.
+        ``parent_version_id`` selects which existing version this save branches from.
+        Left at ``VersionId.LATEST`` it attaches to the current version, so the linear
+        "append to the tip" behaviour holds unless a caller names a parent. A save that
+        names an older parent still becomes the current version.
 
-        For an adapter that keeps version genealogy (the git-backed one), the
-        write is guarded on what the record held when this call read it, so a
-        caller never overwrites a version another writer committed in between.
-        An implementer must make the guard and the write one step: checking the
-        version and then writing it is last-write-wins however each half is
-        locked.
+        For an adapter that keeps version genealogy, the write is guarded on what the
+        record held when this call read it, so a caller never overwrites a version
+        another writer committed in between. An implementer must make the guard and the
+        write one step: checking the version and then writing it is last-write-wins
+        however each half is locked.
 
-        An adapter with no version genealogy at all (``NON_VERSIONED``) still
-        accepts ``save.parent_version_id`` — the Protocol requires it — but does
-        not validate it: there is nothing stored to compare it against, so the
-        write proceeds regardless and is last-write-wins for that backend.
+        An adapter with no version genealogy (``NON_VERSIONED``) still accepts
+        ``parent_version_id`` — the Protocol requires it — but does not validate it:
+        there is nothing stored to compare it against, so the write proceeds regardless
+        and is last-write-wins for that backend.
 
-        Raises NetworkNotFoundError if the network key does not exist, on every
-        adapter. A versioned adapter also raises VersionNotFoundError when
-        ``save.parent_version_id`` names no version of this network, and
-        VersionConflictError when the record moved on while the write was being
-        prepared.
+        Raises NetworkNotFoundError if the network key does not exist, on every adapter.
+        A versioned adapter also raises VersionNotFoundError when ``parent_version_id``
+        names no version of this network, and VersionConflictError when the record moved
+        on while the write was being prepared.
         """
         ...
 

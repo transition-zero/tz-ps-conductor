@@ -67,7 +67,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkSave, NetworkWarehouse, SolveOutput
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse, SolveOutput
 
 logger = logging.getLogger(__name__)
 
@@ -195,9 +195,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             self._write(path, network, created_at, handover)
             return self._version_info(path, created_at, network.status)
 
-    def update(self, save: NetworkSave) -> VersionInfo:
-        key = save.network.network_key
-        info = self._replace_the_version(save.network)
+    def update(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        parent_version_id: VersionId = VersionId.LATEST,
+    ) -> VersionInfo:
+        key = network.network_key
+        info = self._replace_the_version(network)
         logger.info(
             "updated network %r (project %r) to version %d",
             key.name,

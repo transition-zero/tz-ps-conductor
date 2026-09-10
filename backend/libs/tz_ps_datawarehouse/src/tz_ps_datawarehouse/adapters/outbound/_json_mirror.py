@@ -41,7 +41,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkSave
 
 
 class NetworkMirror:
@@ -77,7 +76,7 @@ class NetworkMirror:
         try:
             info = self._warehouse._insert(network, title="", created_at=created_at)
         except NetworkAlreadyExistsError:
-            info = self._warehouse.update(NetworkSave(network=network, title=""))
+            info = self._warehouse.update(network, "")
         return int(info.version_id)
 
     def remove(self, key: NetworkKey) -> None:
