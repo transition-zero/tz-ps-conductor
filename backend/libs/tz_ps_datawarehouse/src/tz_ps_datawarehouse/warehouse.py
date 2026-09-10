@@ -120,8 +120,7 @@ class ProjectWarehouse(Protocol):
 
 class NetworkWarehouse(Protocol):
     """Network records and their version history. ``add`` creates a record and
-    ``update`` appends to it; both take the project-record lock, so this Protocol
-    raises ProjectNotFoundError even though a project is not otherwise its concern.
+    ``update`` appends to it.
     """
 
     def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:

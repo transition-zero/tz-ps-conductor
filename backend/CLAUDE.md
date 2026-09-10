@@ -304,9 +304,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   A solve reads one version and writes another. If a person edits the network while the
   solve runs, their edit stays the current version, so the results cannot be appended to
   the tip. `NetworkWarehouse.update` writes that version off its `authored_by` argument
-  and leaves the current one alone. Its `parent_version_id` is required, not defaulted,
-  when `authored_by` is given: a solve always knows the version it read, and defaulting
-  to the tip would attach the results to the edit.
+  and leaves the current one alone. The distinction rides on `authored_by: RunAttempt |
+  None`, a value object, rather than a `becomes_current` flag — a flag deciding whether
+  the tip moves is the boolean flag argument the coding rules refuse. Its
+  `parent_version_id` is required, not defaulted, when `authored_by` is given: a solve
+  always knows the version it read, and defaulting to the tip would attach the results
+  to the edit.
 
   The git adapter writes the version ref and the run ref only, and moves no current ref.
   The JSON adapter keeps one version, ignores `parent_version_id`, and replaces that
