@@ -1220,12 +1220,24 @@ Do not name a type `...Set` unless it holds a set.
 
 - **A property takes a noun name.** `Project.name` and `NetworkModel.components` are the
   shape. A property that answers `bool` takes `is_` or `has_`.
-- **A method that takes an argument takes a verb.** A bare noun in front of an argument
-  list reads as a property that it is not. `Project.get_network_record(name)` and
-  `Project.get_network_history(name)` each say the read that a bare noun hides.
+- **A call with parentheses takes a verb.** The test is what the caller writes, and not how
+  many arguments the signature holds. `run.status` is right and `run.status()` is wrong. A
+  bare noun in front of a bracket reads as a property that it is not, whether the brackets
+  are empty or full. `Project.get_network_record(name)` says the read that
+  `Project.network_record(name)` hides.
+- **A noun-named method therefore has two ways out, and the first is usually right.**
+  - **Make it a property.** Take this way when the call answers a question, takes no
+    argument, costs almost nothing and changes nothing. `StorageConfig.state_path()` joins
+    two paths, so it is the property `StorageConfig.state_path`.
+  - **Give it a verb.** Take this way when the call does more than a property may promise,
+    which is a cheap read of what the object already holds. `SolveRun.status()` reaches the
+    run store and `SolvedHandover.lengths()` opens a DuckDB connection to run a query, so
+    both keep their brackets and take `get_` or `read_`.
 
-  The rule stops there on purpose. A method that takes no argument may keep a noun name,
-  so this vocabulary does not decide between `SolveRun.status()` and a `status` property.
+  Applying this adds a `@property` where a noun-named method has none today, and that is
+  intended. On a pydantic model use a plain `@property`, never `@computed_field`, unless
+  the value belongs in the response body: a `computed_field` is part of the wire contract
+  and changes `contracts/openapi`.
 
 ### A name must not abbreviate
 
