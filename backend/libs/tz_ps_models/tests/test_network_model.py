@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime
 from typing import Any, Literal
 
@@ -11,7 +12,7 @@ from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
-from tz_ps_models.network import NetworkKey, NetworkModel
+from tz_ps_models.network import NetworkKey, NetworkModel, document_without_results
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueType
 from tz_ps_models.types import NetworkStatus
 
@@ -1310,3 +1311,62 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
 
     # And an attribute it states nothing for reads as None.
     assert network.find_value(_key("b1"), "unstated") is None
+
+
+# ---------------------------------------------------------------------------
+# document_without_results
+# ---------------------------------------------------------------------------
+
+
+def _attributes_in(document: dict[str, Any]) -> set[str]:
+    return {parameter["attribute"] for parameter in document["parameters"]}
+
+
+class TestDocumentWithoutResults:
+    def test_it_gives_what_clear_results_gives(self, solving_framework: Framework) -> None:
+        solved = _solved_network()
+        solved.metadata = {"objective": 1234.5}
+        cleared = _solved_network()
+        cleared.metadata = {"objective": 1234.5}
+        cleared.clear_results()
+
+        document = document_without_results(solved.model_dump(mode="json"))
+
+        assert document == cleared.model_dump(mode="json")
+
+    def test_an_output_parameter_goes(self, solving_framework: Framework) -> None:
+        document = document_without_results(_solved_network().model_dump(mode="json"))
+
+        assert "p" not in _attributes_in(document)
+
+    def test_an_input_parameter_stays(self, solving_framework: Framework) -> None:
+        document = document_without_results(_solved_network().model_dump(mode="json"))
+
+        assert "p_max_pu" in _attributes_in(document)
+
+    def test_the_status_goes_back_to_not_run(self, solving_framework: Framework) -> None:
+        document = document_without_results(_solved_network().model_dump(mode="json"))
+
+        assert document["status"] == NetworkStatus.NOT_RUN.value
+
+    def test_the_network_level_metadata_goes_with_them(self, solving_framework: Framework) -> None:
+        solved = _solved_network()
+        solved.metadata = {"objective": 1234.5}
+
+        document = document_without_results(solved.model_dump(mode="json"))
+
+        assert document["metadata"] == {}
+
+    def test_an_unregistered_framework_keeps_every_parameter(self) -> None:
+        # No solving_framework fixture here, so the registry holds no framework at all.
+        document = document_without_results(_solved_network().model_dump(mode="json"))
+
+        assert _attributes_in(document) == {"p", "p_max_pu"}
+
+    def test_the_document_it_is_given_does_not_change(self, solving_framework: Framework) -> None:
+        given = _solved_network().model_dump(mode="json")
+        before = deepcopy(given)
+
+        document_without_results(given)
+
+        assert given == before

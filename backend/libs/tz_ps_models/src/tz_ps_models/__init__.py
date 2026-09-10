@@ -32,6 +32,7 @@ from tz_ps_models.network import (
     NetworkRecord,
     NetworkSummary,
     NetworkVersion,
+    document_without_results,
 )
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueType
 from tz_ps_models.project import ProjectModel
@@ -59,6 +60,7 @@ __all__ = [
     "NetworkRecord",
     "NetworkSummary",
     "NetworkVersion",
+    "document_without_results",
     "ProjectModel",
     "ComponentModel",
     "ComponentModelType",

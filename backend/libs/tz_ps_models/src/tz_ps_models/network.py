@@ -774,6 +774,43 @@ class NetworkModel(NamedModel):
         ]
 
 
+def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
+    """A stored network document with the last solve's outputs taken out.
+
+    What ``NetworkModel.clear_results`` does, for a caller that holds the stored JSON
+    and never builds the model.
+    """
+    framework = _framework_of(document)
+    kept = [
+        parameter
+        for parameter in document.get("parameters") or []
+        if not _names_an_output(framework, parameter)
+    ]
+    # Each kept entry is the caller's own dict, not a copy of it.
+    return {
+        **document,
+        "parameters": kept,
+        "metadata": {},
+        "status": NetworkStatus.NOT_RUN.value,
+    }
+
+
+def _framework_of(document: Mapping[str, Any]) -> Framework | None:
+    """None when this deployment registers no such framework, which is what
+    ``NetworkModel.find_component_type`` answers in the same case."""
+    name = str(document.get("framework_name", ""))
+    return Framework.get(name) if Framework.is_registered(name) else None
+
+
+def _names_an_output(framework: Framework | None, parameter: Mapping[str, Any]) -> bool:
+    if framework is None:
+        return False
+    component_type = framework.find_component_type(str(parameter.get("component_type", "")))
+    if component_type is None:
+        return False
+    return component_type.is_output_attribute(str(parameter.get("attribute", "")))
+
+
 class NetworkMetadata(BaseModel):
     """A stored network's identity, read without validating the rest of the document.
 
