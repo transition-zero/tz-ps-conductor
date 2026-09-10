@@ -1144,8 +1144,8 @@ Three notes on the table.
   `RunStore.record_outcome`.
 - **A read that substitutes a default is neither `get_` nor `find_`.** It never fails and
   it never answers `None`, so neither row describes it. Name it for the answer it always
-  gives. `get_framework_or_fallback` is one of these, and it holds `get_` today, which
-  **The exceptions to every rule above** records.
+  gives. `get_framework_or_fallback` is one of these. It holds `get_` today, and
+  **The exceptions to every rule above** records it as an exception.
 - **A domain verb is not in the table.** A name may use a domain verb when it names an
   action of the domain: `solve`, `publish`, `commit`, `submit`, `discover`. Every other
   verb must come from the table. **Adding a verb** below says what to do when none fits.
@@ -1291,7 +1291,7 @@ series nouns** above.
 
 ### The exceptions to every rule above
 
-A rule with no written exception gets broken quietly. These five names disagree with the
+A rule with no written exception gets broken quietly. These five cases disagree with the
 rules above and are correct as they stand.
 
 - **A storage contract keeps `exists`** as its question form, rather than `has_...`.
