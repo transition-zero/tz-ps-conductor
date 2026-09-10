@@ -5,18 +5,33 @@ from __future__ import annotations
 from tz_ps_ports.errors import (
     LoadFailureReason,
     NetworkLoadError,
+    ObjectNotFoundError,
     SolveFailure,
     TransientSolveError,
 )
 from tz_ps_ports.executor import Executor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
+from tz_ps_ports.handover import HandoverNetworkKeys, HandoverNetworkStores
+from tz_ps_ports.object_store import ObjectStore, ObjectStoreFactory
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
-from tz_ps_ports.solver import SeriesDestination, Solver, SolveRequest
+from tz_ps_ports.solver import (
+    ComputeLimits,
+    Solver,
+    SolverDependencies,
+    SolveRequest,
+    SolverFactory,
+)
 
 __all__ = [
+    "ObjectStore",
+    "ObjectStoreFactory",
+    "HandoverNetworkKeys",
+    "HandoverNetworkStores",
     "Solver",
+    "SolverFactory",
+    "SolverDependencies",
     "SolveRequest",
-    "SeriesDestination",
+    "ComputeLimits",
     "SolveSteps",
     "SolveTask",
     "SolveAttempt",
@@ -26,6 +41,7 @@ __all__ = [
     "FILE_LOADER_ENTRY_POINT_GROUP",
     "LoadFailureReason",
     "NetworkLoadError",
+    "ObjectNotFoundError",
     "SolveFailure",
     "TransientSolveError",
 ]
