@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from tz_ps_models import FailureReason
+from tz_ps_models import FailureReason, ObjectKey
 
 
 class LoadFailureReason(StrEnum):
@@ -92,3 +92,19 @@ class TransientSolveError(Exception):
     def __init__(self, detail: str) -> None:
         super().__init__(detail)
         self.detail = detail
+
+
+class ObjectNotFoundError(Exception):
+    """No object sits at the key an ``ObjectStore`` was built for.
+
+    The key reaches ``Exception.__init__`` so that ``args`` matches the constructor, for
+    the reason ``TransientSolveError`` gives above: a rebuild from ``args`` that passed
+    the formatted message would put a string where the key belongs.
+    """
+
+    def __init__(self, key: ObjectKey) -> None:
+        super().__init__(key)
+        self.key = key
+
+    def __str__(self) -> str:
+        return f"no object at {str(self.key)!r}"

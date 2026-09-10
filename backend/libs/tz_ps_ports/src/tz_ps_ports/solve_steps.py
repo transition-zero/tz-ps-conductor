@@ -7,14 +7,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
-from tz_ps_models import (
-    FailureReason,
-    NetworkModel,
-    NetworkRef,
-    Outcome,
-    SolvedSeriesSet,
-    VersionId,
-)
+from tz_ps_models import FailureReason, NetworkRef, Outcome, VersionId
+
+from tz_ps_ports.handover import HandoverNetworkKeys
 
 
 class SolveTask(NamedTuple):
@@ -27,11 +22,10 @@ class SolveTask(NamedTuple):
 class SolveAttempt(NamedTuple):
     outcome: Outcome
 
-    solved: NetworkModel | None
-    """Carries the solve's scalars and statics only. The per-timestep values are not
-    here: they are in ``series``."""
-
-    series: SolvedSeriesSet | None = None
+    handover: HandoverNetworkKeys | None = None
+    """Where the solve wrote its work, as keys and never as stores: a checkpoint writes
+    its value down and reads it back. A publish that runs again builds the stores from
+    these with ``stores_from``."""
 
 
 class Published(NamedTuple):

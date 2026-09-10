@@ -1,0 +1,64 @@
+"""A handover has a live form and a recorded form, and each converts to the other."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import AbstractContextManager
+from typing import BinaryIO
+
+from tz_ps_models import ObjectKey
+from tz_ps_ports import HandoverNetworkKeys, HandoverNetworkStores, ObjectStore
+
+DOCUMENT = ObjectKey("handover/job-7/1/network.json")
+
+SERIES = ObjectKey("handover/job-7/1/series.parquet")
+
+
+class _Store:
+    """A stub, because tz_ps_testing depends on tz_ps_runner, which depends on this."""
+
+    def __init__(self, key: ObjectKey) -> None:
+        self.key = key
+
+    def open_for_read_seekable(self) -> BinaryIO:
+        raise NotImplementedError
+
+    def open_for_write(self) -> AbstractContextManager[BinaryIO]:
+        raise NotImplementedError
+
+    def has_object(self) -> bool:
+        return False
+
+    def delete(self) -> None:
+        return None
+
+
+class _Factory:
+    def store_for(self, key: ObjectKey) -> ObjectStore:
+        return _Store(key)
+
+    def keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
+        return iter(())
+
+
+def _keys() -> HandoverNetworkKeys:
+    return HandoverNetworkKeys(network_document=DOCUMENT, series_table=SERIES)
+
+
+def test_stores_carry_the_keys_they_were_built_from() -> None:
+    stores = _keys().stores_from(_Factory())
+
+    assert stores.keys() == _keys()
+
+
+def test_each_half_keeps_its_own_key() -> None:
+    stores = _keys().stores_from(_Factory())
+
+    assert stores.network_document.key == DOCUMENT
+    assert stores.series_table.key == SERIES
+
+
+def test_keys_read_back_off_a_pair_of_stores() -> None:
+    stores = HandoverNetworkStores(network_document=_Store(DOCUMENT), series_table=_Store(SERIES))
+
+    assert stores.keys() == HandoverNetworkKeys(network_document=DOCUMENT, series_table=SERIES)

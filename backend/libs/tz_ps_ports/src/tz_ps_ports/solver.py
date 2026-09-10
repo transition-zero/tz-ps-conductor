@@ -2,26 +2,38 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from tz_ps_models import NetworkModel, RunResult
+from tz_ps_ports.handover import HandoverNetworkStores
+from tz_ps_ports.object_store import ObjectStoreFactory
 
 
 @dataclass(frozen=True)
-class SeriesDestination:
-    location: Path
+class ComputeLimits:
+    """How much memory a solve may use, and where it puts what does not fit.
+
+    ``spill_directory`` is local scratch space and never a storage address: it is where
+    a query spills, and where an object is staged for a reader that opens a path.
+    Nothing here names DuckDB, so a solver that uses something else still has a budget.
+    """
+
     memory_limit_bytes: int
-    temp_directory: Path
+    spill_directory: Path
+
+
+@dataclass(frozen=True)
+class SolverDependencies:
+    objects: ObjectStoreFactory
+    limits: ComputeLimits
 
 
 @dataclass(frozen=True)
 class SolveRequest:
-    model: NetworkModel
     params: Mapping[str, object]
-    destination: SeriesDestination
+    input_handover: HandoverNetworkStores
 
 
 class Solver(Protocol):
@@ -32,17 +44,24 @@ class Solver(Protocol):
         """Whether the solver runtime is ready. Must be side-effect free."""
         ...
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        """Compute and return results.
+    def solve(self, request: SolveRequest) -> HandoverNetworkStores:
+        """Compute, write the output handover, and return the two stores written to.
 
-        Write every per-timestep series as parquet under ``request.destination``, and
-        name that directory in ``RunResult.series``. Parquet is the contract and a
-        writer is not: use any tool, so long as the files hold one row per number with
-        the columns ``tz_ps_models.SERIES_COLUMNS`` names, in that order. A solver that
-        produces no bulk series returns a ``RunResult`` naming none.
+        Read the input handover through the two stores the request names. Build the two
+        output stores from the ``ObjectStoreFactory`` this solver was created with, and
+        write both.
 
-        Values covering the whole horizon stay in ``result_parameters`` as constants:
-        they have no snapshot axis.
+        Derive each output key from the input keys and from nothing else. A retried
+        attempt then writes the objects its predecessor wrote, and a replayed publish
+        reads what the solve wrote; a uuid or a timestamp in a key breaks both.
+
+        Write the network metadata, the status, the timesteps and the statics into the
+        document object. Write every per-timestep series into the parquet object, one
+        row per number, with the columns ``tz_ps_models.SERIES_COLUMNS`` names, in that
+        order. Parquet is the contract and a writer is not.
+
+        Values covering the whole horizon are constants and stay in the document: they
+        have no snapshot axis.
 
         Raise ``SolveFailure(reason, detail)`` for a domain failure. ``detail`` is
         optional except for ``FailureReason.UNKNOWN``, which requires one.
@@ -51,3 +70,12 @@ class Solver(Protocol):
         retry may succeed. Anything else is treated as permanent.
         """
         ...
+
+
+SolverFactory = Callable[[SolverDependencies], Solver]
+"""Creates one solver, given everything it needs for every solve it will run.
+
+The registry loads this from the ``tz_ps_runner.solvers`` entry-point group and calls
+it once. A caller of ``tz_ps_runner`` must never need to know a solver's memory limit,
+so nothing about the machine travels with a solve call.
+"""
