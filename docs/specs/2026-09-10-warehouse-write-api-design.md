@@ -178,9 +178,12 @@ always-complete identity with a sometimes-absent payload.
 
 **What this does not fix.** Both fields are `str`, so `RunAttempt(job_id, run.run_id)`
 — arguments swapped — type-checks and silently corrupts both the replay key and the
-authorship record. Catching that needs distinct `RunId` and `AttemptId` newtypes,
-which would ripple through `Run`, `Job`, the run store, the HTTP layer and the durable
-runner; that is a larger change than this one and belongs in its own spec.
+authorship record. Distinct `RunId` and `AttemptId` newtypes would catch it, but
+`backend/CLAUDE.md:513-517` records that run and job ids were exactly that once, and
+were reverted: `job.py` importing `RunId` from `run.py` stopped `RunView` sitting
+beside `Run` without an import cycle. That history strengthens rather than weakens the
+`RunAttempt` decision here — grouping the pair is the protection actually available,
+not a stand-in for typed ids still to come. The swap itself stays silent regardless.
 
 That risk is sharpened by a field-order clash worth knowing about: `RunAttempt` is
 `(run_id, attempt_id)`, matching the warehouse's own vocabulary — the deleted
@@ -353,9 +356,9 @@ already handles `current=None` against a `_TipGuard`:
 ### Logging
 
 Both adapters keep two distinct messages, branched on `authored_by`: "updated network …"
-and "run … authored …". Collapsing them into one generic line would leave the
-assertions in `test_logging.py` and `test_git_logging.py` asserting nothing
-meaningful.
+and "run … authored …". An operator reading logs needs to know that a version was
+written by a run and which run, and neither fact is recoverable from a generic
+"updated network" line, so collapsing the two into one would lose that.
 
 ## Callers
 

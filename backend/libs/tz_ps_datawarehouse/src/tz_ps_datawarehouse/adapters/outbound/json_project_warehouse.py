@@ -113,8 +113,10 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 log_and_raise(logger, CorruptRecordError(path), exc)
 
     def delete(self, name: str) -> None:
-        # The only place that nests a network record lock inside a project's; anything
-        # that ever nests the two must take the project lock first.
+        # JsonNetworkWarehouse.add and GitJSONNetworkWarehouse.add also nest a network
+        # record lock inside a project's, reached through _insert. Anything that nests
+        # the two must take the project lock first — with two sites taking the same
+        # pair, that ordering is what stops them deadlocking against each other.
         with self._existing(name) as path:
             remaining = self._networks.list(name)
             if remaining:
