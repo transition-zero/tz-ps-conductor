@@ -3339,6 +3339,7 @@ dependencies = [
     { name = "pytest" },
     { name = "tz-ps-datawarehouse", extra = ["parquet", "sqlite"] },
     { name = "tz-ps-durable-runner" },
+    { name = "tz-ps-ports" },
     { name = "tz-ps-runner" },
 ]
 
@@ -3347,6 +3348,7 @@ requires-dist = [
     { name = "pytest", specifier = ">=8" },
     { name = "tz-ps-datawarehouse", extras = ["sqlite", "parquet"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
 ]
 
