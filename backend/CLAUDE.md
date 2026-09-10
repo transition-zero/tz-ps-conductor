@@ -1113,29 +1113,32 @@ JSON key all stay until a decision moves them.
 | `read_` | Bytes, rows or fields from a named source | raises | an in-memory projection |
 | `load_` | A whole model from a source, parsed and checked | raises | raw bytes, which is `read_` |
 | `parse_` | Text or a raw mapping into an object | raises | anything that touches a source |
-| `build_` | Assemble a new value or a wired object, in memory | | anything that writes to storage, which is `create_` |
+| `build_` | Assemble a new value or a wired object, in memory | no absent case | anything that writes to storage, which is `create_` |
 | `create_` | Write a new record to storage | raises when it exists | a value built in memory, which is `build_` |
 | `save_` | Write the whole current state of a record | creates it | a change to one field, which is `update_` |
 | `write_` | Persist bytes or an object to a named place | raises | an in-memory change, which is `set_` |
 | `add_` | Attach a new member to a container that exists | raises on duplicate | creating the container |
-| `set_` | Replace the value of a named slot, in memory | | storage |
-| `clear_` | Empty a named slot, in memory | returns | storage |
+| `set_` | Replace the value of a named slot, in memory | writes it anyway | storage |
+| `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
-| `discard_` | Best-effort removal, where absence is not a fault | returns | anything that must raise |
+| `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |
 | `record_` | Write a fact about work that already ran | reports a disposition | a path where a repeat is a fault |
 | `mark_` | Advance a stored record to a named state | raises | an in-memory flag |
 | `require_` | **Return the thing**, or raise | raises | a guard that returns nothing, which is `reject_` |
-| `reject_` | A guard. Raises when the named condition holds | | anything that returns a value |
-| `is_` / `has_` / `can_` / `holds_` | A predicate, returning `bool` | | anything that raises |
+| `reject_` | A guard. Raises when the named condition holds | no absent case | anything that returns a value |
+| `is_` / `has_` / `can_` / `holds_` | A predicate, returning `bool` | answers `False` | anything that raises |
 | `normalise_` | The canonical form of a value | raises | a check that returns nothing |
-| `serialize_` | A model into its wire or storage shape | | reading one back, which is `parse_` |
-| `encode_` | A value into a restricted alphabet, one way | | a reversible transform |
+| `serialize_` | A model into its wire or storage shape | no absent case | reading one back, which is `parse_` |
+| `encode_` | A value into a restricted alphabet, one way | no absent case | a reversible transform |
 | `as_` | The same value in another form | `None` | a conversion whose failure is a fault, which is `parse_` |
-| `hash_` | A digest | | |
+| `hash_` | A digest | no absent case | a value a caller must read back |
 | `import_` | Ingest an external format into a domain model | raises | internal conversion |
-| `migrate_` | Move stored data to a newer layout | raises | |
+| `migrate_` | Move stored data to a newer layout | raises | a data change with no revision behind it |
+
+No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
+there is nothing that can be absent.
 
 Three notes on the table.
 
