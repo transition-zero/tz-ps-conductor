@@ -1094,6 +1094,162 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   would have to be declared in a class that imports both `Network` and that framework,
   and no package may do that.
 
+## Naming
+
+One vocabulary for the whole backend. A reader must answer two questions from a name
+alone: what does this call do, and what happens when the thing is absent?
+
+These rules cover the names this repository owns. A published name is a contract and is
+not free to change: an HTTP `operation_id`, a response field, a config key and a stored
+JSON key all stay until a decision moves them.
+
+### The verbs
+
+| Verb | Means | When absent | Do not use for |
+| --- | --- | --- | --- |
+| `list_` | Every known member, as a `list` | empty list | a scalar; one member |
+| `get_` | Fetch one existing thing by key | **raises** | a read that can answer nothing, which is `find_` |
+| `find_` | Fetch one thing by key | **returns `None`** | a lookup whose absence is a fault |
+| `read_` | Bytes, rows or fields from a named source | raises | an in-memory projection |
+| `load_` | A whole model from a source, parsed and checked | raises | raw bytes, which is `read_` |
+| `parse_` | Text or a raw mapping into an object | raises | anything that touches a source |
+| `build_` | Assemble a new value or a wired object, in memory | | anything that writes to storage, which is `create_` |
+| `create_` | Write a new record to storage | raises when it exists | a value built in memory, which is `build_` |
+| `save_` | Write the whole current state of a record | creates it | a change to one field, which is `update_` |
+| `write_` | Persist bytes or an object to a named place | raises | an in-memory change, which is `set_` |
+| `add_` | Attach a new member to a container that exists | raises on duplicate | creating the container |
+| `set_` | Replace the value of a named slot, in memory | | storage |
+| `clear_` | Empty a named slot, in memory | returns | storage |
+| `update_` | Change something that already exists | raises when absent | creating |
+| `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
+| `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
+| `discard_` | Best-effort removal, where absence is not a fault | returns | anything that must raise |
+| `record_` | Write a fact about work that already ran | reports a disposition | a path where a repeat is a fault |
+| `mark_` | Advance a stored record to a named state | raises | an in-memory flag |
+| `require_` | **Return the thing**, or raise | raises | a guard that returns nothing, which is `reject_` |
+| `reject_` | A guard. Raises when the named condition holds | | anything that returns a value |
+| `is_` / `has_` / `can_` / `holds_` | A predicate, returning `bool` | | anything that raises |
+| `normalise_` | The canonical form of a value | raises | a check that returns nothing |
+| `serialize_` | A model into its wire or storage shape | | reading one back, which is `parse_` |
+| `encode_` | A value into a restricted alphabet, one way | | a reversible transform |
+| `as_` | The same value in another form | `None` | a conversion whose failure is a fault, which is `parse_` |
+| `hash_` | A digest | | |
+| `import_` | Ingest an external format into a domain model | raises | internal conversion |
+| `migrate_` | Move stored data to a newer layout | raises | |
+
+Three notes on the table.
+
+- **`record` is also a noun here.** `NetworkRecord` and `_paths.record_lock` hold the noun.
+  The verb row applies to a method that writes an outcome, such as
+  `RunStore.record_outcome`.
+- **A read that substitutes a default is neither `get_` nor `find_`.** It never fails and
+  it never answers `None`, so it must name the fallback, as
+  `get_framework_or_fallback` does.
+- **A verb the table does not hold.** A name may use a domain verb when it names an action
+  of the domain: `solve`, `publish`, `commit`, `submit`, `import`, `migrate`, `discover`.
+  Every other verb must come from the table, and no verb gets a synonym.
+
+### Making a new thing: `build_`, `create_`, `add_`
+
+The three split by where the new thing goes. `make_` is not one of them, and neither is a
+second verb for the same step.
+
+- **`build_` assembles a value in memory and writes nothing.** A framework builds a
+  component from a mapping, so that call is `build_component` in the contract and in every
+  framework package that implements it.
+- **`create_` writes a new record to storage, and raises when the record exists.**
+  `ProjectWarehouse.create` and `RunStore.create_job` hold this meaning.
+- **`add_` attaches a new member to a container that already exists.**
+  `NetworkModel.add_or_replace` adds to a network, and `NetworkWarehouse.add_network` adds
+  to a project.
+
+### A read that can answer nothing
+
+`get_` is absolute. Every `get_` raises when the thing is absent, which the storage
+contracts already hold to (see **One shape across all of them** above). `find_` is the word
+for a read that answers `None`.
+
+A caller who wants to know whether a thing is there asks the predicate: `exists` on a
+storage contract, or `has_...` elsewhere. Do not widen a `get_` to `X | None` to save that
+second call.
+
+Results follow the same rule, and this is what settles them. `Project.get_results(...)`
+answers a `Network` and raises when the network holds none, and `Project.has_results(...)`
+is the question form.
+
+### One word for a guard
+
+A call that checks a condition, raises, and returns nothing is `reject_`. Do not spell it
+`refuse_`, `validate_` or `verify_`. Name the condition it refuses, so
+`_reject_a_second_spelling` reads as one sentence.
+
+A call that checks a condition and returns the checked thing is `require_`.
+
+A call that checks a condition and answers a value that is not the checked thing is
+neither. Name it for the value it answers.
+
+The one carve-out is a pydantic validator, which keeps `_validate_...`. Pydantic calls it
+and no reader calls it.
+
+### The series nouns
+
+Five types carry the word Series, and each belongs to a different step of the pipeline. The
+qualifier says which step.
+
+| Role | Noun | Package |
+| --- | --- | --- |
+| Where a solver writes its parquet | `SeriesDestination` | `tz_ps_ports` |
+| The directory a solve wrote and hands over | `SeriesHandover` | `tz_ps_models` |
+| The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
+| One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
+| The choice made when a field loses its series | `SeriesRemovalMode` | `tz_ps_models` |
+
+Each noun reuses a word this backend already uses. `SeriesHandover` is the handover that
+`HandoverSpace` and `HandoverSelection` name. `StoredSeries` matches `StoredNetwork`.
+`OutputSeries` matches the wire alias `OutputsByType`. `HandoverReader` reads a
+`SeriesHandover` on the warehouse side.
+
+Do not name a type `...Set` unless it holds a set.
+
+### Properties and lookups
+
+- **A property takes a noun name.** `Project.name` and `NetworkModel.components` are the
+  shape. A property that answers `bool` takes `is_` or `has_`.
+- **A method that takes an argument takes a verb.** A noun-named method reads as a property
+  that it is not. `Project.get_network_record(name)` and
+  `Project.list_network_records()` each say what a bare noun hides.
+
+### A name must not abbreviate
+
+Write the whole word. Two short forms grew in this backend and neither is allowed: `pt`
+for a `ParameterType`, and `ct` for a `ComponentType`. A single letter is for a small loop
+and for nothing else.
+
+One exception: a name that mirrors an external vocabulary is not ours to rename. PyPSA
+declares the attribute `idx`, so the generated model carries `idx`.
+
+### A name must not say the wrong thing
+
+- **A factory must say that it builds.** `X.at(...)` or `X.using(...)` that answers a
+  factory reads as a modifier of `X`, and hides the object it makes.
+- **A converter must say that it reads.** `X.from_json(...)` that also opens a file on the
+  disk hides the read. Name it `load_` (see the table).
+- **A `get_x()` that builds on the first call is allowed in the composition root only**,
+  and **Reaching a dependency** above states that shape.
+
+### The carve-outs
+
+A rule with no written exception gets broken quietly. These names are correct as they
+stand.
+
+- **A storage contract keeps `exists`** as its question form, rather than `has_...`.
+- **An HTTP route function is named by its `operation_id`.**
+  `contracts/openapi/core-api.yaml` publishes that name, so the table does not reach it. A
+  `list_...` route answering a page envelope rather than a `list` is correct.
+- **The composition root keeps `build_x()` and `get_x()`.** `build_x` reads the config and
+  `get_x` memoises.
+- **A pydantic validator keeps `_validate_...`.**
+
 ## Coding practices
 
 - Before writing tests or new logic against an existing property, method, or
