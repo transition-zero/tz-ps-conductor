@@ -14,6 +14,7 @@ from tz_ps_models.errors import (
     UnpinnedNetworkError,
 )
 from tz_ps_models.framework import Framework, resolve_series_fields
+from tz_ps_models.handover import HandoverNetworkLocation, ObjectKey
 from tz_ps_models.job import (
     FailureReason,
     Job,
@@ -34,7 +35,7 @@ from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, Valu
 from tz_ps_models.project import ProjectModel
 from tz_ps_models.run import NetworkRef, Run, RunView
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
-from tz_ps_models.solved_series import SERIES_COLUMNS, SolvedSeriesSet
+from tz_ps_models.solved_series import SERIES_COLUMNS
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
@@ -82,7 +83,8 @@ __all__ = [
     "RunAttribute",
     "RunResult",
     "SERIES_COLUMNS",
-    "SolvedSeriesSet",
+    "HandoverNetworkLocation",
+    "ObjectKey",
     "Outcome",
     "Job",
     "Run",

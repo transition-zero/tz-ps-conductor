@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
-
 SERIES_COLUMNS = (
     "component_type",
     "component_name",
@@ -17,8 +14,3 @@ SERIES_COLUMNS = (
 A writer must emit every column, and a reader may rely on the order: it is what lets a
 solver and a warehouse agree on a parquet file without either naming the other.
 """
-
-
-@dataclass(frozen=True)
-class SolvedSeriesSet:
-    location: Path
