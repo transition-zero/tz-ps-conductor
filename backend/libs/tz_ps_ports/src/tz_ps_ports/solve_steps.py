@@ -9,7 +9,7 @@ from typing import NamedTuple, Protocol
 
 from tz_ps_models import FailureReason, NetworkRef, Outcome, VersionId
 
-from tz_ps_ports.handover import HandoverNetworkKeys
+from tz_ps_ports.network_handover import NetworkHandoverKeys
 
 
 class SolveTask(NamedTuple):
@@ -22,7 +22,7 @@ class SolveTask(NamedTuple):
 class SolveAttempt(NamedTuple):
     outcome: Outcome
 
-    handover: HandoverNetworkKeys | None = None
+    handover: NetworkHandoverKeys | None = None
     """Where the solve wrote its work, as keys and never as stores: a checkpoint writes
     its value down and reads it back. A publish that runs again builds the stores from
     these with ``stores_from``."""

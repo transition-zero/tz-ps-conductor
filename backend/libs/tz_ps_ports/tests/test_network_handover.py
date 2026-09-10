@@ -7,7 +7,7 @@ from contextlib import AbstractContextManager
 from typing import BinaryIO
 
 from tz_ps_models import ObjectKey
-from tz_ps_ports import HandoverNetworkKeys, HandoverNetworkStores, ObjectStore
+from tz_ps_ports import NetworkHandoverKeys, NetworkHandoverStores, ObjectStore
 
 DOCUMENT = ObjectKey("handover/job-7/1/network.json")
 
@@ -41,8 +41,8 @@ class _Factory:
         return iter(())
 
 
-def _keys() -> HandoverNetworkKeys:
-    return HandoverNetworkKeys(network_document=DOCUMENT, series_table=SERIES)
+def _keys() -> NetworkHandoverKeys:
+    return NetworkHandoverKeys(network_document=DOCUMENT, series_table=SERIES)
 
 
 def test_stores_carry_the_keys_they_were_built_from() -> None:
@@ -54,11 +54,13 @@ def test_stores_carry_the_keys_they_were_built_from() -> None:
 def test_each_half_keeps_its_own_key() -> None:
     stores = _keys().stores_from(_Factory())
 
-    assert stores.network_document.key == DOCUMENT
-    assert stores.series_table.key == SERIES
+    assert stores.network_document_store.key == DOCUMENT
+    assert stores.series_table_store.key == SERIES
 
 
 def test_keys_read_back_off_a_pair_of_stores() -> None:
-    stores = HandoverNetworkStores(network_document=_Store(DOCUMENT), series_table=_Store(SERIES))
+    stores = NetworkHandoverStores(
+        network_document_store=_Store(DOCUMENT), series_table_store=_Store(SERIES)
+    )
 
-    assert stores.keys() == HandoverNetworkKeys(network_document=DOCUMENT, series_table=SERIES)
+    assert stores.keys() == NetworkHandoverKeys(network_document=DOCUMENT, series_table=SERIES)

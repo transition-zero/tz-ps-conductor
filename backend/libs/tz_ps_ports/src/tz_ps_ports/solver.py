@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from tz_ps_ports.handover import HandoverNetworkStores
+from tz_ps_ports.network_handover import NetworkHandoverStores
 from tz_ps_ports.object_store import ObjectStoreFactory
 
 
@@ -33,7 +33,7 @@ class SolverDependencies:
 @dataclass(frozen=True)
 class SolveRequest:
     params: Mapping[str, object]
-    input_handover: HandoverNetworkStores
+    input_handover: NetworkHandoverStores
 
 
 class Solver(Protocol):
@@ -44,7 +44,7 @@ class Solver(Protocol):
         """Whether the solver runtime is ready. Must be side-effect free."""
         ...
 
-    def solve(self, request: SolveRequest) -> HandoverNetworkStores:
+    def solve(self, request: SolveRequest) -> NetworkHandoverStores:
         """Compute, write the output handover, and return the two stores written to.
 
         Read the input handover through the two stores the request names. Build the two

@@ -12,22 +12,22 @@ from tz_ps_ports.object_store import ObjectStore, ObjectStoreFactory
 
 
 @dataclass(frozen=True)
-class HandoverNetworkKeys:
-    """The recorded form. A DBOS checkpoint writes its value down and reads it back, so
-    it can hold keys and never a live store."""
+class NetworkHandoverKeys:
+    """The recorded form. An adapter writes this down and reads it back, so it can hold
+    keys and never a live store."""
 
     network_document: ObjectKey
     series_table: ObjectKey
 
-    def stores_from(self, objects: ObjectStoreFactory) -> HandoverNetworkStores:
-        return HandoverNetworkStores(
-            network_document=objects.store_for(self.network_document),
-            series_table=objects.store_for(self.series_table),
+    def stores_from(self, objects: ObjectStoreFactory) -> NetworkHandoverStores:
+        return NetworkHandoverStores(
+            network_document_store=objects.store_for(self.network_document),
+            series_table_store=objects.store_for(self.series_table),
         )
 
 
 @dataclass(frozen=True)
-class HandoverNetworkStores:
+class NetworkHandoverStores:
     """The live form, which crosses the Solver port.
 
     Two open stores and not two keys: a key means something only inside one store, so
@@ -35,11 +35,11 @@ class HandoverNetworkStores:
     two.
     """
 
-    network_document: ObjectStore
-    series_table: ObjectStore
+    network_document_store: ObjectStore
+    series_table_store: ObjectStore
 
-    def keys(self) -> HandoverNetworkKeys:
-        return HandoverNetworkKeys(
-            network_document=self.network_document.key,
-            series_table=self.series_table.key,
+    def keys(self) -> NetworkHandoverKeys:
+        return NetworkHandoverKeys(
+            network_document=self.network_document_store.key,
+            series_table=self.series_table_store.key,
         )

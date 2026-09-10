@@ -56,8 +56,8 @@ def test_transient_solve_error_carries_its_detail() -> None:
 
 
 def test_transient_solve_error_survives_a_pickle_round_trip() -> None:
-    # DBOS serializes a failed step's exception and rebuilds it on replay, so a
-    # constructor that stops matching `args` would break the durable retry count.
+    # A durable adapter serializes a failed step's exception and rebuilds it on
+    # replay, so a constructor that stops matching `args` would break the retry count.
     restored = pickle.loads(pickle.dumps(TransientSolveError("gone")))
 
     assert isinstance(restored, TransientSolveError)
