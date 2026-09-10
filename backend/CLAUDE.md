@@ -1237,12 +1237,14 @@ declares the attribute `idx`, so the generated model carries `idx`.
 
 - **A factory must say that it builds.** A classmethod called `at(root)` or
   `using(warehouse)` reads as a setting applied to the class. It does not tell the reader
-  that a second object comes back. When a call makes a new object, the name must start
-  with `build_`, and the rest of the name must say what it makes.
-- **A converter must say that it reads a source.** A name like `from_json(...)` promises
-  that the call takes text and returns an object. When the same call also opens a file on
-  the disk, the name hides the read, and a caller cannot see that the call can fail on
-  the disk. A call that reads a source and returns a whole model is `load_`.
+  that a second object comes back. When a call makes an object in memory, the name must
+  start with `build_`, and the rest of the name must say what it makes. A call that makes
+  a new record in storage is `create_`, not `build_`.
+- **A converter that opens a file must say that it reads.** `parse_` and `as_` take a value
+  the caller already holds, so neither hides anything. A name like `from_json(...)` makes
+  the same promise, and when the call also opens a file on the disk, a caller cannot see
+  that the call can fail on the disk. A call that reads a source and returns a whole model
+  is `load_`.
 - **A call must not do more than its verb says.** `get_` promises a read, so a `get_x()`
   that builds `x` the first time it is called breaks that promise. It is allowed in the
   composition root and nowhere else, which **Reaching a dependency** above describes.
