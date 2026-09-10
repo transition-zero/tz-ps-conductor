@@ -2,9 +2,11 @@
 NetworkModels, keyed by (project, name), where ``add`` creates the first version and
 ``update`` appends the rest, each recorded as a title + description; ``update`` also
 carries a run's version when given ``authored_by``. ``NetworkWarehouse`` raises
-ProjectNotFoundError because ``add`` takes the project-record lock, even though a
-project is not otherwise its concern. ProjectWarehouse persists the projects networks
-are filed under, kept as plain metadata with no version history of its own.
+ProjectNotFoundError because ``add`` checks the project exists before writing the
+network; it takes the project-record lock so that check and the write stay atomic
+against a concurrent project delete, even though a project is not otherwise its
+concern. ProjectWarehouse persists the projects networks are filed under, kept as
+plain metadata with no version history of its own.
 
 Adapters: a JSON-file backend with no version history of its own (see
 JsonNetworkWarehouse/JsonProjectWarehouse), and a git-backed one that keeps

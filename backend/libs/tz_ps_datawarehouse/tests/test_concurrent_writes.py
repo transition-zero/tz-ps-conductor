@@ -215,7 +215,7 @@ class TestDeleteRacesAConcurrentWrite:
                 writing.result(timeout=_HELD_WRITE_SECONDS)
 
 
-class TestAddRunVersionRacesADelete:
+class TestARunVersionRacesADelete:
     """A run-authored update moves no current ref, so it publishes no mirror - but it
     does write a version ref and an attempt ref, and those have to be settled against
     a delete the same way. Unguarded, it passes its own existence check, then delete

@@ -27,6 +27,8 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkVersion,
+    RunAttempt,
+    SolvedSeriesSet,
     VersionId,
     VersionInfo,
 )
@@ -103,6 +105,8 @@ class _SupersededNetworks:
         *,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
+        authored_by: RunAttempt | None = None,
+        series: SolvedSeriesSet | None = None,
     ) -> VersionInfo:
         raise VersionConflictError(
             network.network_key, VersionId("the-version-read"), VersionId("the-version-now")

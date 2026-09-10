@@ -11,10 +11,11 @@ today without waiting for that. The Protocol's version-history surface
 literally under that constraint: there is always at most one version, so
 ``get_history`` returns a single-element list and ``delete_version`` always
 raises - either the version given doesn't exist, or it does and it's the
-only one (``LastVersionError``). ``title``, ``description`` and
-``parent_version_id`` are accepted (the Protocol requires them) but never
-stored or echoed back - ``version_number`` is always 1, ``parent_version_id``
-is always ``None``, and ``title``/``description`` are always ``""``.
+only one (``LastVersionError``). ``title``, ``description``,
+``parent_version_id`` and ``authored_by`` are accepted (the Protocol requires
+them) but never stored or echoed back - ``version_number`` is always 1,
+``parent_version_id`` is always ``None``, and ``title``/``description`` are
+always ``""``.
 """
 
 from __future__ import annotations
