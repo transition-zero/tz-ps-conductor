@@ -1143,8 +1143,9 @@ Three notes on the table.
   The verb row applies to a method that writes an outcome, such as
   `RunStore.record_outcome`.
 - **A read that substitutes a default is neither `get_` nor `find_`.** It never fails and
-  it never answers `None`, so it must name the fallback, as
-  `get_framework_or_fallback` does.
+  it never answers `None`, so neither row describes it. Name it for the answer it always
+  gives. `get_framework_or_fallback` is one of these, and it holds `get_` today, which
+  **The exceptions to every rule above** records.
 - **A domain verb is not in the table.** A name may use a domain verb when it names an
   action of the domain: `solve`, `publish`, `commit`, `submit`, `discover`. Every other
   verb must come from the table. **Adding a verb** below says what to do when none fits.
@@ -1159,9 +1160,10 @@ second verb for the same step.
   framework package that implements it.
 - **`create_` writes a new record to storage, and raises when the record exists.**
   `ProjectWarehouse.create` and `RunStore.create_job` hold this meaning.
-- **`add_` attaches a new member to a container that already exists.**
-  `NetworkModel.add_or_replace` adds to a network, and `NetworkWarehouse.add_network` adds
-  to a project.
+- **`add_` attaches a new member to a container that already exists, and raises when the
+  member is already there.** `Network.add_component` adds to a network, and
+  `NetworkWarehouse.add_network` adds to a project. A call that overwrites instead of
+  raising must say so, as `NetworkModel.add_or_replace` does.
 
 ### A read that can answer nothing
 
@@ -1193,21 +1195,24 @@ and no reader calls it.
 
 ### The series nouns
 
-Five types carry the word Series, and each belongs to a different step of the pipeline. The
-qualifier says which step.
+Four types carry a set of numbers from the solver to the client, and each one belongs to a
+different step of that path. The qualifier says which step.
 
-| Role | Noun | Package |
+| Step | Noun | Package |
 | --- | --- | --- |
 | Where a solver writes its parquet | `SeriesDestination` | `tz_ps_ports` |
 | The directory a solve wrote and hands over | `SeriesHandover` | `tz_ps_models` |
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
 | One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
-| The choice made when a field loses its series | `SeriesRemovalMode` | `tz_ps_models` |
 
 Each noun reuses a word this backend already uses. `SeriesHandover` is the handover that
 `HandoverSpace` and `HandoverSelection` name. `StoredSeries` matches `StoredNetwork`.
 `OutputSeries` matches the wire alias `OutputsByType`. `HandoverReader` reads a
 `SeriesHandover` on the warehouse side.
+
+`SeriesRemovalMode` (tz_ps_models) is not one of them. It carries no numbers and it sits at
+no step. It is the policy a caller picks when a field loses its series, so its name ends in
+the choice it offers and not in a stage. Any later policy enum takes that same shape.
 
 Do not name a type `...Set` unless it holds a set.
 
@@ -1269,7 +1274,7 @@ series nouns** above.
 
 ### The exceptions to every rule above
 
-A rule with no written exception gets broken quietly. These four names disagree with the
+A rule with no written exception gets broken quietly. These five names disagree with the
 rules above and are correct as they stand.
 
 - **A storage contract keeps `exists`** as its question form, rather than `has_...`.
@@ -1277,7 +1282,12 @@ rules above and are correct as they stand.
   `contracts/openapi/core-api.yaml` publishes that name, so the table does not reach it. A
   `list_...` route answering a page envelope rather than a `list` is correct.
 - **The composition root keeps `build_x()` and `get_x()`.** `build_x` reads the config and
-  `get_x` memoises.
+  `get_x` memoises. This `get_x` does not raise when the dependency is absent: it builds
+  it, and only a bad config or an unopenable storage root makes it fail.
+- **`get_framework_or_fallback` keeps `get_`.** It answers a generic framework rather than
+  raising, so the table makes it neither `get_` nor `find_`. The name says the fallback, so
+  no caller is surprised. Do not read it as licence for a second `get_` that answers
+  `None`.
 - **A pydantic validator keeps `_validate_...`.**
 
 ## Coding practices
