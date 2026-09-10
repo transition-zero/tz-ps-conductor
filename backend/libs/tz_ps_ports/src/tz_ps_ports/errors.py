@@ -85,8 +85,9 @@ class SolveFailure(Exception):
 class TransientSolveError(Exception):
     """An environmental solve failure a Solver raises when a retry may succeed.
 
-    Keep the single ``detail`` argument: DBOS rebuilds a failed step's exception from
-    ``args`` on replay, and a constructor that stops matching would lose the retry count.
+    Keep the single ``detail`` argument: a durable adapter rebuilds a failed step's
+    exception from ``args`` on replay, and a constructor that stops matching would lose
+    the retry count.
     """
 
     def __init__(self, detail: str) -> None:

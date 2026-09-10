@@ -91,7 +91,7 @@ document that holds everything except the long series, and a parquet table that 
 the series. Section 6 of #208 says that both directions of a solve use this shape.
 
 An earlier draft of this design put a `HandoverNetworkLocation` here, holding the two
-keys. Stack position 2 replaced it with `HandoverNetworkStores`, which holds two live
+keys. Stack position 2 replaced it with `NetworkHandoverStores`, which holds two live
 `ObjectStore` values rather than two keys. `ObjectStore` is a Protocol in `tz_ps_ports`,
 and the layers contract puts `tz_ps_ports` above `tz_ps_models`, so `tz_ps_models` can
 never name that type. The handover pair therefore lives in `tz_ps_ports`.

@@ -1242,6 +1242,41 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   component keeps a value: a parameter, which `remove_series` takes out, and a pydantic
   extra, which only `delattr` takes out. The network only resolves the `ComponentType`
   and hands it over, because a component cannot reach the framework.
+- **One `ObjectStore` addresses exactly one object.** No method on it takes a key: the
+  store is built for the key it serves and holds that key as an attribute, so the two
+  halves of one address travel as one value. An `ObjectStoreFactory` turns a key into a
+  store, and owns `keys_under` — a store that serves one object cannot answer a question
+  about a second one. The warehouse and the solver each receive a factory and never an
+  adapter; `tz_ps_composer` is the only package that names one.
+- **A write to an object store is a context manager; a read is not.**
+  `open_for_write()` changes the object only when the block exits without an exception,
+  so a crashed solve never leaves a half-written parquet object that reads as a whole
+  one. A plain stream cannot hold that rule, because `with` closes a file object on the
+  way out of an exception too. A read needs no such thing.
+- **`open_for_read_seekable` is named for its cost.** A parquet file puts its footer at
+  the end, so a reader seeks to the end before it reads anything, and DuckDB opens a path
+  or a URL rather than a Python file object. A sequential-only stream would close off the
+  fsspec route for every adapter ever written; measured, it fails where a seekable one
+  reads 2,000,000 rows. An adapter for a remote store may hold the rule by staging the
+  object on local disk as the stream opens.
+- **A handover has a live form and a recorded form.** `NetworkHandoverStores` holds two
+  open stores and crosses the Solver port. `NetworkHandoverKeys` holds two keys and
+  crosses a DBOS checkpoint, which writes its value down and reads it back.
+  `NetworkHandoverStores.keys()` and `NetworkHandoverKeys.stores_from(factory)` are the
+  whole relation between them.
+- **A caller creates a solver through `SolverFactory`, not with each call.** The factory
+  takes one `SolverDependencies`, holding an `ObjectStoreFactory` and a `ComputeLimits`.
+  Split by what a value is a fact about: `ComputeLimits` is a fact about the machine and
+  goes in at creation, and `SolveRequest` is a fact about this piece of work and goes in
+  with the call. A caller of `tz_ps_runner` must never need to know a solver's memory
+  limit. `ComputeLimits` names no DuckDB — it names a memory budget and a spill
+  directory, and the solver maps them onto DuckDB settings itself; `spill_directory` is
+  local scratch space and never a storage address. A one-argument factory means a later
+  dependency changes no plugin's signature. This mirrors `FileLoader`, which states this
+  package's other creation contract the same way.
+- **A solver derives each output key from the input keys and from nothing else.** A
+  retried attempt then writes the objects its predecessor wrote, and a replayed publish
+  reads what the solve wrote. A uuid or a timestamp in an output key breaks both.
 
 ## Naming
 

@@ -11,7 +11,7 @@ from tz_ps_ports.errors import (
 )
 from tz_ps_ports.executor import Executor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
-from tz_ps_ports.handover import HandoverNetworkKeys, HandoverNetworkStores
+from tz_ps_ports.network_handover import NetworkHandoverKeys, NetworkHandoverStores
 from tz_ps_ports.object_store import ObjectStore, ObjectStoreFactory
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
@@ -25,8 +25,8 @@ from tz_ps_ports.solver import (
 __all__ = [
     "ObjectStore",
     "ObjectStoreFactory",
-    "HandoverNetworkKeys",
-    "HandoverNetworkStores",
+    "NetworkHandoverKeys",
+    "NetworkHandoverStores",
     "Solver",
     "SolverFactory",
     "SolverDependencies",

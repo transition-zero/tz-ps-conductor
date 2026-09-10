@@ -1,7 +1,7 @@
 """#208 §11: no NetworkModel crosses the Solver port. Asserted on the signatures.
 
 A year of hourly values is about 110 million numbers, and every type here either
-crosses the Solver port or is written into a DBOS checkpoint.
+crosses the Solver port or is written into a checkpoint.
 """
 
 from __future__ import annotations
@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 from tz_ps_models import NetworkModel, Parameter
 from tz_ps_ports import (
-    HandoverNetworkKeys,
-    HandoverNetworkStores,
+    NetworkHandoverKeys,
+    NetworkHandoverStores,
     Published,
     SolveAttempt,
     Solver,
@@ -29,8 +29,8 @@ BOUNDARY = (
     SolveAttempt,
     SolveTask,
     Published,
-    HandoverNetworkStores,
-    HandoverNetworkKeys,
+    NetworkHandoverStores,
+    NetworkHandoverKeys,
 )
 
 
