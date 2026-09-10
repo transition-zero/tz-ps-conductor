@@ -33,7 +33,8 @@ the solver and the warehouse already agree on it.
 ## 3. Decisions
 
 Each decision below is a choice of convention. The repository records such a choice, so
-that nobody decides it again. Each one goes into `CLAUDE.md` with this work.
+that nobody decides it again. Both go into the `Conventions` section of
+`backend/CLAUDE.md` with this work, because both are specific to the backend stack.
 
 1. **The key is a value type, `ObjectKey`.** It is not a plain `str` and not a
    `NewType`. One place refuses a bad key, before any adapter sees the key.
@@ -157,7 +158,10 @@ owns that question, because the warehouse decides which rows the new version cop
 Unit tests go in `libs/tz_ps_models/tests/`. This work adds no `.feature` file, because
 it changes neither the HTTP interface nor app level behaviour.
 
-`tests/test_network_document.py`:
+The tests for `document_without_results` go into `tests/test_network_model.py`, below
+the `TestClearResults` class. That class already builds a framework that declares one
+output attribute and one input attribute, and it already builds a solved network. A
+second file would copy both:
 
 - The two paths agree. `document_without_results(dump)` equals the dump of the same
   network after `clear_results()`. This is the strongest test.
@@ -168,10 +172,12 @@ it changes neither the HTTP interface nor app level behaviour.
 - An unregistered framework keeps every parameter.
 - The input document does not change.
 
-`tests/test_run_result.py`:
+A new file, `tests/test_run_result.py`:
 
 - A `RunResult` that holds a `HandoverNetworkLocation` survives a JSON round trip. Both
   keys come back as an `ObjectKey`.
+- The JSON holds the two keys as plain strings. This test protects the choice in
+  section 4.
 
 There is no test for the `ObjectKey` rules.
 
