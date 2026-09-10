@@ -1188,7 +1188,7 @@ A call that checks a condition and returns the checked thing is `require_`.
 A call that checks a condition and answers a value that is not the checked thing is
 neither. Name it for the value it answers.
 
-The one carve-out is a pydantic validator, which keeps `_validate_...`. Pydantic calls it
+The one exception is a pydantic validator, which keeps `_validate_...`. Pydantic calls it
 and no reader calls it.
 
 ### The series nouns
@@ -1267,10 +1267,10 @@ which existing verb you rejected and why it does not fit.
 The same rule holds for a noun. A type that joins the series family takes a row in **The
 series nouns** above.
 
-### The carve-outs
+### The exceptions to every rule above
 
-A rule with no written exception gets broken quietly. These names are correct as they
-stand.
+A rule with no written exception gets broken quietly. These four names disagree with the
+rules above and are correct as they stand.
 
 - **A storage contract keeps `exists`** as its question form, rather than `has_...`.
 - **An HTTP route function is named by its `operation_id`.**
