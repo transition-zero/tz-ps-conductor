@@ -24,7 +24,6 @@ from tz_ps_datawarehouse import (
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
-    SolveOutput,
 )
 from tz_ps_datawarehouse.adapters.outbound import (
     _git,
@@ -47,6 +46,7 @@ from tz_ps_models import (
     NetworkModel,
     Parameter,
     ProjectModel,
+    RunAttempt,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -123,20 +123,17 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
 
-    def test_add_run_version_does_not_touch_the_json_record(self, tmp_path: Path) -> None:
+    def test_a_run_authored_update_does_not_touch_the_json_record(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
         created = git.networks.add(_network(), "v1")
         before = JsonNetworkWarehouse(tmp_path).get_version(KEY).version.version_id
 
-        git.networks.add_run_version(
-            SolveOutput(
-                network=_network(components=(_bus("solved"),)),
-                title="run output",
-                run_id="run-1",
-                attempt_id="attempt-1",
-                parent_version_id=created.version_id,
-            )
+        git.networks.update(
+            _network(components=(_bus("solved"),)),
+            "run output",
+            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+            parent_version_id=created.version_id,
         )
 
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)

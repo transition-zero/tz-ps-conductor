@@ -22,7 +22,6 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
-    SolveOutput,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import json_network_warehouse
@@ -43,6 +42,7 @@ from tz_ps_models import (
     NetworkModel,
     Parameter,
     ProjectModel,
+    RunAttempt,
     VersionId,
 )
 
@@ -994,14 +994,11 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
         project_warehouse.create(_project())
         first = network_warehouse.add(_network(), "create network")
 
-        results = network_warehouse.add_run_version(
-            SolveOutput(
-                _network(),
-                "results of R1",
-                run_id="R1",
-                attempt_id="J1",
-                parent_version_id=first.version_id,
-            )
+        results = network_warehouse.update(
+            _network(),
+            "results of R1",
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
+            parent_version_id=first.version_id,
         )
 
         current = network_warehouse.get_record(_network().network_key).current_version
@@ -1017,14 +1014,11 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
         edited.set_components([ComponentModel(name="bus_1", component_type="Bus")])
         network_warehouse.update(edited, "add a bus")
 
-        network_warehouse.add_run_version(
-            SolveOutput(
-                _network(),
-                "results of R1",
-                run_id="R1",
-                attempt_id="J1",
-                parent_version_id=solved_input.version_id,
-            )
+        network_warehouse.update(
+            _network(),
+            "results of R1",
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
+            parent_version_id=solved_input.version_id,
         )
 
         stored = network_warehouse.get_version(_network().network_key).network

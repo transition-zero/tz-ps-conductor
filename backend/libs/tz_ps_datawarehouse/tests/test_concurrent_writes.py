@@ -32,7 +32,6 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectWarehouse,
-    SolveOutput,
     VersionConflictError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
@@ -43,6 +42,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     ProjectModel,
+    RunAttempt,
     VersionId,
     VersionInfo,
 )
@@ -216,9 +216,9 @@ class TestDeleteRacesAConcurrentWrite:
 
 
 class TestAddRunVersionRacesADelete:
-    """add_run_version moves no current ref, so it publishes no mirror - but it does
-    write a version ref and an attempt ref, and those have to be settled against a
-    delete the same way. Unguarded, it passes its own existence check, then delete
+    """A run-authored update moves no current ref, so it publishes no mirror - but it
+    does write a version ref and an attempt ref, and those have to be settled against
+    a delete the same way. Unguarded, it passes its own existence check, then delete
     lists the refs to remove and removes them, and this write lands afterwards:
     version and attempt refs for a network that no longer has a current ref. Nothing
     reads them until a network of the same name is created again, which then reports
@@ -229,15 +229,6 @@ class TestAddRunVersionRacesADelete:
     def warehouses(self, tmp_path: Path) -> Warehouses:
         git_networks = GitJSONNetworkWarehouse(tmp_path)
         return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
-
-    def _solved(self, held: VersionId) -> SolveOutput:
-        return SolveOutput(
-            network=_network("solved"),
-            title="run output",
-            run_id="run-1",
-            attempt_id="attempt-1",
-            parent_version_id=held,
-        )
 
     def test_a_run_version_racing_a_delete_leaves_nothing_behind(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, tmp_path: Path
@@ -260,7 +251,13 @@ class TestAddRunVersionRacesADelete:
                 "delete did not reach its ref transaction"
             )
 
-            publishing = pool.submit(warehouses.networks.add_run_version, self._solved(held))
+            publishing = pool.submit(
+                warehouses.networks.update,
+                _network("solved"),
+                "run output",
+                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                parent_version_id=held,
+            )
             assert not wait([publishing], timeout=_BLOCKED_SECONDS).done, (
                 "the run version proceeded while delete held the record lock"
             )

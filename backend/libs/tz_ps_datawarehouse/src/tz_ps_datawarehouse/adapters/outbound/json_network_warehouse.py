@@ -34,6 +34,8 @@ from tz_ps_models import (
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    RunAttempt,
+    SolvedSeriesSet,
     VersionId,
     VersionInfo,
 )
@@ -67,7 +69,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse, SolveOutput
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse, validate_run_facts
 
 logger = logging.getLogger(__name__)
 
@@ -202,28 +204,28 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
+        authored_by: RunAttempt | None = None,
+        series: SolvedSeriesSet | None = None,
     ) -> VersionInfo:
+        validate_run_facts(authored_by, parent_version_id, series)
         key = network.network_key
-        info = self._replace_the_version(network)
-        logger.info(
-            "updated network %r (project %r) to version %d",
-            key.name,
-            key.project,
-            info.version_number,
-        )
-        return info
-
-    def add_run_version(self, solved: SolveOutput) -> VersionInfo:
-        key = solved.network.network_key
         info = self._replace_the_version(
-            solved.network, SolvedHandover.of(solved.series, self._limits, self._max_inline_length)
+            network, SolvedHandover.of(series, self._limits, self._max_inline_length)
         )
-        logger.info(
-            "run %s authored network %r (project %r), replacing the stored version",
-            solved.run_id,
-            key.name,
-            key.project,
-        )
+        if authored_by is None:
+            logger.info(
+                "updated network %r (project %r) to version %d",
+                key.name,
+                key.project,
+                info.version_number,
+            )
+        else:
+            logger.info(
+                "run %s authored network %r (project %r), replacing the stored version",
+                authored_by.run_id,
+                key.name,
+                key.project,
+            )
         return info
 
     def get_version(

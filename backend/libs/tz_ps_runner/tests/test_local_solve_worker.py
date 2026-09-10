@@ -208,7 +208,7 @@ def run_against_an_unwritable_warehouse(
     against the version it read, and the reference that names it."""
 
     class _UnwritableWarehouse(JsonNetworkWarehouse):
-        def add_run_version(self, *args: object, **kwargs: object) -> VersionInfo:
+        def update(self, *args: object, **kwargs: object) -> VersionInfo:
             raise OSError("no space left on device")
 
     projects = JsonProjectWarehouse(tmp_path / "warehouse", networks)

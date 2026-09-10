@@ -48,7 +48,6 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
-    SolveOutput,
 )
 
 # The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
@@ -66,7 +65,6 @@ __all__ = [
     "DurableRunStore",
     "NetworkWarehouse",
     "ProjectWarehouse",
-    "SolveOutput",
     "RunRequest",
     "RunStore",
     "RunSubmission",

@@ -16,7 +16,6 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectNotFoundError,
     ProjectWarehouse,
-    SolveOutput,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
@@ -30,6 +29,7 @@ from tz_ps_models import (
     NetworkStatus,
     Parameter,
     ProjectModel,
+    RunAttempt,
     SolvedSeriesSet,
     VersionId,
 )
@@ -96,15 +96,12 @@ class TestASolveHandsItsSeriesOverAsAFile:
         self, stored: NetworkWarehouse, tmp_path: Path, values: tuple[float, ...]
     ) -> NetworkModel:
         parent = stored.get_version(KEY).version
-        info = stored.add_run_version(
-            SolveOutput(
-                self._solved(len(values)),
-                "results",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=parent.version_id,
-                series=_handover(tmp_path / "handover", {"p": values}),
-            )
+        info = stored.update(
+            self._solved(len(values)),
+            "results",
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+            parent_version_id=parent.version_id,
+            series=_handover(tmp_path / "handover", {"p": values}),
         )
         return stored.get_version(KEY, version_id=info.version_id).network
 
@@ -140,24 +137,19 @@ class TestOneVersionPerAttempt:
         self, stored: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
         parent = stored.get_version(KEY).version
-        first = stored.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=parent.version_id,
-            )
+        authored_by = RunAttempt(run_id=RUN, attempt_id=ATTEMPT)
+        first = stored.update(
+            _network(),
+            "results",
+            authored_by=authored_by,
+            parent_version_id=parent.version_id,
         )
 
-        again = stored.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=parent.version_id,
-            )
+        again = stored.update(
+            _network(),
+            "results",
+            authored_by=authored_by,
+            parent_version_id=parent.version_id,
         )
 
         if not keeps_every_version:
@@ -168,51 +160,40 @@ class TestOneVersionPerAttempt:
 
     def test_a_second_call_adds_nothing_to_the_history(self, stored: NetworkWarehouse) -> None:
         parent = stored.get_version(KEY).version
-        stored.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=parent.version_id,
-            )
+        authored_by = RunAttempt(run_id=RUN, attempt_id=ATTEMPT)
+        stored.update(
+            _network(),
+            "results",
+            authored_by=authored_by,
+            parent_version_id=parent.version_id,
         )
         after_one = len(stored.get_history(KEY))
 
-        stored.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=parent.version_id,
-            )
+        stored.update(
+            _network(),
+            "results",
+            authored_by=authored_by,
+            parent_version_id=parent.version_id,
         )
 
         assert len(stored.get_history(KEY)) == after_one
 
     def test_another_run_still_writes_its_own_version(self, stored: NetworkWarehouse) -> None:
         parent = stored.get_version(KEY).version
-        first = stored.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=parent.version_id,
-            )
+        first = stored.update(
+            _network(),
+            "results",
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+            parent_version_id=parent.version_id,
         )
 
         # Read the parent again: an adapter keeping one version has moved it on.
         now = stored.get_version(KEY).version
-        second = stored.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                run_id="run-2",
-                attempt_id="job-2",
-                parent_version_id=now.version_id,
-            )
+        second = stored.update(
+            _network(),
+            "results",
+            authored_by=RunAttempt(run_id="run-2", attempt_id="job-2"),
+            parent_version_id=now.version_id,
         )
 
         assert second.version_id != first.version_id
@@ -225,27 +206,21 @@ class TestOneVersionPerAttempt:
         parent = stored.get_version(KEY).version
         first_try = _network()
         first_try.status = NetworkStatus.FAILED
-        failed = stored.add_run_version(
-            SolveOutput(
-                first_try,
-                "results",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=parent.version_id,
-            )
+        failed = stored.update(
+            first_try,
+            "results",
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+            parent_version_id=parent.version_id,
         )
 
         now = stored.get_version(KEY).version
         second_try = _network()
         second_try.status = NetworkStatus.SUCCEEDED
-        retried = stored.add_run_version(
-            SolveOutput(
-                second_try,
-                "results",
-                run_id=RUN,
-                attempt_id="job-2",
-                parent_version_id=now.version_id,
-            )
+        retried = stored.update(
+            second_try,
+            "results",
+            authored_by=RunAttempt(run_id=RUN, attempt_id="job-2"),
+            parent_version_id=now.version_id,
         )
 
         assert retried.version_id != failed.version_id
@@ -262,14 +237,11 @@ class TestAddAuthoredVersion:
     ) -> None:
         parent = stored.get_version(KEY).version
 
-        info = stored.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=parent.version_id,
-            )
+        info = stored.update(
+            _network(),
+            "results",
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+            parent_version_id=parent.version_id,
         )
 
         assert info.authoring_run_id == (RUN if keeps_every_version else None)
@@ -280,15 +252,12 @@ class TestAddAuthoredVersion:
         # The git backend carries the run, the title and the description in one commit
         # message, so a run trailer written in the wrong place would take the title with
         # it. A backend keeping no genealogy reports no title to displace.
-        info = stored.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                description="why it ran",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=stored.get_version(KEY).version.version_id,
-            )
+        info = stored.update(
+            _network(),
+            "results",
+            description="why it ran",
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+            parent_version_id=stored.get_version(KEY).version.version_id,
         )
 
         written = ("results", "why it ran") if keeps_every_version else ("", "")
@@ -302,14 +271,11 @@ class TestAddAuthoredVersion:
     ) -> None:
         parent = stored.get_version(KEY).version
 
-        info = stored.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=parent.version_id,
-            )
+        info = stored.update(
+            _network(),
+            "results",
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+            parent_version_id=parent.version_id,
         )
 
         assert info.parent_version_id == (parent.version_id if keeps_every_version else None)
@@ -321,14 +287,11 @@ class TestAddAuthoredVersion:
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
 
-        info = stored.add_run_version(
-            SolveOutput(
-                solved,
-                "results",
-                run_id=RUN,
-                attempt_id=ATTEMPT,
-                parent_version_id=parent.version_id,
-            )
+        info = stored.update(
+            solved,
+            "results",
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+            parent_version_id=parent.version_id,
         )
 
         read = stored.get_version(KEY, version_id=info.version_id)
@@ -338,28 +301,46 @@ class TestAddAuthoredVersion:
     def test_an_unknown_parent_is_refused(
         self, stored: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
-        solved = SolveOutput(
-            _network(),
-            "results",
-            run_id=RUN,
-            attempt_id=ATTEMPT,
-            parent_version_id=VersionId("nope"),
-        )
+        authored_by = RunAttempt(run_id=RUN, attempt_id=ATTEMPT)
         if not keeps_every_version:
             # There is no stored parent to compare against, so the parent is ignored.
-            assert stored.add_run_version(solved).parent_version_id is None
+            info = stored.update(
+                _network(),
+                "results",
+                authored_by=authored_by,
+                parent_version_id=VersionId("nope"),
+            )
+            assert info.parent_version_id is None
             return
         with pytest.raises(VersionNotFoundError):
-            stored.add_run_version(solved)
+            stored.update(
+                _network(),
+                "results",
+                authored_by=authored_by,
+                parent_version_id=VersionId("nope"),
+            )
 
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         parent = VersionId("whatever")
         with pytest.raises(NetworkNotFoundError):
-            networks.add_run_version(
-                SolveOutput(
-                    _network(), "results", run_id=RUN, attempt_id=ATTEMPT, parent_version_id=parent
-                )
+            networks.update(
+                _network(),
+                "results",
+                authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+                parent_version_id=parent,
             )
+
+
+class TestRunFactsMisuse:
+    def test_series_without_an_author_is_refused(
+        self, stored: NetworkWarehouse, tmp_path: Path
+    ) -> None:
+        with pytest.raises(ValueError, match="series"):
+            stored.update(_network(), "v2", series=_handover(tmp_path, {"a": (1.0,)}))
+
+    def test_an_author_without_a_named_parent_is_refused(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(ValueError, match="parent_version_id"):
+            stored.update(_network(), "v2", authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT))
 
 
 class TestStatusIsStored:
@@ -456,8 +437,11 @@ class TestTheVersionCarriesTheStatus:
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
 
-        authored = networks.add_run_version(
-            SolveOutput(solved, "results", run_id=RUN, attempt_id=ATTEMPT, parent_version_id=parent)
+        authored = networks.update(
+            solved,
+            "results",
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+            parent_version_id=parent,
         )
 
         assert authored.status is NetworkStatus.SUCCEEDED

@@ -25,13 +25,19 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
-    SolveOutput,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import network_record, project_record
-from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, ProjectModel, VersionId
+from tz_ps_models import (
+    NetworkKey,
+    NetworkModel,
+    NetworkStatus,
+    ProjectModel,
+    RunAttempt,
+    VersionId,
+)
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -330,14 +336,11 @@ class TestGetHistory:
         read = warehouse.add(_network(), "create network")
 
         written = [
-            warehouse.add_run_version(
-                SolveOutput(
-                    _solved(),
-                    f"results of R{attempt}",
-                    run_id=f"R{attempt}",
-                    attempt_id=f"J{attempt}",
-                    parent_version_id=read.version_id,
-                )
+            warehouse.update(
+                _solved(),
+                f"results of R{attempt}",
+                authored_by=RunAttempt(run_id=f"R{attempt}", attempt_id=f"J{attempt}"),
+                parent_version_id=read.version_id,
             )
             for attempt in range(1, 5)
         ]
@@ -676,14 +679,11 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
         solved_input = warehouse.get_version(_network().network_key).version
 
         edit = warehouse.update(_network(), "add wind")
-        results = warehouse.add_run_version(
-            SolveOutput(
-                _network(),
-                "results of R1",
-                run_id="R1",
-                attempt_id="J1",
-                parent_version_id=solved_input.version_id,
-            )
+        results = warehouse.update(
+            _network(),
+            "results of R1",
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
+            parent_version_id=solved_input.version_id,
         )
 
         current = warehouse.get_record(_network().network_key).current_version
@@ -695,14 +695,11 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
         solved_input = warehouse.get_version(_network().network_key).version
         warehouse.update(_network(), "add wind")
 
-        results = warehouse.add_run_version(
-            SolveOutput(
-                _network(),
-                "results of R1",
-                run_id="R1",
-                attempt_id="J1",
-                parent_version_id=solved_input.version_id,
-            )
+        results = warehouse.update(
+            _network(),
+            "results of R1",
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
+            parent_version_id=solved_input.version_id,
         )
 
         assert results.parent_version_id == solved_input.version_id
@@ -711,14 +708,11 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
         warehouse = self._network_with_a_project(tmp_path)
         solved_input = warehouse.get_version(_network().network_key).version
         edit = warehouse.update(_network(), "add wind")
-        results = warehouse.add_run_version(
-            SolveOutput(
-                _network(),
-                "results of R1",
-                run_id="R1",
-                attempt_id="J1",
-                parent_version_id=solved_input.version_id,
-            )
+        results = warehouse.update(
+            _network(),
+            "results of R1",
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
+            parent_version_id=solved_input.version_id,
         )
 
         history = {info.version_id for info in warehouse.get_history(_network().network_key)}
@@ -734,14 +728,11 @@ class TestTheAttemptRefGoesWithTheVersion:
         projects = GitJSONProjectWarehouse(root, warehouse)
         projects.create(ProjectModel(name="acme"))
         first = warehouse.add(_network(), "create network")
-        warehouse.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                run_id=run,
-                attempt_id="J1",
-                parent_version_id=first.version_id,
-            )
+        warehouse.update(
+            _network(),
+            "results",
+            authored_by=RunAttempt(run_id=run, attempt_id="J1"),
+            parent_version_id=first.version_id,
         )
         return warehouse
 
