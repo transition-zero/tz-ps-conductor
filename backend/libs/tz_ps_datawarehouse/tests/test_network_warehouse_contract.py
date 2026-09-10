@@ -11,9 +11,11 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
+    NetworkAlreadyExistsError,
     NetworkNotFoundError,
     NetworkSave,
     NetworkWarehouse,
+    ProjectNotFoundError,
     ProjectWarehouse,
     SolveOutput,
     VersionNotFoundError,
@@ -548,3 +550,28 @@ class TestGetSummary:
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
             networks.get_summary(KEY)
+
+
+class TestAdd:
+    def test_creates_the_first_version(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        projects.create(ProjectModel(name=KEY.project))
+
+        info = networks.add(_network(), "create network")
+
+        assert info.version_number == 1
+        assert networks.exists(KEY)
+
+    def test_an_unknown_project_is_refused(self, networks: NetworkWarehouse) -> None:
+        with pytest.raises(ProjectNotFoundError):
+            networks.add(_network(), "create network")
+
+    def test_an_existing_network_is_refused(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        projects.create(ProjectModel(name=KEY.project))
+        networks.add(_network(), "create network")
+
+        with pytest.raises(NetworkAlreadyExistsError):
+            networks.add(_network(), "again")

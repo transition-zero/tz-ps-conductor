@@ -51,6 +51,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock_if_present,
     series_directory,
 )
+from tz_ps_datawarehouse.adapters.outbound._project_gate import json_project_exists, project_lock
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesDataset, SolvedHandover
 from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     StoredNetwork,
@@ -63,6 +64,7 @@ from tz_ps_datawarehouse.errors import (
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    ProjectNotFoundError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import NetworkSave, NetworkWarehouse, SolveOutput
@@ -146,6 +148,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         # set and nothing has removed those.
         atomic_write(path, record.text(fresh))
         discard_series_except(path, keep=fresh)
+
+    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+        with project_lock(self._root, network.project_name):
+            if not json_project_exists(self._root, network.project_name):
+                log_and_raise(logger, ProjectNotFoundError(network.project_name))
+            return self._insert(network, title=title, description=description)
 
     def _insert(
         self,

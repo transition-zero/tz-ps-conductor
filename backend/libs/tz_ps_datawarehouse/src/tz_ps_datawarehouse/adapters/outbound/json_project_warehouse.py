@@ -24,7 +24,6 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock_if_present,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
-    add_network_to,
     require_existing_project,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
@@ -135,19 +134,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def add_network(
         self, network: NetworkModel, *, title: str, description: str = ""
     ) -> VersionInfo:
-        # See GitJSONProjectWarehouse.add_network: the same race, so the same lock.
-        # `delete()` below checks for remaining networks under this lock, and a create
-        # that has already passed its own project check would otherwise land a network
-        # after that check saw none.
-        with record_lock(project_record(self._root, network.project_name)):
-            return add_network_to(
-                self.exists,
-                self._networks,
-                network,
-                title=title,
-                description=description,
-                log=logger,
-            )
+        return self._networks.add(network, title, description=description)
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         name = require_existing_project(self.exists, project, log=logger)

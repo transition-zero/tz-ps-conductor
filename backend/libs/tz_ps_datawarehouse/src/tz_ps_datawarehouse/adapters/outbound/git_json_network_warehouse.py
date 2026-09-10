@@ -55,6 +55,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_name,
     project_segment,
 )
+from tz_ps_datawarehouse.adapters.outbound._project_gate import git_project_exists, project_lock
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SolvedHandover,
     add_solved_series,
@@ -69,6 +70,7 @@ from tz_ps_datawarehouse.errors import (
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    ProjectNotFoundError,
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -364,6 +366,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         if parent_sha is None:
             return 1
         return _git.read_commit_metadata(self._root, parent_sha).version_number + 1
+
+    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+        with project_lock(self._root, network.project_name):
+            if not git_project_exists(self._root, network.project_name):
+                log_and_raise(logger, ProjectNotFoundError(network.project_name))
+            return self._insert(network, title=title, description=description)
 
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.

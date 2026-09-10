@@ -143,10 +143,24 @@ class ProjectWarehouse(Protocol):
 
 
 class NetworkWarehouse(Protocol):
-    """Manages network version history once a network exists. Creating the
-    first version is ProjectWarehouse.add_network()'s job, not this
-    Protocol's — a network cannot exist without a project, so that's where
-    the project-existence check naturally lives."""
+    """Network records and their version history. ``add`` creates a record and
+    ``update`` appends to it; both take the project-record lock, so this Protocol
+    raises ProjectNotFoundError even though a project is not otherwise its concern.
+    """
+
+    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+        """Create the first version of a network filed under ``network.project``.
+
+        The project-record lock is held across the project-existence check and the
+        write. ``ProjectWarehouse.delete`` checks for remaining networks under that
+        same lock, so without one shared hold a create that has passed its own check
+        lands a network after the delete saw none.
+
+        Raises ProjectNotFoundError if ``network.project`` does not exist (an empty
+        ``network.project`` is the reserved unassigned project and always exists).
+        Raises NetworkAlreadyExistsError if ``network.network_key`` already exists.
+        """
+        ...
 
     def update(self, save: NetworkSave) -> VersionInfo:
         """Append a new version to an existing network record.
