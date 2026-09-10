@@ -1116,7 +1116,7 @@ JSON key all stay until a decision moves them.
 | `build_` | Assemble a new value or a wired object, in memory | no absent case | anything that writes to storage, which is `create_` |
 | `create_` | Write a new record to storage | raises when it exists | a value built in memory, which is `build_` |
 | `save_` | Write the whole current state of a record | creates it | a change to one field, which is `update_` |
-| `write_` | Persist bytes or an object to a named place | raises | an in-memory change, which is `set_` |
+| `write_` | Persist bytes or an object to a named place | no absent case | an in-memory change, which is `set_` |
 | `add_` | Attach a new member to a container that exists | raises on duplicate | creating the container |
 | `set_` | Replace the value of a named slot, in memory | writes it anyway | storage |
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
@@ -1138,7 +1138,9 @@ JSON key all stay until a decision moves them.
 | `migrate_` | Move stored data to a newer layout | raises | a data change with no revision behind it |
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
-there is nothing that can be absent.
+there is nothing that can be absent. The column answers one question only: what the call
+does when the thing it names is not there. It does not say whether the call can fail for
+some other reason, and any call that touches the disk can still raise.
 
 Three notes on the table.
 
