@@ -21,7 +21,7 @@ from pathlib import Path
 from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, VersionInfo
 
 from tz_ps_datawarehouse._logging import log_and_raise
-from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound import _git, _project_gate
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
@@ -152,11 +152,11 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
 
     @classmethod
     def projects_ref(cls) -> str:
-        return f"{_git.REF_ROOT}/projects/"
+        return _project_gate.projects_ref()
 
     @classmethod
     def project_current_ref(cls, name_segment: str) -> str:
-        return f"{cls.projects_ref()}{name_segment}/current"
+        return _project_gate.project_current_ref(name_segment)
 
     def _commit_project(self, project: ProjectModel, *, title: str, expected: str | None) -> None:
         """``expected`` is the sha the ref must still hold, or None to write unguarded.
