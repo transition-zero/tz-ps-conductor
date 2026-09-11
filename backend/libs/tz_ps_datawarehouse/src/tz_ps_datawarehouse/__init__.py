@@ -8,22 +8,12 @@ from __future__ import annotations
 
 import logging
 
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
     EmptyIdempotencyKeyError,
-    GitCommandError,
-    GitNotInstalledError,
     IdempotencyConflictError,
     LastVersionError,
     NetworkAlreadyExistsError,
@@ -39,6 +29,7 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.factories import build_run_store, build_warehouse
 from tz_ps_datawarehouse.run_store import (
     DurableRunStore,
     RunRequest,
@@ -48,11 +39,12 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
+    Warehouse,
 )
 
-# The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
-# importing it here would put sqlalchemy in every consumer of a contract. Reach it at
-# `tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`.
+# No adapter is exported here: build one with build_warehouse/build_run_store, or
+# reach it at its full path (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`)
+# when the backend itself is the subject.
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
@@ -68,17 +60,11 @@ __all__ = [
     "RunRequest",
     "RunStore",
     "RunSubmission",
-    # adapters
-    "GitJSONNetworkWarehouse",
-    "GitJSONProjectWarehouse",
-    "JsonNetworkWarehouse",
-    "JsonProjectWarehouse",
+    "Warehouse",
     # errors
     "CorruptRecordError",
     "CurrentVersionCannotBeDeletedError",
     "EmptyIdempotencyKeyError",
-    "GitCommandError",
-    "GitNotInstalledError",
     "IdempotencyConflictError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
@@ -93,4 +79,7 @@ __all__ = [
     "VersionNotFoundError",
     "VersionConflictError",
     "VersionHasDerivedVersionsError",
+    # factories
+    "build_run_store",
+    "build_warehouse",
 ]

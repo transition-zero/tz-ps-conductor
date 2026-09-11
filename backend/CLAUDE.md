@@ -150,12 +150,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   must sit above `def list`. A lifecycle transition is the exception: `mark_running`,
   `record_outcome` report a `RecordResult` disposition instead of raising, because a
   redelivered event is normal on those paths rather than a fault.
-- **Contracts at the package root, driver-backed adapters at their module path:** the
-  root `tz_ps_datawarehouse` re-exports contracts, errors, and the stdlib-only JSON
-  warehouses; anything behind an optional extra is reached at its full path
-  (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`). Importing a contract must
-  not pull sqlalchemy in, and the import path is what says so — there is no lazy
-  attribute machinery. A composition root naming an adapter by its full path is normal.
+- **Contracts at the package root, adapters behind a factory:** the root
+  `tz_ps_datawarehouse` re-exports contracts, config, errors a caller can act on, and
+  `build_warehouse`/`build_run_store`; it exports no adapter. A composition root asks
+  the library to build a backend and never names one — the `WarehouseKind` branch
+  lives in `tz_ps_datawarehouse.factories`, next to the enum it reads. The factories
+  import their adapters inside the function bodies, because importing a contract must
+  not pull sqlalchemy in; that is the one place a deferred import is
+  correct, and there is still no lazy attribute machinery. The
+  `only the warehouse library names a storage adapter` import contract holds this.
+  A test whose subject *is* a backend still reaches it at its full path
+  (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`); shipped code does not.
 - **A run is the solve; a job is one attempt to execute it.** A run records which
   network and version it solved and what it was asked to do; a job keeps the DBOS
   workflow id and the outcome. A retry is a second job against the same run, so asking
@@ -615,7 +620,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   stores the creation time in the record document and carries it forward on update
   rather than restamping it; the git adapter reads it off the first commit reachable from
   the current one. Reading it back off version history instead would report the last save
-  on the default (`NON_VERSIONED`) backend, which keeps one version and overwrites it, and
+  on a `NON_VERSIONED` backend, which keeps one version and overwrites it, and
   the network listing's documented newest-first order would follow whatever was edited
   last. `created_at` is a required field of the stored JSON document (`stored_network.py`):
   there is no version block left to fall back to for a record written before this field
@@ -792,12 +797,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   restates the rule so the failure arrives as a 422 with a field entry rather than as an
   exception from inside a model the route has already called, and `routes._path_of`
   percent-encodes every `Location` header, because the rule still admits a space.
-- **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to
-  `NON_VERSIONED`. `GIT` is what a solve needs, because it puts a version that is
-  deliberately not the latest and `NON_VERSIONED` has nowhere to put one; the default
-  flips once the runner authors a version. It is never inferred from the machine:
-  without git installed, construction fails with `GitNotInstalledError` rather than
-  quietly keeping one version per network, and that error names both ways out.
+- **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to `GIT`,
+  because it puts a version that is deliberately not the latest and `NON_VERSIONED` has
+  nowhere to put one — that is what a solve needs. It is never inferred from the
+  machine: without git installed, construction fails with `GitNotInstalledError` rather
+  than quietly keeping one version per network, and that error names both ways out.
 
   **Switching back is a setting, not a conversion.** `GIT` keeps a live mirror of every
   network's and project's *current* version in the layout `NON_VERSIONED` reads

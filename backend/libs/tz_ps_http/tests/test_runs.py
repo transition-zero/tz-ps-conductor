@@ -6,8 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from tz_ps_datawarehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse import DurableRunStore, Warehouse
 from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
@@ -19,7 +18,7 @@ from tz_ps_ports import SolveFailure, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_testing.fixtures import BuildDurableRunner
 
-from tz_ps_composer import ComposerWarehouse, Network, Project
+from tz_ps_composer import Network, Project
 
 MakeClient = Callable[[Runner], TestClient]
 
@@ -86,18 +85,16 @@ def make_solving_runner(build_durable_runner: BuildDurableRunner) -> Callable[[s
 
 
 @pytest.fixture
-def noop_runner(run_store: SqliteRunStore, tmp_path: Path) -> Runner:
+def noop_runner(run_store: DurableRunStore, warehouse: Warehouse, tmp_path: Path) -> Runner:
     return Runner(
         run_store=run_store,
-        networks=JsonNetworkWarehouse(tmp_path / "warehouse"),
+        networks=warehouse.networks,
         executor=_NoopExecutor(),
         handover=HandoverSpace.under(tmp_path / "handover"),
     )
 
 
-def _store_network(
-    warehouse: ComposerWarehouse, project: str = _PROJECT, name: str = _NETWORK
-) -> str:
+def _store_network(warehouse: Warehouse, project: str = _PROJECT, name: str = _NETWORK) -> str:
     owner = Project.using(warehouse).create(project)
     network = Network(name=name, framework=_FRAMEWORK)
     return str(owner.save_network(network, title="v1").version_id)
@@ -116,7 +113,7 @@ def _submit_with_key(client: TestClient, key: str) -> Response:
 
 
 def test_submit_returns_202_with_a_location_header(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
@@ -128,7 +125,7 @@ def test_submit_returns_202_with_a_location_header(
 
 
 def test_a_run_records_the_network_and_version_it_ran(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     version_id = _store_network(warehouse)
@@ -143,7 +140,7 @@ def test_a_run_records_the_network_and_version_it_ran(
 
 
 def test_the_recorded_network_survives_a_later_read(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
@@ -154,7 +151,7 @@ def test_the_recorded_network_survives_a_later_read(
 
 
 def test_submitting_for_an_unknown_project_is_404(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
 
@@ -166,7 +163,7 @@ def test_submitting_for_an_unknown_project_is_404(
 
 
 def test_a_warehouse_error_reads_as_plain_prose(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
 
@@ -176,7 +173,7 @@ def test_a_warehouse_error_reads_as_plain_prose(
 
 
 def test_submitting_for_an_unknown_network_is_404(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     Project.using(warehouse).create(_PROJECT)
@@ -188,7 +185,7 @@ def test_submitting_for_an_unknown_network_is_404(
 
 
 def test_a_submitted_run_is_queued_before_execution(
-    make_client: MakeClient, warehouse: ComposerWarehouse, noop_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, noop_runner: Runner
 ) -> None:
     client = make_client(noop_runner)
     _store_network(warehouse)
@@ -199,7 +196,7 @@ def test_a_submitted_run_is_queued_before_execution(
 
 
 def test_submit_and_poll_reaches_succeeded(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
@@ -210,7 +207,7 @@ def test_submit_and_poll_reaches_succeeded(
 
 
 def test_results_of_a_succeeded_run(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
@@ -226,7 +223,7 @@ def test_results_of_a_succeeded_run(
 
 
 def test_list_runs_returns_every_submitted_run(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
@@ -240,7 +237,7 @@ def test_list_runs_returns_every_submitted_run(
 
 
 def test_a_retried_run_is_listed_once(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     """The reason a run is not a job: a second attempt at one solve is still one
     entry, so a caller never has to guess which row to read."""
@@ -255,7 +252,7 @@ def test_a_retried_run_is_listed_once(
 
 
 def test_a_listed_run_reports_its_latest_attempt(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
@@ -266,7 +263,7 @@ def test_a_listed_run_reports_its_latest_attempt(
 
 
 def test_a_retried_run_reports_its_latest_attempt(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
@@ -278,7 +275,7 @@ def test_a_retried_run_reports_its_latest_attempt(
 
 def test_a_failed_run_reports_its_error(
     make_client: MakeClient,
-    warehouse: ComposerWarehouse,
+    warehouse: Warehouse,
     make_solving_runner: Callable[[str], Runner],
 ) -> None:
     runner = make_solving_runner("infeasible")
@@ -294,7 +291,7 @@ def test_a_failed_run_reports_its_error(
 
 def test_a_failure_without_a_detail_falls_back_to_its_reason(
     make_client: MakeClient,
-    warehouse: ComposerWarehouse,
+    warehouse: Warehouse,
     make_solving_runner: Callable[[str], Runner],
 ) -> None:
     runner = make_solving_runner("infeasible without a detail")
@@ -307,7 +304,7 @@ def test_a_failure_without_a_detail_falls_back_to_its_reason(
 
 
 def test_results_before_a_terminal_state_is_409(
-    make_client: MakeClient, warehouse: ComposerWarehouse, noop_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, noop_runner: Runner
 ) -> None:
     client = make_client(noop_runner)
     _store_network(warehouse)
@@ -324,7 +321,7 @@ def test_results_before_a_terminal_state_is_409(
 
 def test_results_of_a_failed_run_is_409(
     make_client: MakeClient,
-    warehouse: ComposerWarehouse,
+    warehouse: Warehouse,
     make_solving_runner: Callable[[str], Runner],
 ) -> None:
     runner = make_solving_runner("infeasible")
@@ -338,7 +335,7 @@ def test_results_of_a_failed_run_is_409(
 
 def test_results_whose_objective_is_not_finite_is_409(
     make_client: MakeClient,
-    warehouse: ComposerWarehouse,
+    warehouse: Warehouse,
     make_solving_runner: Callable[[str], Runner],
 ) -> None:
     """The contract types the objective as a number, and the encoder refuses infinity,
@@ -357,7 +354,7 @@ def test_results_whose_objective_is_not_finite_is_409(
 
 def test_results_of_a_run_that_produced_no_objective_is_409(
     make_client: MakeClient,
-    warehouse: ComposerWarehouse,
+    warehouse: Warehouse,
     make_solving_runner: Callable[[str], Runner],
 ) -> None:
     runner = make_solving_runner("no objective")
@@ -390,7 +387,7 @@ def test_unknown_run_results_is_404(make_client: MakeClient, noop_runner: Runner
 
 
 def test_a_replayed_idempotency_key_returns_the_original_run(
-    make_client: MakeClient, warehouse: ComposerWarehouse, noop_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, noop_runner: Runner
 ) -> None:
     # Replaying the key returns the same run, but the response is built fresh each time
     # rather than being a saved copy of the first one. `status` will therefore have moved
@@ -410,7 +407,7 @@ def test_a_replayed_idempotency_key_returns_the_original_run(
 
 
 def test_a_replayed_idempotency_key_does_not_queue_a_second_run(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
@@ -422,7 +419,7 @@ def test_a_replayed_idempotency_key_does_not_queue_a_second_run(
 
 
 def test_submissions_without_an_idempotency_key_are_never_deduplicated(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
@@ -434,7 +431,7 @@ def test_submissions_without_an_idempotency_key_are_never_deduplicated(
 
 
 def test_an_idempotency_key_reused_for_another_network_is_409(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
@@ -451,7 +448,7 @@ def test_an_idempotency_key_reused_for_another_network_is_409(
 
 
 def test_a_blank_idempotency_key_is_rejected(
-    make_client: MakeClient, warehouse: ComposerWarehouse, solving_runner: Runner
+    make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)

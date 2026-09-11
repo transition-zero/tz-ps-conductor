@@ -10,8 +10,6 @@ from pathlib import Path
 import pytest
 from sqlalchemy.exc import ArgumentError, NoSuchModuleError
 from tz_ps_datawarehouse import (
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -24,6 +22,8 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import UnusableSqliteUrlError
+from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,

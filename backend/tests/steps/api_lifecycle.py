@@ -9,8 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import StorageConfig
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig
 from tz_ps_http.routes import runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import (
@@ -116,7 +115,7 @@ class _InlineExecutor:
         self._worker.record(job_id, self._worker.publish(job_id, attempt))
 
 
-def _stub_runner(run_store: SqliteRunStore, solved: SolvedResult) -> Runner:
+def _stub_runner(run_store: DurableRunStore, solved: SolvedResult) -> Runner:
     solvers = SolverRegistry()
     solvers.register(_StubSolver(solved))
     executor = _InlineExecutor()
@@ -206,7 +205,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 def _start_with_solver(
     context: LifecycleContext,
-    run_store: SqliteRunStore,
+    run_store: DurableRunStore,
     solved: SolvedResult,
 ) -> None:
     runner = _stub_runner(run_store, solved)
@@ -216,7 +215,7 @@ def _start_with_solver(
 @given(parsers.parse('a running API whose solver reports generator "{name}" with a p of "{value}"'))
 def _(
     lifecycle_context: LifecycleContext,
-    run_store: SqliteRunStore,
+    run_store: DurableRunStore,
     name: str,
     value: str,
 ) -> None:
@@ -226,7 +225,7 @@ def _(
 @given(parsers.parse('a running API whose solver reports a p per snapshot for generator "{name}"'))
 def _(
     lifecycle_context: LifecycleContext,
-    run_store: SqliteRunStore,
+    run_store: DurableRunStore,
     name: str,
 ) -> None:
     _start_with_solver(lifecycle_context, run_store, lambda model: _with_series(model, name))
@@ -237,7 +236,7 @@ def _(
 )
 def _(
     lifecycle_context: LifecycleContext,
-    run_store: SqliteRunStore,
+    run_store: DurableRunStore,
     name: str,
 ) -> None:
     gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
@@ -249,7 +248,7 @@ def _(
 @given(parsers.parse('a running API whose solver refuses the model as "{reason}"'))
 def _(
     lifecycle_context: LifecycleContext,
-    run_store: SqliteRunStore,
+    run_store: DurableRunStore,
     reason: str,
 ) -> None:
     _start_with_solver(lifecycle_context, run_store, _refusing(FailureReason(reason)))
@@ -258,7 +257,7 @@ def _(
 @given(parsers.parse('a running API whose solver also reports p_max_pu for generator "{name}"'))
 def _(
     lifecycle_context: LifecycleContext,
-    run_store: SqliteRunStore,
+    run_store: DurableRunStore,
     name: str,
 ) -> None:
     _start_with_solver(
@@ -269,7 +268,7 @@ def _(
 @given(parsers.parse('a running API whose solver reports a component of type "{type_name}"'))
 def _(
     lifecycle_context: LifecycleContext,
-    run_store: SqliteRunStore,
+    run_store: DurableRunStore,
     type_name: str,
 ) -> None:
     def _solved(model: NetworkModel) -> RunResult:

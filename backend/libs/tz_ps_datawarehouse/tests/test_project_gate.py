@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from tz_ps_datawarehouse import GitJSONProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound import _project_gate
+from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+    GitJSONProjectWarehouse,
+)
 
 
 class TestRefNames:

@@ -14,8 +14,6 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     CorruptRecordError,
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -33,6 +31,8 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_records,
     series_directories,
 )
+from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,

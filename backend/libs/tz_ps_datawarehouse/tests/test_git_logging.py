@@ -15,9 +15,6 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
-    GitJSONNetworkWarehouse,
-    GitJSONProjectWarehouse,
-    GitNotInstalledError,
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -31,6 +28,13 @@ from tz_ps_datawarehouse.adapters.outbound import (
     git_json_network_warehouse,
     git_json_project_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+    GitJSONNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+    GitJSONProjectWarehouse,
+)
+from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_models import NetworkModel, ProjectModel, VersionId
 
 _NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse"

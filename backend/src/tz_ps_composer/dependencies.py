@@ -11,23 +11,12 @@ import json
 import logging
 import os
 import threading
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar, cast
 
+import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
-from tz_ps_datawarehouse import (
-    DurableRunStore,
-    GitJSONNetworkWarehouse,
-    GitJSONProjectWarehouse,
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
-    NetworkWarehouse,
-    ProjectWarehouse,
-    StorageConfig,
-    WarehouseKind,
-)
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse import StorageConfig, Warehouse
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
@@ -57,7 +46,7 @@ ConfigType = TypeVar("ConfigType", bound=Config)
 _lock = threading.RLock()
 _sections: dict[str, object] | None = None
 _runner: Runner | None = None
-_warehouse: ComposerWarehouse | None = None
+_warehouse: Warehouse | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
@@ -170,7 +159,7 @@ def stop_runner() -> None:
         _runner = None
 
 
-def get_warehouse() -> ComposerWarehouse:
+def get_warehouse() -> Warehouse:
     global _warehouse
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -197,7 +186,7 @@ def build_runner() -> Runner:
     return start_durable_runner(
         DurableRunnerRequest(
             storage=storage,
-            runs=build_run_store(storage),
+            runs=datawarehouse.build_run_store(storage),
             networks=get_warehouse().networks,
             solvers=build_solvers(),
             config=get_config(DurableConfig),
@@ -211,38 +200,9 @@ def build_solvers() -> SolverRegistry:
     return solvers
 
 
-def build_run_store(storage: StorageConfig) -> DurableRunStore:
-    """The one place a storage backend is named; `kind` gains a branch when a
-    second one exists."""
-    return SqliteRunStore(storage.jobs_url())
-
-
-def build_warehouse() -> ComposerWarehouse:
+def build_warehouse() -> Warehouse:
     configure_logging(get_config(LoggingConfig))
-    storage = get_config(StorageConfig)
-    if storage.warehouse_kind is WarehouseKind.GIT:
-        return _build_git_warehouse(storage)
-    return _build_non_versioned_warehouse(storage)
-
-
-def _build_git_warehouse(storage: StorageConfig) -> ComposerWarehouse:
-    root = storage.resolved_root_path()
-    networks = GitJSONNetworkWarehouse(
-        root, storage.max_inline_series_length, storage.duckdb_limits()
-    )
-    return ComposerWarehouse(networks=networks, projects=GitJSONProjectWarehouse(root, networks))
-
-
-def _build_non_versioned_warehouse(storage: StorageConfig) -> ComposerWarehouse:
-    root = storage.resolved_root_path()
-    networks = JsonNetworkWarehouse(root, storage.max_inline_series_length, storage.duckdb_limits())
-    return ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
-
-
-@dataclass(frozen=True)
-class ComposerWarehouse:
-    networks: NetworkWarehouse
-    projects: ProjectWarehouse
+    return datawarehouse.build_warehouse(get_config(StorageConfig))
 
 
 def _raw_sections() -> dict[str, object]:

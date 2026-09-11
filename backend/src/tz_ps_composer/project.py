@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from tz_ps_datawarehouse import Warehouse
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
@@ -15,22 +16,22 @@ from tz_ps_models import (
     VersionInfo,
 )
 
-from tz_ps_composer.dependencies import ComposerWarehouse, get_warehouse
+from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
 from tz_ps_composer.network import Network
 
 
 class Project:
     _model: ProjectModel
-    _warehouse: ComposerWarehouse
+    _warehouse: Warehouse
 
-    def __init__(self, model: ProjectModel, warehouse: ComposerWarehouse) -> None:
+    def __init__(self, model: ProjectModel, warehouse: Warehouse) -> None:
         """Internal - use Project.create() or Project.get()."""
         self._model = model
         self._warehouse = warehouse
 
     @classmethod
-    def using(cls, warehouse: ComposerWarehouse) -> ProjectFactory:
+    def using(cls, warehouse: Warehouse) -> ProjectFactory:
         return ProjectFactory(warehouse)
 
     @classmethod
@@ -148,7 +149,7 @@ class Project:
 class ProjectFactory:
     """Builds Projects against one warehouse, so no method has to resolve one."""
 
-    warehouse: ComposerWarehouse
+    warehouse: Warehouse
 
     def create(self, name: str, description: str = "") -> Project:
         model = ProjectModel(name=name, description=description)
