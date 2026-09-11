@@ -58,6 +58,13 @@ def _with_curves(registry: dict[str, Any], **pairings: str) -> dict[str, Any]:
     return registry
 
 
+def _scaled_by(registry: dict[str, Any], attribute: str, capacity: str) -> dict[str, Any]:
+    for row in registry["components"]["Generator"]["curves"]:
+        if row["attribute"] == attribute:
+            row["scaled_by"] = capacity
+    return registry
+
+
 def _one_sign(registry: dict[str, Any], attribute: str) -> dict[str, Any]:
     for row in registry["components"]["Generator"]["curves"]:
         if row["attribute"] == attribute:
@@ -325,6 +332,21 @@ class TestAChangedCurveDeclaration:
             tmp_path,
         )
         assert code == 0
+
+    def test_changing_the_capacity_a_curve_is_scaled_by_blocks(
+        self, check: ModuleType, tmp_path: Path
+    ) -> None:
+        # The x attribute is unchanged, so the axis looks the same. The stored
+        # coordinates are a fraction of a different capacity now, which changes
+        # what every one of them means.
+        code, blocking = _report(
+            check,
+            _scaled_by(_with_curves(self._rows(), marginal_cost="p_pu"), "marginal_cost", "e_nom"),
+            _scaled_by(_with_curves(self._rows(), marginal_cost="p_pu"), "marginal_cost", "p_nom"),
+            tmp_path,
+        )
+        assert code == 1
+        assert any("e_nom" in line and "p_nom" in line for line in blocking)
 
     def test_declaring_a_new_curve_is_a_loosening(self, check: ModuleType, tmp_path: Path) -> None:
         code, reported = _report(

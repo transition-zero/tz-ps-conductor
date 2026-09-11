@@ -106,8 +106,10 @@ _CURVE_SCHEMA: Final = {
     "type": "object",
     "description": (
         "A piecewise linear curve, as breakpoint to value. Each key is a number "
-        "written as a string, because a JSON object has string keys; the keys must "
-        "strictly increase."
+        "written as a string, because a JSON object has string keys. Two keys "
+        "naming the same number are refused. The order they are written in does "
+        "not matter: a JSON object carries none, so the breakpoints are sorted on "
+        "the way in."
     ),
     "additionalProperties": {"type": "number"},
     # The write path's own grammar, so a validating client never refuses a body

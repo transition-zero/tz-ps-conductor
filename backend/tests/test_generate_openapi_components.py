@@ -326,6 +326,16 @@ class TestTheContractPublishesACurve:
         assert published["type"] == "number"
         assert "oneOf" not in published
 
+    def test_the_description_does_not_promise_an_order(self, committed: dict[str, Any]) -> None:
+        # A JSON object's members carry no order, and the write path sorts the
+        # breakpoints. Asking a client to write them in order states a
+        # requirement the format cannot express and the runtime ignores.
+        described = committed["GeneratorInput"]["properties"]["capital_cost"]["oneOf"]
+        curve = next(option for option in described if option.get("type") == "object")
+
+        assert "increase" not in curve["description"]
+        assert "same number" in curve["description"]
+
     def test_the_description_names_the_curve(self, committed: dict[str, Any]) -> None:
         described = committed["GeneratorInput"]["properties"]["capital_cost"]["description"]
 

@@ -343,9 +343,10 @@ Generator:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -376,9 +377,10 @@ Generator:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -409,9 +411,10 @@ Generator:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -613,9 +616,10 @@ GeneratorInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -646,9 +650,10 @@ GeneratorInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -679,9 +684,10 @@ GeneratorInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -973,9 +979,10 @@ Line:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -1135,9 +1142,10 @@ LineInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -1349,9 +1357,10 @@ Link:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -1424,9 +1433,10 @@ Link:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -1457,9 +1467,10 @@ Link:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -1601,9 +1612,10 @@ Link:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -1648,9 +1660,10 @@ LinkInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -1723,9 +1736,10 @@ LinkInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -1756,9 +1770,10 @@ LinkInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -1899,9 +1914,10 @@ LinkInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2050,9 +2066,10 @@ Process:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2069,9 +2086,10 @@ Process:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2145,9 +2163,10 @@ Process:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2178,9 +2197,10 @@ Process:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2336,9 +2356,10 @@ Process:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2383,9 +2404,10 @@ ProcessInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2402,9 +2424,10 @@ ProcessInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2478,9 +2501,10 @@ ProcessInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2511,9 +2535,10 @@ ProcessInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2668,9 +2693,10 @@ ProcessInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2932,9 +2958,10 @@ StorageUnit:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -2959,9 +2986,10 @@ StorageUnit:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -3152,9 +3180,10 @@ StorageUnitInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -3179,9 +3208,10 @@ StorageUnitInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -3379,9 +3409,10 @@ Store:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -3406,9 +3437,10 @@ Store:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -3555,9 +3587,10 @@ StoreInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -3582,9 +3615,10 @@ StoreInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -3731,9 +3765,10 @@ Transformer:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -3925,9 +3960,10 @@ TransformerInput:
       oneOf:
       - type: number
       - type: object
-        description: A piecewise linear curve, as breakpoint to value. Each key is a number
-          written as a string, because a JSON object has string keys; the keys must strictly
-          increase.
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
         additionalProperties:
           type: number
         propertyNames:
@@ -4344,4 +4380,4 @@ ComponentUpdate:
       Store: '#/StoreUpdate'
       Transformer: '#/TransformerUpdate'
       TransformerType: '#/TransformerTypeUpdate'
-x-content-hash: sha256:884c6ba1b812bd77b0deb4a5ddb72ae2e62e86a9f5671d737f7cc6517431306c
+x-content-hash: sha256:460c3c8cb0facc10a2dbdc6a8e8d3e6d5d82f2fa04615bc3e2f195ef695dbbeb

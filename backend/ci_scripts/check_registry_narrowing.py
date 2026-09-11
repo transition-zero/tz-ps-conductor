@@ -222,10 +222,15 @@ def _port_rules_changed(before: dict[str, Any], after: dict[str, Any]) -> list[s
     return findings
 
 
-def _curve_declarations(raw: dict[str, Any]) -> dict[tuple[str, str], str]:
-    """Which attributes take a curve, and the x attribute each varies against."""
+def _curve_declarations(raw: dict[str, Any]) -> dict[tuple[str, str], tuple[str, str]]:
+    """Which attributes take a curve, and what each one's coordinates mean.
+
+    Both halves, because either alone is incomplete. The x attribute names the
+    axis; ``scaled_by`` names the capacity a per-unit axis is a fraction of, and
+    that can move while the axis name stays put.
+    """
     return {
-        (component, row["attribute"]): row["x"]
+        (component, row["attribute"]): (row["x"], row.get("scaled_by") or "")
         for component, body in raw["components"].items()
         for row in body.get("curves") or ()
     }
@@ -242,14 +247,21 @@ def _curves_changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     old, new = _curve_declarations(before), _curve_declarations(after)
     findings = [
         f"CURVE GONE {component}.{attribute} no longer takes a curve; "
-        f"a stored one can no longer resolve its {old[(component, attribute)]!r} axis"
+        f"a stored one can no longer resolve its {old[(component, attribute)][0]!r} axis"
         for component, attribute in sorted(set(old) - set(new))
     ]
     findings += [
-        f"CURVE AXIS {key[0]}.{key[1]} now varies against {new[key]!r}, not {old[key]!r}; "
-        "a stored curve keeps its numbers and takes the new meaning"
+        f"CURVE AXIS {key[0]}.{key[1]} now varies against {new[key][0]!r}, "
+        f"not {old[key][0]!r}; a stored curve keeps its numbers and takes the new meaning"
         for key in sorted(set(old) & set(new))
-        if old[key] != new[key]
+        if old[key][0] != new[key][0]
+    ]
+    findings += [
+        f"CURVE SCALE {key[0]}.{key[1]} is a fraction of {new[key][1]!r} now, "
+        f"not {old[key][1]!r}; a stored curve keeps its coordinates and each one "
+        "measures a different quantity"
+        for key in sorted(set(old) & set(new))
+        if old[key][0] == new[key][0] and old[key][1] != new[key][1]
     ]
     return findings + _sign_rules_changed(before, after)
 
