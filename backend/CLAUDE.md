@@ -1137,16 +1137,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   The property `NetworkHandoverStores.keys` and the call
   `NetworkHandoverKeys.build_stores(object_store_factory)` are the whole relation between
   them.
-- **A caller creates a solver through `SolverFactory`, not with each call.** The factory
-  takes one `SolverDependencies`, holding an `ObjectStoreFactory` and a `ComputeLimits`.
-  Split by what a value is a fact about: `ComputeLimits` is a fact about the machine and
-  goes in at creation, and `SolveRequest` is a fact about this piece of work and goes in
-  with the call. A caller of `tz_ps_runner` must never need to know a solver's memory
-  limit. `ComputeLimits` names no DuckDB — it names a memory budget and a spill
-  directory, and the solver maps them onto DuckDB settings itself; `spill_directory` is
-  local scratch space and never a storage address. A one-argument factory means a later
-  dependency changes no plugin's signature. This mirrors `FileLoader`, which states this
-  package's other creation contract the same way.
+- **The composition root creates a solver through `SolverFactory`. No caller of `solve`
+  ever creates one.** `SolverRegistry` loads each solver from the `tz_ps_runner.solvers`
+  entry-point group and calls its factory once, giving it the one `SolverDependencies`
+  that `tz_ps_composer` built. That value holds an `ObjectStoreFactory` and a
+  `ComputeLimits`, and the runner passes neither: a runner hands a solver the work and
+  never the machine it runs on. Split by what a value is a fact about: `ComputeLimits` is
+  a fact about the machine and goes in at creation, and `SolveRequest` is a fact about
+  this piece of work and goes in with the call. A caller of `tz_ps_runner` must never need
+  to know a solver's memory limit. `ComputeLimits` names no DuckDB: it names a memory
+  budget and a spill directory, and the solver maps them onto DuckDB settings itself;
+  `spill_directory` is local scratch space and never a storage address. A one-argument
+  factory means a later dependency changes no plugin's signature. This mirrors
+  `FileLoader`, which states this package's other creation contract the same way.
 - **A solver derives each output key from `SolveRequest.solve_id` and the input keys, and
   from nothing else.** A retried attempt then writes the objects its predecessor wrote,
   and a replayed publish reads what the solve wrote. A uuid or a timestamp made inside the
