@@ -34,21 +34,21 @@ class ObjectStore(Protocol):
         """
         ...
 
-    def has_object(self) -> bool:
-        """Whether an object exists at ``key``. Must be side-effect free."""
+    def exists(self) -> bool:
+        """Whether an object sits at ``key``. Must be side-effect free."""
         ...
 
-    def delete(self) -> None:
-        """Delete the object. Raise nothing when there is none."""
+    def discard(self) -> None:
+        """Remove the object. Raise nothing when there is none."""
         ...
 
 
 class ObjectStoreFactory(Protocol):
-    def store_for(self, key: ObjectKey) -> ObjectStore:
+    def build_store(self, key: ObjectKey) -> ObjectStore:
         """A store for one object, whether or not that object exists yet."""
         ...
 
-    def keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
+    def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
         """Every key at or below ``prefix``, in lexical order.
 
         Match on a whole segment and never on characters: ``run/21`` is not under

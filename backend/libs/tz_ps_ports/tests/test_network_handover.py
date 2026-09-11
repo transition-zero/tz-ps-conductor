@@ -26,18 +26,18 @@ class _Store:
     def open_for_write(self) -> AbstractContextManager[BinaryIO]:
         raise NotImplementedError
 
-    def has_object(self) -> bool:
+    def exists(self) -> bool:
         return False
 
-    def delete(self) -> None:
+    def discard(self) -> None:
         return None
 
 
 class _Factory:
-    def store_for(self, key: ObjectKey) -> ObjectStore:
+    def build_store(self, key: ObjectKey) -> ObjectStore:
         return _Store(key)
 
-    def keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
+    def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
         return iter(())
 
 
@@ -46,13 +46,13 @@ def _keys() -> NetworkHandoverKeys:
 
 
 def test_stores_carry_the_keys_they_were_built_from() -> None:
-    stores = _keys().stores_from(_Factory())
+    stores = _keys().build_stores(_Factory())
 
-    assert stores.keys() == _keys()
+    assert stores.keys == _keys()
 
 
 def test_each_half_keeps_its_own_key() -> None:
-    stores = _keys().stores_from(_Factory())
+    stores = _keys().build_stores(_Factory())
 
     assert stores.network_document_store.key == DOCUMENT
     assert stores.series_table_store.key == SERIES
@@ -63,4 +63,4 @@ def test_keys_read_back_off_a_pair_of_stores() -> None:
         network_document_store=_Store(DOCUMENT), series_table_store=_Store(SERIES)
     )
 
-    assert stores.keys() == NetworkHandoverKeys(network_document=DOCUMENT, series_table=SERIES)
+    assert stores.keys == NetworkHandoverKeys(network_document=DOCUMENT, series_table=SERIES)

@@ -11,5 +11,5 @@ from tz_ps_testing.object_store_contract import ObjectStoreContract
 
 class TestInMemoryObjectStore(ObjectStoreContract):
     @pytest.fixture()
-    def objects(self) -> ObjectStoreFactory:
+    def object_store_factory(self) -> ObjectStoreFactory:
         return InMemoryObjectStoreFactory()

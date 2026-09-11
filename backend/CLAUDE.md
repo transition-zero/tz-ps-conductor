@@ -1110,9 +1110,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **One `ObjectStore` addresses exactly one object.** No method on it takes a key: the
   store is built for the key it serves and holds that key as an attribute, so the two
   halves of one address travel as one value. An `ObjectStoreFactory` turns a key into a
-  store, and owns `keys_under` — a store that serves one object cannot answer a question
-  about a second one. The warehouse and the solver each receive a factory and never an
-  adapter; `tz_ps_composer` is the only package that names one.
+  store with `build_store`, and owns `iterate_keys_under` — a store that serves one object
+  cannot answer a question about a second one. The warehouse and the solver each receive a
+  factory and never an adapter; `tz_ps_composer` is the only package that names one.
 - **A write to an object store is a context manager; a read is not.**
   `open_for_write()` changes the object only when the block exits without an exception,
   so a crashed solve never leaves a half-written parquet object that reads as a whole
@@ -1124,11 +1124,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   fsspec route for every adapter ever written; measured, it fails where a seekable one
   reads 2,000,000 rows. An adapter for a remote store may hold the rule by staging the
   object on local disk as the stream opens.
+- **`open_` and `iterate_` are the two verbs this port added to the vocabulary.**
+  `open_` answers a stream and not the content, so `read_` would promise the wrong thing.
+  `iterate_` answers one key at a time, so `list_` would promise a whole `list` and force
+  every adapter to hold a bucket prefix in memory. **Naming** carries both rows.
+- **`ObjectStore.discard` removes and never raises.** The vocabulary reserves `delete_`
+  for a removal that raises when the object is absent. An object store repeats a delete
+  after a crash, so absence is not a fault here.
 - **A handover has a live form and a recorded form.** `NetworkHandoverStores` holds two
   open stores and crosses the Solver port. `NetworkHandoverKeys` holds two keys and
   crosses a DBOS checkpoint, which writes its value down and reads it back.
-  `NetworkHandoverStores.keys()` and `NetworkHandoverKeys.stores_from(factory)` are the
-  whole relation between them.
+  The property `NetworkHandoverStores.keys` and the call
+  `NetworkHandoverKeys.build_stores(object_store_factory)` are the whole relation between
+  them.
 - **A caller creates a solver through `SolverFactory`, not with each call.** The factory
   takes one `SolverDependencies`, holding an `ObjectStoreFactory` and a `ComputeLimits`.
   Split by what a value is a fact about: `ComputeLimits` is a fact about the machine and
@@ -1157,9 +1165,11 @@ JSON key all stay until a decision moves them.
 | Verb | Means | When absent | Do not use for |
 | --- | --- | --- | --- |
 | `list_` | Every known member, as a `list` | empty list | a scalar; one member |
+| `iterate_` | Every known member, one at a time, as an `Iterator` | yields nothing | a set a caller always holds whole, which is `list_` |
 | `get_` | Fetch one existing thing by key | **raises** | a read that can answer nothing, which is `find_` |
 | `find_` | Fetch one thing by key | **returns `None`** | a lookup whose absence is a fault |
 | `read_` | Bytes, rows or fields from a named source | raises | an in-memory projection |
+| `open_` | A stream onto one named source, which the caller reads or writes through | raises on a read | a call that answers the content itself, which is `read_` |
 | `load_` | A whole model from a source, parsed and checked | raises | raw bytes, which is `read_` |
 | `parse_` | Text or a raw mapping into an object | raises | anything that touches a source |
 | `build_` | Assemble a new value or a wired object, in memory | no absent case | anything that writes to storage, which is `create_` |
