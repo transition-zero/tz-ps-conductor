@@ -39,6 +39,7 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.factories import build_run_store, build_warehouse
 from tz_ps_datawarehouse.run_store import (
     DurableRunStore,
     RunRequest,
@@ -48,6 +49,7 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
+    Warehouse,
 )
 
 # The SQLite adapter is deliberately absent: it is behind the `sqlite` extra, so
@@ -68,6 +70,7 @@ __all__ = [
     "RunRequest",
     "RunStore",
     "RunSubmission",
+    "Warehouse",
     # adapters
     "GitJSONNetworkWarehouse",
     "GitJSONProjectWarehouse",
@@ -93,4 +96,7 @@ __all__ = [
     "VersionNotFoundError",
     "VersionConflictError",
     "VersionHasDerivedVersionsError",
+    # factories
+    "build_run_store",
+    "build_warehouse",
 ]

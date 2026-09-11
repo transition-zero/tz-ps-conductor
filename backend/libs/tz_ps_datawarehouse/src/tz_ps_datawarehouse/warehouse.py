@@ -22,6 +22,7 @@ stored body, which is where listing reads it from.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
 from tz_ps_models import (
@@ -37,6 +38,12 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
+
+
+@dataclass(frozen=True)
+class Warehouse:
+    networks: NetworkWarehouse
+    projects: ProjectWarehouse
 
 
 def validate_run_facts(
