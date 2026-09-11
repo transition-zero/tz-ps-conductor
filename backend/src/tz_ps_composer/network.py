@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import JsonValue, ValidationError
+from tz_ps_datawarehouse import Warehouse
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -26,7 +27,6 @@ from tz_ps_models import (
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.dependencies import (
-    ComposerWarehouse,
     get_file_loader,
     get_runner,
     get_warehouse,
@@ -65,7 +65,7 @@ class Network:
     _saved_document: str
 
     # None for a network built in memory, which falls back to the shared warehouse.
-    _warehouse: ComposerWarehouse | None
+    _warehouse: Warehouse | None
 
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         framework = framework if isinstance(framework, str) else framework.name
@@ -141,7 +141,7 @@ class Network:
         self._version = version_id
         self._saved_document = self._model.model_dump_json()
 
-    def _bind_warehouse(self, warehouse: ComposerWarehouse) -> None:
+    def _bind_warehouse(self, warehouse: Warehouse) -> None:
         self._warehouse = warehouse
 
     @property

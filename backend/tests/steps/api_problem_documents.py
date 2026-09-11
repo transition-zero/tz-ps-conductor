@@ -20,6 +20,7 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
     NetworkWarehouse,
     VersionConflictError,
+    Warehouse,
 )
 from tz_ps_http.routes import warehouse_dependency
 from tz_ps_models import (
@@ -48,7 +49,7 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
-from tz_ps_composer import ComposerWarehouse, get_runner, get_warehouse
+from tz_ps_composer import get_runner, get_warehouse
 
 _UNMAPPED = "an unmapped failure"
 
@@ -113,9 +114,9 @@ class _SupersededNetworks:
         )
 
 
-def _superseding_warehouse() -> ComposerWarehouse:
+def _superseding_warehouse() -> Warehouse:
     real = get_warehouse()
-    return ComposerWarehouse(
+    return Warehouse(
         networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)),
         projects=real.projects,
     )
@@ -361,9 +362,7 @@ def _(problem_context: ProblemContext) -> None:
     and it is the one whose duplicate creates answered with the wrong problem type."""
     root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
     networks = GitJSONNetworkWarehouse(root)
-    warehouse = ComposerWarehouse(
-        networks=networks, projects=GitJSONProjectWarehouse(root, networks)
-    )
+    warehouse = Warehouse(networks=networks, projects=GitJSONProjectWarehouse(root, networks))
     problem_context.client = build_client(
         problem_context.stack, {warehouse_dependency: lambda: warehouse}
     )
@@ -373,7 +372,7 @@ def _(problem_context: ProblemContext) -> None:
 def _(problem_context: ProblemContext) -> None:
     root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
     networks = JsonNetworkWarehouse(root)
-    warehouse = ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+    warehouse = Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
     problem_context.client = build_client(
         problem_context.stack, {warehouse_dependency: lambda: warehouse}
     )

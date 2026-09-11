@@ -13,7 +13,6 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework
 
 from tz_ps_composer.dependencies import (
-    ComposerWarehouse,
     get_config,
     get_runner,
     get_warehouse,
@@ -41,7 +40,6 @@ __all__ = [
     "get_warehouse",
     "get_config",
     "stop_runner",
-    "ComposerWarehouse",
     "ComponentKey",
     "ComponentModel",
     "ComponentType",
