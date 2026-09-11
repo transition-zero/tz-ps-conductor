@@ -6,9 +6,9 @@ requires-python = ">=3.11,<3.14"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
     "pydantic>=2.7",
-    # The extras, not the bare package: build_run_store and build_result_warehouse
-    # construct the SQLite and parquet adapters unconditionally, so both drivers
-    # are required rather than optional.
+    # The extras, not the bare package: this package calls build_run_store and
+    # build_warehouse, which construct the SQLite and parquet adapters
+    # unconditionally, so both drivers are required rather than optional.
     "tz-ps-datawarehouse[sqlite,parquet]",
     "tz-ps-ports",
     "tz-ps-runner",

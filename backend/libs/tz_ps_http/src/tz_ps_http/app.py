@@ -270,16 +270,15 @@ async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
 @asynccontextmanager
 async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     """Built at startup rather than on the first request: building the runner is what
-    recovers jobs the previous process left mid-flight, and a storage root the git
-    backend cannot open stops the process instead of failing a run already begun.
+    recovers jobs the previous process left mid-flight, and a storage root the
+    warehouse cannot open stops the process instead of failing a run already begun.
 
     The runner is built in a worker thread, not inline: the build calls DBOS's
     synchronous API, which raises where an event loop is running, and blocks on
     database work besides.
     """
-    # First: the git backend opens its repository here, so an unusable storage
-    # root stops startup before the runner recovers jobs against it. The default
-    # backend touches no file until a request, so for it this only builds.
+    # First: a versioned backend opens its storage here, so an unusable root stops
+    # startup before the runner recovers jobs against it.
     get_warehouse()
     # Also what registers the frameworks: discovering a solver imports its framework
     # package, so a create-component request cannot arrive before the vocabulary exists.
