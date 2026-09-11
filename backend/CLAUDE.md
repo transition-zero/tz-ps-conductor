@@ -620,7 +620,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   stores the creation time in the record document and carries it forward on update
   rather than restamping it; the git adapter reads it off the first commit reachable from
   the current one. Reading it back off version history instead would report the last save
-  on the default (`NON_VERSIONED`) backend, which keeps one version and overwrites it, and
+  on a `NON_VERSIONED` backend, which keeps one version and overwrites it, and
   the network listing's documented newest-first order would follow whatever was edited
   last. `created_at` is a required field of the stored JSON document (`stored_network.py`):
   there is no version block left to fall back to for a record written before this field
