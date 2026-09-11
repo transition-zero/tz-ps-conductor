@@ -1,12 +1,12 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.2.4
-# Registry hash: sha256:4963ba2754dc88013c08d145cae3a9767e804fc80a0a3d9ff18f344251f7ba9c
+# Registry source: PyPSA/PyPSA v1.3.0
+# Registry hash: sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Transformer component model (input fields only)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -18,7 +18,9 @@ class Transformer(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    series_fields: ClassVar[frozenset[str]] = frozenset({"s_max_pu"})
+    series_fields: ClassVar[frozenset[str]] = frozenset({"phase_shift", "s_max_pu"})
+
+    curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost"})
 
     name: str = Field(
         description="Unique name",
@@ -135,7 +137,7 @@ class Transformer(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    capital_cost: float | None = Field(
+    capital_cost: float | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized "
@@ -204,9 +206,39 @@ class Transformer(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    phase_shift: float | None = Field(
+    phase_shift: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
-        description="Voltage phase angle shift. Ignored if type defined. [Degrees]",
+        description=(
+            "Voltage phase angle shift setpoint. Ignored if type defined. Sign "
+            "convention follows `pf`/`lpf`: the realised flow is P = (theta0 - theta1 "
+            "- phase_shift) / x, so the KVL cycle constraint reads sum_l C_lk * (x_l "
+            "* P_l + phase_shift_l) = 0 (in rad). This is the negative of the angle "
+            "convention in Verboomen 2008 (= -alpha_Verboomen); do not flip the sign "
+            "towards the paper or LOPF will diverge from `pf`/`lpf` (issue #1220). "
+            "When `phase_shift_min < phase_shift_max` the shift becomes a "
+            "per-snapshot decision variable instead and `phase_shift` is ignored. "
+            "[Degrees] A static scalar, or a per-timestep series with one value per "
+            "timestep."
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    phase_shift_min: float | None = Field(
+        default=None,
+        description=(
+            "Lower bound (degrees) for the per-snapshot phase shift. When "
+            "`phase_shift_min < phase_shift_max` the shift is optimised as a decision "
+            "variable bounded by `phase_shift_min`/`phase_shift_max` (e.g. a "
+            "phase-shifting transformer whose tap the TSO optimises); otherwise the "
+            "shift is fixed to `phase_shift`. [Degrees]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    phase_shift_max: float | None = Field(
+        default=None,
+        description=(
+            "Upper bound (degrees) for the per-snapshot phase shift. See "
+            "`phase_shift_min`. [Degrees]"
+        ),
         json_schema_extra={"registry_default": 0},
     )
     active: bool | None = Field(

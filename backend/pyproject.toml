@@ -30,7 +30,7 @@ pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
 # Source of truth for the PyPSA version the component registry is generated
 # from (see ci_scripts/generate_registry.py). Never installed at runtime;
 # exists so Dependabot proposes version bumps as reviewable registry diffs.
-registry = ["pypsa==1.2.4"]
+registry = ["pypsa==1.3.0"]
 # Deps for the codegen scripts in ci_scripts/ (OpenAPI schema generation).
 codegen = ["pyyaml>=6"]
 
@@ -39,7 +39,7 @@ dev = [
     # Validates the generated OpenAPI schemas as JSON Schema 2020-12, which is
     # what OpenAPI 3.1 is. Declared rather than taken transitively.
     "jsonschema>=4.20",
-    "pypsa==1.2.4",
+    "pypsa==1.3.0",
     "pytest>=8",
     "pytest-cov>=5",
     "pytest-xdist>=3.6",

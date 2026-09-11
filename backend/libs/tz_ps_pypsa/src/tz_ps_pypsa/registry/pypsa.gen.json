@@ -1,9 +1,9 @@
 {
-  "schema_version": 2,
+  "schema_version": 5,
   "source": {
     "repository": "PyPSA/PyPSA",
-    "tag": "v1.2.4",
-    "pypsa_version": "1.2.4"
+    "tag": "v1.3.0",
+    "pypsa_version": "1.3.0"
   },
   "components": {
     "Bus": {
@@ -376,7 +376,7 @@
         },
         {
           "attribute": "marginal_cost",
-          "type": "static or series",
+          "type": "static or piecewise or series",
           "unit": "currency/MWh",
           "default": "0.",
           "description": "Marginal cost of production of 1 MWh.",
@@ -448,7 +448,7 @@
         },
         {
           "attribute": "efficiency",
-          "type": "static or series",
+          "type": "static or piecewise or series",
           "unit": "per unit",
           "default": "1",
           "description": "Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~). This is required for global constraints on primary energy in optimization.",
@@ -460,6 +460,38 @@
           "unit": "n/a",
           "default": "False",
           "description": "Apply unit commitment constraints.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintainable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Apply maintenance scheduling constraints.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintenance_duration",
+          "type": "float",
+          "unit": "hours",
+          "default": "0",
+          "description": "Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintenance_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "1.0",
+          "description": "Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintenance_events",
+          "type": "int",
+          "unit": "n/a",
+          "default": "1",
+          "description": "Number of required maintenance events per optimization horizon. Only if `maintainable=True`.",
           "status": "Input (optional)"
         },
         {
@@ -607,6 +639,22 @@
           "status": "Output"
         },
         {
+          "attribute": "maintenance",
+          "type": "series",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Maintenance status (1=in maintenance). Only returned if `maintainable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "maintenance_start",
+          "type": "series",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Whether a maintenance event begins in the snapshot (1 is yes, 0 is no). Only returned if `maintainable=True`.",
+          "status": "Output"
+        },
+        {
           "attribute": "mu_upper",
           "type": "series",
           "unit": "currency/MWh",
@@ -645,6 +693,39 @@
           "default": "n/a",
           "description": "Shadow price of lower ramp down limit",
           "status": "Output"
+        },
+        {
+          "attribute": "capital_cost_piecewise_opt",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0.",
+          "description": "Optimised capital cost when using piecewise linearisation.",
+          "status": "Output"
+        },
+        {
+          "attribute": "marginal_cost_piecewise_opt",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Optimised marginal cost when using piecewise linearisation.",
+          "status": "Output"
+        }
+      ],
+      "curves": [
+        {
+          "attribute": "marginal_cost",
+          "x": "p_pu",
+          "scaled_by": "p_nom"
+        },
+        {
+          "attribute": "capital_cost",
+          "x": "p_nom"
+        },
+        {
+          "attribute": "efficiency",
+          "x": "p_pu",
+          "scaled_by": "p_nom",
+          "one_sign": true
         }
       ]
     },
@@ -751,7 +832,7 @@
           "type": "string",
           "unit": "n/a",
           "default": "n/a",
-          "description": "Name of line standard type. If this is not an empty string \"\", the line standard type impedance parameters are multiplied with the `length` and divided/multiplied by `num_parallel` to compute `x`, `r`, etc. This will override any values set in `r`, `x, and `b`. If the string is empty, values manually provided for `r`, `x`, etc. are taken.",
+          "description": "Name of line standard type. If this is not an empty string \"\", the line standard type impedance parameters are multiplied with the `length` and divided/multiplied by `num_parallel` to compute `x`, `r`, etc. This will override any values set in `r`, `x`, and `b`. If the string is empty, values manually provided for `r`, `x`, etc. are taken.",
           "status": "Input (optional)"
         },
         {
@@ -1057,6 +1138,20 @@
           "default": "0",
           "description": "Shadow price of upper `s_nom` limit $f \\\\leq F$. Always non-negative.",
           "status": "Output"
+        },
+        {
+          "attribute": "capital_cost_piecewise_opt",
+          "type": "float",
+          "unit": "currency/MVA",
+          "default": "0.",
+          "description": "Optimised capital cost when using piecewise linearisation.",
+          "status": "Output"
+        }
+      ],
+      "curves": [
+        {
+          "attribute": "capital_cost",
+          "x": "s_nom"
         }
       ]
     },
@@ -1184,7 +1279,7 @@
         },
         {
           "attribute": "efficiency",
-          "type": "static or series",
+          "type": "static or piecewise or series",
           "unit": "per unit",
           "default": "1",
           "description": "Efficiency of energy transfer from `bus0` to `bus1`. Can be time-dependent (e.g. to represent temperature-dependent heat pump COP).  Further efficiency attributes for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g. `efficiency2`, `efficiency3`, etc.).",
@@ -1328,7 +1423,7 @@
         },
         {
           "attribute": "marginal_cost",
-          "type": "static or series",
+          "type": "static or piecewise or series",
           "unit": "currency/MWh",
           "default": "0.",
           "description": "Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable operation and maintenance costs of an electrolyser but excluding electricity costs).",
@@ -1372,6 +1467,38 @@
           "unit": "n/a",
           "default": "False",
           "description": "Apply unit commitment constraints.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintainable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Apply maintenance scheduling constraints.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintenance_duration",
+          "type": "float",
+          "unit": "hours",
+          "default": "0",
+          "description": "Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintenance_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "1.0",
+          "description": "Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintenance_events",
+          "type": "int",
+          "unit": "n/a",
+          "default": "1",
+          "description": "Number of required maintenance events per optimization horizon. Only if `maintainable=True`.",
           "status": "Input (optional)"
         },
         {
@@ -1527,6 +1654,22 @@
           "status": "Output"
         },
         {
+          "attribute": "maintenance",
+          "type": "series",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Maintenance status (1=in maintenance). Only returned if `maintainable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "maintenance_start",
+          "type": "series",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Whether a maintenance event begins in the snapshot (1 is yes, 0 is no). Only returned if `maintainable=True`.",
+          "status": "Output"
+        },
+        {
           "attribute": "mu_lower",
           "type": "series",
           "unit": "currency/MW",
@@ -1565,6 +1708,22 @@
           "default": "n/a",
           "description": "Shadow price of lower ramp down limit",
           "status": "Output"
+        },
+        {
+          "attribute": "capital_cost_piecewise_opt",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0.",
+          "description": "Optimised capital cost when using piecewise linearisation.",
+          "status": "Output"
+        },
+        {
+          "attribute": "marginal_cost_piecewise_opt",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Optimised marginal cost when using piecewise linearisation.",
+          "status": "Output"
         }
       ],
       "port_expansion": {
@@ -1597,7 +1756,24 @@
             "input": false
           }
         ]
-      }
+      },
+      "curves": [
+        {
+          "attribute": "marginal_cost",
+          "x": "p_pu",
+          "scaled_by": "p_nom"
+        },
+        {
+          "attribute": "capital_cost",
+          "x": "p_nom"
+        },
+        {
+          "attribute": "efficiency",
+          "x": "p_pu",
+          "scaled_by": "p_nom",
+          "one_sign": true
+        }
+      ]
     },
     "Load": {
       "list_name": "loads",
@@ -1731,7 +1907,7 @@
         },
         {
           "attribute": "rate0",
-          "type": "static or series",
+          "type": "static or piecewise or series",
           "unit": "per unit",
           "default": "-1",
           "description": "Rate of energy transfer at `bus0` relative to internal power `p`. Can be time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g. `rate2`, `rate3`, etc.).",
@@ -1739,7 +1915,7 @@
         },
         {
           "attribute": "rate1",
-          "type": "static or series",
+          "type": "static or piecewise or series",
           "unit": "per unit",
           "default": "1",
           "description": "Rate of energy transfer at `bus1` relative to internal power `p`. Can be time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g. `rate2`, `rate3`, etc.).",
@@ -1883,7 +2059,7 @@
         },
         {
           "attribute": "marginal_cost",
-          "type": "static or series",
+          "type": "static or piecewise or series",
           "unit": "currency/MWh",
           "default": "0.",
           "description": "Marginal cost of 1 MWh of internal power `p` (e.g. including variable operation and maintenance costs of an electrolyser but excluding electricity costs). Equals the cost per MWh at `bus0` when `rate0=-1`.",
@@ -2010,6 +2186,38 @@
           "status": "Input (optional)"
         },
         {
+          "attribute": "maintainable",
+          "type": "boolean",
+          "unit": "n/a",
+          "default": "False",
+          "description": "Apply maintenance scheduling constraints.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintenance_duration",
+          "type": "float",
+          "unit": "hours",
+          "default": "0",
+          "description": "Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintenance_pu",
+          "type": "float",
+          "unit": "per unit",
+          "default": "1.0",
+          "description": "Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "maintenance_events",
+          "type": "int",
+          "unit": "n/a",
+          "default": "1",
+          "description": "Number of required maintenance events per optimization horizon. Only if `maintainable=True`.",
+          "status": "Input (optional)"
+        },
+        {
           "attribute": "delay0",
           "type": "int",
           "unit": "snapshot weighting units",
@@ -2098,6 +2306,22 @@
           "status": "Output"
         },
         {
+          "attribute": "maintenance",
+          "type": "series",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Maintenance status (1=in maintenance). Only returned if `maintainable=True`.",
+          "status": "Output"
+        },
+        {
+          "attribute": "maintenance_start",
+          "type": "series",
+          "unit": "n/a",
+          "default": "0",
+          "description": "Whether a maintenance event begins in the snapshot (1 is yes, 0 is no). Only returned if `maintainable=True`.",
+          "status": "Output"
+        },
+        {
           "attribute": "mu_lower",
           "type": "series",
           "unit": "currency/MW",
@@ -2136,6 +2360,22 @@
           "default": "n/a",
           "description": "Shadow price of lower ramp down limit",
           "status": "Output"
+        },
+        {
+          "attribute": "capital_cost_piecewise_opt",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0.",
+          "description": "Optimised capital cost when using piecewise linearisation.",
+          "status": "Output"
+        },
+        {
+          "attribute": "marginal_cost_piecewise_opt",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Optimised marginal cost when using piecewise linearisation.",
+          "status": "Output"
         }
       ],
       "port_expansion": {
@@ -2168,7 +2408,24 @@
             "input": false
           }
         ]
-      }
+      },
+      "curves": [
+        {
+          "attribute": "marginal_cost",
+          "x": "p_pu",
+          "scaled_by": "p_nom"
+        },
+        {
+          "attribute": "capital_cost",
+          "x": "p_nom"
+        },
+        {
+          "attribute": "rate",
+          "x": "p_pu",
+          "scaled_by": "p_nom",
+          "one_sign": true
+        }
+      ]
     },
     "Shape": {
       "list_name": "shapes",
@@ -2460,7 +2717,7 @@
         },
         {
           "attribute": "marginal_cost",
-          "type": "static or series",
+          "type": "static or piecewise or series",
           "unit": "currency/MWh",
           "default": "0",
           "description": "Marginal cost of production (discharge) of 1 MWh.",
@@ -2705,6 +2962,33 @@
           "default": "n/a",
           "description": "Shadow price of storage consistency equations",
           "status": "Output"
+        },
+        {
+          "attribute": "capital_cost_piecewise_opt",
+          "type": "float",
+          "unit": "currency/MW",
+          "default": "0.",
+          "description": "Optimised capital cost when using piecewise linearisation.",
+          "status": "Output"
+        },
+        {
+          "attribute": "marginal_cost_piecewise_opt",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Optimised marginal cost when using piecewise linearisation.",
+          "status": "Output"
+        }
+      ],
+      "curves": [
+        {
+          "attribute": "marginal_cost",
+          "x": "p_dispatch_pu",
+          "scaled_by": "p_nom"
+        },
+        {
+          "attribute": "capital_cost",
+          "x": "p_nom"
         }
       ]
     },
@@ -2874,10 +3158,10 @@
         },
         {
           "attribute": "marginal_cost",
-          "type": "static or series",
+          "type": "static or piecewise or series",
           "unit": "currency/MWh",
           "default": "0",
-          "description": "Marginal cost applied to both charging and discharging of 1 MWh.",
+          "description": "Marginal cost of net dispatch of 1 MWh (positive `p` incurs cost; negative `p` is credited).",
           "status": "Input (optional)"
         },
         {
@@ -2885,7 +3169,7 @@
           "type": "static or series",
           "unit": "currency/MWh",
           "default": "0",
-          "description": "Quadratic marginal cost of applied to charging and discharging of 1 MWh.",
+          "description": "Quadratic marginal cost of net dispatch of 1 MWh.",
           "status": "Input (optional)"
         },
         {
@@ -3015,6 +3299,33 @@
           "default": "n/a",
           "description": "Shadow price of storage consistency equations (i.e. water values)",
           "status": "Output"
+        },
+        {
+          "attribute": "capital_cost_piecewise_opt",
+          "type": "float",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Optimised capital cost when using piecewise linearisation.",
+          "status": "Output"
+        },
+        {
+          "attribute": "marginal_cost_piecewise_opt",
+          "type": "series",
+          "unit": "currency/MWh",
+          "default": "0.",
+          "description": "Optimised marginal cost when using piecewise linearisation.",
+          "status": "Output"
+        }
+      ],
+      "curves": [
+        {
+          "attribute": "marginal_cost",
+          "x": "p_pu",
+          "scaled_by": "e_nom"
+        },
+        {
+          "attribute": "capital_cost",
+          "x": "e_nom"
         }
       ]
     },
@@ -3246,10 +3557,26 @@
         },
         {
           "attribute": "phase_shift",
+          "type": "static or series",
+          "unit": "Degrees",
+          "default": "0",
+          "description": "Voltage phase angle shift setpoint. Ignored if type defined. Sign convention follows `pf`/`lpf`: the realised flow is P = (theta0 - theta1 - phase_shift) / x, so the KVL cycle constraint reads sum_l C_lk * (x_l * P_l + phase_shift_l) = 0 (in rad). This is the negative of the angle convention in Verboomen 2008 (= -alpha_Verboomen); do not flip the sign towards the paper or LOPF will diverge from `pf`/`lpf` (issue #1220). When `phase_shift_min < phase_shift_max` the shift becomes a per-snapshot decision variable instead and `phase_shift` is ignored.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "phase_shift_min",
           "type": "float",
           "unit": "Degrees",
           "default": "0",
-          "description": "Voltage phase angle shift. Ignored if type defined.",
+          "description": "Lower bound (degrees) for the per-snapshot phase shift. When `phase_shift_min < phase_shift_max` the shift is optimised as a decision variable bounded by `phase_shift_min`/`phase_shift_max` (e.g. a phase-shifting transformer whose tap the TSO optimises); otherwise the shift is fixed to `phase_shift`.",
+          "status": "Input (optional)"
+        },
+        {
+          "attribute": "phase_shift_max",
+          "type": "float",
+          "unit": "Degrees",
+          "default": "0",
+          "description": "Upper bound (degrees) for the per-snapshot phase shift. See `phase_shift_min`.",
           "status": "Input (optional)"
         },
         {
@@ -3403,6 +3730,20 @@
           "default": "0",
           "description": "Shadow price of upper `s_nom` limit. Always non-negative.",
           "status": "Output"
+        },
+        {
+          "attribute": "phase_shift_opt",
+          "type": "series",
+          "unit": "Degrees",
+          "default": "0",
+          "description": "Realised per-snapshot voltage phase angle shift. Equals `phase_shift` for fixed transformers; for optimised transformers (`phase_shift_min < phase_shift_max`) it holds the value chosen by `n.optimize()`.",
+          "status": "Output"
+        }
+      ],
+      "curves": [
+        {
+          "attribute": "capital_cost",
+          "x": "s_nom"
         }
       ]
     },
@@ -4448,5 +4789,5 @@
       }
     ]
   },
-  "content_hash": "sha256:4963ba2754dc88013c08d145cae3a9767e804fc80a0a3d9ff18f344251f7ba9c"
+  "content_hash": "sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb"
 }
