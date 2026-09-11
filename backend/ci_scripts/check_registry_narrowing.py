@@ -82,6 +82,7 @@ BLOCKING_PREFIXES = (
     "NEW REQD",
     "PORT RULE",
     "CURVE",
+    "NOW OUTPUT",
 )
 
 
@@ -346,7 +347,10 @@ def _status_changed(old: Attributes, new: Attributes) -> list[str]:
         ):
             findings.append(f"NOW REQD  {line} with no default")
         elif new_status == Status.OUTPUT:
-            findings.append(f"NOW OUTPUT {line}: it leaves the generated model")
+            findings.append(
+                f"NOW OUTPUT {line}: it leaves the generated model, so a stored "
+                "network holding it no longer loads"
+            )
         else:
             findings.append(f"status    {line}")
     return findings

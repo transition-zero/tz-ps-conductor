@@ -1129,6 +1129,38 @@ class TestACurveThatMayNotChangeSign:
             self._network((-0.2, 0.0, 0.6)).validate_values()
 
 
+class TestACurveOnAnAttributeThatTakesNone:
+    """``set_parameter`` settles capability when a curve is written, but the
+    restore and import paths pass ``check_capability=False`` and trust what was
+    validated when the network was written. The network boundary is where a curve
+    that arrived that way is caught."""
+
+    def _network(self, component: ComponentModel) -> NetworkModel:
+        Framework.register(_RegisteredFramework())
+        network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
+        network.set_components([component])
+        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+            Parameter(
+                attribute="p_max_pu",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 1.0),
+                values=(0.0, 0.9),
+            ),
+            check_capability=False,
+        )
+        return network
+
+    def test_a_curve_on_an_attribute_the_type_does_not_declare_is_refused(self) -> None:
+        # _Absolute declares capital_cost and nothing else.
+        with pytest.raises(ValueKindError, match="not curve-capable"):
+            self._network(_Absolute(name="solar", component_type="Generator")).validate_values()
+
+    def test_a_type_that_declares_no_curve_at_all_is_left_alone(self) -> None:
+        # A component of a type the framework does not describe declares nothing,
+        # and absence is not a denial: a stored network must still load.
+        self._network(_Gen(name="solar", component_type="Generator")).validate_values()
+
+
 class TestACurveOnAnAbsoluteAxis:
     """A curve whose x axis is an absolute quantity is scaled by nothing, so
     none of the capacity rules apply to it. It must still start at 0: a curve

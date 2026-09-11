@@ -95,9 +95,23 @@ def _attach(
             attribute,
         )
         return
+    holder = type(component)
+    if holder.curve_fields and not holder.accepts_curve(attribute):
+        # pypsa held this curve because its own declaration allows it. Ours may
+        # not: a file from a fork, or one written against a different version,
+        # can carry a curve on an attribute our models do not take. Attached, it
+        # would save and then fail to export.
+        logger.warning(
+            "%s %r carries a curve for %r, which this component does not take; it is not imported",
+            key.component_type,
+            key.name,
+            attribute,
+        )
+        return
     try:
-        # Capability was settled when pypsa accepted the curve, and a generic
-        # component of a type the registry does not know declares none of its own.
+        # A generic component of a type the registry does not know declares no
+        # curve of its own, and absence is not a denial, so the check above
+        # leaves it alone and this trusts what pypsa accepted.
         component.set_parameter(
             Parameter(
                 attribute=attribute,

@@ -548,6 +548,7 @@ class NetworkModel(NamedModel):
         Checked here rather than left to the solver: save calls this, so without
         it a network stores and then cannot be solved.
         """
+        NetworkModel._check_the_attribute_takes_a_curve(key, component, parameter)
         NetworkModel._check_a_curve_starts_at_zero(key, parameter)
         if type(component).curve_keeps_one_sign(parameter.attribute):
             NetworkModel._check_a_curve_keeps_one_sign(key, parameter)
@@ -575,6 +576,26 @@ class NetworkModel(NamedModel):
                 f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
                 f"curve, which is scaled by {nominal!r}, so {nominal!r} must be a "
                 f"positive finite number; it is {capacity!r}."
+            )
+
+    @staticmethod
+    def _check_the_attribute_takes_a_curve(
+        key: ComponentKey, component: ComponentModel, parameter: Parameter
+    ) -> None:
+        """``set_parameter`` settles this when a curve is written, but the restore
+        and import paths trust what was validated when the network was written and
+        pass ``check_capability=False``. This is where a curve that arrived that
+        way is caught, before the rules that assume the attribute takes one.
+
+        A type that declares no curve at all is left alone. A component of a type
+        the framework does not describe declares nothing, and absence is not a
+        denial: a stored network must still load.
+        """
+        holder = type(component)
+        if holder.curve_fields and not holder.accepts_curve(parameter.attribute):
+            raise ValueKindError(
+                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+                f"curve, but that attribute is not curve-capable for this component."
             )
 
     @staticmethod

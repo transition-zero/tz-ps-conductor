@@ -212,6 +212,19 @@ class TestBlocking:
         assert code == 1
         assert any("bus" in line for line in blocking)
 
+    def test_an_input_becoming_an_output_blocks(self, check: ModuleType, tmp_path: Path) -> None:
+        # The projection emits inputs only, so the attribute leaves the generated
+        # model and a stored network holding it no longer loads. That is the same
+        # loss as a removed input, so it stops the bump rather than being reported.
+        code, blocking = _report(
+            check,
+            _registry(_row("efficiency", "float", status="Input (optional)")),
+            _registry(_row("efficiency", "float", status="Output")),
+            tmp_path,
+        )
+        assert code == 1
+        assert any(line.startswith("NOW OUTPUT") for line in blocking)
+
     def test_a_removed_input_blocks(self, check: ModuleType, tmp_path: Path) -> None:
         code, blocking = _report(
             check,
@@ -460,21 +473,6 @@ class TestReportedButNotBlocking:
         )
         assert code == 0
         assert reported == []
-
-    def test_an_input_becoming_an_output_is_reported(
-        self, check: ModuleType, tmp_path: Path
-    ) -> None:
-        # The projection emits only inputs, so the attribute leaves the model and a
-        # stored network holding it fails to validate. Reported rather than blocking
-        # because nothing in 1.3.0 does this, but it must be visible.
-        code, reported = _report(
-            check,
-            _registry(_row("efficiency", "float", status="Input (optional)")),
-            _registry(_row("efficiency", "float", status="Output")),
-            tmp_path,
-        )
-        assert code == 0
-        assert any("Output" in line for line in reported)
 
     def test_a_removed_output_is_reported_rather_than_blocking(
         self, check: ModuleType, tmp_path: Path

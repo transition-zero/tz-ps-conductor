@@ -6,6 +6,7 @@ pandas ``dynamic`` DataFrames, so the import rules are exercised without pypsa.
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 from typing import Any
 
@@ -504,6 +505,30 @@ class TestSeriesForARowThatWasSkipped:
         )
         with pytest.raises(ValueError, match="no component"):
             _import(network)
+
+
+class TestImportingACurveTheModelCannotHold:
+    def test_a_curve_on_an_attribute_that_takes_none_is_not_imported(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A file from a fork, or one written by a different PyPSA, can carry a
+        curve on an attribute our generated model does not declare. Attaching it
+        makes a network that saves and then cannot be exported."""
+        from tz_ps_models import ComponentKey, NetworkModel
+        from tz_ps_pypsa import FRAMEWORK_NAME
+        from tz_ps_pypsa.models import Generator
+        from tz_ps_pypsa.piecewise import _attach
+
+        generator = Generator(name="solar", bus="b", p_nom=100.0)
+        model = NetworkModel(name="n", framework_name=FRAMEWORK_NAME, timesteps=("t0",))
+        model.set_components([generator])
+        key = ComponentKey(component_type="Generator", name="solar")
+
+        with caplog.at_level(logging.WARNING):
+            _attach(model, key, "p_max_pu", (0.0, 1.0), (0.0, 0.9))
+
+        assert generator.get_parameter("p_max_pu") is None
+        assert "p_max_pu" in caplog.text
 
 
 class TestImportingACurve:
