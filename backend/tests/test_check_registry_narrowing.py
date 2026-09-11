@@ -33,7 +33,12 @@ def check() -> ModuleType:
 
 
 def _registry(*rows: dict[str, str]) -> dict[str, Any]:
-    return {"components": {"Generator": {"list_name": "generators", "attributes": list(rows)}}}
+    # The current schema, so a test that means "the field existed and was absent"
+    # is the default and the older schema is opted into.
+    return {
+        "schema_version": 5,
+        "components": {"Generator": {"list_name": "generators", "attributes": list(rows)}},
+    }
 
 
 def _with_port_expansion(
@@ -316,21 +321,63 @@ class TestAChangedCurveDeclaration:
         assert code == 0
         assert reported == []
 
-    def test_a_sign_rule_the_old_artefact_never_recorded_is_not_a_narrowing(
+    def test_a_sign_rule_the_old_schema_could_not_record_is_not_a_narrowing(
         self, check: ModuleType, tmp_path: Path
     ) -> None:
-        # The flag was added to the artefact after the baseline was written, so
-        # the baseline says nothing about the rule rather than saying it was
-        # absent. Blocking here would refuse the bump that introduces the field.
-        code, _ = _report(
-            check,
+        # The field was added to the artefact after the baseline was written, so
+        # the baseline could not have recorded the rule. Blocking here would
+        # refuse the very bump that introduces the field.
+        before = _with_curves(_registry(_row("efficiency", "float")), efficiency="p_pu")
+        before["schema_version"] = 4
+        after = _one_sign(
             _with_curves(_registry(_row("efficiency", "float")), efficiency="p_pu"),
-            _one_sign(
-                _with_curves(_registry(_row("efficiency", "float")), efficiency="p_pu"),
-                "efficiency",
-            ),
-            tmp_path,
+            "efficiency",
         )
+        code, _ = _report(check, before, after, tmp_path)
+
+        assert code == 0
+
+    def test_a_sign_rule_added_to_a_curve_the_baseline_had_blocks(
+        self, check: ModuleType, tmp_path: Path
+    ) -> None:
+        # The schema could record it and did not, so its absence means the rule
+        # was not there. A stored curve crossing zero stops validating.
+        before = _with_curves(_registry(_row("efficiency", "float")), efficiency="p_pu")
+        after = _one_sign(
+            _with_curves(_registry(_row("efficiency", "float")), efficiency="p_pu"),
+            "efficiency",
+        )
+        code, blocking = _report(check, before, after, tmp_path)
+
+        assert code == 1
+        assert any("one sign" in line for line in blocking)
+
+    def test_a_newly_declared_curve_that_keeps_one_sign_is_a_loosening(
+        self, check: ModuleType, tmp_path: Path
+    ) -> None:
+        # The attribute took no curve before, so no stored curve can exist on it
+        # to be broken. Gaining curve capability only adds.
+        rows = _registry(
+            _row("marginal_cost", "static or piecewise or series"),
+            _row("efficiency", "static or piecewise or series"),
+        )
+        before = _one_sign(_with_curves(rows, marginal_cost="p_pu"), "marginal_cost")
+        after = _one_sign(
+            _one_sign(
+                _with_curves(
+                    _registry(
+                        _row("marginal_cost", "static or piecewise or series"),
+                        _row("efficiency", "static or piecewise or series"),
+                    ),
+                    marginal_cost="p_pu",
+                    efficiency="p_pu",
+                ),
+                "marginal_cost",
+            ),
+            "efficiency",
+        )
+        code, _ = _report(check, before, after, tmp_path)
+
         assert code == 0
 
     def test_changing_the_capacity_a_curve_is_scaled_by_blocks(

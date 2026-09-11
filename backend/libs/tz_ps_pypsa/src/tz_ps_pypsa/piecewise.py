@@ -16,7 +16,7 @@ import logging
 import math
 from typing import Any
 
-from tz_ps_models import ComponentKey, NetworkModel, Parameter
+from tz_ps_models import ComponentKey, ComponentModel, NetworkModel, Parameter
 from tz_ps_models.parameter import ValueKind
 
 logger = logging.getLogger(__name__)
@@ -96,7 +96,7 @@ def _attach(
         )
         return
     holder = type(component)
-    if holder.curve_fields and not holder.accepts_curve(attribute):
+    if holder is not ComponentModel and not holder.accepts_curve(attribute):
         # pypsa held this curve because its own declaration allows it. Ours may
         # not: a file from a fork, or one written against a different version,
         # can carry a curve on an attribute our models do not take. Attached, it
@@ -109,9 +109,9 @@ def _attach(
         )
         return
     try:
-        # A generic component of a type the registry does not know declares no
-        # curve of its own, and absence is not a denial, so the check above
-        # leaves it alone and this trusts what pypsa accepted.
+        # A plain ComponentModel stands in for a type the registry does not know.
+        # It cannot say what any attribute takes, so the check above leaves it
+        # alone and this trusts what pypsa accepted.
         component.set_parameter(
             Parameter(
                 attribute=attribute,

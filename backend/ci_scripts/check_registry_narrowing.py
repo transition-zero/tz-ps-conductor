@@ -50,6 +50,10 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 ARTEFACT = Path("backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/registry/pypsa.gen.json")
 BASE_REF = "origin/main"
 
+# The artefact schema that first carried a curve's sign rule. An older baseline
+# could not have recorded one, so its silence is not evidence of absence.
+_SIGN_RULE_SCHEMA = 5
+
 # The shapes of value a registry type token accepts. What matters is whether a
 # shape a stored network may hold is still accepted, so a scalar is two shapes
 # rather than one: `int` holds whole numbers only, so `float` -> `int` loses
@@ -273,21 +277,24 @@ def _sign_rules_changed(before: dict[str, Any], after: dict[str, Any]) -> list[s
     validating now, which is the same loss as a dropped declaration. Losing the
     rule only widens what an attribute accepts.
     """
-    old, new = _one_sign_curves(before), _one_sign_curves(after)
-    if not old:
-        # The baseline records no sign rule anywhere, so the field postdates it:
-        # it says nothing about the rule rather than saying there was none, and
-        # reading that silence as a new restriction would refuse the very bump
-        # that adds the field.
+    if before.get("schema_version", 0) < _SIGN_RULE_SCHEMA:
+        # The baseline predates the field, so it could not have recorded the rule.
+        # Its silence says nothing, and reading it as "there was no rule" would
+        # refuse the very bump that adds the field.
         return []
+    old, new = _one_sign_curves(before), _one_sign_curves(after)
+    # Only where both artefacts declare the curve. An attribute that gained its
+    # curve in this bump held none before, so no stored curve can exist on it to
+    # break, and gaining capability is a loosening whatever rules come with it.
+    shared = set(_curve_declarations(before)) & set(_curve_declarations(after))
     findings = [
         f"CURVE SIGN {component}.{attribute} must now keep one sign; a stored curve "
         "crossing zero no longer validates"
-        for component, attribute in sorted(new - old)
+        for component, attribute in sorted((new - old) & shared)
     ]
     findings += [
         f"loosened  {component}.{attribute} may now cross zero; it had to keep one sign"
-        for component, attribute in sorted(old - new)
+        for component, attribute in sorted((old - new) & shared)
     ]
     return findings
 

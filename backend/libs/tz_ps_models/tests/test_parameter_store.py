@@ -1033,18 +1033,27 @@ def test_model_copy_evicts_what_it_replaces() -> None:
     assert len(NetworkModel.model_validate(network.model_dump()).parameters) == 1
 
 
+class _Curved(ComponentModel):
+    """A generator that takes a curve on the two attributes below, and a series
+    on one of them, as a framework's generated model declares it."""
+
+    series_fields = frozenset({"p_max_pu"})
+    curve_fields = frozenset({"p_max_pu", "marginal_cost"})
+
+
 class TestValidatingACurve:
     """A curve is indexed by breakpoint, so neither of the two checks
     ``validate_values`` makes for a series applies to it.
 
     Its own shape is settled on ``Parameter``, which needs no network to judge
-    it, and its capability is settled by ``set_parameter`` when it is written.
+    it. Whether the attribute takes a curve at all is settled here, because the
+    restore and import paths do not go through ``set_parameter``'s own check.
     """
 
     def _with_curve(self, attribute: str, timesteps: tuple[str, ...] = ("s0", "s1")) -> None:
         Framework.register(_RegisteredFramework())
         network = NetworkModel(name="n", framework_name="regfw", timesteps=timesteps)
-        generator = _Gen(name="solar", component_type="Generator")
+        generator = _Curved(name="solar", component_type="Generator")
         network.set_components([generator])
         network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
             Parameter(
@@ -1155,10 +1164,17 @@ class TestACurveOnAnAttributeThatTakesNone:
         with pytest.raises(ValueKindError, match="not curve-capable"):
             self._network(_Absolute(name="solar", component_type="Generator")).validate_values()
 
-    def test_a_type_that_declares_no_curve_at_all_is_left_alone(self) -> None:
-        # A component of a type the framework does not describe declares nothing,
-        # and absence is not a denial: a stored network must still load.
-        self._network(_Gen(name="solar", component_type="Generator")).validate_values()
+    def test_a_known_type_that_declares_no_curve_refuses_one(self) -> None:
+        # _Gen is a framework's own model and declares no curve. That is an
+        # answer, not a silence: it knows it takes none.
+        with pytest.raises(ValueKindError, match="not curve-capable"):
+            self._network(_Gen(name="solar", component_type="Generator")).validate_values()
+
+    def test_a_component_the_framework_does_not_describe_is_left_alone(self) -> None:
+        # A network restored without its framework degrades to plain
+        # ComponentModels, which cannot say what any attribute takes. Absence of
+        # an answer is not a denial: a stored network must still load.
+        self._network(ComponentModel(name="solar", component_type="Generator")).validate_values()
 
 
 class TestACurveOnAnAbsoluteAxis:

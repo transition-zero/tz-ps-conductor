@@ -587,12 +587,16 @@ class NetworkModel(NamedModel):
         pass ``check_capability=False``. This is where a curve that arrived that
         way is caught, before the rules that assume the attribute takes one.
 
-        A type that declares no curve at all is left alone. A component of a type
-        the framework does not describe declares nothing, and absence is not a
-        denial: a stored network must still load.
+        Only a framework's own model is asked. It answers for every attribute,
+        including "no curve anywhere on this type", which is why an empty
+        ``curve_fields`` on one is a denial rather than a silence.
+
+        A plain ``ComponentModel`` is the silence. A network restored without its
+        framework degrades to those, and they cannot say what any attribute
+        takes, so a stored network must still load through them.
         """
         holder = type(component)
-        if holder.curve_fields and not holder.accepts_curve(parameter.attribute):
+        if holder is not ComponentModel and not holder.accepts_curve(parameter.attribute):
             raise ValueKindError(
                 f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
                 f"curve, but that attribute is not curve-capable for this component."
