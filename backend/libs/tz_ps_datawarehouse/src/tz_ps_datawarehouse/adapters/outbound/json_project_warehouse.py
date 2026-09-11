@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, VersionInfo
+from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -24,7 +24,6 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock_if_present,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
-    add_network_to,
     require_existing_project,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
@@ -114,8 +113,10 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 log_and_raise(logger, CorruptRecordError(path), exc)
 
     def delete(self, name: str) -> None:
-        # The only place that nests a network record lock inside a project's; anything
-        # that ever nests the two must take the project lock first.
+        # JsonNetworkWarehouse.add and GitJSONNetworkWarehouse.add also nest a network
+        # record lock inside a project's, reached through _insert. Anything that nests
+        # the two must take the project lock first — with two sites taking the same
+        # pair, that ordering is what stops them deadlocking against each other.
         with self._existing(name) as path:
             remaining = self._networks.list(name)
             if remaining:
@@ -131,23 +132,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
         with record_lock_if_present(self._path_for(name)) as found:
             logger.debug("exists check for project %r: %s", name, found)
             return found
-
-    def add_network(
-        self, network: NetworkModel, *, title: str, description: str = ""
-    ) -> VersionInfo:
-        # See GitJSONProjectWarehouse.add_network: the same race, so the same lock.
-        # `delete()` below checks for remaining networks under this lock, and a create
-        # that has already passed its own project check would otherwise land a network
-        # after that check saw none.
-        with record_lock(project_record(self._root, network.project_name)):
-            return add_network_to(
-                self.exists,
-                self._networks,
-                network,
-                title=title,
-                description=description,
-                log=logger,
-            )
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         name = require_existing_project(self.exists, project, log=logger)

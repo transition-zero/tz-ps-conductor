@@ -51,7 +51,7 @@ def test_diffing_a_network_against_the_version_just_saved_reports_no_change(
     network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
 ) -> None:
     network = _network_with_an_edited_component()
-    project_warehouse.add_network(network, title="v1")
+    network_warehouse.add(network, "v1")
 
     difference = network_warehouse.diff(network)
 

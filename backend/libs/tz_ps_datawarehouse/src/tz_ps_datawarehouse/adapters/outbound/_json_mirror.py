@@ -2,8 +2,8 @@
 NON_VERSIONED adapters read - so switching ``storage.warehouse_kind`` away from GIT
 needs no separate step. Kept up to date by the git adapters, which write through this
 module on every call that moves current (``_insert``, ``update``, project ``create``,
-``update``, and the reserved-project materialize) and never on ``add_run_version``,
-which deliberately leaves current alone.
+``update``, and the reserved-project materialize) and never on ``update`` called with
+``authored_by``, which deliberately leaves current alone.
 
 Dispatches by attempting the create/insert and falling back to update on
 ``AlreadyExistsError``, rather than trusting whatever the git side already knows about
@@ -41,7 +41,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkSave
 
 
 class NetworkMirror:
@@ -77,7 +76,7 @@ class NetworkMirror:
         try:
             info = self._warehouse._insert(network, title="", created_at=created_at)
         except NetworkAlreadyExistsError:
-            info = self._warehouse.update(NetworkSave(network=network, title=""))
+            info = self._warehouse.update(network, "")
         return int(info.version_id)
 
     def remove(self, key: NetworkKey) -> None:

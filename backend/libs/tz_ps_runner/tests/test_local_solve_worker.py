@@ -208,14 +208,14 @@ def run_against_an_unwritable_warehouse(
     against the version it read, and the reference that names it."""
 
     class _UnwritableWarehouse(JsonNetworkWarehouse):
-        def add_run_version(self, *args: object, **kwargs: object) -> VersionInfo:
+        def update(self, *args: object, **kwargs: object) -> VersionInfo:
             raise OSError("no space left on device")
 
     projects = JsonProjectWarehouse(tmp_path / "warehouse", networks)
     projects.create(ProjectModel(name="acme"))
-    version = projects.add_network(
+    version = networks.add(
         NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
-        title="create network",
+        "create network",
     )
     runner = Runner(
         run_store=run_store,
@@ -331,9 +331,9 @@ class TestTheRunAuthorsAVersion:
     def _stored_network(self, networks: JsonNetworkWarehouse, root: Path) -> VersionInfo:
         projects = JsonProjectWarehouse(root, networks)
         projects.create(ProjectModel(name="acme"))
-        return projects.add_network(
+        return networks.add(
             NetworkModel(project_name="acme", name="baseline", framework_name="pypsa"),
-            title="create network",
+            "create network",
         )
 
     def test_a_successful_run_records_the_version_it_authored(

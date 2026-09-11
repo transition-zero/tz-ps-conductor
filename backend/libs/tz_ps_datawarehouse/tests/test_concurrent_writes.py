@@ -28,12 +28,10 @@ from tz_ps_datawarehouse import (
     JsonProjectWarehouse,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
-    NetworkSave,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectWarehouse,
-    SolveOutput,
     VersionConflictError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
@@ -44,6 +42,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     ProjectModel,
+    RunAttempt,
     VersionId,
     VersionInfo,
 )
@@ -73,14 +72,14 @@ def _network(*components: str) -> NetworkModel:
 
 def _seeded(warehouses: Warehouses) -> VersionId:
     warehouses.projects.create(ProjectModel(name=PROJECT))
-    return warehouses.projects.add_network(_network(), title="create network").version_id
+    return warehouses.networks.add(_network(), "create network").version_id
 
 
 def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> None:
     """One request's work: read, append a component, write at the version read."""
     stored = warehouses.networks.get_version(KEY).network
     stored.add_or_replace(ComponentModel(component_type="Bus", name=name))
-    warehouses.networks.update(NetworkSave(stored, f"add {name}", parent_version_id=held))
+    warehouses.networks.update(stored, f"add {name}", parent_version_id=held)
 
 
 class TestConcurrentWriters:
@@ -216,10 +215,10 @@ class TestDeleteRacesAConcurrentWrite:
                 writing.result(timeout=_HELD_WRITE_SECONDS)
 
 
-class TestAddRunVersionRacesADelete:
-    """add_run_version moves no current ref, so it publishes no mirror - but it does
-    write a version ref and an attempt ref, and those have to be settled against a
-    delete the same way. Unguarded, it passes its own existence check, then delete
+class TestARunVersionRacesADelete:
+    """A run-authored update moves no current ref, so it publishes no mirror - but it
+    does write a version ref and an attempt ref, and those have to be settled against
+    a delete the same way. Unguarded, it passes its own existence check, then delete
     lists the refs to remove and removes them, and this write lands afterwards:
     version and attempt refs for a network that no longer has a current ref. Nothing
     reads them until a network of the same name is created again, which then reports
@@ -230,15 +229,6 @@ class TestAddRunVersionRacesADelete:
     def warehouses(self, tmp_path: Path) -> Warehouses:
         git_networks = GitJSONNetworkWarehouse(tmp_path)
         return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
-
-    def _solved(self, held: VersionId) -> SolveOutput:
-        return SolveOutput(
-            network=_network("solved"),
-            title="run output",
-            run_id="run-1",
-            attempt_id="attempt-1",
-            parent_version_id=held,
-        )
 
     def test_a_run_version_racing_a_delete_leaves_nothing_behind(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, tmp_path: Path
@@ -261,7 +251,13 @@ class TestAddRunVersionRacesADelete:
                 "delete did not reach its ref transaction"
             )
 
-            publishing = pool.submit(warehouses.networks.add_run_version, self._solved(held))
+            publishing = pool.submit(
+                warehouses.networks.update,
+                _network("solved"),
+                "run output",
+                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                parent_version_id=held,
+            )
             assert not wait([publishing], timeout=_BLOCKED_SECONDS).done, (
                 "the run version proceeded while delete held the record lock"
             )
@@ -285,12 +281,13 @@ class TestAddRunVersionRacesADelete:
         assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
 
 
-class TestAddNetworkRacesAProjectDelete:
-    """add_network validates the project and then writes the network; a project delete
-    checks for remaining networks and then removes the project's ref. Neither guard
-    sees the other unless both are held under the same project lock, and then they
-    interleave into the one state add_network exists to refuse: the create sees the
-    project, the delete sees no networks, and the network lands after the ref is gone.
+class TestAddRacesAProjectDelete:
+    """NetworkWarehouse.add validates the project and then writes the network; a
+    project delete checks for remaining networks and then removes the project's ref.
+    Neither guard sees the other unless both are held under the same project lock,
+    and then they interleave into the one state ``add`` exists to refuse: the create
+    sees the project, the delete sees no networks, and the network lands after the
+    ref is gone.
 
     Project lock outside, network lock inside, which is the order `_paths` documents
     and `JsonProjectWarehouse.delete` already nests them in.
@@ -319,12 +316,12 @@ class TestAddNetworkRacesAProjectDelete:
         monkeypatch.setattr(networks, "_commit_network", blocking_commit)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            adding = pool.submit(warehouses.projects.add_network, _network(), title="create")
+            adding = pool.submit(warehouses.networks.add, _network(), title="create")
             assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(adding)
 
             deleting = pool.submit(warehouses.projects.delete, PROJECT)
             assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
-                "the delete proceeded while add_network held the project lock"
+                "the delete proceeded while add held the project lock"
             )
 
             release.set()
@@ -446,7 +443,7 @@ class TestACreateThatLosesTheRace:
         _let_another_creator_land_mid_commit(warehouses)
 
         with pytest.raises(NetworkAlreadyExistsError):
-            warehouses.projects.add_network(_network(), title="create network")
+            warehouses.networks.add(_network(), "create network")
 
     def test_a_project_another_writer_created_is_a_duplicate(self, tmp_path: Path) -> None:
         warehouses = self._git(tmp_path)
@@ -460,7 +457,7 @@ class TestACreateThatLosesTheRace:
         warehouses.projects.create(ProjectModel(name=PROJECT))
         _let_another_creator_land_mid_commit(warehouses)
         with pytest.raises(NetworkAlreadyExistsError):
-            warehouses.projects.add_network(_network(), title="create network")
+            warehouses.networks.add(_network(), "create network")
 
         assert warehouses.networks.get_version(KEY).version.title == "the other create"
 
@@ -478,7 +475,7 @@ class TestACreateThatLosesTheRace:
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(_git, "update_refs", refuse)
             with pytest.raises(GitCommandError):
-                warehouses.projects.add_network(_network(), title="create network")
+                warehouses.networks.add(_network(), "create network")
 
 
 def _let_another_creator_land_mid_commit(warehouses: Warehouses) -> None:
@@ -490,7 +487,7 @@ def _let_another_creator_land_mid_commit(warehouses: Warehouses) -> None:
     def commit_then_hand_over(name_segment: str, save: object) -> str:
         networks._commit_network = commit_network  # type: ignore[method-assign]
         commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
-        warehouses.projects.add_network(_network(), title="the other create")
+        warehouses.networks.add(_network(), "the other create")
         return commit_sha
 
     networks._commit_network = commit_then_hand_over  # type: ignore[method-assign]
@@ -560,7 +557,7 @@ class _AGuardedRecord(NamedTuple):
 
 
 def _write_a_network(warehouses: Warehouses, marker: str) -> None:
-    warehouses.networks.update(NetworkSave(_network(marker), f"write {marker}"))
+    warehouses.networks.update(_network(marker), f"write {marker}")
 
 
 def _read_a_network(warehouses: Warehouses) -> str:

@@ -288,9 +288,8 @@ class TestGetWarehouse:
     def test_projects_and_networks_share_the_same_root(self) -> None:
         warehouse = get_warehouse()
         warehouse.projects.create(ProjectModel(name="acme"))
-        warehouse.projects.add_network(
-            NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"),
-            title="v1",
+        warehouse.networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"), "v1"
         )
 
         assert warehouse.networks.exists(NetworkKey(project="acme", name="baseline"))

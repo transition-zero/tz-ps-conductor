@@ -11,10 +11,11 @@ today without waiting for that. The Protocol's version-history surface
 literally under that constraint: there is always at most one version, so
 ``get_history`` returns a single-element list and ``delete_version`` always
 raises - either the version given doesn't exist, or it does and it's the
-only one (``LastVersionError``). ``title``, ``description`` and
-``parent_version_id`` are accepted (the Protocol requires them) but never
-stored or echoed back - ``version_number`` is always 1, ``parent_version_id``
-is always ``None``, and ``title``/``description`` are always ``""``.
+only one (``LastVersionError``). ``title``, ``description``,
+``parent_version_id`` and ``authored_by`` are accepted (the Protocol requires
+them) but never stored or echoed back - ``version_number`` is always 1,
+``parent_version_id`` is always ``None``, and ``title``/``description`` are
+always ``""``.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ from tz_ps_models import (
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    RunAttempt,
+    SeriesHandover,
     VersionId,
     VersionInfo,
 )
@@ -51,6 +54,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock_if_present,
     series_directory,
 )
+from tz_ps_datawarehouse.adapters.outbound._project_gate import json_project_exists, project_lock
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesDataset, SolvedHandover
 from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     StoredNetwork,
@@ -63,9 +67,10 @@ from tz_ps_datawarehouse.errors import (
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    ProjectNotFoundError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkSave, NetworkWarehouse, SolveOutput
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse, validate_run_facts
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +152,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         atomic_write(path, record.text(fresh))
         discard_series_except(path, keep=fresh)
 
+    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+        with project_lock(self._root, network.project_name):
+            if not json_project_exists(self._root, network.project_name):
+                log_and_raise(logger, ProjectNotFoundError(network.project_name))
+            return self._insert(network, title=title, description=description)
+
     def _insert(
         self,
         network: NetworkModel,
@@ -157,9 +168,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> VersionInfo:
         """Create the first version of a network record.
 
-        Not part of the NetworkWarehouse Protocol: the only public entry
-        point for creating a network is ProjectWarehouse.add_network(),
-        which validates the project exists before delegating here.
+        Not part of the NetworkWarehouse Protocol: `add()` validates the
+        project exists before delegating here.
         """
         path = self._path_for(network.network_key)
         with record_lock(path):
@@ -188,28 +198,35 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             self._write(path, network, created_at, handover)
             return self._version_info(path, created_at, network.status)
 
-    def update(self, save: NetworkSave) -> VersionInfo:
-        key = save.network.network_key
-        info = self._replace_the_version(save.network)
-        logger.info(
-            "updated network %r (project %r) to version %d",
-            key.name,
-            key.project,
-            info.version_number,
-        )
-        return info
-
-    def add_run_version(self, solved: SolveOutput) -> VersionInfo:
-        key = solved.network.network_key
+    def update(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        parent_version_id: VersionId = VersionId.LATEST,
+        authored_by: RunAttempt | None = None,
+        series: SeriesHandover | None = None,
+    ) -> VersionInfo:
+        validate_run_facts(authored_by, parent_version_id, series)
+        key = network.network_key
         info = self._replace_the_version(
-            solved.network, SolvedHandover.of(solved.series, self._limits, self._max_inline_length)
+            network, SolvedHandover.of(series, self._limits, self._max_inline_length)
         )
-        logger.info(
-            "run %s authored network %r (project %r), replacing the stored version",
-            solved.run_id,
-            key.name,
-            key.project,
-        )
+        if authored_by is None:
+            logger.info(
+                "updated network %r (project %r) to version %d",
+                key.name,
+                key.project,
+                info.version_number,
+            )
+        else:
+            logger.info(
+                "run %s authored network %r (project %r), replacing the stored version",
+                authored_by.run_id,
+                key.name,
+                key.project,
+            )
         return info
 
     def get_version(

@@ -24,8 +24,6 @@ from tz_ps_datawarehouse import (
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
-    NetworkSave,
-    SolveOutput,
 )
 from tz_ps_datawarehouse.adapters.outbound import (
     _git,
@@ -48,6 +46,7 @@ from tz_ps_models import (
     NetworkModel,
     Parameter,
     ProjectModel,
+    RunAttempt,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -87,7 +86,7 @@ class TestTheImportLeavesItsSource:
     def test_the_network_it_imported_is_still_readable_on_json(self, tmp_path: Path) -> None:
         original = _json_pair(tmp_path)
         original.projects.create(ProjectModel(name="acme"))
-        original.projects.add_network(_network(components=(_bus("b1"),)), title="v1")
+        original.networks.add(_network(components=(_bus("b1"),)), "v1")
 
         _git_pair(tmp_path)
 
@@ -109,7 +108,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
     def test_a_network_created_through_git_is_readable_on_json(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(components=(_bus("b1"),)), title="v1")
+        git.networks.add(_network(components=(_bus("b1"),)), "v1")
 
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
@@ -117,27 +116,24 @@ class TestTheGitWarehouseWritesWhatJsonReads:
     def test_an_update_moves_what_json_reads(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
 
-        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+        git.networks.update(_network(components=(_bus("b1"),)), "v2")
 
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
 
-    def test_add_run_version_does_not_touch_the_json_record(self, tmp_path: Path) -> None:
+    def test_a_run_authored_update_does_not_touch_the_json_record(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        created = git.projects.add_network(_network(), title="v1")
+        created = git.networks.add(_network(), "v1")
         before = JsonNetworkWarehouse(tmp_path).get_version(KEY).version.version_id
 
-        git.networks.add_run_version(
-            SolveOutput(
-                network=_network(components=(_bus("solved"),)),
-                title="run output",
-                run_id="run-1",
-                attempt_id="attempt-1",
-                parent_version_id=created.version_id,
-            )
+        git.networks.update(
+            _network(components=(_bus("solved"),)),
+            "run output",
+            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+            parent_version_id=created.version_id,
         )
 
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
@@ -147,7 +143,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
     def test_deleting_a_network_removes_its_json_record(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         record = network_record(tmp_path, KEY.project, KEY.name)
         assert record.exists()
 
@@ -203,7 +199,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
 
-        git.projects.add_network(network, title="v1")
+        git.networks.add(network, "v1")
 
         record = network_record(tmp_path, KEY.project, KEY.name)
         assert len(series_directories(record)) == 1
@@ -215,10 +211,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
     def test_the_json_record_carries_gits_creation_time(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         created_at = git.networks.get_record(KEY).created_at
 
-        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+        git.networks.update(_network(components=(_bus("b1"),)), "v2")
 
         assert JsonNetworkWarehouse(tmp_path).get_record(KEY).created_at == created_at
 
@@ -261,11 +257,11 @@ class TestTheGitWarehouseWritesWhatJsonReads:
     ) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         JsonNetworkWarehouse(tmp_path).delete(KEY)
         assert not JsonNetworkWarehouse(tmp_path).exists(KEY)
 
-        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+        git.networks.update(_network(components=(_bus("b1"),)), "v2")
 
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
@@ -278,8 +274,8 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         # edited outside git and reconcile a phantom diff.
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
-        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+        git.networks.add(_network(), "v1")
+        git.networks.update(_network(components=(_bus("b1"),)), "v2")
 
         def fails(*args: object, **kwargs: object) -> None:
             raise AssertionError("an unchanged mirror should not be reloaded")
@@ -295,7 +291,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
     ) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         record = network_record(tmp_path, KEY.project, KEY.name)
         assert record.exists()
 
@@ -374,7 +370,7 @@ class TestAMirrorRecordThatWentMissing:
     def test_a_network_deleted_on_json_is_removed_from_git(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         JsonNetworkWarehouse(tmp_path).delete(KEY)
 
         assert not _git_pair(tmp_path).networks.exists(KEY)
@@ -382,12 +378,12 @@ class TestAMirrorRecordThatWentMissing:
     def test_the_deleted_networks_versions_go_with_it(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
-        git.networks.update(NetworkSave(_network(components=(_bus("b1"),)), "v2"))
+        git.networks.add(_network(), "v1")
+        git.networks.update(_network(components=(_bus("b1"),)), "v2")
         JsonNetworkWarehouse(tmp_path).delete(KEY)
 
         back = _git_pair(tmp_path)
-        back.projects.add_network(_network(), title="created again")
+        back.networks.add(_network(), "created again")
 
         # Not three: a version ref left behind would read as history this record
         # never had, authored by the incarnation that was deleted.
@@ -402,10 +398,10 @@ class TestAMirrorRecordThatWentMissing:
 
     def test_a_project_whose_networks_remain_is_kept(self, tmp_path: Path) -> None:
         """Removing it would leave those networks under a project that no longer
-        exists - a state add_network itself refuses to create."""
+        exists - a state NetworkWarehouse.add itself refuses to create."""
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         project_record(tmp_path, "acme").unlink()
 
         back = _git_pair(tmp_path)
@@ -423,7 +419,7 @@ class TestAMirrorRecordThatWentMissing:
         """
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme", description="kept"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         project_record(tmp_path, "acme").unlink()
 
         _git_pair(tmp_path)
@@ -437,7 +433,7 @@ class TestAMirrorRecordThatWentMissing:
     ) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         rmtree(tmp_path / "projects")
 
         with caplog.at_level(logging.ERROR):
@@ -459,7 +455,7 @@ class TestAMirrorRecordThatWentMissing:
         """
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         git.projects.create(ProjectModel(name="untouched"))
         # The network looks legacy - published to git before markers existed - while
         # the two projects were both published by this warehouse.
@@ -489,7 +485,7 @@ class TestAMirrorRecordThatWentMissing:
         """
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme", description="kept"))
-        git.projects.add_network(_network(components=(_bus("b1"),)), title="v1")
+        git.networks.add(_network(components=(_bus("b1"),)), "v1")
         _strip_the_mirror(tmp_path, KEY)
         rmtree(tmp_path / "projects")
 
@@ -503,7 +499,7 @@ class TestAMirrorRecordThatWentMissing:
     def test_a_network_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(components=(_bus("b1"),)), title="v1")
+        git.networks.add(_network(components=(_bus("b1"),)), "v1")
         _strip_the_mirror(tmp_path, KEY)
 
         _git_pair(tmp_path)
@@ -514,7 +510,7 @@ class TestAMirrorRecordThatWentMissing:
     def test_the_backfilled_record_keeps_gits_creation_time(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         created_at = git.networks.get_record(KEY).created_at
         _strip_the_mirror(tmp_path, KEY)
 
@@ -537,7 +533,7 @@ class TestAMirrorRecordThatWentMissing:
         scan reads it as unchanged rather than as an edit to reconcile."""
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(), title="v1")
+        git.networks.add(_network(), "v1")
         _strip_the_mirror(tmp_path, KEY)
 
         _git_pair(tmp_path)
@@ -554,10 +550,10 @@ class TestAMirrorRecordThatWentMissing:
         says the publish never completed."""
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(components=(_bus("v1"),)), title="v1")
+        git.networks.add(_network(components=(_bus("v1"),)), "v1")
         _fail_the_next_mirror_write(monkeypatch)
         with pytest.raises(RuntimeError):
-            git.networks.update(NetworkSave(_network(components=(_bus("v2"),)), "v2"))
+            git.networks.update(_network(components=(_bus("v2"),)), "v2")
         monkeypatch.undo()
 
         _git_pair(tmp_path)
@@ -572,10 +568,10 @@ class TestAMirrorRecordThatWentMissing:
         stale mirror as a new version would undo the edit git kept."""
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(components=(_bus("v1"),)), title="v1")
+        git.networks.add(_network(components=(_bus("v1"),)), "v1")
         _fail_the_next_mirror_write(monkeypatch)
         with pytest.raises(RuntimeError):
-            git.networks.update(NetworkSave(_network(components=(_bus("v2"),)), "v2"))
+            git.networks.update(_network(components=(_bus("v2"),)), "v2")
         monkeypatch.undo()
 
         back = _git_pair(tmp_path)
@@ -591,14 +587,12 @@ class TestAMirrorRecordThatWentMissing:
         so it is imported as a new version rather than overwritten by git's."""
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(_network(components=(_bus("v1"),)), title="v1")
+        git.networks.add(_network(components=(_bus("v1"),)), "v1")
         _fail_the_next_mirror_write(monkeypatch)
         with pytest.raises(RuntimeError):
-            git.networks.update(NetworkSave(_network(components=(_bus("v2"),)), "v2"))
+            git.networks.update(_network(components=(_bus("v2"),)), "v2")
         monkeypatch.undo()
-        JsonNetworkWarehouse(tmp_path).update(
-            NetworkSave(_network(components=(_bus("edited_here"),)), "direct")
-        )
+        JsonNetworkWarehouse(tmp_path).update(_network(components=(_bus("edited_here"),)), "direct")
 
         back = _git_pair(tmp_path)
 
@@ -638,7 +632,7 @@ class TestAMirrorRecordThatWentMissing:
         generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        git.projects.add_network(network, title="v1")
+        git.networks.add(network, "v1")
         _strip_the_mirror(tmp_path, KEY)
 
         _git_pair(tmp_path)

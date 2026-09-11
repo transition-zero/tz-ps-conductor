@@ -1,7 +1,12 @@
 """The NetworkWarehouse and ProjectWarehouse contracts: persistence for
-NetworkModels, keyed by (project, name) with a version history recorded as a
-title + description on every save, and for the projects networks are filed
-under, kept as plain metadata with no version history of its own.
+NetworkModels, keyed by (project, name), where ``add`` creates the first version and
+``update`` appends the rest, each recorded as a title + description; ``update`` also
+carries a run's version when given ``authored_by``. ``NetworkWarehouse`` raises
+ProjectNotFoundError because ``add`` checks the project exists before writing the
+network; it takes the project-record lock so that check and the write stay atomic
+against a concurrent project delete, even though a project is not otherwise its
+concern. ProjectWarehouse persists the projects networks are filed under, kept as
+plain metadata with no version history of its own.
 
 Adapters: a JSON-file backend with no version history of its own (see
 JsonNetworkWarehouse/JsonProjectWarehouse), and a git-backed one that keeps
@@ -17,7 +22,6 @@ stored body, which is where listing reads it from.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Protocol
 
 from tz_ps_models import (
@@ -28,43 +32,29 @@ from tz_ps_models import (
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    RunAttempt,
     SeriesHandover,
     VersionId,
     VersionInfo,
 )
 
 
-@dataclass(frozen=True)
-class NetworkSave:
-    network: NetworkModel
-    title: str
-    description: str = ""
+def validate_run_facts(
+    authored_by: RunAttempt | None,
+    parent_version_id: VersionId,
+    series: SeriesHandover | None,
+) -> None:
+    """The contract's own precondition, so both adapters refuse the same calls.
 
-    parent_version_id: VersionId | None = None
-    """Which existing version this save branches from, or the current one when None."""
-
-
-@dataclass(frozen=True)
-class SolveOutput:
-    network: NetworkModel
-    title: str
-    run_id: str
-
-    attempt_id: str
-    """The attempt this version answers for. A replayed publish repeats it; a retry of
-    the same run does not, so a retry can still author where its predecessor failed."""
-
-    parent_version_id: VersionId
-    """The version the run read. Required, never defaulted: defaulting it to the tip
-    would attach the results to an edit made while the solve ran."""
-
-    description: str = ""
-
-    series: SeriesHandover | None = None
-    """Where the solve wrote its bulk series, or None for a solver that writes none.
-
-    The location crosses this port, not the numbers: an implementer reads the parquet
-    itself and never asks the caller to materialise it."""
+    A ValueError, not a domain error: no HTTP request can provoke it, so it needs no
+    Problem mapping.
+    """
+    if authored_by is None:
+        if series is not None:
+            raise ValueError("series may only be given alongside authored_by")
+        return
+    if parent_version_id == VersionId.LATEST:
+        raise ValueError("an authored version must name the parent_version_id its run read")
 
 
 class ProjectWarehouse(Protocol):
@@ -106,18 +96,6 @@ class ProjectWarehouse(Protocol):
         """Whether a project record currently exists for this name."""
         ...
 
-    def add_network(
-        self, network: NetworkModel, *, title: str, description: str = ""
-    ) -> VersionInfo:
-        """Create the first version of a network filed under ``network.project``.
-
-        Raises ProjectNotFoundError if ``network.project`` does not exist as a
-        Project record (an empty ``network.project`` will never satisfy this,
-        since "" is never a valid, created project name). Raises
-        NetworkAlreadyExistsError if ``network.network_key`` already exists.
-        """
-        ...
-
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         """All network keys filed under this project (by name or ProjectModel).
 
@@ -143,66 +121,80 @@ class ProjectWarehouse(Protocol):
 
 
 class NetworkWarehouse(Protocol):
-    """Manages network version history once a network exists. Creating the
-    first version is ProjectWarehouse.add_network()'s job, not this
-    Protocol's — a network cannot exist without a project, so that's where
-    the project-existence check naturally lives."""
+    """Network records and their version history. ``add`` creates a record and
+    ``update`` appends to it.
+    """
 
-    def update(self, save: NetworkSave) -> VersionInfo:
-        """Append a new version to an existing network record.
+    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+        """Create the first version of a network filed under ``network.project``.
 
-        ``save.parent_version_id`` selects which existing version this save
-        branches from. If omitted, it attaches to the current latest version, so
-        the linear "append to the tip" behaviour holds unless a caller opts into
-        branching by passing an explicit parent.
+        The project-record lock is held across the project-existence check and the
+        write. ``ProjectWarehouse.delete`` checks for remaining networks under that
+        same lock, so without one shared hold a create that has passed its own check
+        lands a network after the delete saw none.
 
-        For an adapter that keeps version genealogy (the git-backed one), the
-        write is guarded on what the record held when this call read it, so a
-        caller never overwrites a version another writer committed in between.
-        An implementer must make the guard and the write one step: checking the
-        version and then writing it is last-write-wins however each half is
-        locked.
-
-        An adapter with no version genealogy at all (``NON_VERSIONED``) still
-        accepts ``save.parent_version_id`` — the Protocol requires it — but does
-        not validate it: there is nothing stored to compare it against, so the
-        write proceeds regardless and is last-write-wins for that backend.
-
-        Raises NetworkNotFoundError if the network key does not exist, on every
-        adapter. A versioned adapter also raises VersionNotFoundError when
-        ``save.parent_version_id`` names no version of this network, and
-        VersionConflictError when the record moved on while the write was being
-        prepared.
+        Raises ProjectNotFoundError if ``network.project`` does not exist (an empty
+        ``network.project`` is the reserved unassigned project and always exists).
+        Raises NetworkAlreadyExistsError if ``network.network_key`` already exists.
         """
         ...
 
-    def add_run_version(self, solved: SolveOutput) -> VersionInfo:
-        """Append a version a run produced, and do not move the current version.
+    def update(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        parent_version_id: VersionId = VersionId.LATEST,
+        authored_by: RunAttempt | None = None,
+        series: SeriesHandover | None = None,
+    ) -> VersionInfo:
+        """Append a new version to an existing network record.
 
-        A solve reads one version and writes another, and a person editing the
-        network while it runs must keep the latest version. An implementer that
-        keeps only one version has nowhere to put the distinction and replaces
-        its one version instead.
+        ``parent_version_id`` selects which existing version this save branches from.
+        Left at ``VersionId.LATEST`` it attaches to the current version, so the linear
+        "append to the tip" behaviour holds unless a caller names a parent. A save that
+        names an older parent still becomes the current version.
 
-        An adapter that keeps version genealogy answers with a version naming
-        ``solved.run_id`` as its author and ``solved.parent_version_id`` as its
-        parent, readable afterwards by its own id, and it raises
-        VersionNotFoundError when that parent names no version of this network.
-        It also writes one version per ``solved.attempt_id``: a replayed publish
-        answers with the version the first call wrote rather than appending a
-        second, while a retry of the same run authors its own.
+        For an adapter that keeps version genealogy, the write is guarded on what the
+        record held when this call read it, so a caller never overwrites a version
+        another writer committed in between. An implementer must make the guard and the
+        write one step: checking the version and then writing it is last-write-wins
+        however each half is locked.
 
-        An adapter with no version genealogy (``NON_VERSIONED``) accepts
-        ``run_id``, ``attempt_id`` and ``parent_version_id`` because this
-        Protocol requires them, and stores none of them — the same rule
-        ``update`` follows for ``title``, ``description`` and
-        ``parent_version_id``. Its answer names no run and no parent, it
-        validates no parent, and a replayed publish rewrites the one version
-        rather than answering with an earlier one. Only the results themselves
-        survive, as the stored network.
+        An adapter with no version genealogy (``NON_VERSIONED``) still accepts
+        ``parent_version_id`` — the Protocol requires it — but does not validate it:
+        there is nothing stored to compare it against, so the write proceeds regardless
+        and is last-write-wins for that backend.
 
-        Raises NetworkNotFoundError if the network key does not exist, on every
-        adapter.
+        ``authored_by`` marks a version a run produced. Such a version does not become
+        the current one: a solve reads one version and writes another, and a person
+        editing the network while it runs must keep the latest version. It is therefore
+        written off ``parent_version_id``, which must name a real version rather than
+        being left at ``VersionId.LATEST``.
+
+        One version is written per ``authored_by.attempt_id``: a replayed publish
+        answers with the version the first call wrote rather than appending a second,
+        while a retry of the same run authors its own. Keyed on the attempt, not the
+        run — a failed attempt authors a version too, carrying its status and no
+        outputs, so a guard keyed on the run would answer a retry with that empty
+        version and the run would name results it does not hold.
+
+        ``series`` is where the solve wrote its bulk output, or None for a solver that
+        writes none. The location crosses this port, not the numbers: an implementer
+        reads the parquet itself and never asks the caller to materialise it. It may
+        only be given alongside ``authored_by``.
+
+        An adapter with no version genealogy (``NON_VERSIONED``) accepts ``authored_by``
+        and stores neither id — the same rule it follows for ``title``, ``description``
+        and ``parent_version_id``. Its answer names no run and no parent, and a replayed
+        publish rewrites its one version rather than answering with an earlier one. Only
+        the results survive, as the stored network.
+
+        Raises NetworkNotFoundError if the network key does not exist, on every adapter.
+        A versioned adapter also raises VersionNotFoundError when ``parent_version_id``
+        names no version of this network, and VersionConflictError when the record moved
+        on while the write was being prepared.
         """
         ...
 

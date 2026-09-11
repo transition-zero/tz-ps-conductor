@@ -18,10 +18,10 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, NetworkModel, NetworkRecord, ProjectModel, VersionInfo
+from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel
 
 from tz_ps_datawarehouse._logging import log_and_raise
-from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound import _git, _project_gate
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
@@ -30,7 +30,6 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
-    add_network_to,
     require_existing_project,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
@@ -67,7 +66,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         adapters' ``delete()`` enforce, so a NON_VERSIONED delete cannot have
         produced this state - the record was removed some other way, and honouring
         it would leave those networks under a project that no longer exists, which
-        ``add_network`` itself refuses to create.
+        ``NetworkWarehouse.add`` itself refuses to create.
         """
         held_refs = _git.project_refs(self._root)
         mirror_root = self._root / PROJECTS_DIRECTORY
@@ -152,11 +151,11 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
 
     @classmethod
     def projects_ref(cls) -> str:
-        return f"{_git.REF_ROOT}/projects/"
+        return _project_gate.projects_ref()
 
     @classmethod
     def project_current_ref(cls, name_segment: str) -> str:
-        return f"{cls.projects_ref()}{name_segment}/current"
+        return _project_gate.project_current_ref(name_segment)
 
     def _commit_project(self, project: ProjectModel, *, title: str, expected: str | None) -> None:
         """``expected`` is the sha the ref must still hold, or None to write unguarded.
@@ -275,25 +274,6 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         found = _git.resolve_ref(self._root, ref) is not None
         logger.debug("exists check for project %r: %s", name, found)
         return found
-
-    def add_network(
-        self, network: NetworkModel, *, title: str, description: str = ""
-    ) -> VersionInfo:
-        # The project lock covers the existence check *and* the network write, because
-        # neither guard sees the other otherwise: `delete()` and the reconciliation
-        # both check for remaining networks under this lock, so without it a create
-        # that has passed its own check can land a network after the delete has seen
-        # none and removed the project - the one state add_network exists to refuse.
-        # Project lock outside, network lock inside, the order `_paths` documents.
-        with self._mirror.held(network.project_name):
-            return add_network_to(
-                self.exists,
-                self._networks,
-                network,
-                title=title,
-                description=description,
-                log=logger,
-            )
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
         name = require_existing_project(self.exists, project, log=logger)

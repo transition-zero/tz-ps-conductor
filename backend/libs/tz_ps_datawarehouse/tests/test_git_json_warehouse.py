@@ -22,17 +22,22 @@ from tz_ps_datawarehouse import (
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
-    NetworkSave,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
-    SolveOutput,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import network_record, project_record
-from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, ProjectModel, VersionId
+from tz_ps_models import (
+    NetworkKey,
+    NetworkModel,
+    NetworkStatus,
+    ProjectModel,
+    RunAttempt,
+    VersionId,
+)
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -241,29 +246,27 @@ class TestUpdate:
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         first = warehouse._insert(_network(), title="v1")
-        second = warehouse.update(NetworkSave(_network(), "v2"))
+        second = warehouse.update(_network(), "v2")
         assert second.version_number == 2
         assert second.parent_version_id == first.version_id
 
     def test_update_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
-            warehouse.update(NetworkSave(_network(), "v1"))
+            warehouse.update(_network(), "v1")
 
     def test_update_with_unknown_parent_version_raises(
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         warehouse._insert(_network(), title="v1")
         with pytest.raises(VersionNotFoundError):
-            warehouse.update(NetworkSave(_network(), "v2", parent_version_id=VersionId("nope")))
+            warehouse.update(_network(), "v2", parent_version_id=VersionId("nope"))
 
     def test_update_can_branch_from_a_non_tip_version(
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         v1 = warehouse._insert(_network(), title="v1")
-        warehouse.update(NetworkSave(_network(), "v2"))  # becomes the tip
-        v3 = warehouse.update(
-            NetworkSave(_network(), "v3 (from v1)", parent_version_id=v1.version_id)
-        )
+        warehouse.update(_network(), "v2")  # becomes the tip
+        v3 = warehouse.update(_network(), "v3 (from v1)", parent_version_id=v1.version_id)
         assert v3.parent_version_id == v1.version_id
         assert v3.version_number == 2  # 1 + v1's version_number, not 1 + tip's
 
@@ -273,13 +276,13 @@ class TestGetVersion:
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         warehouse._insert(_network(), title="v1")
-        v2 = warehouse.update(NetworkSave(_network(), "v2"))
+        v2 = warehouse.update(_network(), "v2")
         stored = warehouse.get_version(_network().network_key)
         assert (stored.network, stored.version) == (_network(), v2)
 
     def test_reports_the_version_a_named_id_names(self, warehouse: GitJSONNetworkWarehouse) -> None:
         v1 = warehouse._insert(_network(), title="v1")
-        warehouse.update(NetworkSave(_network(), "v2"))
+        warehouse.update(_network(), "v2")
         stored = warehouse.get_version(_network().network_key, version_id=v1.version_id)
         assert (stored.network, stored.version) == (_network(), v1)
 
@@ -309,7 +312,7 @@ class TestGetHistory:
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         v1 = warehouse._insert(_network(), title="v1")
-        v2 = warehouse.update(NetworkSave(_network(), "v2"))
+        v2 = warehouse.update(_network(), "v2")
         history = warehouse.get_history(_network().network_key)
         assert [v.version_id for v in history] == [v1.version_id, v2.version_id]
 
@@ -317,10 +320,8 @@ class TestGetHistory:
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         v1 = warehouse._insert(_network(), title="v1")
-        v2 = warehouse.update(NetworkSave(_network(), "v2"))  # superseded below
-        v3 = warehouse.update(
-            NetworkSave(_network(), "v3 (from v1)", parent_version_id=v1.version_id)
-        )
+        v2 = warehouse.update(_network(), "v2")  # superseded below
+        v3 = warehouse.update(_network(), "v3 (from v1)", parent_version_id=v1.version_id)
         history_ids = {v.version_id for v in warehouse.get_history(_network().network_key)}
         assert history_ids == {v1.version_id, v2.version_id, v3.version_id}
 
@@ -332,17 +333,14 @@ class TestGetHistory:
         warehouse = GitJSONNetworkWarehouse(tmp_path)
         projects = GitJSONProjectWarehouse(tmp_path, warehouse)
         projects.create(ProjectModel(name="acme"))
-        read = projects.add_network(_network(), title="create network")
+        read = warehouse.add(_network(), "create network")
 
         written = [
-            warehouse.add_run_version(
-                SolveOutput(
-                    _solved(),
-                    f"results of R{attempt}",
-                    run_id=f"R{attempt}",
-                    attempt_id=f"J{attempt}",
-                    parent_version_id=read.version_id,
-                )
+            warehouse.update(
+                _solved(),
+                f"results of R{attempt}",
+                authored_by=RunAttempt(run_id=f"R{attempt}", attempt_id=f"J{attempt}"),
+                parent_version_id=read.version_id,
             )
             for attempt in range(1, 5)
         ]
@@ -355,8 +353,8 @@ class TestGetHistory:
 class TestDeleteVersion:
     def test_deletes_an_abandoned_leaf(self, warehouse: GitJSONNetworkWarehouse) -> None:
         v1 = warehouse._insert(_network(), title="v1")
-        v2 = warehouse.update(NetworkSave(_network(), "v2"))
-        warehouse.update(NetworkSave(_network(), "v3 (from v1)", parent_version_id=v1.version_id))
+        v2 = warehouse.update(_network(), "v2")
+        warehouse.update(_network(), "v3 (from v1)", parent_version_id=v1.version_id)
         warehouse.delete_version(_network().network_key, v2.version_id)
         remaining = {v.version_id for v in warehouse.get_history(_network().network_key)}
         assert v2.version_id not in remaining
@@ -372,7 +370,7 @@ class TestDeleteVersion:
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         v1 = warehouse._insert(_network(), title="v1")
-        warehouse.update(NetworkSave(_network(), "v2"))
+        warehouse.update(_network(), "v2")
         with pytest.raises(VersionHasDerivedVersionsError):
             warehouse.delete_version(_network().network_key, v1.version_id)
 
@@ -380,7 +378,7 @@ class TestDeleteVersion:
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         warehouse._insert(_network(), title="v1")
-        v2 = warehouse.update(NetworkSave(_network(), "v2"))
+        v2 = warehouse.update(_network(), "v2")
         with pytest.raises(CurrentVersionCannotBeDeletedError):
             warehouse.delete_version(_network().network_key, v2.version_id)
 
@@ -454,7 +452,7 @@ class TestRecords:
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         warehouse._insert(_network(), title="v1")
-        v2 = warehouse.update(NetworkSave(_network(), "v2"))
+        v2 = warehouse.update(_network(), "v2")
         record = warehouse.get_record(_network().network_key)
         assert record.key == _network().network_key
         assert record.framework_name == "pypsa"
@@ -464,15 +462,15 @@ class TestRecords:
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         v1 = warehouse._insert(_network(), title="v1")
-        warehouse.update(NetworkSave(_network(), "v2"))
+        warehouse.update(_network(), "v2")
         assert warehouse.get_record(_network().network_key).created_at == v1.created_at
 
     def test_a_branch_off_an_older_version_keeps_the_creation_time(
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         v1 = warehouse._insert(_network(), title="v1")
-        warehouse.update(NetworkSave(_network(), "v2"))
-        warehouse.update(NetworkSave(_network(), "v3 (from v1)", parent_version_id=v1.version_id))
+        warehouse.update(_network(), "v2")
+        warehouse.update(_network(), "v3 (from v1)", parent_version_id=v1.version_id)
         assert warehouse.get_record(_network().network_key).created_at == v1.created_at
 
     def test_get_record_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
@@ -588,7 +586,7 @@ class TestProjectDelete:
         self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        warehouse.add(_network(), "v1")
         with pytest.raises(ProjectHasNetworksError):
             project_warehouse.delete("acme")
 
@@ -610,26 +608,28 @@ class TestProjectExists:
         assert not project_warehouse.exists("../../etc/passwd")
 
 
-class TestProjectAddNetwork:
-    def test_add_network_creates_the_first_version(
+class TestAdd:
+    def test_add_creates_the_first_version(
         self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        info = project_warehouse.add_network(_network(), title="v1")
+        info = warehouse.add(_network(), "v1")
         assert info.version_number == 1
         assert warehouse.exists(_network().network_key)
 
-    def test_add_network_unknown_project_raises(
-        self, project_warehouse: GitJSONProjectWarehouse
+    def test_add_unknown_project_raises(
+        self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         with pytest.raises(ProjectNotFoundError):
-            project_warehouse.add_network(_network(project="ghost"), title="v1")
+            warehouse.add(_network(project="ghost"), "v1")
 
 
 class TestProjectListNetworks:
-    def test_list_networks_for_a_project(self, project_warehouse: GitJSONProjectWarehouse) -> None:
+    def test_list_networks_for_a_project(
+        self, project_warehouse: GitJSONProjectWarehouse, warehouse: GitJSONNetworkWarehouse
+    ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        warehouse.add(_network(), "v1")
         assert project_warehouse.list_networks("acme") == [_network().network_key]
 
     def test_list_networks_unknown_project_raises(
@@ -671,22 +671,19 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
         warehouse = GitJSONNetworkWarehouse(root)
         projects = GitJSONProjectWarehouse(root, warehouse)
         projects.create(ProjectModel(name="acme"))
-        projects.add_network(_network(), title="create network")
+        warehouse.add(_network(), "create network")
         return warehouse
 
     def test_the_edit_made_during_the_solve_stays_the_latest_version(self, tmp_path: Path) -> None:
         warehouse = self._network_with_a_project(tmp_path)
         solved_input = warehouse.get_version(_network().network_key).version
 
-        edit = warehouse.update(NetworkSave(_network(), "add wind"))
-        results = warehouse.add_run_version(
-            SolveOutput(
-                _network(),
-                "results of R1",
-                run_id="R1",
-                attempt_id="J1",
-                parent_version_id=solved_input.version_id,
-            )
+        edit = warehouse.update(_network(), "add wind")
+        results = warehouse.update(
+            _network(),
+            "results of R1",
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
+            parent_version_id=solved_input.version_id,
         )
 
         current = warehouse.get_record(_network().network_key).current_version
@@ -696,16 +693,13 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
     def test_the_authored_version_hangs_off_the_version_the_run_read(self, tmp_path: Path) -> None:
         warehouse = self._network_with_a_project(tmp_path)
         solved_input = warehouse.get_version(_network().network_key).version
-        warehouse.update(NetworkSave(_network(), "add wind"))
+        warehouse.update(_network(), "add wind")
 
-        results = warehouse.add_run_version(
-            SolveOutput(
-                _network(),
-                "results of R1",
-                run_id="R1",
-                attempt_id="J1",
-                parent_version_id=solved_input.version_id,
-            )
+        results = warehouse.update(
+            _network(),
+            "results of R1",
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
+            parent_version_id=solved_input.version_id,
         )
 
         assert results.parent_version_id == solved_input.version_id
@@ -713,15 +707,12 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
     def test_the_history_holds_the_edit_and_the_results(self, tmp_path: Path) -> None:
         warehouse = self._network_with_a_project(tmp_path)
         solved_input = warehouse.get_version(_network().network_key).version
-        edit = warehouse.update(NetworkSave(_network(), "add wind"))
-        results = warehouse.add_run_version(
-            SolveOutput(
-                _network(),
-                "results of R1",
-                run_id="R1",
-                attempt_id="J1",
-                parent_version_id=solved_input.version_id,
-            )
+        edit = warehouse.update(_network(), "add wind")
+        results = warehouse.update(
+            _network(),
+            "results of R1",
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
+            parent_version_id=solved_input.version_id,
         )
 
         history = {info.version_id for info in warehouse.get_history(_network().network_key)}
@@ -736,15 +727,12 @@ class TestTheAttemptRefGoesWithTheVersion:
         warehouse = GitJSONNetworkWarehouse(root)
         projects = GitJSONProjectWarehouse(root, warehouse)
         projects.create(ProjectModel(name="acme"))
-        first = projects.add_network(_network(), title="create network")
-        warehouse.add_run_version(
-            SolveOutput(
-                _network(),
-                "results",
-                run_id=run,
-                attempt_id="J1",
-                parent_version_id=first.version_id,
-            )
+        first = warehouse.add(_network(), "create network")
+        warehouse.update(
+            _network(),
+            "results",
+            authored_by=RunAttempt(run_id=run, attempt_id="J1"),
+            parent_version_id=first.version_id,
         )
         return warehouse
 
