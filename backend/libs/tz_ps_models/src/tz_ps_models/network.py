@@ -556,8 +556,12 @@ class NetworkModel(NamedModel):
             return
         NetworkModel._check_a_curve_reaches_the_full_capacity(key, parameter, nominal)
         # The flag is looked up rather than assumed: a framework that does not
-        # name it this way simply has no flag to find.
-        if getattr(component, f"{nominal}_extendable", False):
+        # name it this way simply has no flag to find. Both places it can be
+        # held are read: as a constant parameter, which clears the field, and as
+        # the field itself, which effective_value cannot see because a bool is
+        # not a number.
+        flag = f"{nominal}_extendable"
+        if component.effective_value(flag) or getattr(component, flag, False):
             raise ValueKindError(
                 f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
                 f"curve, which is scaled by {nominal!r}, so {nominal!r} must be fixed."

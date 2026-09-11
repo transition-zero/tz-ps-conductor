@@ -332,20 +332,28 @@ class TestTheContractPublishesACurve:
         assert "curve" in described
 
 
+# The keys whose whole mapping is deliberately one node, shared between a
+# component's read, write and merge-patch schemas. Sharing a property's own
+# schema is what must not happen, so the check is an allow-list: naming the
+# suspect keys instead would miss the alias, which PyYAML writes under the
+# reusing key (`capital_cost: *id001`) rather than on any key of the schema.
+_MAY_SHARE_A_NODE = ("properties", "patternProperties", "unmapped")
+
+
 def test_no_property_schema_is_shared_between_properties() -> None:
     """A shared nested object is dumped once and aliased everywhere else, and an
     OpenAPI file threaded with YAML anchors is hard to read and not every tool
     resolves them. The same reason `component_schemas` deep-copies.
     """
     emitted = gen.OUTPUT_DEFAULT.read_text(encoding="utf-8")
-    inside_a_property = [
+    shared = [
         line
         for line in emitted.splitlines()
         if ("&id" in line or "*id" in line)
-        and any(key in line for key in ("additionalProperties:", "propertyNames:", "oneOf:"))
+        and not any(line.strip().startswith(f"{key}:") for key in _MAY_SHARE_A_NODE)
     ]
 
-    assert inside_a_property == []
+    assert shared == []
 
 
 class TestTheCurveKeyPattern:

@@ -1225,6 +1225,19 @@ class TestACurveOnAPerUnitAxis:
         with pytest.raises(ValueKindError, match="fixed"):
             self._network(p_nom=100.0, p_nom_extendable=True).validate_values()
 
+    def test_an_extendable_flag_held_as_a_constant_is_refused(self) -> None:
+        # The flag shares the explicit-parameter slot the same way a capacity
+        # does, and a cleared field reads as not extendable.
+        network = self._network(p_nom=100.0)
+        component = network.get(_solar_key())
+        assert component is not None
+        component.set_parameter(
+            Parameter(attribute="p_nom_extendable", value_kind=ValueKind.CONSTANT, values=(1.0,))
+        )
+
+        with pytest.raises(ValueKindError, match="fixed"):
+            network.validate_values()
+
     def test_a_zero_capacity_is_refused(self) -> None:
         with pytest.raises(ValueKindError, match="p_nom"):
             self._network(p_nom=0.0).validate_values()
