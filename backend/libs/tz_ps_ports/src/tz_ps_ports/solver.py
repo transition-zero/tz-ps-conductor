@@ -13,7 +13,8 @@ from tz_ps_ports.object_store import ObjectStoreFactory
 
 @dataclass(frozen=True)
 class ComputeLimits:
-    """How much memory a solve may use, and where it puts what does not fit.
+    """How much memory a solve may use on this machine, and where it puts what does not
+    fit.
 
     ``spill_directory`` is local scratch space and never a storage address: it is where
     a query spills, and where an object is staged for a reader that opens a path.
@@ -27,7 +28,16 @@ class ComputeLimits:
 @dataclass(frozen=True)
 class SolverDependencies:
     object_store_factory: ObjectStoreFactory
-    limits: ComputeLimits
+
+    limits: ComputeLimits | None = None
+    """A budget for a solve that runs in this process, and ``None`` when there is none.
+
+    ``ComputeLimits`` is a fact about this machine, and a solver that submits its work
+    elsewhere does not run on this machine. A remote solver therefore takes ``None``,
+    because the service it submits to decides its own memory and this process cannot
+    enforce a number against it. A local solver takes ``None`` to mean no limit, and
+    then uses what the machine has.
+    """
 
 
 @dataclass(frozen=True)

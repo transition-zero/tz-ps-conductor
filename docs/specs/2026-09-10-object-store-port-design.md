@@ -163,7 +163,7 @@ class ComputeLimits:
 @dataclass(frozen=True)
 class SolverDependencies:
     object_store_factory: ObjectStoreFactory
-    limits: ComputeLimits
+    limits: ComputeLimits | None = None
 
 
 @dataclass(frozen=True)
@@ -192,6 +192,16 @@ The split is by what each value is a fact about.
 - `ComputeLimits` is a fact about the machine. It is the same for every solve in a
   process, so it goes in when the factory creates the solver.
 - `SolveRequest` is a fact about this piece of work. It goes in with the call.
+
+**`limits` is optional, and `None` is a working value.** A limit binds only a solve that
+runs in this process, because `ComputeLimits` is a fact about this machine. A solver that
+submits its work to a service does not run on this machine, so it takes `None`: the
+service decides its own memory, and this process cannot enforce a number against it. A
+local solver takes `None` to mean no limit and uses what the machine has.
+
+Required would force every remote solver to receive a number it must then ignore, which
+is a value that says something untrue. `backend/CLAUDE.md` already holds the rule this
+follows: a collaborator is required only when no default could work.
 
 `ComputeLimits` names no DuckDB. It names a memory budget and a spill directory, and the
 solver maps them onto DuckDB settings itself. `spill_directory` is local scratch space
