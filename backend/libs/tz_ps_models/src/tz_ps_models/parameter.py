@@ -27,11 +27,20 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.errors import ValueCountError
+from tz_ps_models.errors import (
+    BreakpointOrderError,
+    ValueCountError,
+    ValueKindError,
+)
 from tz_ps_models.types import ExtendedFloat, NamedModel
 
 if TYPE_CHECKING:
     from tz_ps_models.framework import Framework
+
+
+def _is_a_finite_number(value: Any) -> bool:
+    """A sentinel string is not a number a curve can hold."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _finite_or_sentinel(value: Any) -> Any:
@@ -57,15 +66,21 @@ def _finite_or_sentinel(value: Any) -> Any:
 
 
 class ValueKind(StrEnum):
-    """Whether a parameter's values vary over the network's timesteps.
+    """What a parameter's values are indexed by.
 
     A constant carries one value rather than a series of identical ones, which
     is what stops a yes/no flag or an unchanging operating life becoming a
     27-long run of the same number.
+
+    A curve is indexed by breakpoint rather than by timestep, and each of its
+    values is paired with an x coordinate in ``x_values``. The x axis is a
+    quantity the solver chooses, such as a generator's output, so a curve is a
+    rule for working out a value rather than a value.
     """
 
     SERIES = "series"
     CONSTANT = "constant"
+    CURVE = "curve"
 
 
 class SeriesSupport(StrEnum):
@@ -143,7 +158,52 @@ class Parameter(BaseModel):
 
     attribute: str
     value_kind: ValueKind = ValueKind.SERIES
+    x_values: tuple[float, ...] = ()
+    """The x coordinate each value sits at. Empty for every kind but a curve."""
     values: tuple[ExtendedFloat, ...]
+
+    @model_validator(mode="after")
+    def _only_a_curve_carries_x_values(self) -> Parameter:
+        if self.x_values and self.value_kind is not ValueKind.CURVE:
+            raise ValueKindError(
+                f"{self.attribute!r} is a {self.value_kind.value} carrying x values; "
+                f"only a curve pairs its values with an x coordinate."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _a_curve_is_readable_as_a_curve(self) -> Parameter:
+        """The three things a curve needs that no network is required to judge.
+
+        PyPSA sorts a curve's rows on import and refuses a ragged one, so a
+        curve stored out of order or with a missing coordinate saves here and
+        then means something else there.
+        """
+        if self.value_kind is not ValueKind.CURVE:
+            return self
+        if len(self.x_values) != len(self.values):
+            raise ValueCountError(
+                f"{self.attribute!r} is a curve of {len(self.x_values)} x values and "
+                f"{len(self.values)} values; a curve pairs one of each per breakpoint."
+            )
+        if len(self.values) < 2:
+            raise ValueCountError(
+                f"{self.attribute!r} is a curve of {len(self.values)} breakpoints; "
+                f"a curve needs at least two breakpoints to describe a line."
+            )
+        if any(not _is_a_finite_number(number) for number in (*self.x_values, *self.values)):
+            raise BreakpointOrderError(
+                f"{self.attribute!r} is a curve holding a non-finite number: "
+                f"x={list(self.x_values)}, y={list(self.values)}. A curve is "
+                f"published as an object of number to number, and neither half "
+                f"has a sentinel spelling."
+            )
+        if any(b <= a for a, b in zip(self.x_values, self.x_values[1:], strict=False)):
+            raise BreakpointOrderError(
+                f"{self.attribute!r} is a curve whose x values are not strictly "
+                f"increasing: {list(self.x_values)}."
+            )
+        return self
 
     @model_validator(mode="after")
     def _a_constant_holds_exactly_one_value(self) -> Parameter:
@@ -174,6 +234,10 @@ class Parameter(BaseModel):
         except TypeError:
             return value
 
+    @field_serializer("x_values")
+    def _serialize_x_values(self, data: tuple[float, ...]) -> list[float]:
+        return list(data)
+
     @field_serializer("values")
     def _serialize_values(self, data: tuple[ExtendedFloat, ...]) -> list[ExtendedFloat]:
         return list(data)
@@ -187,4 +251,8 @@ class Parameter(BaseModel):
         # load back as whatever the new default is.
         if self.value_kind is type(self).model_fields["value_kind"].default:
             data.pop("value_kind", None)
+        # Only a curve has x values, so every other parameter would otherwise
+        # gain an empty list and every stored network would change for nothing.
+        if not self.x_values:
+            data.pop("x_values", None)
         return data
