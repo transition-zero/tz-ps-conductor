@@ -706,6 +706,11 @@ paths:
             different component type from the `{type}` path segment,
             an attribute is unknown for the component type, a value
             has the wrong type, or a required attribute is missing.
+            A well-formed body whose values the framework cannot build
+            a model from is refused here too
+            (`/problems/invalid-network-values`) - a piecewise curve
+            along a fraction of a capacity must start at 0 and reach 1,
+            and that capacity must be a fixed positive number.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
