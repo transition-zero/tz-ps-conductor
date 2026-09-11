@@ -168,6 +168,7 @@ class SolverDependencies:
 
 @dataclass(frozen=True)
 class SolveRequest:
+    solve_id: str
     params: Mapping[str, object]
     input_handover: NetworkHandoverStores
 
@@ -214,10 +215,17 @@ for the reason that applies here: `Runner.result(run_id)` also returns a `RunRes
 number. A type on both the read path and the solve path takes the weaker of the two
 rules.
 
-**The output keys must be a pure function of the input keys.** A retried attempt writes
-to the objects that the last attempt wrote, and a replayed publish reads what the solve
-wrote. A uuid or a timestamp in an output key breaks both. This is the rule that
-`HandoverSpace` holds today for a directory, moved onto the solver.
+**The output keys must be a pure function of `solve_id` and the input keys.** A retried
+attempt writes to the objects that the last attempt wrote, and a replayed publish reads
+what the solve wrote. A uuid or a timestamp made inside the solver breaks both. This is
+the rule that `HandoverSpace` holds today for a directory, moved onto the solver.
+
+`solve_id` is in that function because the input keys alone cannot separate two solves.
+`params` sits outside the input handover, so one handover can serve two requests that ask
+for different things. Without `solve_id` both writes address the same two objects, the
+later solve replaces the earlier result, and a replayed publish reads the wrong one. The
+caller owns `solve_id`, it stays the same across every retry of one solve, and it differs
+between any two solves that may write different results.
 
 ## 7. `SolveAttempt`
 

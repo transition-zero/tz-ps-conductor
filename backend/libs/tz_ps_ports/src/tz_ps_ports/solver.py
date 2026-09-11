@@ -32,6 +32,11 @@ class SolverDependencies:
 
 @dataclass(frozen=True)
 class SolveRequest:
+    solve_id: str
+    """Names this piece of work, and the caller owns it. It must stay the same across
+    every retry of one solve, and it must differ between any two solves that may write
+    different results. A run id serves; a uuid made per attempt does not."""
+
     params: Mapping[str, object]
     input_handover: NetworkHandoverStores
 
@@ -51,9 +56,12 @@ class Solver(Protocol):
         output stores from the ``ObjectStoreFactory`` this solver was created with, and
         write both.
 
-        Derive each output key from the input keys and from nothing else. A retried
-        attempt then writes the objects its predecessor wrote, and a replayed publish
-        reads what the solve wrote; a uuid or a timestamp in a key breaks both.
+        Derive each output key from ``request.solve_id`` and the input keys, and from
+        nothing else. A retried attempt then writes the objects its predecessor wrote,
+        and a replayed publish reads what the solve wrote. ``solve_id`` is what keeps two
+        solves apart when both read one input handover with different params, which the
+        input keys alone cannot do. A uuid or a timestamp made inside the solver breaks
+        all three.
 
         Write the network metadata, the status, the timesteps and the statics into the
         document object. Write every per-timestep series into the parquet object, one

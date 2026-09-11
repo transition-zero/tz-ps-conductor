@@ -1,7 +1,9 @@
 """#208 §11: no NetworkModel crosses the Solver port. Asserted on the signatures.
 
 A year of hourly values is about 110 million numbers, and every type here either
-crosses the Solver port or is written into a checkpoint.
+crosses the Solver port or is written into a checkpoint. `SolverDependencies` crosses at
+creation rather than per call, and `SolverFactory` cannot stand in for it: a `Callable`
+alias answers no type hints, so a walk over it finds nothing and passes for free.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from tz_ps_ports import (
     Published,
     SolveAttempt,
     Solver,
+    SolverDependencies,
     SolveRequest,
     SolveTask,
 )
@@ -26,6 +29,7 @@ BULK = (NetworkModel, Parameter)
 
 BOUNDARY = (
     SolveRequest,
+    SolverDependencies,
     SolveAttempt,
     SolveTask,
     Published,
