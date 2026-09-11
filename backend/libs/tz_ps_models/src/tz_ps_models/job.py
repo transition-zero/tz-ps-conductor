@@ -48,7 +48,8 @@ class RecordResult(Enum):
 
 
 class Outcome(BaseModel):
-    """The terminal disposition of a job; build via :meth:`success` / :meth:`failure`."""
+    """The terminal disposition of a job; build via :meth:`build_success` /
+    :meth:`build_failure`."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
