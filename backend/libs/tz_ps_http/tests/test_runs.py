@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from tz_ps_datawarehouse import DurableRunStore, NetworkWarehouse, Warehouse
+from tz_ps_datawarehouse import DurableRunStore, Warehouse
 from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
@@ -85,10 +85,10 @@ def make_solving_runner(build_durable_runner: BuildDurableRunner) -> Callable[[s
 
 
 @pytest.fixture
-def noop_runner(run_store: DurableRunStore, networks: NetworkWarehouse, tmp_path: Path) -> Runner:
+def noop_runner(run_store: DurableRunStore, warehouse: Warehouse, tmp_path: Path) -> Runner:
     return Runner(
         run_store=run_store,
-        networks=networks,
+        networks=warehouse.networks,
         executor=_NoopExecutor(),
         handover=HandoverSpace.under(tmp_path / "handover"),
     )

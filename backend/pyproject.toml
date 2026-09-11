@@ -178,9 +178,8 @@ source_modules = [
 forbidden_modules = ["tz_ps_datawarehouse.adapters"]
 # Without this, the library's own root -> factories -> adapter chain counts as an
 # indirect import and breaks the contract for every consumer, not just one that
-# names an adapter directly. Must stay a string: import-linter's BooleanField.parse
-# only accepts "true"/"false" text, and a bare TOML boolean crashes it.
-allow_indirect_imports = "True"
+# names an adapter directly.
+allow_indirect_imports = true
 
 # A package may import the layers below it; `|` marks siblings that must not import
 # each other. Every root package must appear here; tests/test_import_contracts.py

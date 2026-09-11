@@ -42,11 +42,9 @@ from tz_ps_datawarehouse.warehouse import (
     Warehouse,
 )
 
-# No adapter is exported here. A contract must be importable without its driver, and
-# a caller choosing a backend by name is the coupling this package exists to prevent:
-# build one with build_warehouse/build_run_store, or reach it at its full path
-# (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`) when the backend itself
-# is the subject.
+# No adapter is exported here: build one with build_warehouse/build_run_store, or
+# reach it at its full path (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`)
+# when the backend itself is the subject.
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 

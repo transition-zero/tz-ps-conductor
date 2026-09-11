@@ -156,7 +156,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the library to build a backend and never names one — the `WarehouseKind` branch
   lives in `tz_ps_datawarehouse.factories`, next to the enum it reads. The factories
   import their adapters inside the function bodies, because importing a contract must
-  not pull sqlalchemy or duckdb in; that is the one place a deferred import is
+  not pull sqlalchemy in; that is the one place a deferred import is
   correct, and there is still no lazy attribute machinery. The
   `only the warehouse library names a storage adapter` import contract holds this.
   A test whose subject *is* a backend still reaches it at its full path

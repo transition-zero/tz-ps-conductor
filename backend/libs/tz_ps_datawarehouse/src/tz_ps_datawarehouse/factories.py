@@ -1,7 +1,5 @@
-"""Building a storage backend from config, so no caller above this package names
-an adapter. The adapters are imported inside the functions, not at module scope:
-the SQLite and git backends sit behind optional extras, and importing a contract
-must not pull their drivers in."""
+"""Adapters are imported inside these functions, not at module scope, so a
+future driver-backed backend cannot leak into a contract import."""
 
 from __future__ import annotations
 

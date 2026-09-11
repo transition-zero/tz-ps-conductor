@@ -8,9 +8,8 @@ against a concurrent project delete, even though a project is not otherwise its
 concern. ProjectWarehouse persists the projects networks are filed under, kept as
 plain metadata with no version history of its own.
 
-Two backends implement this, chosen by ``StorageConfig.warehouse_kind``: one keeps
-every version, one keeps only the current one. Which is which is the library's own
-business — build one with ``build_warehouse``.
+Backends implement this, chosen by ``StorageConfig.warehouse_kind``: one keeps
+every version, one keeps only the current one — build one with ``build_warehouse``.
 
 Names: an adapter accepts every name a NamedModel can serialize, stores it
 verbatim, and returns it unchanged — never normalised, case-folded, or

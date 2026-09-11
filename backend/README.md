@@ -73,7 +73,7 @@ writes its results as a new version hanging off the version it read, and that ve
 deliberately does not become the latest one, so an edit made while the solve was running
 stays the current model. `NON_VERSIONED` has no second version to put the results in: it
 replaces its one version whatever `parent_version_id` names, so a solve that raced an edit
-overwrites that edit. Choose `GIT` if concurrent editing during a solve must not lose work.
+overwrites that edit — the risk the `GIT` default avoids.
 
 `GIT` also keeps every network's and project's current version mirrored in the
 `NON_VERSIONED` layout, written on every save, so going back is just setting

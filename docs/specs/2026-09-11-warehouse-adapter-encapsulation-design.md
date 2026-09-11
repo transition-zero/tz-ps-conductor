@@ -111,8 +111,8 @@ def build_warehouse() -> Warehouse:
 ```
 
 `ComposerWarehouse` is renamed to `Warehouse` and imported from
-`tz_ps_datawarehouse` at its other 7 sites: `tz_ps_composer/__init__.py`,
-`network.py`, `project.py`, `tz_ps_http/routes.py`, and three test modules. It
+`tz_ps_datawarehouse` at its other 6 sites: `network.py`, `project.py`,
+`tz_ps_http/routes.py`, and three test modules. It
 leaves `tz_ps_composer.__all__` rather than being re-exported — `backend/CLAUDE.md`
 already states a contract is reached by depending on the storage package, never by
 re-export through a consumer.
@@ -152,7 +152,6 @@ A test whose subject *is* a backend keeps naming it, by full adapter path:
   scenario, which exists to exercise the git adapter's error paths.
 - the failure-injecting subclasses in `libs/tz_ps_durable_runner/tests/` (3 files)
   and `libs/tz_ps_runner/tests/`.
-- `tests/test_dependencies.py` — the `isinstance` assertions.
 - every test under `libs/tz_ps_datawarehouse/tests/`.
 
 The line is *shipped code*, which is what the enforcement can reach.
