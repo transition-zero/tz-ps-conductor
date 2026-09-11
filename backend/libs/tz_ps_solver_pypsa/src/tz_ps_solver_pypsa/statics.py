@@ -24,7 +24,7 @@ from tz_ps_models import (
     Framework,
     NetworkModel,
     Parameter,
-    SolvedSeriesSet,
+    SeriesHandover,
 )
 from tz_ps_models.parameter import ValueKind
 from tz_ps_ports import SeriesDestination
@@ -80,7 +80,7 @@ def extract_results(
 class SolvedValues:
     timesteps: tuple[str, ...]
     parameters: Mapping[ComponentKey, tuple[Parameter, ...]]
-    series: SolvedSeriesSet | None = None
+    series: SeriesHandover | None = None
 
 
 def _component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
@@ -111,7 +111,7 @@ def _whole_horizon_outputs(
 def outputs_among(component_type: ComponentType, attributes: Iterable[Any]) -> list[str]:
     """The framework decides what an output is; a solver reporting an extra column is
     not enough to make one."""
-    return [str(each) for each in attributes if component_type.names_an_output(str(each))]
+    return [str(each) for each in attributes if component_type.is_output_attribute(str(each))]
 
 
 @dataclass(frozen=True)
@@ -131,7 +131,7 @@ def _write_solved_series(
     declared_types: Mapping[str, ComponentType],
     solved: pypsa.Network,
     destination: SeriesDestination,
-) -> SolvedSeriesSet | None:
+) -> SeriesHandover | None:
     frames = list(_solved_frames(declared_types, solved))
     if not frames:
         return None
@@ -139,7 +139,7 @@ def _write_solved_series(
     with _connected(destination) as connection:
         for solved_frame in frames:
             _copy_frame(connection, solved_frame, destination.location / solved_frame.file_name())
-    return SolvedSeriesSet(location=destination.location)
+    return SeriesHandover(location=destination.location)
 
 
 def _solved_frames(

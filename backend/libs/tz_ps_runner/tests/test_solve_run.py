@@ -135,7 +135,9 @@ def test_await_survives_the_completion_landing_on_another_replica(
         waiting = asyncio.ensure_future(_awaited(run))
         await asyncio.sleep(0.05)
         assert not waiting.done()  # nothing has completed yet
-        notified.update_job_status(notified.latest_attempt(run.run_id).job_id, Outcome.success())
+        notified.update_job_status(
+            notified.latest_attempt(run.run_id).job_id, Outcome.build_success()
+        )
         return await asyncio.wait_for(waiting, timeout=_AWAIT_TIMEOUT_SECONDS)
 
     run = asyncio.run(await_while_the_other_replica_is_notified())

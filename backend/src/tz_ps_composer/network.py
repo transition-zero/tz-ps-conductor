@@ -21,7 +21,7 @@ from tz_ps_models import (
     Parameter,
     VersionId,
     VersionInfo,
-    resolve_series_fields,
+    get_series_fields,
 )
 from tz_ps_runner import Runner, SolveRun
 
@@ -124,7 +124,7 @@ class Network:
         parameter whose kind contradicts the framework raises ValueKindError and
         a wrong value count raises ValueCountError.
         """
-        self._model.validate_values()
+        self._model.reject_invalid_values()
         project = self.project
         return project.save_network(self, title=title, description=description)
 
@@ -229,7 +229,7 @@ class Network:
         """A framework validates with pydantic, whose ValidationError says nothing a
         transport can map, so it is translated here rather than left to escape."""
         try:
-            return self.framework.make_component(
+            return self.framework.build_component(
                 {"component_type": component_type, "name": name, **attributes}
             )
         except ValidationError as exc:
@@ -244,7 +244,7 @@ class Network:
             ) from exc
 
     def _verify_component_type(self, component_type: str) -> None:
-        self._model.verify_component_type(component_type)
+        self._model.reject_unknown_component_type(component_type)
 
     @property
     def components(self) -> tuple[ComponentModel, ...]:
@@ -269,8 +269,8 @@ class Network:
     def get(self, component_type: str | type[ComponentModel], name: str) -> ComponentModel | None:
         """The component of that type and name, or None."""
         if isinstance(component_type, type):
-            return self._model.get_of_class(component_type, name)
-        return self._model.get(ComponentKey(component_type=component_type, name=name))
+            return self._model.find_component_of_class(component_type, name)
+        return self._model.find_component(ComponentKey(component_type=component_type, name=name))
 
     @overload
     def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
@@ -280,7 +280,7 @@ class Network:
 
     def of_type(self, component_type: str | ComponentType | type[ComponentModel]) -> list[Any]:
         """All components of one type, in insertion order."""
-        return self._model.of_type(component_type)
+        return self._model.list_components_of_type(component_type)
 
     def set_parameter(self, component: ComponentModel, parameter: Parameter) -> None:
         """Attach a parameter to a component of this network.
@@ -291,13 +291,13 @@ class Network:
         invisible to it.
         """
         key = ComponentKey(component_type=component.component_type, name=component.name)
-        if self._model.get(key) is not component:
+        if self._model.find_component(key) is not component:
             raise ComponentNotFoundError(
                 f"{component.name!r} of type {component.component_type!r} is not in "
                 f"{self.name!r}, so the parameter would attach to nothing this network holds."
             )
         component.set_parameter(
-            parameter, capable=resolve_series_fields(component, self.framework_name)
+            parameter, capable=get_series_fields(component, self.framework_name)
         )
         # A component is edited in place here, so the model cannot see the edit.
         self._model.clear_results()
@@ -318,7 +318,7 @@ class Network:
         framework, or if the component is already in the network.
         """
         self._verify_component_type(component.component_type)
-        existing = self._model.get(
+        existing = self._model.find_component(
             ComponentKey(component_type=component.component_type, name=component.name)
         )
         if existing is not None:
@@ -399,7 +399,7 @@ class Network:
         "invalid type" from a legitimate "not found".
         """
         key = ComponentKey(component_type=component.component_type, name=component.name)
-        stored = self._model.get(key)
+        stored = self._model.find_component(key)
         if stored is None or not isinstance(stored, type(component)):
             self._verify_component_type(component.component_type)
             return None
@@ -443,7 +443,7 @@ class Network:
         validates the network before anything is submitted, so a parameter whose
         kind contradicts the framework raises ValueKindError and a wrong value
         count raises ValueCountError."""
-        self._model.validate_values()
+        self._model.reject_invalid_values()
         if self._version is None or self._model.model_dump_json() != self._saved_document:
             self._store_before_solving()
         resolved = runner or get_runner()

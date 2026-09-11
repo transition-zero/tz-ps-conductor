@@ -25,9 +25,9 @@ from tz_ps_models.parameter import (
 from tz_ps_models.types import ExtendedFloat, NamedModel
 from tz_ps_models.values import (
     MetadataValue,
-    coerce_series,
     is_metadata_value,
     is_series_value,
+    normalise_series,
 )
 
 if TYPE_CHECKING:
@@ -57,7 +57,7 @@ def _as_extended_float(value: object) -> ExtendedFloat | None:
     return None
 
 
-class SeriesRemoval(StrEnum):
+class SeriesRemovalMode(StrEnum):
     """What happens to a field when its series is removed.
 
     A series and a static scalar share one field slot, so attaching a series
@@ -113,7 +113,7 @@ class ComponentModel(NamedModel):
     override it with the capable attributes for their type."""
 
     @classmethod
-    def accepts_series(cls, name: str) -> bool:
+    def can_hold_series(cls, name: str) -> bool:
         """Whether ``name`` may hold a per-timestep series on this component.
 
         A subclass whose capable attributes cannot be enumerated overrides this -
@@ -195,7 +195,7 @@ class ComponentModel(NamedModel):
         # a rejected assignment take the attribute's previous value with it.
         if is_series_value(value):
             self._reject_a_second_spelling(name)
-            if not type(self).accepts_series(name):
+            if not type(self).can_hold_series(name):
                 raise ValueError(f"attribute {name!r} is not series-capable for this component")
             if len(value) == 0:
                 self._clear_field(name)
@@ -236,7 +236,7 @@ class ComponentModel(NamedModel):
     def _normalise_constructed_series(self, attribute: str, value: Any) -> None:
         if not is_series_value(value):
             return
-        coerced = coerce_series(value)
+        coerced = normalise_series(value)
         if len(coerced) == 0:
             self._write_field(attribute, None)
         elif not isinstance(value, tuple) or coerced != value:
@@ -258,7 +258,7 @@ class ComponentModel(NamedModel):
         # metadata (a year of hourly values does not belong here).
         return {k: v for k, v in unfiltered.items() if v is not None and not is_series_value(v)}
 
-    def to_wire(self) -> dict[str, Any]:
+    def serialize_write_body(self) -> dict[str, Any]:
         """Sparse wire body: explicitly set fields plus the identity fields.
 
         ``exclude_unset`` keeps unset attributes off the wire so registry
@@ -279,11 +279,11 @@ class ComponentModel(NamedModel):
             data.pop("unmapped", None)
         return data
 
-    def wire_body(self) -> dict[str, Any]:
+    def serialize_stored_body(self) -> dict[str, Any]:
         """The component's serialized body for a network dump.
 
         Every non-None field except series-valued ones: a series travels in the
-        network-level parameters list (see ``parameter_wire_bodies``), never in a
+        network-level parameters list (see ``serialize_parameters``), never in a
         component body, so it is not emitted twice.
 
         Keys are sorted, because an extra field keeps the order it was assigned
@@ -331,7 +331,7 @@ class ComponentModel(NamedModel):
                 continue
             if is_series_value(v):
                 # A series is only valid on a series-capable attribute.
-                if not cls.accepts_series(k):
+                if not cls.can_hold_series(k):
                     raise ValueError(f"attribute {k!r} is not series-capable for this component")
                 continue
             if not cls.is_metadata_value(v):
@@ -368,10 +368,10 @@ class ComponentModel(NamedModel):
         validation (restore of a generic component whose ``series_fields`` may be
         empty even though the attribute was capable when written).
 
-        ``capable`` is checked alongside the component's own ``accepts_series``,
+        ``capable`` is checked alongside the component's own ``can_hold_series``,
         not instead of it. A component cannot reach its framework, so a framework
         that declares capability without generated classes is invisible to it:
-        the caller resolves capability once, through ``resolve_series_fields``,
+        the caller resolves capability once, through ``get_series_fields``,
         and passes it here. The two are unioned because a resolved set can be
         *incomplete* rather than exhaustive - a multi-port type expands its
         attributes per network instance, so no set names them all, and reading
@@ -383,12 +383,12 @@ class ComponentModel(NamedModel):
         # The union of the two, not one instead of the other. A resolved set is
         # incomplete rather than exhaustive for a type whose ports expand per
         # network instance: nothing can enumerate `efficiency2`.
-        accepted = parameter.attribute in allowed or type(self).accepts_series(parameter.attribute)
+        accepted = parameter.attribute in allowed or type(self).can_hold_series(parameter.attribute)
         if check_capability and holds_a_series and not accepted:
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
             )
-        displaced = self.get_parameter(parameter.attribute)
+        displaced = self.find_parameter(parameter.attribute)
         if holds_a_series:
             self._release_explicit_slot(parameter.attribute)
             self._store_series(parameter.attribute, parameter.values)
@@ -433,7 +433,7 @@ class ComponentModel(NamedModel):
         # reloaded. Reports whether an entry was there.
         return self._explicit_parameters.pop(attribute, None) is not None
 
-    def get_parameter(self, attribute: str) -> Parameter | None:
+    def find_parameter(self, attribute: str) -> Parameter | None:
         """The parameter attached to this attribute, or None."""
         found = self._explicit_parameters.get(attribute)
         if found is not None:
@@ -443,7 +443,9 @@ class ComponentModel(NamedModel):
             return None
         return Parameter(attribute=attribute, values=tuple(value))
 
-    def effective_value(self, attribute: str) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
+    def find_effective_value(
+        self, attribute: str
+    ) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
         """The value in force for an attribute: series if present, else static.
 
         Returns the attached series when there is one, else the static scalar,
@@ -452,7 +454,7 @@ class ComponentModel(NamedModel):
 
         A constant is consulted, and reads as its single value.
         """
-        parameter = self.get_parameter(attribute)
+        parameter = self.find_parameter(attribute)
         if parameter is not None:
             if parameter.value_kind is ValueKind.CONSTANT:
                 # A constant is one value, so it reads as that value rather than
@@ -461,7 +463,7 @@ class ComponentModel(NamedModel):
             return parameter.values
         return _as_extended_float(getattr(self, attribute, None))
 
-    def attribute_spelled(self, attribute: str) -> str | None:
+    def find_attribute_spelling(self, attribute: str) -> str | None:
         """How this component spells an attribute, ignoring case, or None.
 
         A framework and a caller may disagree on case - a stored attribute may be
@@ -481,7 +483,7 @@ class ComponentModel(NamedModel):
         self,
         attribute: str,
         *,
-        mode: SeriesRemoval = SeriesRemoval.REVERT_TO_STATIC,
+        mode: SeriesRemovalMode = SeriesRemovalMode.REVERT_TO_STATIC,
     ) -> Parameter | None:
         """Remove and return a parameter, or None if there is none.
 
@@ -491,13 +493,15 @@ class ComponentModel(NamedModel):
         """
         removed = self._explicit_parameters.pop(attribute, None)
         if removed is None:
-            removed = self.get_parameter(attribute)
+            removed = self.find_parameter(attribute)
         if removed is None:
             return None
         # The removed parameter shared the field's slot, so it may have displaced
         # a scalar - revert to it unless asked to clear.
         remembered = self._static_behind_series.pop(attribute, None)
-        self._write_field(attribute, remembered if mode is SeriesRemoval.REVERT_TO_STATIC else None)
+        self._write_field(
+            attribute, remembered if mode is SeriesRemovalMode.REVERT_TO_STATIC else None
+        )
         return removed
 
     @property
@@ -519,7 +523,7 @@ class ComponentModel(NamedModel):
         """Whether any parameter is attached, in either store."""
         return bool(self._series_field_names()) or bool(self._explicit_parameters)
 
-    def parameter_wire_bodies(self) -> list[dict[str, Any]]:
+    def serialize_parameters(self) -> list[dict[str, Any]]:
         """Each attached parameter as a wire dict, in attribute order.
 
         No component identity: the network adds ``component_type`` /
@@ -527,7 +531,7 @@ class ComponentModel(NamedModel):
         """
         return [parameter.model_dump() for parameter in self.parameters]
 
-    def attach_from_wire(self, body: Mapping[str, Any]) -> None:
+    def add_serialized_parameter(self, body: Mapping[str, Any]) -> None:
         """Reconstruct a parameter from its wire body and attach it (restore path).
 
         ``body`` is one serialized parameter with its component identity already
@@ -556,7 +560,7 @@ class ComponentModel(NamedModel):
                 f"parameter {body.get('attribute')!r} on component {self.name!r} of type "
                 f"{self.component_type!r} was refused: {refused}"
             ) from refused
-        if self.get_parameter(parameter.attribute) is not None:
+        if self.find_parameter(parameter.attribute) is not None:
             raise ValueError(
                 f"duplicate parameter for attribute {parameter.attribute!r} on "
                 f"component {self.name!r}"
@@ -657,13 +661,13 @@ class ComponentType(NamedModel):
     ``p3``, and no fixed list of parameter types reaches either.
     """
 
-    def names_an_output(self, attribute: str) -> bool:
+    def is_output_attribute(self, attribute: str) -> bool:
         declared = any(
             each.name == attribute and each.is_output_field for each in self.parameter_types
         )
-        return declared or self._names_an_expanded_output(attribute)
+        return declared or self._is_expanded_output_attribute(attribute)
 
-    def _names_an_expanded_output(self, attribute: str) -> bool:
+    def _is_expanded_output_attribute(self, attribute: str) -> bool:
         """Whether ``attribute`` is a solved output this type grows per component
         instance, which ``parameter_types`` cannot name."""
         if self.expanded_output_pattern is None:
@@ -685,9 +689,9 @@ class ComponentType(NamedModel):
 ComponentModelType = TypeVar("ComponentModelType", bound=ComponentModel)
 
 
-def component_type_name(component_class: type[ComponentModel]) -> str:
+def get_component_type_name(component_class: type[ComponentModel]) -> str:
     """The ``component_type`` a component class declares as its field default."""
-    _require_component_class(component_class)
+    _reject_non_component_class(component_class)
     field = component_class.model_fields.get("component_type")
     default = None if field is None else field.default
     if not isinstance(default, str) or not default:
@@ -698,7 +702,7 @@ def component_type_name(component_class: type[ComponentModel]) -> str:
     return default
 
 
-def _require_component_class(component_class: type[ComponentModel]) -> None:
+def _reject_non_component_class(component_class: type[ComponentModel]) -> None:
     if not (isinstance(component_class, type) and issubclass(component_class, ComponentModel)):
         raise TypeError(
             f"component class must be a ComponentModel subclass, not {component_class!r}"

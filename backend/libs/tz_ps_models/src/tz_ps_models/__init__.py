@@ -3,7 +3,7 @@ from tz_ps_models.component import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
-    SeriesRemoval,
+    SeriesRemovalMode,
 )
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
@@ -13,7 +13,7 @@ from tz_ps_models.errors import (
     UnknownFrameworkError,
     UnpinnedNetworkError,
 )
-from tz_ps_models.framework import Framework, resolve_series_fields
+from tz_ps_models.framework import Framework, get_series_fields
 from tz_ps_models.job import (
     FailureReason,
     Job,
@@ -34,7 +34,7 @@ from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, Valu
 from tz_ps_models.project import ProjectModel
 from tz_ps_models.run import NetworkRef, Run, RunView
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
-from tz_ps_models.solved_series import SERIES_COLUMNS, SolvedSeriesSet
+from tz_ps_models.series_handover import SERIES_COLUMNS, SeriesHandover
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
@@ -62,7 +62,7 @@ __all__ = [
     "ComponentKey",
     "Config",
     "ComponentType",
-    "SeriesRemoval",
+    "SeriesRemovalMode",
     "ModelsError",
     "UnknownAttributeError",
     "UnknownComponentTypeError",
@@ -82,11 +82,11 @@ __all__ = [
     "RunAttribute",
     "RunResult",
     "SERIES_COLUMNS",
-    "SolvedSeriesSet",
+    "SeriesHandover",
     "Outcome",
     "Job",
     "Run",
     "RunView",
     "NetworkRef",
-    "resolve_series_fields",
+    "get_series_fields",
 ]

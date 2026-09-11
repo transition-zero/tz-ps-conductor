@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from tz_ps_models.component import ComponentKey
 from tz_ps_models.errors import UnknownAttributeError
 from tz_ps_models.parameter import Parameter
-from tz_ps_models.solved_series import SolvedSeriesSet
+from tz_ps_models.series_handover import SeriesHandover
 from tz_ps_models.types import ExtendedFloat
 
 OBJECTIVE = "objective"
@@ -40,7 +40,7 @@ class RunResult(BaseModel):
     attributes: tuple[RunAttribute, ...] = ()
     result_parameters: Mapping[ComponentKey, tuple[Parameter, ...]] = {}
 
-    series: SolvedSeriesSet | None = None
+    series: SeriesHandover | None = None
     """Where the solve wrote its per-timestep values, or None for a solver that writes
     none. The location travels, not the numbers: a year of hourly results is about 110
     million of them, and nothing above this needs one of them in memory."""
@@ -57,7 +57,7 @@ class RunResult(BaseModel):
             for key, each in parameters.items()
         }
 
-    def attribute(self, name: str) -> ExtendedFloat:
+    def get_attribute(self, name: str) -> ExtendedFloat:
         for attribute in self.attributes:
             if attribute.name == name:
                 return attribute.value

@@ -38,7 +38,7 @@ def _message(excinfo: pytest.ExceptionInfo[ValidationError]) -> str:
     return " ".join(error["msg"] for error in excinfo.value.errors())
 
 
-def test_the_electrolyser_is_accepted_and_survives_to_wire() -> None:
+def test_the_electrolyser_is_accepted_and_survives_serialize_write_body() -> None:
     link = Link(  # type: ignore[call-arg]
         name="electrolyser",
         bus0="elec",
@@ -49,7 +49,7 @@ def test_the_electrolyser_is_accepted_and_survives_to_wire() -> None:
         p_nom=100,
     )
 
-    wire = link.to_wire()
+    wire = link.serialize_write_body()
     assert wire["bus2"] == "heat"
     assert wire["efficiency2"] == 0.2
 
@@ -59,7 +59,7 @@ def test_a_multi_port_process_is_accepted() -> None:
         name="chp", bus0="gas", bus1="elec", bus2="heat", rate1=0.4, rate2=0.45
     )
 
-    wire = process.to_wire()
+    wire = process.serialize_write_body()
     assert wire["bus2"] == "heat"
     assert wire["rate2"] == 0.45
 
@@ -75,7 +75,7 @@ def test_a_mistyped_attribute_is_still_refused() -> None:
 @pytest.mark.parametrize("field", ["bus2", "bus9", "bus1000"])
 def test_a_declared_port_number_is_admitted(field: str) -> None:
     link = Link(name="x", bus0="a", bus1="b", **{field: "c"})  # type: ignore[arg-type]
-    assert link.to_wire()[field] == "c"
+    assert link.serialize_write_body()[field] == "c"
 
 
 @pytest.mark.parametrize("field", ["bus1", "bus0", "bus02", "bus1x", "bus"])
@@ -94,7 +94,7 @@ def test_anything_outside_the_declared_numbering_is_refused(field: str) -> None:
 def test_additional_ports_need_not_be_contiguous() -> None:
     link = Link(name="gap", bus0="a", bus1="b", bus5="c")  # type: ignore[call-arg]
 
-    assert link.to_wire()["bus5"] == "c"
+    assert link.serialize_write_body()["bus5"] == "c"
 
 
 def test_an_additional_port_may_be_declared_but_unconnected() -> None:
@@ -103,7 +103,7 @@ def test_an_additional_port_may_be_declared_but_unconnected() -> None:
     # links.
     link = Link(name="spare", bus0="a", bus1="b", bus2="")  # type: ignore[call-arg]
 
-    assert link.to_wire()["bus2"] == ""
+    assert link.serialize_write_body()["bus2"] == ""
 
 
 def test_an_admitted_attribute_is_typed_like_the_base_it_expands() -> None:
@@ -119,7 +119,7 @@ def test_an_unset_port_attribute_is_absent_rather_than_defaulted() -> None:
     # unstated efficiency2 does not exist - it is not silently 1.
     link = Link(name="x", bus0="a", bus1="b", bus2="heat")  # type: ignore[call-arg]
 
-    assert "efficiency2" not in link.to_wire()
+    assert "efficiency2" not in link.serialize_write_body()
     assert link.model_extra == {"bus2": "heat"}
 
 
@@ -152,9 +152,9 @@ def test_a_refused_assignment_leaves_the_component_untouched() -> None:
         link.p_nomm = 5
 
     assert link.model_extra == {}
-    assert "p_nomm" not in link.wire_body()
+    assert "p_nomm" not in link.serialize_stored_body()
     link.bus2 = "heat"
-    assert link.to_wire()["bus2"] == "heat"
+    assert link.serialize_write_body()["bus2"] == "heat"
 
 
 @pytest.mark.parametrize(
@@ -173,7 +173,7 @@ def test_every_admitted_family_is_coerced_to_its_base_type(
     # first two were exercised, and coercion was only ever observed failing.
     link = Link(name="x", bus0="a", bus1="b", **{field: value})  # type: ignore[arg-type]
 
-    carried = link.to_wire()[field]
+    carried = link.serialize_write_body()[field]
     assert carried == expected
     assert type(carried) is type(expected)
 
@@ -182,7 +182,7 @@ def test_a_process_admits_its_own_delay_family() -> None:
     # Process resolves delay2 from delay1, where Link resolves it from delay.
     process = Process(name="p", bus0="a", bus1="b", delay2=5)  # type: ignore[call-arg]
 
-    assert process.to_wire()["delay2"] == 5
+    assert process.serialize_write_body()["delay2"] == 5
 
 
 def test_model_copy_does_not_smuggle_an_undeclared_attribute_onto_the_wire() -> None:
@@ -201,7 +201,7 @@ def test_model_copy_does_not_smuggle_an_undeclared_attribute_onto_the_wire() -> 
 def test_model_copy_still_admits_a_declared_port_attribute() -> None:
     link = Link(name="x", bus0="a", bus1="b").model_copy(update={"bus2": "heat"})
 
-    assert link.to_wire()["bus2"] == "heat"
+    assert link.serialize_write_body()["bus2"] == "heat"
 
 
 @pytest.mark.parametrize(
@@ -225,7 +225,7 @@ def test_a_port_attribute_carries_a_series_where_its_base_can() -> None:
     # A series is projected as a parameter, never into the wire body - the same
     # place the base attribute's series goes.
     assert [(p.attribute, p.values) for p in link.parameters] == [("efficiency2", (0.2, 0.3))]
-    assert "efficiency2" not in link.to_wire()
+    assert "efficiency2" not in link.serialize_write_body()
 
 
 def test_a_port_attribute_whose_base_takes_no_series_still_refuses_one() -> None:
@@ -256,12 +256,12 @@ class TestTheExpandedOutputPattern:
         # halves of the rule answer for one each.
         link_type = self._link_type()
 
-        assert link_type.names_an_output("p2") is True
-        assert link_type.names_an_output("p1") is True
+        assert link_type.is_output_attribute("p2") is True
+        assert link_type.is_output_attribute("p1") is True
 
     def test_an_input_port_attribute_is_not_an_output(self) -> None:
         # bus2 and efficiency2 are what a caller writes, not what a solve reports.
         link_type = self._link_type()
 
-        assert link_type.names_an_output("bus2") is False
-        assert link_type.names_an_output("efficiency2") is False
+        assert link_type.is_output_attribute("bus2") is False
+        assert link_type.is_output_attribute("efficiency2") is False

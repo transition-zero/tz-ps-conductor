@@ -10,7 +10,7 @@ from tz_ps_models.component import (
     ComponentKey,
     ComponentModel,
     ComponentType,
-    component_type_name,
+    get_component_type_name,
 )
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
@@ -18,7 +18,7 @@ from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 
 
-def _pt(
+def _build_parameter_type(
     name: str,
     *,
     series_support: SeriesSupport = SeriesSupport.NONE,
@@ -35,7 +35,7 @@ def _pt(
 
 
 # ---------------------------------------------------------------------------
-# A minimal subclass with optional fields to exercise to_wire's exclude logic.
+# A minimal subclass with optional fields to exercise serialize_write_body's exclude logic.
 # ---------------------------------------------------------------------------
 
 
@@ -147,39 +147,39 @@ def test_component_key_is_component_key_instance() -> None:
 
 
 # ---------------------------------------------------------------------------
-# ComponentModel — to_wire
+# ComponentModel — serialize_write_body
 # ---------------------------------------------------------------------------
 
 
-def test_to_wire_always_includes_identity_fields() -> None:
+def test_serialize_write_body_always_includes_identity_fields() -> None:
     c = ComponentModel(name="bus_1", component_type="Bus")
-    wire = c.to_wire()
+    wire = c.serialize_write_body()
     assert wire["name"] == "bus_1"
     assert wire["component_type"] == "Bus"
 
 
-def test_to_wire_excludes_unset_optional_fields() -> None:
+def test_serialize_write_body_excludes_unset_optional_fields() -> None:
     c = _BusLike(name="bus_1", component_type="Bus")
-    wire = c.to_wire()
+    wire = c.serialize_write_body()
     assert "v_nom" not in wire
     assert "carrier" not in wire
 
 
-def test_to_wire_includes_explicitly_set_fields() -> None:
+def test_serialize_write_body_includes_explicitly_set_fields() -> None:
     c = _BusLike(name="bus_1", component_type="Bus", v_nom=110.0)
-    wire = c.to_wire()
+    wire = c.serialize_write_body()
     assert wire["v_nom"] == 110.0
 
 
-def test_to_wire_excludes_fields_set_to_none() -> None:
+def test_serialize_write_body_excludes_fields_set_to_none() -> None:
     c = _BusLike(name="bus_1", component_type="Bus", v_nom=None)
-    wire = c.to_wire()
+    wire = c.serialize_write_body()
     assert "v_nom" not in wire
 
 
-def test_to_wire_returns_dict() -> None:
+def test_serialize_write_body_returns_dict() -> None:
     c = ComponentModel(name="bus_1", component_type="Bus")
-    assert isinstance(c.to_wire(), dict)
+    assert isinstance(c.serialize_write_body(), dict)
 
 
 # ---------------------------------------------------------------------------
@@ -252,9 +252,9 @@ def test_metadata_excludes_none_values() -> None:
     assert all(v is not None for v in c.metadata.values())
 
 
-def test_to_wire_includes_custom_when_set() -> None:
+def test_serialize_write_body_includes_custom_when_set() -> None:
     c = ComponentModel(name="bus_1", component_type="Bus", v_nom=110.0)  # type: ignore[call-arg]
-    assert c.to_wire()["v_nom"] == 110.0
+    assert c.serialize_write_body()["v_nom"] == 110.0
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +324,7 @@ class _MockFramework(Framework):
     def name(self) -> str:
         return self._name
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return ComponentModel(name=data["name"], component_type="test")
 
     def import_network(self, network: Any) -> NetworkModel:
@@ -363,64 +363,64 @@ def test_a_subclass_can_declare_series_capable_attributes() -> None:
 
 
 def test_component_type_series_fields_default_empty() -> None:
-    ct = ComponentType(name="Bus", framework_name="pypsa", list_name="buses")
-    assert ct.series_fields == frozenset()
+    component_type = ComponentType(name="Bus", framework_name="pypsa", list_name="buses")
+    assert component_type.series_fields == frozenset()
 
 
 def test_component_type_series_fields_derive_from_parameter_types() -> None:
     # series_fields is the set of parameter types that support a series.
-    ct = ComponentType(
+    component_type = ComponentType(
         name="Generator",
         framework_name="pypsa",
         list_name="generators",
         parameter_types=(
-            _pt("p_max_pu", series_support=SeriesSupport.OPTIONAL),
-            _pt("marginal_cost", series_support=SeriesSupport.OPTIONAL),
-            _pt("p_nom"),  # static-only -> excluded
+            _build_parameter_type("p_max_pu", series_support=SeriesSupport.OPTIONAL),
+            _build_parameter_type("marginal_cost", series_support=SeriesSupport.OPTIONAL),
+            _build_parameter_type("p_nom"),  # static-only -> excluded
         ),
     )
-    assert ct.series_fields == frozenset({"marginal_cost", "p_max_pu"})
+    assert component_type.series_fields == frozenset({"marginal_cost", "p_max_pu"})
 
 
 def test_series_fields_exclude_output_parameter_types() -> None:
     # series_fields is import capability: an output parameter is never imported,
     # so it is excluded even if it were marked series-supporting.
-    ct = ComponentType(
+    component_type = ComponentType(
         name="Generator",
         framework_name="pypsa",
         list_name="generators",
         parameter_types=(
-            _pt("p_max_pu", series_support=SeriesSupport.OPTIONAL),
-            _pt("p", series_support=SeriesSupport.OPTIONAL, output_field=True),
+            _build_parameter_type("p_max_pu", series_support=SeriesSupport.OPTIONAL),
+            _build_parameter_type("p", series_support=SeriesSupport.OPTIONAL, output_field=True),
         ),
     )
-    assert ct.series_fields == frozenset({"p_max_pu"})
+    assert component_type.series_fields == frozenset({"p_max_pu"})
 
 
 def test_component_type_parameter_types_serialise_as_an_ordered_list() -> None:
     # parameter_types is an ordered tuple -> a deterministic list on the wire;
     # series_fields is derived from it, not stored.
-    ct = ComponentType(
+    component_type = ComponentType(
         name="Generator",
         framework_name="pypsa",
         list_name="generators",
         parameter_types=(
-            _pt("p_max_pu", series_support=SeriesSupport.OPTIONAL),
-            _pt("marginal_cost", series_support=SeriesSupport.OPTIONAL),
+            _build_parameter_type("p_max_pu", series_support=SeriesSupport.OPTIONAL),
+            _build_parameter_type("marginal_cost", series_support=SeriesSupport.OPTIONAL),
         ),
     )
-    dumped = ct.model_dump()
+    dumped = component_type.model_dump()
     assert isinstance(dumped["parameter_types"], list)
     assert [p["name"] for p in dumped["parameter_types"]] == ["p_max_pu", "marginal_cost"]
 
 
 class TestParameterType:
     def test_construction_and_defaults(self) -> None:
-        pt = _pt("p_max_pu", series_support=SeriesSupport.OPTIONAL)
-        assert pt.name == "p_max_pu"
-        assert pt.value_type is ValueType.FLOAT
-        assert pt.series_support is SeriesSupport.OPTIONAL
-        assert pt.is_output_field is False
+        parameter_type = _build_parameter_type("p_max_pu", series_support=SeriesSupport.OPTIONAL)
+        assert parameter_type.name == "p_max_pu"
+        assert parameter_type.value_type is ValueType.FLOAT
+        assert parameter_type.series_support is SeriesSupport.OPTIONAL
+        assert parameter_type.is_output_field is False
 
 
 class _TypedBus(ComponentModel):
@@ -429,19 +429,19 @@ class _TypedBus(ComponentModel):
 
 class TestComponentTypeName:
     def test_reads_the_declared_default(self) -> None:
-        assert component_type_name(_TypedBus) == "Bus"
+        assert get_component_type_name(_TypedBus) == "Bus"
 
     def test_class_without_a_default_is_rejected(self) -> None:
         with pytest.raises(TypeError, match="ComponentModel declares no component_type default"):
-            component_type_name(ComponentModel)
+            get_component_type_name(ComponentModel)
 
     def test_a_class_that_is_not_a_component_model_is_rejected(self) -> None:
         with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
-            component_type_name(int)  # type: ignore[arg-type]
+            get_component_type_name(int)  # type: ignore[arg-type]
 
     def test_a_non_class_is_rejected(self) -> None:
         with pytest.raises(TypeError, match="must be a ComponentModel subclass, not 'Bus'"):
-            component_type_name("Bus")  # type: ignore[arg-type]
+            get_component_type_name("Bus")  # type: ignore[arg-type]
 
 
 class TestUnmappedValues:
@@ -496,12 +496,12 @@ class TestUnmappedOnTheWire:
         # component's own body a 422 when sent back.
         component = ComponentModel(name="b1", component_type="Bus", unmapped={})
 
-        assert "unmapped" not in component.to_wire()
+        assert "unmapped" not in component.serialize_write_body()
 
     def test_a_populated_unmapped_is_on_the_wire(self) -> None:
         component = ComponentModel(name="b1", component_type="Bus", unmapped={"country": "DE"})
 
-        assert component.to_wire()["unmapped"] == {"country": "DE"}
+        assert component.serialize_write_body()["unmapped"] == {"country": "DE"}
 
 
 class TestUnmappedInAStoredNetwork:
@@ -510,9 +510,9 @@ class TestUnmappedInAStoredNetwork:
         # would appear in the diff of every component of every network on first save.
         component = ComponentModel(name="b1", component_type="Bus", unmapped={})
 
-        assert "unmapped" not in component.wire_body()
+        assert "unmapped" not in component.serialize_stored_body()
 
     def test_a_populated_unmapped_is_stored(self) -> None:
         component = ComponentModel(name="b1", component_type="Bus", unmapped={"country": "DE"})
 
-        assert component.wire_body()["unmapped"] == {"country": "DE"}
+        assert component.serialize_stored_body()["unmapped"] == {"country": "DE"}

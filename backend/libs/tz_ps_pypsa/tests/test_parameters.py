@@ -1,4 +1,4 @@
-"""Tests for PyPSAFramework.parameters_by_type."""
+"""Tests for PyPSAFramework.list_parameter_types."""
 
 from __future__ import annotations
 
@@ -17,12 +17,12 @@ from tz_ps_pypsa.parameters import (
 
 
 def test_returns_the_component_types_generated_parameter_types() -> None:
-    # parameters_by_type prefers the ParameterTypes projected onto the
+    # list_parameter_types prefers the ParameterTypes projected onto the
     # ComponentType at codegen - they know series-capability and include solver
     # outputs - rather than re-deriving a capability-blind set from model fields.
     fw = PyPSAFramework()
     component_type = fw.require_component_type("Generator")
-    result = fw.parameters_by_type(component_type)
+    result = fw.list_parameter_types(component_type)
     assert [p.name for p in result] == [pt.name for pt in component_type.parameter_types]
 
 
@@ -37,7 +37,7 @@ def test_input_parameters_are_exactly_the_non_identity_model_fields(
     # model fields - but its *input* half must match the model's fields exactly,
     # catching a phantom or misnamed input parameter that a subset check misses.
     fw = PyPSAFramework()
-    result = fw.parameters_by_type(fw.require_component_type(type_name))
+    result = fw.list_parameter_types(fw.require_component_type(type_name))
     input_names = {p.name for p in result if not p.is_output_field}
     assert input_names == set(model_cls.model_fields) - {"name", "component_type", "unmapped"}
 
@@ -46,14 +46,14 @@ def test_includes_solver_outputs_flagged_as_output() -> None:
     # a generator's dispatched power `p` is a solver output, not a model input:
     # absent from the model fields, but present in the projection and flagged.
     fw = PyPSAFramework()
-    by_name = {p.name: p for p in fw.parameters_by_type(fw.require_component_type("Generator"))}
+    by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Generator"))}
     assert "p" not in Generator.model_fields
     assert by_name["p"].is_output_field is True
 
 
 def test_input_fields_are_flagged_as_input() -> None:
     fw = PyPSAFramework()
-    by_name = {p.name: p for p in fw.parameters_by_type(fw.require_component_type("Generator"))}
+    by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Generator"))}
     # p_max_pu is a time-varying input: not an output, and series-capable.
     assert by_name["p_max_pu"].is_output_field is False
     assert by_name["p_max_pu"].series_support is SeriesSupport.OPTIONAL
@@ -61,7 +61,7 @@ def test_input_fields_are_flagged_as_input() -> None:
 
 def test_every_parameter_is_scoped_to_pypsa() -> None:
     fw = PyPSAFramework()
-    result = fw.parameters_by_type(fw.require_component_type("Generator"))
+    result = fw.list_parameter_types(fw.require_component_type("Generator"))
     assert all(p.framework_name == FRAMEWORK_NAME for p in result)
 
 
@@ -82,7 +82,7 @@ def test_falls_back_to_field_reflection_when_no_generated_parameter_types() -> N
 
 def test_reflection_rejects_a_component_type_from_another_framework() -> None:
     # the helper guards its own framework, independent of the
-    # PyPSAFramework.parameters_by_type wrapper that also checks ownership.
+    # PyPSAFramework.list_parameter_types wrapper that also checks ownership.
     foreign = ComponentType(name="Bus", framework_name="pandapower", list_name="buses")
     with pytest.raises(ValueError, match=f"Invalid component type for {FRAMEWORK_NAME} framework"):
         parameters_for_component_type(foreign)
@@ -90,9 +90,9 @@ def test_reflection_rejects_a_component_type_from_another_framework() -> None:
 
 def test_value_type_mapping_for_known_fields() -> None:
     fw = PyPSAFramework()
-    bus_by_name = {p.name: p for p in fw.parameters_by_type(fw.require_component_type("Bus"))}
+    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Bus"))}
     generator_by_name = {
-        p.name: p for p in fw.parameters_by_type(fw.require_component_type("Generator"))
+        p.name: p for p in fw.list_parameter_types(fw.require_component_type("Generator"))
     }
 
     assert bus_by_name["v_nom"].value_type == ValueType.FLOAT
@@ -104,14 +104,14 @@ def test_value_type_mapping_for_known_fields() -> None:
 
 def test_display_name_is_humanized() -> None:
     fw = PyPSAFramework()
-    bus_by_name = {p.name: p for p in fw.parameters_by_type(fw.require_component_type("Bus"))}
+    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Bus"))}
     assert bus_by_name["v_nom"].display_name == "V Nom"
     assert bus_by_name["v_mag_pu_max"].display_name == "V Mag Pu Max"
 
 
 def test_description_carries_through_from_the_model_field() -> None:
     fw = PyPSAFramework()
-    bus_by_name = {p.name: p for p in fw.parameters_by_type(fw.require_component_type("Bus"))}
+    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Bus"))}
     assert bus_by_name["v_nom"].description == "Nominal voltage [kV]"
 
 
@@ -119,13 +119,13 @@ def test_rejects_component_type_from_another_framework() -> None:
     fw = PyPSAFramework()
     foreign = ComponentType(name="Bus", framework_name="pandapower", list_name="buses")
     with pytest.raises(ValueError, match=f"Invalid component type for {FRAMEWORK_NAME} framework"):
-        fw.parameters_by_type(foreign)
+        fw.list_parameter_types(foreign)
 
 
-def test_parameters_by_type_string_lookup_is_case_insensitive() -> None:
+def test_list_parameter_types_string_lookup_is_case_insensitive() -> None:
     fw = PyPSAFramework()
-    by_type = fw.parameters_by_type(fw.require_component_type("Bus"))
-    by_name = fw.parameters_by_type("  BUS  ")
+    by_type = fw.list_parameter_types(fw.require_component_type("Bus"))
+    by_name = fw.list_parameter_types("  BUS  ")
     assert {p.name for p in by_name} == {p.name for p in by_type}
 
 
@@ -144,11 +144,11 @@ def test_pypsa_capability_still_comes_from_its_generated_registry() -> None:
     # A guard: a framework may instead declare capability from its own registry and
     # hand it to set_parameter. PyPSA must keep getting it from its generated
     # component classes, with no framework registered and nothing handed in.
-    from tz_ps_models.framework import resolve_series_fields
+    from tz_ps_models.framework import get_series_fields
     from tz_ps_pypsa.models import Generator
 
     generator = Generator(name="g1", bus="b1")
-    capable = resolve_series_fields(generator, "pypsa")
+    capable = get_series_fields(generator, "pypsa")
 
     assert capable == Generator.series_fields
     assert "p_max_pu" in capable
@@ -171,7 +171,7 @@ def test_a_rejected_series_does_not_change_what_removal_reverts_to() -> None:
     generator.p_max_pu = [1.0, 2.0, 3.0]
     generator.remove_series("p_max_pu")
 
-    assert generator.effective_value("p_max_pu") == 0.7
+    assert generator.find_effective_value("p_max_pu") == 0.7
 
 
 def test_a_declared_field_counts_as_a_spelling_already_held() -> None:
@@ -190,8 +190,8 @@ def test_a_declared_field_counts_as_a_spelling_already_held() -> None:
 
 
 class TestDeclaredValueKinds:
-    """`resolve_declared_kind` reports what a framework says an attribute's kind is,
-    and `NetworkModel.validate_values` refuses a parameter that contradicts it.
+    """`find_declared_kind` reports what a framework says an attribute's kind is,
+    and `NetworkModel.reject_invalid_values` refuses a parameter that contradicts it.
 
     PyPSA declares three classes, not two: an attribute is static, must vary, or may
     be either. The third is the common case for an input, and the framework has no
@@ -199,26 +199,26 @@ class TestDeclaredValueKinds:
     """
 
     def test_an_attribute_pypsa_calls_static_or_series_gets_no_declared_kind(self) -> None:
-        from tz_ps_models.framework import resolve_declared_kind
+        from tz_ps_models.framework import find_declared_kind
 
-        assert resolve_declared_kind("Generator", "p_max_pu", FRAMEWORK_NAME) is None
+        assert find_declared_kind("Generator", "p_max_pu", FRAMEWORK_NAME) is None
 
     def test_a_static_attribute_is_declared_constant(self) -> None:
-        from tz_ps_models.framework import resolve_declared_kind
+        from tz_ps_models.framework import find_declared_kind
         from tz_ps_models.parameter import ValueKind
 
-        assert resolve_declared_kind("Generator", "p_nom", FRAMEWORK_NAME) is ValueKind.CONSTANT
+        assert find_declared_kind("Generator", "p_nom", FRAMEWORK_NAME) is ValueKind.CONSTANT
 
     def test_a_series_only_output_is_declared_series(self) -> None:
-        from tz_ps_models.framework import resolve_declared_kind
+        from tz_ps_models.framework import find_declared_kind
         from tz_ps_models.parameter import ValueKind
 
-        assert resolve_declared_kind("Bus", "p", FRAMEWORK_NAME) is ValueKind.SERIES
+        assert find_declared_kind("Bus", "p", FRAMEWORK_NAME) is ValueKind.SERIES
 
     def test_a_series_on_a_static_attribute_is_refused_on_restore(self) -> None:
         """The restore path lowers the capability check, so this is the only guard.
 
-        `attach_from_wire` calls `set_parameter(check_capability=False)`, trusting the
+        `add_serialized_parameter` calls `set_parameter(check_capability=False)`, trusting the
         validation done when the parameter was written.
         """
         from tz_ps_models import NetworkModel
@@ -243,7 +243,7 @@ class TestDeclaredValueKinds:
         }
 
         with pytest.raises(ValueKindError, match="p_nom"):
-            NetworkModel.model_validate(wire).validate_values()
+            NetworkModel.model_validate(wire).reject_invalid_values()
 
     def test_a_constant_on_a_series_only_output_is_refused_on_restore(self) -> None:
         # A constant is not a series, so excluding outputs from the series-capable
@@ -269,7 +269,7 @@ class TestDeclaredValueKinds:
         }
 
         with pytest.raises(ValueKindError, match="'p'"):
-            NetworkModel.model_validate(wire).validate_values()
+            NetworkModel.model_validate(wire).reject_invalid_values()
 
     def test_a_static_value_is_accepted_where_pypsa_permits_either(self) -> None:
         # A single static `p_max_pu` is ordinary PyPSA. Declaring the attribute a
@@ -284,10 +284,10 @@ class TestDeclaredValueKinds:
                 Generator(name="wind", component_type="Generator", bus="z"),
             ]
         )
-        component = network.get(ComponentKey(component_type="Generator", name="wind"))
+        component = network.find_component(ComponentKey(component_type="Generator", name="wind"))
         assert component is not None
         component.set_parameter(
             Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(0.9,))
         )
 
-        network.validate_values()
+        network.reject_invalid_values()

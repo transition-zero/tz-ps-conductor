@@ -10,7 +10,7 @@ and the component's own override has to keep a say.
 from __future__ import annotations
 
 import pytest
-from tz_ps_models.framework import resolve_series_fields
+from tz_ps_models.framework import get_series_fields
 from tz_ps_models.parameter import Parameter
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models.link import Link
@@ -35,7 +35,7 @@ def test_the_resolved_set_does_not_name_an_expanded_port() -> None:
     # cannot be treated as exhaustive for a multi-port type.
     link = _a_link_with_two_ports()
 
-    resolved = resolve_series_fields(link, FRAMEWORK_NAME)
+    resolved = get_series_fields(link, FRAMEWORK_NAME)
 
     assert "efficiency" in resolved
     assert "efficiency2" not in resolved
@@ -46,11 +46,11 @@ def test_a_port_series_attaches_when_capability_was_resolved_by_the_framework() 
     # framework-resolved set. Checking that set alone rejects a legitimate
     # time-varying efficiency2, so the component's own answer has to count too.
     link = _a_link_with_two_ports()
-    resolved = resolve_series_fields(link, FRAMEWORK_NAME)
+    resolved = get_series_fields(link, FRAMEWORK_NAME)
 
     link.set_parameter(Parameter(attribute="efficiency2", values=(0.8, 0.7)), capable=resolved)
 
-    assert link.get_parameter("efficiency2") is not None
+    assert link.find_parameter("efficiency2") is not None
 
 
 def test_an_attribute_neither_side_allows_is_still_refused() -> None:
@@ -58,7 +58,7 @@ def test_an_attribute_neither_side_allows_is_still_refused() -> None:
     # not a port and not in the resolved set stays refused, or the check would
     # have stopped meaning anything.
     link = _a_link_with_two_ports()
-    resolved = resolve_series_fields(link, FRAMEWORK_NAME)
+    resolved = get_series_fields(link, FRAMEWORK_NAME)
 
     with pytest.raises(ValueError, match="not series-capable"):
         link.set_parameter(

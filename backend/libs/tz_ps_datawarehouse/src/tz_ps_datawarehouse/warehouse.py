@@ -28,7 +28,7 @@ from tz_ps_models import (
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
-    SolvedSeriesSet,
+    SeriesHandover,
     VersionId,
     VersionInfo,
 )
@@ -60,7 +60,7 @@ class SolveOutput:
 
     description: str = ""
 
-    series: SolvedSeriesSet | None = None
+    series: SeriesHandover | None = None
     """Where the solve wrote its bulk series, or None for a solver that writes none.
 
     The location crosses this port, not the numbers: an implementer reads the parquet

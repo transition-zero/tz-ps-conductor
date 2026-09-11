@@ -111,9 +111,9 @@ class TestGeneratorEmission:
 
 
 class TestGeneratedModels:
-    def test_to_wire_is_sparse_plus_identity(self) -> None:
+    def test_serialize_write_body_is_sparse_plus_identity(self) -> None:
         g = Generator(name="gen_1", bus="zone_1", p_nom=2000)
-        assert g.to_wire() == {
+        assert g.serialize_write_body() == {
             "name": "gen_1",
             "component_type": "Generator",
             "bus": "zone_1",
@@ -123,7 +123,7 @@ class TestGeneratedModels:
     def test_explicit_none_is_omitted_from_wire(self) -> None:
         """Write bodies have no nullable fields: set-to-None means not set."""
         g = Generator(name="gen_1", bus="zone_1", p_nom=None)
-        assert "p_nom" not in g.to_wire()
+        assert "p_nom" not in g.serialize_write_body()
 
     def test_unknown_attribute_rejected(self) -> None:
         with pytest.raises(ValidationError):
@@ -131,7 +131,7 @@ class TestGeneratedModels:
 
     def test_extended_float_accepts_string_encodings(self) -> None:
         bus = Bus(name="b", v_mag_pu_max="Infinity")
-        assert bus.to_wire()["v_mag_pu_max"] == "Infinity"
+        assert bus.serialize_write_body()["v_mag_pu_max"] == "Infinity"
 
     def test_union_discriminates_on_component_type(self) -> None:
         adapter: TypeAdapter[Component] = TypeAdapter(Component)
@@ -143,7 +143,7 @@ class TestGeneratedModels:
         fills them on add, so the write model must not demand them --
         example-1 adds its line with only x and s_nom."""
         t = Transformer(name="t1", bus0="a", bus1="b")
-        assert t.to_wire() == {
+        assert t.serialize_write_body() == {
             "name": "t1",
             "component_type": "Transformer",
             "bus0": "a",
@@ -219,15 +219,15 @@ class TestDerivedTypeMetadata:
         line = Line(name="line_1", bus0="zone_1", bus1="zone_2")
         assert line.component_key == ComponentKey(name="line_1", component_type="Line")
 
-    def test_metadata_consistent_with_to_wire(self) -> None:
+    def test_metadata_consistent_with_serialize_write_body(self) -> None:
         b = Bus(name="b", v_nom=110.0, carrier="AC")
-        wire = b.to_wire()
+        wire = b.serialize_write_body()
         for key, value in b.metadata.items():
             assert wire[key] == value
 
-    def test_generator_metadata_consistent_with_to_wire(self) -> None:
+    def test_generator_metadata_consistent_with_serialize_write_body(self) -> None:
         g = Generator(name="gen_1", bus="zone_1", p_nom=2000.0, marginal_cost=10.0)
-        wire = g.to_wire()
+        wire = g.serialize_write_body()
         for key, value in g.metadata.items():
             assert wire[key] == value
 

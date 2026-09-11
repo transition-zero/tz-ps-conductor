@@ -124,15 +124,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   Creating a network against it is refused by name (422 `unknown-framework`), but one
   already stored loads with its series intact, because the restore path trusts the
   validation done when they were written. What breaks is quieter: every component
-  degrades to a generic `ComponentModel`, `validate_values` stops checking value kinds
-  because nothing declares one, and a later series write is refused as not
+  degrades to a generic `ComponentModel`, `reject_invalid_values` stops checking value
+  kinds because nothing declares one, and a later series write is refused as not
   series-capable without naming the framework as the cause.
 - **Each framework is its own package.** Framework packages are siblings in the
   import-linter layers: none may import another, and nothing above may name one. How a
   package declares component capability is its own choice - PyPSA generates a typed class
   per component, and a framework may instead keep generic `ComponentModel`s, holding
   their parameters keyed by attribute, and declare capability from a vendored registry.
-  `resolve_series_fields` resolves both.
+  `get_series_fields` resolves both.
 - **A contract lives with the package that owns the concept:** the storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`)
   live in `tz_ps_datawarehouse` beside the adapters that implement them, so a contract
@@ -677,7 +677,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   outputs mapping is keyed by the url token, which is why `SolvedSeries` names that
   field rather than `component_type`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**
-  `names_an_output` is a declared `is_output_field`, or a name matching
+  `is_output_attribute` is a declared `is_output_field`, or a name matching
   `expanded_output_pattern`, the multi-port half, which is how a three-port link's `p2`
   is reported when no parameter type names it. `NetworkModel.clear_results` asks it of
   every parameter a component holds. It takes an attribute name rather than a component,
@@ -715,18 +715,18 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   rather than occupying it. Occupy both and the attribute holds two parameters with the
   same identity, which saves and then fails to load.
 - **A series holds one value per timestep, a constant exactly one, and a parameter's kind must
-  match what its framework declares.** All three are checked by `NetworkModel.validate_values()`,
-  called explicitly and by save and solve - not when a parameter is attached, because a
-  component cannot see the network's timesteps.
+  match what its framework declares.** All three are checked by
+  `NetworkModel.reject_invalid_values()`, called explicitly and by save and solve - not
+  when a parameter is attached, because a component cannot see the network's timesteps.
 - **No framework default is resolved or stored.** A component holding nothing for an
   attribute reads as `None`, and so does one holding a non-numeric value. `ParameterType`
   carries no default field; add one with the code that reads it, not before.
 - **A framework declares series capability with one three-valued `SeriesSupport`**, not
   with a pair of booleans. `NONE` refuses a series, `REQUIRED` accepts nothing else, and
-  `OPTIONAL` permits either kind - which is no opinion for `validate_values` to
-  contradict, so `resolve_declared_kind` answers `None` for it.
-- **A component cannot reach its framework.** `resolve_series_fields` and
-  `resolve_declared_kind` live in `framework.py` and take the framework name;
+  `OPTIONAL` permits either kind - which is no opinion for `reject_invalid_values` to
+  contradict, so `find_declared_kind` answers `None` for it.
+- **A component cannot reach its framework.** `get_series_fields` and
+  `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional
   `capable` set so a caller that has already resolved capability can hand it in.
 - **Multi-port components:** PyPSA grows a Link or Process extra ports per network
@@ -747,15 +747,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   in place it would reach the wire and break every later assignment. There is no
   upper bound on the port number. A port attribute is series-capable exactly when
   its base is, which no fixed `series_fields` can express: hence
-  `ComponentModel.accepts_series`, the hook a multi-port model overrides. It is
+  `ComponentModel.can_hold_series`, the hook a multi-port model overrides. It is
   checked *alongside* any resolved `capable` set rather than instead of it: such a
   set is incomplete for an expandable type, never a denial.
 
   **A port's solved flow is an output no parameter type can name.** The write models
   carry the *input* families; `ComponentType.expanded_output_pattern` is the other half
   of the same declaration, generated from the families marked `input: false`, and
-  `_names_an_expanded_output` matches a name against it. `names_an_output` adds those to
-  the outputs `parameter_types` declares, so a three-port link reports `p2` and a
+  `_is_expanded_output_attribute` matches a name against it. `is_output_attribute` adds
+  those to the outputs `parameter_types` declares, so a three-port link reports `p2` and a
   four-port one `p3`. Without it the solver computes the flow and the API drops it. The
   question is asked of the `ComponentType` rather than of the component class, because a
   result read back from storage has no component object at all.
@@ -1089,7 +1089,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   Every variant names its first
   parameter `component_type`, so a keyword call dispatches; where the variants differ in
   arity they are separate methods rather than one overload, which is why `NetworkModel`
-  has `get(key)` and `get_of_class(component_class, name)`. The class is not constrained
+  has `find_component(key)` and `find_component_of_class(component_class, name)`. The class is
+  not constrained
   to the network's framework at type-check time: a bound naming one framework's classes
   would have to be declared in a class that imports both `Network` and that framework,
   and no package may do that.

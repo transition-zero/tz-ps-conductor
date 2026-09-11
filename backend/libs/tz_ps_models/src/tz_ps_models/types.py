@@ -61,7 +61,7 @@ class NamedModel(BaseModel):
 
     @field_validator("name")
     @classmethod
-    def validate_name(cls, name: str) -> str:
+    def _validate_name(cls, name: str) -> str:
         if name == "" or name.strip() != name:
             if name.strip() == "":
                 raise ValueError("name must be non-empty")
@@ -75,10 +75,10 @@ class NamedModel(BaseModel):
         :param name: raw name
         :return: tidy name
         """
-        tidied_name = name.strip().lower()
-        if tidied_name == "":
+        normalised_name = name.strip().lower()
+        if normalised_name == "":
             raise ValueError(f"Invalid {label} '{name}' - must not be empty")
-        return tidied_name
+        return normalised_name
 
 
 class NetworkStatus(StrEnum):

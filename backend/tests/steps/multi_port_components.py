@@ -129,7 +129,7 @@ def _(multi_port_context: MultiPortContext, noun: str) -> None:
 @then(parsers.parse('its wire body carries bus2 as "{bus}" and {family}2 as {value:g}'))
 def _(multi_port_context: MultiPortContext, bus: str, family: str, value: float) -> None:
     assert multi_port_context.attached is not None
-    wire = multi_port_context.attached.to_wire()
+    wire = multi_port_context.attached.serialize_write_body()
     assert wire["bus2"] == bus
     assert wire[f"{family}2"] == value
 
@@ -137,7 +137,7 @@ def _(multi_port_context: MultiPortContext, bus: str, family: str, value: float)
 @then("its wire body carries bus2 as an empty name")
 def _(multi_port_context: MultiPortContext) -> None:
     assert multi_port_context.attached is not None
-    assert multi_port_context.attached.to_wire()["bus2"] == ""
+    assert multi_port_context.attached.serialize_write_body()["bus2"] == ""
 
 
 @then("the attach is refused as an attribute the component does not have")
@@ -162,7 +162,10 @@ def _(multi_port_context: MultiPortContext) -> None:
     assert multi_port_context.refusal is None, multi_port_context.refusal
     # Without this a silently dropped port attribute would still pass.
     assert multi_port_context.attached is not None
-    assert multi_port_context.attached.to_wire()[multi_port_context.last_attribute] == "heat"
+    assert (
+        multi_port_context.attached.serialize_write_body()[multi_port_context.last_attribute]
+        == "heat"
+    )
 
 
 @then(parsers.parse("both {verdict} it"))

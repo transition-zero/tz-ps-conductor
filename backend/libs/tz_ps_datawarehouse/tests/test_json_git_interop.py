@@ -208,7 +208,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         record = network_record(tmp_path, KEY.project, KEY.name)
         assert len(series_directories(record)) == 1
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
-        held = stored.get(ComponentKey(name="gas", component_type="Generator"))
+        held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         assert {each.attribute: each.values for each in held.parameters}["p"] == values
 
@@ -644,6 +644,6 @@ class TestAMirrorRecordThatWentMissing:
         _git_pair(tmp_path)
 
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
-        held = stored.get(ComponentKey(name="gas", component_type="Generator"))
+        held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         assert {each.attribute: each.values for each in held.parameters}["p"] == values

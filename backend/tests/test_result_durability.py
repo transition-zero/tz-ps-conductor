@@ -75,7 +75,7 @@ class _FauxFramework(Framework):
             ),
         )
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return ComponentModel(**data)
 
     def import_network(self, network: Any) -> NetworkModel:
@@ -192,7 +192,7 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_objective(
     restarted = _runner(solved.root)
     run_id = restarted.list_runs()[0].run.run_id
 
-    assert restarted.result(run_id).attribute(OBJECTIVE) == 1500.0
+    assert restarted.result(run_id).get_attribute(OBJECTIVE) == 1500.0
 
 
 def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_parameters(
@@ -224,7 +224,7 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
     run_id = runner.solve(_store_the_baseline(), {})
     assert runner.status(run_id) is JobStatus.RUNNING
 
-    runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.success())
+    runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.build_success())
 
     restarted = _runner(tmp_path)
     assert restarted.status(run_id) is JobStatus.SUCCEEDED
@@ -243,11 +243,11 @@ def test_a_repaired_run_still_serves_its_results(tmp_path: Path) -> None:
     store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url())
     runner = _runner_storing_in(store, tmp_path)
     run_id = runner.solve(_store_the_baseline(), {})
-    runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.success())
+    runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.build_success())
 
     read = _runner(tmp_path).result(run_id)
 
-    assert read.attribute(OBJECTIVE) == 1500.0
+    assert read.get_attribute(OBJECTIVE) == 1500.0
     assert read.result_parameters[_GAS][0].values == (30.0, 20.0)
 
 

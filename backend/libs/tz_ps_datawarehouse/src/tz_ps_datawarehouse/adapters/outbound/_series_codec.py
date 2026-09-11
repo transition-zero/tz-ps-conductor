@@ -9,7 +9,7 @@ from pathlib import Path
 from shutil import rmtree
 from typing import TYPE_CHECKING, Any
 
-from tz_ps_models import SERIES_COLUMNS, SolvedSeriesSet
+from tz_ps_models import SERIES_COLUMNS, SeriesHandover
 
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -299,7 +299,7 @@ class SolvedHandover:
     @classmethod
     def of(
         cls,
-        series: SolvedSeriesSet | None,
+        series: SeriesHandover | None,
         limits: DuckdbLimits,
         max_inline_length: int | None,
     ) -> SolvedHandover | None:

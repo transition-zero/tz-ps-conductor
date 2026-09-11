@@ -21,5 +21,5 @@ def is_metadata_value(value: Any) -> bool:
     return isinstance(value, (bool, int, float, str))
 
 
-def coerce_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
+def normalise_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
     return tuple(_finite_or_sentinel(item) for item in value)

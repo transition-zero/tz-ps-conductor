@@ -1035,7 +1035,7 @@ def test_a_lowered_limit_sends_a_short_series_to_parquet(tmp_path: Path) -> None
     projects.add_network(network, title="create network")
 
     assert list(tmp_path.rglob("*.parquet"))
-    held = networks.get_version(network.network_key).network.get(
+    held = networks.get_version(network.network_key).network.find_component(
         ComponentKey(name="gas", component_type="Generator")
     )
     assert held is not None
@@ -1047,7 +1047,7 @@ class TestTheDocumentPublishesThePartitions:
     document write is the only step that can publish new numbers."""
 
     def _series_of(self, network_warehouse: JsonNetworkWarehouse) -> tuple[ExtendedFloat, ...]:
-        held = network_warehouse.get_version(_network().network_key).network.get(
+        held = network_warehouse.get_version(_network().network_key).network.find_component(
             ComponentKey(name="gas", component_type="Generator")
         )
         assert held is not None

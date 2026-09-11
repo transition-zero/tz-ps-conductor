@@ -21,7 +21,7 @@ class _MockFramework(Framework):
     def name(self) -> str:
         return self._name
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return ComponentModel(name=data["name"], component_type="test")
 
     def import_network(self, network: Any) -> NetworkModel:

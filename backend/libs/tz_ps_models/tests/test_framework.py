@@ -9,7 +9,7 @@ import pytest
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType
 from tz_ps_models.errors import UnknownFrameworkError
-from tz_ps_models.framework import ComponentModelFramework, Framework, resolve_series_fields
+from tz_ps_models.framework import ComponentModelFramework, Framework, get_series_fields
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 
 
@@ -32,7 +32,7 @@ class MockFramework(Framework):
     def component_types(self) -> tuple[ComponentType, ...]:
         return self._component_types
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         if self._make_component_fn is not None:
             return self._make_component_fn(data)
         return ComponentModel(name=data["name"], component_type="test")
@@ -139,11 +139,11 @@ def test_is_registered_is_false_for_a_blank_name(name: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Framework.make_component
+# Framework.build_component
 # ---------------------------------------------------------------------------
 
 
-def test_make_component_calls_factory() -> None:
+def test_build_component_calls_factory() -> None:
     calls: list[dict[str, str]] = []
 
     def recording_factory(data: dict[str, str]) -> ComponentModel:
@@ -151,14 +151,14 @@ def test_make_component_calls_factory() -> None:
         return ComponentModel(name=data["name"], component_type="test")
 
     fw = Framework.register(MockFramework("pypsa", make_component_fn=recording_factory))
-    fw.make_component({"name": "bus_1"})
+    fw.build_component({"name": "bus_1"})
 
     assert calls == [{"name": "bus_1"}]
 
 
-def test_make_component_returns_component_model() -> None:
+def test_build_component_returns_component_model() -> None:
     fw = Framework.register(MockFramework("pypsa"))
-    result = fw.make_component({"name": "gen_1"})
+    result = fw.build_component({"name": "gen_1"})
     assert isinstance(result, ComponentModel)
     assert result.name == "gen_1"
 
@@ -194,7 +194,7 @@ def test_component_model_framework_import_network_raises() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Framework.parameters_by_type
+# Framework.list_parameter_types
 # ---------------------------------------------------------------------------
 
 
@@ -202,42 +202,42 @@ def _component_type(name: str, framework_name: str) -> ComponentType:
     return ComponentType(name=name, framework_name=framework_name, list_name=f"{name}s")
 
 
-def test_parameters_by_type_with_matching_component_type_returns_empty_list() -> None:
+def test_list_parameter_types_with_matching_component_type_returns_empty_list() -> None:
     fw = Framework.register(MockFramework("pypsa"))
     component_type = _component_type("Bus", "pypsa")
-    assert fw.parameters_by_type(component_type) == []
+    assert fw.list_parameter_types(component_type) == []
 
 
-def test_parameters_by_type_rejects_component_type_from_another_framework() -> None:
+def test_list_parameter_types_rejects_component_type_from_another_framework() -> None:
     fw = Framework.register(MockFramework("pypsa"))
     component_type = _component_type("Bus", "pandapower")
     with pytest.raises(ValueError, match="Invalid component type for pypsa framework"):
-        fw.parameters_by_type(component_type)
+        fw.list_parameter_types(component_type)
 
 
-def test_parameters_by_type_with_matching_string_resolves_component_type() -> None:
+def test_list_parameter_types_with_matching_string_resolves_component_type() -> None:
     bus = _component_type("Bus", "pypsa")
     fw = Framework.register(MockFramework("pypsa", component_types=(bus,)))
-    assert fw.parameters_by_type("bus") == []
+    assert fw.list_parameter_types("bus") == []
 
 
-def test_parameters_by_type_string_lookup_is_case_insensitive() -> None:
+def test_list_parameter_types_string_lookup_is_case_insensitive() -> None:
     bus = _component_type("Bus", "pypsa")
     fw = Framework.register(MockFramework("pypsa", component_types=(bus,)))
-    assert fw.parameters_by_type("  BUS  ") == []
+    assert fw.list_parameter_types("  BUS  ") == []
 
 
-def test_parameters_by_type_unknown_string_raises() -> None:
+def test_list_parameter_types_unknown_string_raises() -> None:
     fw = Framework.register(
         MockFramework("pypsa", component_types=(_component_type("Bus", "pypsa"),))
     )
     with pytest.raises(ValueError, match="Invalid component type missing for pypsa framework"):
-        fw.parameters_by_type("missing")
+        fw.list_parameter_types("missing")
 
 
 # ---------------------------------------------------------------------------
-# Framework.require_component_type / Framework.component_type_matches_framework
-# / Framework.owns_component_type
+# Framework.require_component_type / Framework.is_owned_by_framework
+# / Framework.has_component_type
 # ---------------------------------------------------------------------------
 
 
@@ -261,33 +261,33 @@ def test_require_component_type_is_case_insensitive() -> None:
 
 def test_component_type_matches_framework_matches() -> None:
     bus = _component_type("Bus", "pypsa")
-    assert Framework.component_type_matches_framework(bus, "pypsa") is True
+    assert Framework.is_owned_by_framework(bus, "pypsa") is True
 
 
 def test_component_type_matches_framework_mismatch() -> None:
     bus = _component_type("Bus", "pandapower")
-    assert Framework.component_type_matches_framework(bus, "pypsa") is False
+    assert Framework.is_owned_by_framework(bus, "pypsa") is False
 
 
-def test_component_type_matches_framework_name_is_tidied() -> None:
+def test_is_owned_by_framework_name_is_normalised() -> None:
     bus = _component_type("Bus", "  PyPSA  ")
-    assert Framework.component_type_matches_framework(bus, "pypsa") is True
+    assert Framework.is_owned_by_framework(bus, "pypsa") is True
 
 
 def test_owns_component_type_instance_method_matches() -> None:
     bus = _component_type("Bus", "pypsa")
     fw = MockFramework("pypsa")
-    assert fw.owns_component_type(bus) is True
+    assert fw.has_component_type(bus) is True
 
 
 def test_owns_component_type_instance_method_mismatch() -> None:
     bus = _component_type("Bus", "pandapower")
     fw = MockFramework("pypsa")
-    assert fw.owns_component_type(bus) is False
+    assert fw.has_component_type(bus) is False
 
 
 # ---------------------------------------------------------------------------
-# resolve_series_fields — capability resolution
+# get_series_fields — capability resolution
 # ---------------------------------------------------------------------------
 
 
@@ -306,7 +306,7 @@ class _FrameworkWithTypes(Framework):
     def component_types(self) -> tuple[ComponentType, ...]:
         return self._types
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return ComponentModel(name=data["name"], component_type=data["component_type"])
 
     def import_network(self, network: Any) -> NetworkModel:
@@ -336,27 +336,29 @@ def test_resolver_uses_framework_component_type_for_a_generic_fallback() -> None
     # the framework's ComponentType for that type does.
     Framework.register(_FrameworkWithTypes("pypsa", (_generator_type(),)))
     bare = ComponentModel(name="solar", component_type="Generator")
-    assert resolve_series_fields(bare, "pypsa") == frozenset({"p_max_pu"})
+    assert get_series_fields(bare, "pypsa") == frozenset({"p_max_pu"})
 
 
 def test_resolver_matches_component_type_case_insensitively() -> None:
     # component_type differing only in case must still resolve to the framework's
     # ComponentType (the registry capability), not fall through to the class
-    # ClassVar - consistent with parameters_by_type's case-insensitive lookup.
+    # ClassVar - consistent with list_parameter_types's case-insensitive lookup.
     Framework.register(_FrameworkWithTypes("pypsa", (_generator_type(),)))
     bare = ComponentModel(name="solar", component_type="generator")
-    assert resolve_series_fields(bare, "pypsa") == frozenset({"p_max_pu"})
+    assert get_series_fields(bare, "pypsa") == frozenset({"p_max_pu"})
 
 
-def test_parameters_by_type_returns_the_component_types_parameter_types() -> None:
+def test_list_parameter_types_returns_the_component_types_parameter_types() -> None:
     framework = _FrameworkWithTypes("pypsa", (_generator_type(),))
-    parameter_types = framework.parameters_by_type("Generator")
-    assert [pt.name for pt in parameter_types] == ["p_max_pu"]
+    parameter_types = framework.list_parameter_types("Generator")
+    assert [parameter_type.name for parameter_type in parameter_types] == ["p_max_pu"]
 
 
-def test_parameters_by_type_is_case_insensitive() -> None:
+def test_list_parameter_types_is_case_insensitive() -> None:
     framework = _FrameworkWithTypes("pypsa", (_generator_type(),))
-    assert [pt.name for pt in framework.parameters_by_type("GENERATOR")] == ["p_max_pu"]
+    assert [
+        parameter_type.name for parameter_type in framework.list_parameter_types("GENERATOR")
+    ] == ["p_max_pu"]
 
 
 def test_resolver_yields_nothing_for_an_unknown_component_type() -> None:
@@ -364,7 +366,7 @@ def test_resolver_yields_nothing_for_an_unknown_component_type() -> None:
     # attribute is series-capable, so any series set is rejected downstream.
     Framework.register(_FrameworkWithTypes("pypsa", ()))
     bare = ComponentModel(name="mystery", component_type="Nonesuch")
-    assert resolve_series_fields(bare, "pypsa") == frozenset()
+    assert get_series_fields(bare, "pypsa") == frozenset()
 
 
 def test_resolver_falls_back_to_the_instance_when_framework_lacks_metadata() -> None:
@@ -374,4 +376,4 @@ def test_resolver_falls_back_to_the_instance_when_framework_lacks_metadata() -> 
         series_fields = frozenset({"p_max_pu"})
 
     generator = _TypedGenerator(name="solar", component_type="Generator")
-    assert resolve_series_fields(generator, "unregistered") == frozenset({"p_max_pu"})
+    assert get_series_fields(generator, "unregistered") == frozenset({"p_max_pu"})

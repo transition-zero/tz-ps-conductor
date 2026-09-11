@@ -148,7 +148,7 @@ class Parameter(BaseModel):
     @model_validator(mode="after")
     def _a_constant_holds_exactly_one_value(self) -> Parameter:
         # Unlike a series length, this needs no network to judge, so deferring it
-        # to validate_values would let a bad constant be stored and serialised
+        # to reject_invalid_values would let a bad constant be stored and serialised
         # first.
         if self.value_kind is ValueKind.CONSTANT and len(self.values) != 1:
             raise ValueCountError(

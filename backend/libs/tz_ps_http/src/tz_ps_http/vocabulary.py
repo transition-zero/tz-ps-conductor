@@ -47,8 +47,8 @@ class Vocabulary:
 
         Matched the way the data model matches it, which is lowercased. A network can
         hold a component stored as ``bus`` against a framework declaring ``Bus`` - an
-        importer chooses the casing - and ``of_type`` finds it, so reading it back must
-        find it too rather than refuse a component the same request just listed.
+        importer chooses the casing - and ``list_components_of_type`` finds it, so reading
+        it back must find it too rather than refuse a component the same request just listed.
         """
         wanted = _tidied(type_name)
         return next((each for each in self.declared_types if _tidied(each.name) == wanted), None)
@@ -86,7 +86,7 @@ def every_spelling() -> list[tuple[str, str]]:
     spellings: dict[str, str] = {}
     by_token: dict[str, str] = {}
     by_name: dict[str, str] = {}
-    for framework in Framework.get_all():
+    for framework in Framework.list_frameworks():
         for each in framework.component_types:
             # Keyed lowercased so spellings that differ only by case land in the same
             # bucket, but compared exactly: a client writes the published spelling back

@@ -95,7 +95,7 @@ def test_successful_solve_reads_back_results_through_the_job(
     job = _settled(_network().solve(runner=_durable_runner(build_durable_runner)))
 
     assert job.status() is JobStatus.SUCCEEDED
-    assert job.result().attribute(OBJECTIVE) == 1.23
+    assert job.result().get_attribute(OBJECTIVE) == 1.23
 
 
 def test_job_failure_is_a_failed_job_not_an_exception(
@@ -236,7 +236,9 @@ def test_an_edit_since_the_last_save_is_stored_before_the_solve(
     read_back = get_warehouse().networks.get_version(
         NetworkKey(project=UNFILED_PROJECT, name=n.name), version_id=n.version
     )
-    assert read_back.network.get(ComponentKey(name="b0", component_type="Bus")) is not None
+    assert (
+        read_back.network.find_component(ComponentKey(name="b0", component_type="Bus")) is not None
+    )
 
 
 def test_a_solve_that_changed_nothing_stores_nothing(

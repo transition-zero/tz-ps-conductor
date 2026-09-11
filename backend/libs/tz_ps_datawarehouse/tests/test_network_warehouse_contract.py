@@ -29,7 +29,7 @@ from tz_ps_models import (
     NetworkStatus,
     Parameter,
     ProjectModel,
-    SolvedSeriesSet,
+    SeriesHandover,
     VersionId,
 )
 
@@ -57,7 +57,7 @@ def stored(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkWar
     return networks
 
 
-def _handover(directory: Path, series: dict[str, tuple[float, ...]]) -> SolvedSeriesSet:
+def _handover(directory: Path, series: dict[str, tuple[float, ...]]) -> SeriesHandover:
     """A directory of parquet in the shape a solver writes, without running one."""
     import duckdb
 
@@ -77,7 +77,7 @@ def _handover(directory: Path, series: dict[str, tuple[float, ...]]) -> SolvedSe
             f"COPY (SELECT * FROM handover) TO '{(directory / 'solved.parquet').as_posix()}' "
             "(FORMAT PARQUET)"
         )
-    return SolvedSeriesSet(location=directory)
+    return SeriesHandover(location=directory)
 
 
 class TestASolveHandsItsSeriesOverAsAFile:
@@ -108,7 +108,7 @@ class TestASolveHandsItsSeriesOverAsAFile:
         return stored.get_version(KEY, version_id=info.version_id).network
 
     def _series_of(self, network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...]:
-        held = network.get(ComponentKey(name="gas", component_type="Generator"))
+        held = network.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         return {each.attribute: each.values for each in held.parameters}[attribute]
 
@@ -402,7 +402,7 @@ class TestALongSeriesSurvives:
 
         read = networks.get_version(KEY).network
 
-        held = read.get(ComponentKey(name="gas", component_type="Generator"))
+        held = read.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         assert {p.attribute: p.values for p in held.parameters}["p"] == values
 
@@ -416,7 +416,7 @@ class TestALongSeriesSurvives:
 
         read = networks.get_version(KEY).network
 
-        held = read.get(ComponentKey(name="gas", component_type="Generator"))
+        held = read.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         assert {p.attribute: p.values for p in held.parameters}["p"] == values
 

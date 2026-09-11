@@ -23,7 +23,7 @@ class ProjectModel(NamedModel):
 
     @field_validator("name")
     @classmethod
-    def validate_name(cls, name: str) -> str:
+    def _validate_name(cls, name: str) -> str:
         if name == "":
             return name
         if name.strip() != name:

@@ -19,7 +19,7 @@ class PyPSAFramework(Framework):
         """Gets a list of component types supported by this framework."""
         return component_types
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         component_type = data.get("component_type")
         if isinstance(component_type, ComponentType):
             component_type = component_type.name
@@ -28,10 +28,10 @@ class PyPSAFramework(Framework):
             raise ValueError("`component_type` must be a string or ComponentType")
         return create_component(data)
 
-    def parameters_by_type(self, component_type: str | ComponentType) -> list[ParameterType]:
+    def list_parameter_types(self, component_type: str | ComponentType) -> list[ParameterType]:
         if isinstance(component_type, str):
             component_type = self.require_component_type(component_type)
-        elif not self.owns_component_type(component_type):
+        elif not self.has_component_type(component_type):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return parameters_for_component_type(component_type)
 

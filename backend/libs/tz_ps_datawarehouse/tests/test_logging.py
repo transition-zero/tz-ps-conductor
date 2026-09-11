@@ -456,9 +456,9 @@ class TestRunStoreLogging:
         """A refusal that does not raise cannot go through log_and_raise, and it is a
         genuine fault rather than an expected miss, so it keeps its own ERROR record."""
         job_id = run_store.create_job(RUN)
-        run_store.record_outcome(job_id, Outcome.success())
+        run_store.record_outcome(job_id, Outcome.build_success())
         with caplog.at_level(logging.ERROR, logger=_RUN_STORE_LOGGER):
-            run_store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE, "no"))
+            run_store.record_outcome(job_id, Outcome.build_failure(FailureReason.INFEASIBLE, "no"))
         assert [record.levelno for record in caplog.records] == [logging.ERROR]
 
 

@@ -51,7 +51,7 @@ class MockFramework(Framework):
     def name(self) -> str:
         return self._name
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return _factory(data)
 
     def import_network(self, network: Any) -> NetworkModel:
@@ -74,10 +74,10 @@ def _network(**kwargs: Any) -> NetworkModel:
 
 class TestConstruction:
     def test_valid_empty_network(self, framework: Framework) -> None:
-        n = _network()
-        assert n.name == "n"
-        assert n.framework_name == "test_fw"
-        assert n.components == ()
+        network = _network()
+        assert network.name == "n"
+        assert network.framework_name == "test_fw"
+        assert network.components == ()
 
     def test_network_extra_forbidden(self) -> None:
         with pytest.raises(ValidationError):
@@ -108,16 +108,16 @@ class TestConstruction:
             NetworkModel(name="n", framework_name="   ")
 
     def test_project_defaults_to_empty_string(self, framework: Framework) -> None:
-        n = _network()
-        assert n.project_name == ""
+        network = _network()
+        assert network.project_name == ""
 
     def test_project_round_trips(self, framework: Framework) -> None:
-        n = _network(project_name="acme")
-        assert n.project_name == "acme"
+        network = _network(project_name="acme")
+        assert network.project_name == "acme"
 
     def test_empty_project_is_allowed(self, framework: Framework) -> None:
-        n = _network(project_name="")
-        assert n.project_name == ""
+        network = _network(project_name="")
+        assert network.project_name == ""
 
     def test_whitespace_padded_project_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="leading/trailing whitespace"):
@@ -139,9 +139,9 @@ class TestConstruction:
     ) -> None:
         # A component is addressed by its collection, so refusing this would refuse an
         # imported network for a name the API never has to route to.
-        n = _network()
-        n.add_or_replace(ComponentModel(component_type="Widget", name="north/south"))
-        assert [c.name for c in n.components] == ["north/south"]
+        network = _network()
+        network.add_or_replace(ComponentModel(component_type="Widget", name="north/south"))
+        assert [c.name for c in network.components] == ["north/south"]
 
 
 # ---------------------------------------------------------------------------
@@ -151,12 +151,12 @@ class TestConstruction:
 
 class TestNetworkKey:
     def test_key_combines_project_and_name(self, framework: Framework) -> None:
-        n = _network(project_name="acme")
-        assert n.network_key == NetworkKey(project="acme", name="n")
+        network = _network(project_name="acme")
+        assert network.network_key == NetworkKey(project="acme", name="n")
 
     def test_key_uses_empty_project_by_default(self, framework: Framework) -> None:
-        n = _network()
-        assert n.network_key == NetworkKey(project="", name="n")
+        network = _network()
+        assert network.network_key == NetworkKey(project="", name="n")
 
 
 # ---------------------------------------------------------------------------
@@ -166,25 +166,25 @@ class TestNetworkKey:
 
 class TestFrameworkProperty:
     def test_getter_returns_registered_framework(self, framework: Framework) -> None:
-        n = _network()
-        assert n.framework is framework
+        network = _network()
+        assert network.framework is framework
 
     def test_getter_raises_for_unregistered_framework(self) -> None:
-        n = NetworkModel(name="n", framework_name="unknown")
+        network = NetworkModel(name="n", framework_name="unknown")
         with pytest.raises(UnknownFrameworkError, match="not registered"):
-            _ = n.framework
+            _ = network.framework
 
     def test_setter_updates_framework_name(self, framework: Framework) -> None:
         other = Framework.register(MockFramework("other_fw"))
-        n = _network()
-        n.framework = other
-        assert n.framework_name == "other_fw"
-        assert n.framework is other
+        network = _network()
+        network.framework = other
+        assert network.framework_name == "other_fw"
+        assert network.framework is other
 
     def test_setter_rejects_non_framework(self, framework: Framework) -> None:
-        n = _network()
+        network = _network()
         with pytest.raises(TypeError, match="must be Framework"):
-            n.framework = "not-a-framework"  # type: ignore[assignment]
+            network.framework = "not-a-framework"  # type: ignore[assignment]
 
 
 # ---------------------------------------------------------------------------
@@ -194,30 +194,30 @@ class TestFrameworkProperty:
 
 class TestSetComponents:
     def test_sets_components(self, framework: Framework) -> None:
-        n = _network()
-        n.set_components([_component("bus_1"), _component("gen_1", "generator")])
-        assert len(n.components) == 2
+        network = _network()
+        network.set_components([_component("bus_1"), _component("gen_1", "generator")])
+        assert len(network.components) == 2
 
     def test_empty_list_clears_components(self, framework: Framework) -> None:
-        n = _network()
-        n.set_components([_component("bus_1")])
-        n.set_components([])
-        assert n.components == ()
+        network = _network()
+        network.set_components([_component("bus_1")])
+        network.set_components([])
+        assert network.components == ()
 
     def test_duplicate_single_pair_rejected(self, framework: Framework) -> None:
-        n = _network()
+        network = _network()
         with pytest.raises(ValueError, match="duplicate component"):
-            n.set_components([_component("bus_1"), _component("bus_1")])
+            network.set_components([_component("bus_1"), _component("bus_1")])
 
     def test_duplicate_error_names_the_component(self, framework: Framework) -> None:
-        n = _network()
+        network = _network()
         with pytest.raises(ValueError, match="bus_1"):
-            n.set_components([_component("bus_1"), _component("bus_1")])
+            network.set_components([_component("bus_1"), _component("bus_1")])
 
     def test_multiple_duplicate_pairs_reported(self, framework: Framework) -> None:
-        n = _network()
+        network = _network()
         with pytest.raises(ValueError, match="duplicate components"):
-            n.set_components(
+            network.set_components(
                 [
                     _component("bus_1"),
                     _component("bus_1"),
@@ -227,9 +227,9 @@ class TestSetComponents:
             )
 
     def test_same_name_different_type_is_not_duplicate(self, framework: Framework) -> None:
-        n = _network()
-        n.set_components([_component("alpha", "bus"), _component("alpha", "generator")])
-        assert len(n.components) == 2
+        network = _network()
+        network.set_components([_component("alpha", "bus"), _component("alpha", "generator")])
+        assert len(network.components) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -239,31 +239,31 @@ class TestSetComponents:
 
 class TestAddOrReplace:
     def test_add_returns_none_when_new(self, framework: Framework) -> None:
-        n = _network()
-        old = n.add_or_replace(_component("bus_1"))
+        network = _network()
+        old = network.add_or_replace(_component("bus_1"))
         assert old is None
 
     def test_replace_returns_old_component(self, framework: Framework) -> None:
-        n = _network()
+        network = _network()
         original = _component("bus_1", v_nom=110.0)
-        n.add_or_replace(original)
+        network.add_or_replace(original)
         replacement = _component("bus_1", v_nom=220.0)
-        old = n.add_or_replace(replacement)
+        old = network.add_or_replace(replacement)
         assert old is original
 
     def test_replaced_component_is_retrievable(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_1", v_nom=110.0))
+        network = _network()
+        network.add_or_replace(_component("bus_1", v_nom=110.0))
         replacement = _component("bus_1", v_nom=220.0)
-        n.add_or_replace(replacement)
-        assert n.get(_key("bus_1")) is replacement
+        network.add_or_replace(replacement)
+        assert network.find_component(_key("bus_1")) is replacement
 
     def test_add_multiple_distinct_components(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_1"))
-        n.add_or_replace(_component("bus_2"))
-        n.add_or_replace(_component("gen_1", "generator"))
-        assert len(n.components) == 3
+        network = _network()
+        network.add_or_replace(_component("bus_1"))
+        network.add_or_replace(_component("bus_2"))
+        network.add_or_replace(_component("gen_1", "generator"))
+        assert len(network.components) == 3
 
 
 # ---------------------------------------------------------------------------
@@ -273,114 +273,118 @@ class TestAddOrReplace:
 
 class TestRemoveIfPresent:
     def test_returns_removed_component(self, framework: Framework) -> None:
-        n = _network()
+        network = _network()
         c = _component("bus_1")
-        n.add_or_replace(c)
-        removed = n.remove_if_present(_key("bus_1"))
+        network.add_or_replace(c)
+        removed = network.remove_if_present(_key("bus_1"))
         assert removed is c
 
     def test_component_absent_after_removal(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_1"))
-        n.remove_if_present(_key("bus_1"))
-        assert n.get(_key("bus_1")) is None
+        network = _network()
+        network.add_or_replace(_component("bus_1"))
+        network.remove_if_present(_key("bus_1"))
+        assert network.find_component(_key("bus_1")) is None
 
     def test_returns_none_when_not_present(self, framework: Framework) -> None:
-        n = _network()
-        assert n.remove_if_present(_key("ghost")) is None
+        network = _network()
+        assert network.remove_if_present(_key("ghost")) is None
 
     def test_does_not_remove_different_type(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("alpha", "bus"))
-        n.add_or_replace(_component("alpha", "generator"))
-        n.remove_if_present(_key("alpha", "bus"))
-        assert n.get(_key("alpha", "generator")) is not None
+        network = _network()
+        network.add_or_replace(_component("alpha", "bus"))
+        network.add_or_replace(_component("alpha", "generator"))
+        network.remove_if_present(_key("alpha", "bus"))
+        assert network.find_component(_key("alpha", "generator")) is not None
 
 
 # ---------------------------------------------------------------------------
-# get / of_type
+# get / list_components_of_type
 # ---------------------------------------------------------------------------
 
 
 class TestLookup:
     def test_get_hit(self, framework: Framework) -> None:
-        n = _network()
+        network = _network()
         c = _component("bus_1")
-        n.add_or_replace(c)
-        assert n.get(_key("bus_1")) is c
+        network.add_or_replace(c)
+        assert network.find_component(_key("bus_1")) is c
 
     def test_get_miss(self, framework: Framework) -> None:
-        n = _network()
-        assert n.get(_key("bus_1")) is None
+        network = _network()
+        assert network.find_component(_key("bus_1")) is None
 
     def test_get_wrong_type_is_miss(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_1", "bus"))
-        assert n.get(_key("bus_1", "generator")) is None
+        network = _network()
+        network.add_or_replace(_component("bus_1", "bus"))
+        assert network.find_component(_key("bus_1", "generator")) is None
 
-    def test_of_type_returns_only_matching(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_1", "bus"))
-        n.add_or_replace(_component("bus_2", "bus"))
-        n.add_or_replace(_component("gen_1", "generator"))
-        buses = n.of_type("bus")
+    def test_list_components_of_type_returns_only_matching(self, framework: Framework) -> None:
+        network = _network()
+        network.add_or_replace(_component("bus_1", "bus"))
+        network.add_or_replace(_component("bus_2", "bus"))
+        network.add_or_replace(_component("gen_1", "generator"))
+        buses = network.list_components_of_type("bus")
         assert len(buses) == 2
         assert all(c.component_type == "bus" for c in buses)
 
-    def test_of_type_preserves_insertion_order(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_2", "bus"))
-        n.add_or_replace(_component("bus_1", "bus"))
-        assert [c.name for c in n.of_type("bus")] == ["bus_2", "bus_1"]
+    def test_list_components_of_type_preserves_insertion_order(self, framework: Framework) -> None:
+        network = _network()
+        network.add_or_replace(_component("bus_2", "bus"))
+        network.add_or_replace(_component("bus_1", "bus"))
+        assert [c.name for c in network.list_components_of_type("bus")] == ["bus_2", "bus_1"]
 
-    def test_of_type_empty_when_no_match(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_1", "bus"))
-        assert n.of_type("generator") == []
+    def test_list_components_of_type_empty_when_no_match(self, framework: Framework) -> None:
+        network = _network()
+        network.add_or_replace(_component("bus_1", "bus"))
+        assert network.list_components_of_type("generator") == []
 
-    def test_of_type_is_case_insensitive(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_1", "Bus"))
-        assert [c.name for c in n.of_type("BUS")] == ["bus_1"]
-        assert [c.name for c in n.of_type("  bus  ")] == ["bus_1"]
+    def test_list_components_of_type_is_case_insensitive(self, framework: Framework) -> None:
+        network = _network()
+        network.add_or_replace(_component("bus_1", "Bus"))
+        assert [c.name for c in network.list_components_of_type("BUS")] == ["bus_1"]
+        assert [c.name for c in network.list_components_of_type("  bus  ")] == ["bus_1"]
 
-    def test_of_type_matches_component_type_not_name(self, framework: Framework) -> None:
-        """Regression test: of_type must filter on component_type, not on the
-        component's own name — a component can happen to be named after a type."""
-        n = _network()
-        n.add_or_replace(_component("generator", "bus"))
-        n.add_or_replace(_component("bus_1", "generator"))
-        assert [c.name for c in n.of_type("bus")] == ["generator"]
-        assert [c.name for c in n.of_type("generator")] == ["bus_1"]
-
-    def test_of_type_accepts_component_type(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_1", "bus"))
-        ct = ComponentType(name="bus", framework_name="test_fw", list_name="buses")
-        assert [c.name for c in n.of_type(ct)] == ["bus_1"]
-
-    def test_of_type_component_type_wrong_framework_returns_empty(
+    def test_list_components_of_type_matches_component_type_not_name(
         self, framework: Framework
     ) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_1", "bus"))
-        ct = ComponentType(name="bus", framework_name="other_fw", list_name="buses")
-        assert n.of_type(ct) == []
+        """Regression test: list_components_of_type must filter on component_type, not on the
+        component's own name — a component can happen to be named after a type."""
+        network = _network()
+        network.add_or_replace(_component("generator", "bus"))
+        network.add_or_replace(_component("bus_1", "generator"))
+        assert [c.name for c in network.list_components_of_type("bus")] == ["generator"]
+        assert [c.name for c in network.list_components_of_type("generator")] == ["bus_1"]
 
-    def test_of_type_component_type_framework_name_is_tidied(self, framework: Framework) -> None:
-        n = _network()
-        n.add_or_replace(_component("bus_1", "bus"))
-        ct = ComponentType(name="bus", framework_name="  Test_FW  ", list_name="buses")
-        assert [c.name for c in n.of_type(ct)] == ["bus_1"]
+    def test_list_components_of_type_accepts_component_type(self, framework: Framework) -> None:
+        network = _network()
+        network.add_or_replace(_component("bus_1", "bus"))
+        component_type = ComponentType(name="bus", framework_name="test_fw", list_name="buses")
+        assert [c.name for c in network.list_components_of_type(component_type)] == ["bus_1"]
 
-    def test_of_type_rejects_invalid_type(self, framework: Framework) -> None:
-        n = _network()
+    def test_list_components_of_type_component_type_wrong_framework_returns_empty(
+        self, framework: Framework
+    ) -> None:
+        network = _network()
+        network.add_or_replace(_component("bus_1", "bus"))
+        component_type = ComponentType(name="bus", framework_name="other_fw", list_name="buses")
+        assert network.list_components_of_type(component_type) == []
+
+    def test_list_components_of_type_component_type_framework_name_is_normalised(
+        self, framework: Framework
+    ) -> None:
+        network = _network()
+        network.add_or_replace(_component("bus_1", "bus"))
+        component_type = ComponentType(name="bus", framework_name="  Test_FW  ", list_name="buses")
+        assert [c.name for c in network.list_components_of_type(component_type)] == ["bus_1"]
+
+    def test_list_components_of_type_rejects_invalid_type(self, framework: Framework) -> None:
+        network = _network()
         with pytest.raises(TypeError, match="must be str or ComponentType, not 123"):
-            n.of_type(123)  # type: ignore[call-overload]
+            network.list_components_of_type(123)  # type: ignore[call-overload]
         with pytest.raises(TypeError, match="must be str or ComponentType, not None"):
-            n.of_type(None)  # type: ignore[call-overload]
+            network.list_components_of_type(None)  # type: ignore[call-overload]
         with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
-            n.of_type(int)  # type: ignore[type-var]
+            network.list_components_of_type(int)  # type: ignore[type-var]
 
 
 # ---------------------------------------------------------------------------
@@ -409,9 +413,9 @@ class TestEquality:
         assert a != b
 
     def test_not_equal_to_non_network(self, framework: Framework) -> None:
-        n = _network()
+        network = _network()
         other: object = "n"
-        assert n != other
+        assert network != other
 
     def test_not_equal_different_component_count(self, framework: Framework) -> None:
         a = _network()
@@ -448,8 +452,8 @@ class TestEquality:
 
 class TestModelValidator:
     def test_construction_without_components(self, framework: Framework) -> None:
-        n = NetworkModel.model_validate({"name": "n", "framework_name": "test_fw"})
-        assert n.components == ()
+        network = NetworkModel.model_validate({"name": "n", "framework_name": "test_fw"})
+        assert network.components == ()
 
     def test_construction_with_components_dict(self, framework: Framework) -> None:
         payload = {
@@ -460,8 +464,8 @@ class TestModelValidator:
                 {"name": "gen_1", "component_type": "generator"},
             ],
         }
-        n = NetworkModel.model_validate(payload)
-        assert len(n.components) == 2
+        network = NetworkModel.model_validate(payload)
+        assert len(network.components) == 2
 
     def test_component_dicts_built_via_factory(self, framework: Framework) -> None:
         payload = {
@@ -469,8 +473,8 @@ class TestModelValidator:
             "framework_name": "test_fw",
             "components": [{"name": "bus_1", "component_type": "bus", "v_nom": 110.0}],
         }
-        n = NetworkModel.model_validate(payload)
-        c = n.get(_key("bus_1", "bus"))
+        network = NetworkModel.model_validate(payload)
+        c = network.find_component(_key("bus_1", "bus"))
         assert c is not None
 
         metadata = c.model_extra
@@ -492,8 +496,8 @@ class TestModelValidator:
     def test_prebuilt_component_objects_accepted(self, framework: Framework) -> None:
         c = _component("bus_1", "bus")
         payload = {"name": "n", "framework_name": "test_fw", "components": [c]}
-        n = NetworkModel.model_validate(payload)
-        assert n.get(_key("bus_1", "bus")) == c
+        network = NetworkModel.model_validate(payload)
+        assert network.find_component(_key("bus_1", "bus")) == c
 
     def test_scalar_input_raises_validation_error(self, framework: Framework) -> None:
         """A non-mapping input should surface as a pydantic ValidationError, not a
@@ -525,25 +529,25 @@ class TestModelValidatorUnregisteredFramework:
     dict rather than any framework-specific subclass/factory."""
 
     def test_builds_generic_component_model(self) -> None:
-        n = _network(components=[{"name": "bus_1", "component_type": "bus"}])
-        c = n.get(_key("bus_1", "bus"))
+        network = _network(components=[{"name": "bus_1", "component_type": "bus"}])
+        c = network.find_component(_key("bus_1", "bus"))
         assert c is not None
         assert type(c) is ComponentModel
 
     def test_extra_metadata_is_preserved(self) -> None:
-        n = _network(components=[{"name": "bus_1", "component_type": "bus", "v_nom": 110.0}])
-        c = n.get(_key("bus_1", "bus"))
+        network = _network(components=[{"name": "bus_1", "component_type": "bus", "v_nom": 110.0}])
+        c = network.find_component(_key("bus_1", "bus"))
         assert c is not None
         assert c.metadata == {"v_nom": 110.0}
 
     def test_multiple_components_of_different_types(self) -> None:
-        n = _network(
+        network = _network(
             components=[
                 {"name": "bus_1", "component_type": "bus"},
                 {"name": "gen_1", "component_type": "generator"},
             ]
         )
-        assert len(n.components) == 2
+        assert len(network.components) == 2
 
     def test_missing_name_raises(self) -> None:
         with pytest.raises((ValueError, ValidationError), match="name"):
@@ -564,12 +568,12 @@ class TestModelValidatorUnregisteredFramework:
     def test_registering_framework_later_does_not_change_existing_network(self) -> None:
         """Once components are built via the fallback, later registering a real
         Framework under the same name must not retroactively alter them."""
-        n = _network(components=[{"name": "bus_1", "component_type": "bus"}])
-        c_before = n.get(_key("bus_1", "bus"))
+        network = _network(components=[{"name": "bus_1", "component_type": "bus"}])
+        c_before = network.find_component(_key("bus_1", "bus"))
 
         Framework.register(MockFramework("test_fw"))
 
-        c_after = n.get(_key("bus_1", "bus"))
+        c_after = network.find_component(_key("bus_1", "bus"))
         assert c_after is c_before
         assert type(c_after) is ComponentModel
 
@@ -593,7 +597,7 @@ class _MisbehavingFramework(Framework):
     def name(self) -> str:
         return self._name
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return {"not": "a ComponentModel"}  # type: ignore[return-value]
 
     def import_network(self, network: Any) -> NetworkModel:
@@ -619,32 +623,32 @@ class TestModelValidatorMisbehavingFramework:
 
 class TestRoundTrip:
     def test_dump_and_reload(self, framework: Framework) -> None:
-        n = _network()
-        n.set_components(
+        network = _network()
+        network.set_components(
             [
                 _component("bus_1", "bus", v_nom=110.0),
                 _component("gen_1", "generator", p_nom=200.0),
             ]
         )
-        dumped = n.model_dump()
+        dumped = network.model_dump()
         restored = NetworkModel.model_validate(dumped)
-        assert restored == n
+        assert restored == network
 
     def test_dump_includes_components(self, framework: Framework) -> None:
-        n = _network()
-        n.set_components([_component("bus_1")])
-        dumped = n.model_dump()
+        network = _network()
+        network.set_components([_component("bus_1")])
+        dumped = network.model_dump()
         assert "components" in dumped
         assert len(dumped["components"]) == 1
 
     def test_dump_and_reload_preserves_timesteps(self, framework: Framework) -> None:
-        n = NetworkModel(
+        network = NetworkModel(
             name="n",
             framework_name="test_fw",
             timesteps=("2024-01-01T00:00:00", "2024-01-01T01:00:00"),
         )
-        restored = NetworkModel.model_validate(n.model_dump())
-        assert restored == n
+        restored = NetworkModel.model_validate(network.model_dump())
+        assert restored == network
         assert restored.timesteps == ("2024-01-01T00:00:00", "2024-01-01T01:00:00")
 
 
@@ -921,9 +925,9 @@ class TestTimesteps:
     def test_post_construction_assignment_canonicalises(self) -> None:
         # validate_assignment reruns the canonicaliser on assignment; pinned here
         # as the baseline before the store adds a __setattr__ guard on this path.
-        n = NetworkModel(name="n", framework_name="test_fw")
-        n.timesteps = [1, 2, 3]  # type: ignore[assignment]
-        assert n.timesteps == ("1", "2", "3")
+        network = NetworkModel(name="n", framework_name="test_fw")
+        network.timesteps = [1, 2, 3]  # type: ignore[assignment]
+        assert network.timesteps == ("1", "2", "3")
 
     def test_pandas_datetimeindex_input(self) -> None:
         # the production input: PyPSA hands a pandas DatetimeIndex whose Timestamps
@@ -986,11 +990,11 @@ class TestTimesteps:
 
     def test_timesteps_dump_as_list(self) -> None:
         # python-mode dump is a list; json-mode is a JSON array.
-        n = _with_timesteps(["a", "b", "c"])
-        dumped = n.model_dump()
+        network = _with_timesteps(["a", "b", "c"])
+        dumped = network.model_dump()
         assert dumped["timesteps"] == ["a", "b", "c"]
         assert isinstance(dumped["timesteps"], list)
-        assert '"timesteps":["a","b","c"]' in n.model_dump_json().replace(" ", "")
+        assert '"timesteps":["a","b","c"]' in network.model_dump_json().replace(" ", "")
 
 
 class _Bus(ComponentModel):
@@ -1007,62 +1011,64 @@ class TestLookupByClass:
         network.set_components([_Bus(name="b1"), _Bus(name="b2"), _Line(name="l1")])
         return network
 
-    def test_get_of_class_returns_the_typed_component(self) -> None:
-        found = self._network().get_of_class(_Bus, "b1")
+    def test_find_component_of_class_returns_the_typed_component(self) -> None:
+        found = self._network().find_component_of_class(_Bus, "b1")
         assert isinstance(found, _Bus)
         assert found.name == "b1"
 
-    def test_get_of_class_returns_none_when_absent(self) -> None:
-        assert self._network().get_of_class(_Bus, "nope") is None
+    def test_find_component_of_class_returns_none_when_absent(self) -> None:
+        assert self._network().find_component_of_class(_Bus, "nope") is None
 
     def test_get_by_key_still_works(self) -> None:
-        found = self._network().get(ComponentKey(name="b1", component_type="Bus"))
+        found = self._network().find_component(ComponentKey(name="b1", component_type="Bus"))
         assert found is not None and found.name == "b1"
 
-    def test_get_of_class_returns_none_when_stored_as_a_different_class(self) -> None:
+    def test_find_component_of_class_returns_none_when_stored_as_a_different_class(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([ComponentModel(name="b1", component_type="Bus")])
-        assert network.get_of_class(_Bus, "b1") is None
-        assert network.get(ComponentKey(name="b1", component_type="Bus")) is not None
+        assert network.find_component_of_class(_Bus, "b1") is None
+        assert network.find_component(ComponentKey(name="b1", component_type="Bus")) is not None
 
     def test_only_the_string_form_finds_a_case_variant_type(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([ComponentModel(name="z1", component_type="bus")])
-        assert [c.name for c in network.of_type("Bus")] == ["z1"]
-        assert network.of_type(_Bus) == []
-        assert network.get_of_class(_Bus, "z1") is None
-        assert network.get(ComponentKey(name="z1", component_type="bus")) is not None
+        assert [c.name for c in network.list_components_of_type("Bus")] == ["z1"]
+        assert network.list_components_of_type(_Bus) == []
+        assert network.find_component_of_class(_Bus, "z1") is None
+        assert network.find_component(ComponentKey(name="z1", component_type="bus")) is not None
 
-    def test_get_of_class_returns_none_when_the_name_belongs_to_another_type(self) -> None:
+    def test_find_component_of_class_returns_none_when_the_name_belongs_to_another_type(
+        self,
+    ) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([_Line(name="z1")])
-        assert network.get_of_class(_Bus, "z1") is None
-        assert network.get_of_class(_Line, "z1") is not None
+        assert network.find_component_of_class(_Bus, "z1") is None
+        assert network.find_component_of_class(_Line, "z1") is not None
 
-    def test_of_type_returns_only_that_class_in_insertion_order(self) -> None:
-        assert [c.name for c in self._network().of_type(_Bus)] == ["b1", "b2"]
+    def test_list_components_of_type_returns_only_that_class_in_insertion_order(self) -> None:
+        assert [c.name for c in self._network().list_components_of_type(_Bus)] == ["b1", "b2"]
 
-    def test_of_type_by_string_still_works(self) -> None:
-        assert [c.name for c in self._network().of_type("Bus")] == ["b1", "b2"]
+    def test_list_components_of_type_by_string_still_works(self) -> None:
+        assert [c.name for c in self._network().list_components_of_type("Bus")] == ["b1", "b2"]
 
-    def test_of_type_skips_one_stored_as_a_plain_component_model(self) -> None:
+    def test_list_components_of_type_skips_one_stored_as_a_plain_component_model(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([_Bus(name="b1"), ComponentModel(name="b2", component_type="Bus")])
-        assert [c.name for c in network.of_type(_Bus)] == ["b1"]
-        assert [c.name for c in network.of_type("Bus")] == ["b1", "b2"]
+        assert [c.name for c in network.list_components_of_type(_Bus)] == ["b1"]
+        assert [c.name for c in network.list_components_of_type("Bus")] == ["b1", "b2"]
 
-    def test_of_type_for_a_class_with_no_components(self) -> None:
+    def test_list_components_of_type_for_a_class_with_no_components(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([_Bus(name="b1")])
-        assert network.of_type(_Line) == []
+        assert network.list_components_of_type(_Line) == []
 
-    def test_of_type_rejects_a_class_that_is_not_a_component_model(self) -> None:
+    def test_list_components_of_type_rejects_a_class_that_is_not_a_component_model(self) -> None:
         with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
-            self._network().of_type(int)  # type: ignore[type-var]
+            self._network().list_components_of_type(int)  # type: ignore[type-var]
 
-    def test_get_of_class_rejects_a_class_that_is_not_a_component_model(self) -> None:
+    def test_find_component_of_class_rejects_a_class_that_is_not_a_component_model(self) -> None:
         with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
-            self._network().get_of_class(int, "x")  # type: ignore[type-var]
+            self._network().find_component_of_class(int, "x")  # type: ignore[type-var]
 
 
 class _BusOnlyFramework(MockFramework):
@@ -1079,37 +1085,39 @@ class TestClassLookupVerifiesTheComponentType:
         return network
 
     def test_get_accepts_a_declared_class(self) -> None:
-        found = self._network().get_of_class(_Bus, "b1")
+        found = self._network().find_component_of_class(_Bus, "b1")
         assert found is not None and found.name == "b1"
 
     def test_get_rejects_an_undeclared_class(self) -> None:
         with pytest.raises(ValueError, match="Invalid component type Line"):
-            self._network().get_of_class(_Line, "l1")
+            self._network().find_component_of_class(_Line, "l1")
 
-    def test_of_type_rejects_an_undeclared_class(self) -> None:
+    def test_list_components_of_type_rejects_an_undeclared_class(self) -> None:
         with pytest.raises(ValueError, match="Invalid component type Line"):
-            self._network().of_type(_Line)
+            self._network().list_components_of_type(_Line)
 
     def test_an_unregistered_framework_answers_without_raising(self) -> None:
         network = NetworkModel(name="n", framework_name="not_registered_fw")
         network.set_components([_Bus(name="b1")])
-        assert network.of_type(_Line) == []
-        assert network.get_of_class(_Line, "l1") is None
+        assert network.list_components_of_type(_Line) == []
+        assert network.find_component_of_class(_Line, "l1") is None
 
 
 class TestVerifyComponentType:
     def test_accepts_a_declared_type(self) -> None:
         Framework.register(_BusOnlyFramework("bus_fw"))
-        NetworkModel(name="n", framework_name="bus_fw").verify_component_type("Bus")
+        NetworkModel(name="n", framework_name="bus_fw").reject_unknown_component_type("Bus")
 
     def test_rejects_an_undeclared_type(self) -> None:
         Framework.register(_BusOnlyFramework("bus_fw"))
         network = NetworkModel(name="n", framework_name="bus_fw")
         with pytest.raises(ValueError, match="Invalid component type Line"):
-            network.verify_component_type("Line")
+            network.reject_unknown_component_type("Line")
 
     def test_an_unregistered_framework_accepts_any_type(self) -> None:
-        NetworkModel(name="n", framework_name="not_registered_fw").verify_component_type("Line")
+        NetworkModel(name="n", framework_name="not_registered_fw").reject_unknown_component_type(
+            "Line"
+        )
 
 
 class _SeriesComponent(ComponentModel):
@@ -1131,10 +1139,10 @@ def test_a_series_must_hold_one_value_per_timestep(
     network.add_or_replace(component)
 
     if valid:
-        network.validate_values()
+        network.reject_invalid_values()
         return
     with pytest.raises(ValueCountError) as raised:
-        network.validate_values()
+        network.reject_invalid_values()
     message = str(raised.value)
     assert "g1" in message and "p_max_pu" in message
     assert str(count) in message and "3" in message
@@ -1153,10 +1161,10 @@ def test_validation_is_explicit_so_a_network_can_be_built_in_any_order(
     network.add_or_replace(component)
 
     with pytest.raises(ValueCountError, match="3 values.*0 timesteps"):
-        network.validate_values()
+        network.reject_invalid_values()
 
     network.timesteps = ("2025", "2030", "2035")
-    network.validate_values()
+    network.reject_invalid_values()
 
 
 def test_a_constant_holds_one_value_whatever_the_timestep_count(framework: Framework) -> None:
@@ -1171,9 +1179,9 @@ def test_a_constant_holds_one_value_whatever_the_timestep_count(framework: Frame
 
     # One value against three timesteps is correct for a constant: it does not
     # vary, so it is not padded out to a series of identical values.
-    network.validate_values()
+    network.reject_invalid_values()
 
-    held = component.get_parameter("p_max_pu")
+    held = component.find_parameter("p_max_pu")
     assert held is not None
     assert held.value_kind is ValueKind.CONSTANT
     assert held.values == (30.0,)
@@ -1220,7 +1228,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
                 ),
             )
 
-        def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        def build_component(self, data: dict[str, Any]) -> ComponentModel:
             return ComponentModel(**data)
 
         def import_network(self, network: Any) -> NetworkModel:
@@ -1236,7 +1244,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
     network.add_or_replace(component)
 
     with pytest.raises(ValueKindError, match="varies"):
-        network.validate_values()
+        network.reject_invalid_values()
 
 
 def test_an_attribute_the_framework_does_not_declare_is_left_alone(
@@ -1253,11 +1261,11 @@ def test_an_attribute_the_framework_does_not_declare_is_left_alone(
     )
     network.add_or_replace(component)
 
-    network.validate_values()
+    network.reject_invalid_values()
 
 
 def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
-    # `NetworkModel.effective_value` reads under the spelling the component actually
+    # `NetworkModel.find_effective_value` reads under the spelling the component actually
     # holds, so a caller asking in another case would otherwise find nothing held and
     # be answered None instead of the stated value.
     from tz_ps_models.component import ComponentType
@@ -1287,7 +1295,7 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
                 ),
             )
 
-        def make_component(self, data: dict[str, Any]) -> ComponentModel:
+        def build_component(self, data: dict[str, Any]) -> ComponentModel:
             return ComponentModel(**data)
 
         def import_network(self, network: Any) -> NetworkModel:
@@ -1300,7 +1308,7 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
     network.add_or_replace(component)
 
     for spelling in ("AvailabilityFactor", "availabilityfactor", "AVAILABILITYFACTOR"):
-        assert network.effective_value(_key("b1"), spelling) == 0.85
+        assert network.find_effective_value(_key("b1"), spelling) == 0.85
 
     # And an attribute it states nothing for reads as None.
-    assert network.effective_value(_key("b1"), "unstated") is None
+    assert network.find_effective_value(_key("b1"), "unstated") is None

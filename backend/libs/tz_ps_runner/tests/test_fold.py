@@ -51,7 +51,7 @@ class SolvingFramework(Framework):
             ),
         )
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return ComponentModel(**data)
 
     def import_network(self, network: Any) -> NetworkModel:
@@ -86,36 +86,36 @@ def _result() -> RunResult:
 
 class TestApplyResults:
     def test_the_output_lands_on_its_component(self, solved_input: NetworkModel) -> None:
-        solved = apply_results(solved_input, _result(), Outcome.success())
+        solved = apply_results(solved_input, _result(), Outcome.build_success())
 
-        parameters = solved.get(GAS).parameters  # type: ignore[union-attr]
+        parameters = solved.find_component(GAS).parameters  # type: ignore[union-attr]
         assert {p.attribute: p.values for p in parameters}["p"] == (5.0, 6.0)
 
     def test_the_inputs_are_left_alone(self, solved_input: NetworkModel) -> None:
-        solved = apply_results(solved_input, _result(), Outcome.success())
+        solved = apply_results(solved_input, _result(), Outcome.build_success())
 
-        parameters = solved.get(GAS).parameters  # type: ignore[union-attr]
+        parameters = solved.find_component(GAS).parameters  # type: ignore[union-attr]
         assert {p.attribute: p.values for p in parameters}["p_max_pu"] == (0.1, 0.2)
 
     def test_a_run_level_number_becomes_network_metadata(self, solved_input: NetworkModel) -> None:
-        solved = apply_results(solved_input, _result(), Outcome.success())
+        solved = apply_results(solved_input, _result(), Outcome.build_success())
 
         assert solved.metadata[OBJECTIVE] == 1234.5
 
     def test_the_version_reports_the_outcome_that_authored_it(
         self, solved_input: NetworkModel
     ) -> None:
-        infeasible = Outcome.failure(FailureReason.INFEASIBLE)
+        infeasible = Outcome.build_failure(FailureReason.INFEASIBLE)
 
         assert apply_results(solved_input, _result(), infeasible).status is NetworkStatus.INFEASIBLE
 
     def test_a_network_keeps_the_axis_it_declared(self) -> None:
         network = NetworkModel(name="baseline", framework_name="solving_fw", timesteps=("a", "b"))
 
-        assert apply_results(network, _result(), Outcome.success()).timesteps == ("a", "b")
+        assert apply_results(network, _result(), Outcome.build_success()).timesteps == ("a", "b")
 
     def test_the_network_it_solved_is_not_changed(self, solved_input: NetworkModel) -> None:
-        apply_results(solved_input, _result(), Outcome.success())
+        apply_results(solved_input, _result(), Outcome.build_success())
 
         assert solved_input.status is NetworkStatus.NOT_RUN
         assert solved_input.metadata == {}
@@ -133,7 +133,10 @@ class TestApplyResults:
             },
         )
 
-        assert apply_results(solved_input, result, Outcome.success()).get(GAS) is not None
+        assert (
+            apply_results(solved_input, result, Outcome.build_success()).find_component(GAS)
+            is not None
+        )
 
     def test_every_run_attribute_is_carried(self, solved_input: NetworkModel) -> None:
         result = RunResult(
@@ -145,7 +148,7 @@ class TestApplyResults:
             ),
         )
 
-        assert apply_results(solved_input, result, Outcome.success()).metadata == {
+        assert apply_results(solved_input, result, Outcome.build_success()).metadata == {
             OBJECTIVE: 1.0,
             SOLVE_TIME: 4.2,
         }
@@ -156,16 +159,16 @@ class TestApplyResults:
         """A solver that hands its series over as parquet names no 'p' here, and the
         store appends what it wrote: keeping the old 'p' would store the attribute
         twice, and a document naming one attribute twice cannot be read back."""
-        once = apply_results(solved_input, _result(), Outcome.success())
+        once = apply_results(solved_input, _result(), Outcome.build_success())
         handed_over = RunResult(
             framework_name="solving_fw",
             timesteps=("t1", "t2"),
             attributes=(RunAttribute(name=OBJECTIVE, value=1.0),),
         )
 
-        twice = apply_results(once, handed_over, Outcome.success())
+        twice = apply_results(once, handed_over, Outcome.build_success())
 
-        parameters = twice.get(GAS).parameters  # type: ignore[union-attr]
+        parameters = twice.find_component(GAS).parameters  # type: ignore[union-attr]
         assert [p.attribute for p in parameters] == ["p_max_pu"]
 
 
@@ -182,9 +185,9 @@ class TestAnInputASolverReports:
             },
         )
 
-        solved = apply_results(solved_input, reported, Outcome.success())
+        solved = apply_results(solved_input, reported, Outcome.build_success())
 
-        parameters = solved.get(GAS).parameters  # type: ignore[union-attr]
+        parameters = solved.find_component(GAS).parameters  # type: ignore[union-attr]
         assert {p.attribute: p.values for p in parameters}["p_max_pu"] == (0.1, 0.2)
 
 
@@ -194,5 +197,7 @@ class TestStatusOf:
     )
     def test_every_other_failure_is_failed(self, reason: FailureReason) -> None:
         # UNKNOWN is the one reason that insists on a detail.
-        outcome = Outcome.failure(reason, detail="why" if reason is FailureReason.UNKNOWN else None)
+        outcome = Outcome.build_failure(
+            reason, detail="why" if reason is FailureReason.UNKNOWN else None
+        )
         assert status_of(outcome) is NetworkStatus.FAILED

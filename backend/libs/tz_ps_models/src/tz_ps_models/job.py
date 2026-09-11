@@ -57,11 +57,11 @@ class Outcome(BaseModel):
     detail: str | None = None
 
     @classmethod
-    def success(cls) -> Outcome:
+    def build_success(cls) -> Outcome:
         return cls(is_success=True)
 
     @classmethod
-    def failure(cls, reason: FailureReason, detail: str | None = None) -> Outcome:
+    def build_failure(cls, reason: FailureReason, detail: str | None = None) -> Outcome:
         """A failed outcome; ``detail`` is optional except for ``UNKNOWN``, which requires it."""
         if reason is FailureReason.UNKNOWN and not detail:
             raise ValueError("FailureReason.UNKNOWN requires a custom detail message")
