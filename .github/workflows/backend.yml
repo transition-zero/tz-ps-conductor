@@ -162,6 +162,13 @@ jobs:
       - name: Check the vendored PyPSA registry matches its pinned source
         run: make registry-check
 
+      # The narrowing check reads the registry vocabulary to tell a required
+      # attribute with no default from one with, so unlike the drift check above
+      # it needs the workspace member installed. The `registry` group stays out:
+      # that is the generator's download dependencies, which neither check imports.
+      - name: Sync the workspace the narrowing check reads
+        run: uv sync --locked --all-packages --no-group registry
+
       # A registry bump that makes an attribute accept less than before leaves
       # stored networks unreadable, so it stops here rather than being reviewed
       # as a regenerated diff.
