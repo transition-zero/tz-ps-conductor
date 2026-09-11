@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Mapping, Set
 from datetime import datetime
@@ -515,6 +516,13 @@ class NetworkModel(NamedModel):
         """
         for key, component in self._components.items():
             for parameter in component.parameters:
+                if parameter.value_kind is ValueKind.CURVE:
+                    # Neither check below applies. A curve has no time axis to
+                    # count against, and ``SeriesSupport`` describes time rather
+                    # than curves, so its declared kind refuses every curve on a
+                    # static attribute. A curve has its own rule instead.
+                    self._check_a_curve_can_be_solved(key, component, parameter)
+                    continue
                 declared = resolve_declared_kind(
                     component.component_type, parameter.attribute, self.framework_name
                 )
@@ -528,6 +536,124 @@ class NetworkModel(NamedModel):
                 if len(parameter.values) == expected:
                     continue
                 raise ValueCountError(self._describe_value_count(key, parameter, expected))
+
+    @staticmethod
+    def _check_a_curve_can_be_solved(
+        key: ComponentKey, component: ComponentModel, parameter: Parameter
+    ) -> None:
+        """A curve has to describe the component's whole operating range, and one
+        on a per-unit axis is scaled by a capacity when the solver builds its
+        model, so that capacity must be fixed, positive and finite.
+
+        Checked here rather than left to the solver: save calls this, so without
+        it a network stores and then cannot be solved.
+        """
+        NetworkModel._check_the_attribute_takes_a_curve(key, component, parameter)
+        NetworkModel._check_a_curve_starts_at_zero(key, parameter)
+        if type(component).curve_keeps_one_sign(parameter.attribute):
+            NetworkModel._check_a_curve_keeps_one_sign(key, parameter)
+        nominal = type(component).scaling_capacity_for(parameter.attribute)
+        if nominal is None:
+            return
+        NetworkModel._check_a_curve_reaches_the_full_capacity(key, parameter, nominal)
+        # The flag is looked up rather than assumed: a framework that does not
+        # name it this way simply has no flag to find. Both places it can be
+        # held are read: as a constant parameter, which clears the field, and as
+        # the field itself, which effective_value cannot see because a bool is
+        # not a number.
+        flag = f"{nominal}_extendable"
+        if component.effective_value(flag) or getattr(component, flag, False):
+            raise ValueKindError(
+                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+                f"curve, which is scaled by {nominal!r}, so {nominal!r} must be fixed."
+            )
+        # The value in force, not the field: a constant lives in the explicit
+        # parameter slot with its field cleared, so the field reads None for a
+        # capacity that is there.
+        capacity = component.effective_value(nominal)
+        if not isinstance(capacity, (int, float)) or not math.isfinite(capacity) or capacity <= 0:
+            raise ValueKindError(
+                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+                f"curve, which is scaled by {nominal!r}, so {nominal!r} must be a "
+                f"positive finite number; it is {capacity!r}."
+            )
+
+    @staticmethod
+    def _check_the_attribute_takes_a_curve(
+        key: ComponentKey, component: ComponentModel, parameter: Parameter
+    ) -> None:
+        """``set_parameter`` settles this when a curve is written, but the restore
+        and import paths trust what was validated when the network was written and
+        pass ``check_capability=False``. This is where a curve that arrived that
+        way is caught, before the rules that assume the attribute takes one.
+
+        Only a framework's own model is asked. It answers for every attribute,
+        including "no curve anywhere on this type", which is why an empty
+        ``curve_fields`` on one is a denial rather than a silence.
+
+        A plain ``ComponentModel`` is the silence. A network restored without its
+        framework degrades to those, and they cannot say what any attribute
+        takes, so a stored network must still load through them.
+        """
+        holder = type(component)
+        if holder is not ComponentModel and not holder.accepts_curve(parameter.attribute):
+            raise ValueKindError(
+                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+                f"curve, but that attribute is not curve-capable for this component."
+            )
+
+    @staticmethod
+    def _check_a_curve_starts_at_zero(key: ComponentKey, parameter: Parameter) -> None:
+        """Above zero, not away from zero. PyPSA's own test is ``> 0``, and this
+        mirrors it.
+
+        A curve that begins above zero bounds its x from below without saying so,
+        which is what ``p_min_pu`` and ``p_nom_min`` are for. A curve that begins
+        below zero bounds nothing, and the component may genuinely run that far:
+        a link with ``p_min_pu`` of -1 flows both ways, and its curve spans the
+        range it can reach. Refusing one would refuse a model PyPSA builds and
+        solves.
+
+        PyPSA's message reads "curves must start at 0", which invites tightening
+        this to ``!= 0``. Its code does not say that.
+        """
+        if parameter.x_values and parameter.x_values[0] > 0:
+            raise ValueKindError(
+                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+                f"curve that must start at 0; its first breakpoint is "
+                f"{parameter.x_values[0]}."
+            )
+
+    @staticmethod
+    def _check_a_curve_keeps_one_sign(key: ComponentKey, parameter: Parameter) -> None:
+        """A conversion curve turns an input into an output, so one crossing zero
+        would run the component backwards partway along its own range. The
+        framework has no formulation for that.
+
+        Zero itself sits on both sides, so a curve touching it crosses nothing.
+        """
+        numbers = [value for value in parameter.values if isinstance(value, (int, float))]
+        if any(value > 0 for value in numbers) and any(value < 0 for value in numbers):
+            raise ValueKindError(
+                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+                f"curve whose values must all keep one sign; they are "
+                f"{list(parameter.values)}."
+            )
+
+    @staticmethod
+    def _check_a_curve_reaches_the_full_capacity(
+        key: ComponentKey, parameter: Parameter, nominal: str
+    ) -> None:
+        """A per-unit axis runs from none of the capacity to all of it, so a
+        curve stopping short caps the component below ``nominal`` without saying
+        so. Running past 1 caps nothing, so only the short curve is refused.
+        """
+        if parameter.x_values and parameter.x_values[-1] < 1:
+            raise ValueKindError(
+                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+                f"curve along a fraction of {nominal!r}, so its breakpoints must reach 1; "
+                f"the last is {parameter.x_values[-1]}."
+            )
 
     @staticmethod
     def _describe_value_count(key: ComponentKey, parameter: Parameter, expected: int) -> str:
@@ -561,7 +687,8 @@ class NetworkModel(NamedModel):
         """The value in force for a component attribute.
 
         In order: the component's series, then its static scalar. ``None`` when
-        the component is absent or holds neither.
+        the component is absent, holds neither, or holds a curve - a curve has
+        no value in force until a solve chooses one.
         """
         component = self._components.get(key)
         if component is None:

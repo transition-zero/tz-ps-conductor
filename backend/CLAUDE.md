@@ -42,6 +42,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
+| `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
 | `make openapi` | Project the PyPSA registry into the OpenAPI component schemas. |
 | `make openapi-check` | Verify the committed schemas match the registry (CI drift check). |
 | `make models` | Project the same registry into the generated `tz_ps_pypsa` models. |
@@ -600,6 +601,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `ValueError` itself: `ComposerError`, `ModelsError` and pydantic's `ValidationError`
   all descend from it.
 
+  **A body the models accept whose network the framework cannot build is 422
+  `invalid-network-values`.** `validate_values` runs at save, so a well-formed component
+  can still be refused after the body has been read: a value whose kind or length the
+  framework contradicts (`ValueKindError`, `ValueCountError`), or a piecewise curve it
+  cannot build a model from. Both errors map to the one problem type, because the cause
+  is named per value in `detail` and a client has nothing to branch on. Left unmapped
+  they reached the client as a 500 that said the server had failed, with the real reason
+  in the log alone.
+
   A route documents its error responses with `problem_responses(...)`, which emits a
   `$ref` into `components/schemas`. FastAPI only files a schema there when a route names
   it as `model`, and that would file it under the route's own media type rather than
@@ -738,6 +748,34 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `resolve_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional
   `capable` set so a caller that has already resolved capability can hand it in.
+- **A new registry `type` or `status` token gets its own `FieldType` or `Status`
+  member, never mapped onto an existing one:** `vocabulary.py` is the single place a
+  raw row becomes typed, and where two tokens do mean the same thing to a consumer,
+  `SERIES_CAPABLE_TYPES` says so once rather than at each call site.
+- **A piecewise linear curve is a third `ValueKind`, written as a mapping.** A
+  caller sets `efficiency={0.0: 0.0, 1.0: 0.6}`; `ComponentModel` lifts that into a
+  `Parameter` with `ValueKind.CURVE`, `x_values` for the coordinates and `values`
+  for the y values, then clears the field, because a field holds one sequence and
+  a curve is two. It shares the explicit-parameter slot with a constant, so a curve
+  and a scalar exclude each other with no new rule. `effective_value` answers `None`
+  for one: a curve has no value in force until a solve chooses the x. Which
+  attributes accept a curve comes from the registry's `curves` block, never from
+  the type token - every `capital_cost` takes a curve while typed `float` - and is
+  read through `curve_fields` / `accepts_curve`, which a multi-port model overrides
+  exactly as it overrides `accepts_series`. `validate_values` skips a curve: both of
+  its checks are about time, and `SeriesSupport.NONE` resolves to `CONSTANT`, which
+  would refuse every curve on a statically typed attribute.
+- **A registry bump may loosen what an attribute accepts, never narrow it:**
+  `make registry-narrowing-check` refuses an attribute that loses a shape it used to
+  accept, an input that is removed, one that becomes required with no default, a dropped
+  port-expansion family or standard type, and a type token it does not recognise. Each
+  makes data already stored unreadable: a series on an attribute that no longer accepts
+  one is dropped at import with no warning, and the rest stop a stored network
+  validating at all.
+- **When a registry description changes, check whether the code changed too:** type,
+  status and default are what the drift and narrowing checks compare, so a change that
+  lives only in the prose is invisible to both. Read the changelog prefix first - PyPSA's
+  `fix(docs):` usually means the old description was wrong rather than the behaviour new.
 - **Multi-port components:** PyPSA grows a Link or Process extra ports per network
   instance - `bus2`, `efficiency2`, `p2` - from a rule in its Python, not a row in
   `component_attrs`. The registry therefore carries the *rule*: each multi-port

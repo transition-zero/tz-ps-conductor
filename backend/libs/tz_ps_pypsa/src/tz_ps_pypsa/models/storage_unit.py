@@ -1,12 +1,12 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.2.4
-# Registry hash: sha256:4963ba2754dc88013c08d145cae3a9767e804fc80a0a3d9ff18f344251f7ba9c
+# Registry source: PyPSA/PyPSA v1.3.0
+# Registry hash: sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """StorageUnit component model (input fields only)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -37,6 +37,10 @@ class StorageUnit(ComponentModel):
             "state_of_charge_set",
         }
     )
+
+    curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost", "marginal_cost"})
+
+    curve_scaled_by: ClassVar[Mapping[str, str]] = {"marginal_cost": "p_nom"}
 
     name: str = Field(
         description="Unique name",
@@ -160,7 +164,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost: float | Sequence[ExtendedFloat] | None = Field(
+    marginal_cost: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Marginal cost of production (discharge) of 1 MWh. [currency/MWh] A "
@@ -185,7 +189,7 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    capital_cost: float | None = Field(
+    capital_cost: float | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized "

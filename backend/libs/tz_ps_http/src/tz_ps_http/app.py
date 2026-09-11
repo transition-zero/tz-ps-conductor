@@ -23,7 +23,12 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionConflictError,
 )
-from tz_ps_models import UnknownComponentTypeError, UnknownFrameworkError
+from tz_ps_models import (
+    UnknownComponentTypeError,
+    UnknownFrameworkError,
+    ValueCountError,
+    ValueKindError,
+)
 from tz_ps_runner import RunNotFinishedError
 
 from tz_ps_composer import (
@@ -204,6 +209,11 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         members=_failing_attributes,
     ),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
+    # The body was well formed and the network it would make is not: a value whose
+    # kind or length the framework refuses, or a curve it cannot build a model from.
+    # Reported per value, so both share one problem type.
+    ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
+    ValueCountError: Problem(422, "invalid-network-values", "Invalid network values"),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
     # 500 rather than a client error: the deployment registered two frameworks that
     # disagree, and nothing the caller sent is wrong. Mapped rather than left to the

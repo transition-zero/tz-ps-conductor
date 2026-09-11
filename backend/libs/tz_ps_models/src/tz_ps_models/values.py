@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from typing import Any, TypeAlias, TypeGuard
 
 from tz_ps_models.parameter import _finite_or_sentinel
@@ -19,6 +20,85 @@ def is_series_value(value: Any) -> TypeGuard[list[Any] | tuple[Any, ...]]:
 
 def is_metadata_value(value: Any) -> bool:
     return isinstance(value, (bool, int, float, str))
+
+
+def is_curve_value(value: Any) -> TypeGuard[Mapping[Any, Any]]:
+    """A mapping of x coordinate to y value, which is how a caller writes a curve.
+
+    A mapping means nothing else as a component attribute value, so the shape
+    alone identifies it. Whether the attribute may hold one is a separate
+    question, answered by ``ComponentModel.accepts_curve``.
+    """
+    return isinstance(value, Mapping)
+
+
+def coerce_curve(
+    value: Mapping[Any, Any], attribute: str
+) -> tuple[tuple[float, ...], tuple[ExtendedFloat, ...]]:
+    """Split a written curve into its x and y tuples, sorted by x.
+
+    Sorted rather than taken in the order given: a JSON object's member order
+    carries no meaning, so a proxy or a serializer may reorder one, and the
+    order a curve arrives in must not decide whether it is valid. A repeated x
+    survives the sort and ``Parameter`` refuses it.
+
+    Keyed on x alone: sorting the pairs themselves compares the y values
+    wherever two x values tie, which raises a raw ``TypeError`` when they are
+    not all numbers.
+    """
+    items = list(value.items())
+    x_values = _x_coordinates(items, attribute)
+    paired = sorted(zip(x_values, (y for _, y in items), strict=True), key=lambda pair: pair[0])
+    return (
+        tuple(x for x, _ in paired),
+        tuple(_finite_or_sentinel(y) for _, y in paired),
+    )
+
+
+BREAKPOINT_PATTERN = r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?"
+"""The spellings a curve's x coordinate may be written in, as a JSON object key.
+
+Unanchored, because the published schema states this same grammar and each
+dialect anchors it its own way: JSON Schema wraps it in ``^``/``$``, and this
+module matches it whole. Python's own ``$`` would not do - it also matches
+before a trailing newline, so ``"5\n"`` would read as 5.
+
+``[0-9]`` rather than ``\d``, which in Python also matches a decimal digit in
+another script: ``float("\u0661")`` is 1.0, so an Arabic-Indic one would be read
+here and refused everywhere else.
+
+``float`` alone is too generous for this: it reads surrounding whitespace, and
+reads ``"1_0"`` as 10.0.
+"""
+
+_BREAKPOINT = re.compile(BREAKPOINT_PATTERN)
+
+
+def _x_coordinates(items: list[tuple[Any, Any]], attribute: str) -> tuple[float, ...]:
+    try:
+        return tuple(_x_coordinate(x) for x, _ in items)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"{attribute!r} is a curve whose x coordinates are not all numbers: "
+            f"{[x for x, _ in items]}."
+        ) from exc
+
+
+def is_breakpoint(x: Any) -> bool:
+    """Whether ``x`` is a curve x coordinate this package will read.
+
+    A Python caller writes the key as a number and a JSON one has no choice but
+    a string, so only the string spelling is held to the grammar.
+    """
+    if isinstance(x, str):
+        return bool(_BREAKPOINT.fullmatch(x))
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _x_coordinate(x: Any) -> float:
+    if not is_breakpoint(x):
+        raise ValueError(x)
+    return float(x)
 
 
 def coerce_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:

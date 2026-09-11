@@ -36,7 +36,7 @@ OUTPUT = (
 )
 SOLVER_PYPROJECT = BACKEND_DIR / "libs" / "tz_ps_solver_pypsa" / "pyproject.toml"
 RAW_BASE = "https://raw.githubusercontent.com/PyPSA/PyPSA"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 5
 
 
 @dataclass(frozen=True)
@@ -195,10 +195,46 @@ def standard_types(tag: str) -> dict[str, list[dict[str, str]]]:
     }
 
 
+# The y attributes whose curve may not cross zero. A conversion factor turns an
+# input into an output, so a curve changing sign partway would run the component
+# backwards along its own range, and PyPSA has no formulation for it. Declared
+# here because the rule lives in PyPSA's Python rather than in its CSVs;
+# tests/test_generate_registry.py checks the declaration against the installed
+# version, so a bump that moves it fails there instead of silently.
+ONE_SIGN_CURVES = frozenset({"rate", "efficiency"})
+
+
+def curves_for(component: str, pairings: list[dict[str, str]]) -> list[dict[str, str]] | None:
+    """The curve declarations for one component, or None when it takes no curve.
+
+    A curve pairs a y attribute with the x attribute it varies against, and only
+    `piecewise.csv` holds that pairing. The component attribute CSVs cannot
+    stand in for it: `capital_cost` takes a curve on seven component types while
+    keeping the type token `float`, so its rows appear nowhere else.
+
+    `aux_variable` and `allow_extendable` are not emitted. Both are read only
+    when PyPSA builds a model, which happens inside PyPSA.
+    """
+    rows = [row for row in pairings if row["component"] == component]
+    nominal = next((row["x"] for row in rows if not row["x"].endswith("_pu")), None)
+    declared = []
+    for row in rows:
+        entry: dict[str, Any] = {"attribute": row["y"], "x": row["x"]}
+        if row["x"].endswith("_pu") and nominal is not None:
+            # A per-unit x is multiplied by this capacity when the solver builds
+            # its model, so the capacity has to be fixed, positive and finite.
+            entry["scaled_by"] = nominal
+        if row["y"] in ONE_SIGN_CURVES:
+            entry["one_sign"] = True
+        declared.append(entry)
+    return declared or None
+
+
 def build_registry(version: str) -> dict[str, Any]:
     """Fetch component definitions at the tag for `version` and assemble the registry."""
     tag = f"v{version}"
     index = read_csv_rows(fetch_text(f"{RAW_BASE}/{tag}/pypsa/data/components.csv"))
+    pairings = read_csv_rows(fetch_text(f"{RAW_BASE}/{tag}/pypsa/data/piecewise.csv"))
     components: dict[str, dict[str, Any]] = {}
     for row in sorted(index, key=lambda item: item["component"]):
         list_name = row["list_name"]
@@ -212,6 +248,9 @@ def build_registry(version: str) -> dict[str, Any]:
         expansion = port_expansion_for(row["component"], attributes)
         if expansion is not None:
             entry["port_expansion"] = expansion
+        curves = curves_for(row["component"], pairings)
+        if curves is not None:
+            entry["curves"] = curves
         components[row["component"]] = entry
     registry: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,

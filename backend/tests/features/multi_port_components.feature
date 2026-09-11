@@ -20,6 +20,16 @@ Feature: Building a component with more ports than the registry lists
     Then the process is attached
     And its wire body carries bus2 as "heat" and rate2 as 0.45
 
+  # Link.efficiency became static-or-series in PyPSA 1.3.0, and a port attribute
+  # is series-capable exactly when the attribute it expands from is. No fixed set
+  # of field names can say that, because the family has no upper bound.
+  Scenario: An extra port carries a value that varies over time
+    Given a PyPSA network with buses "elec", "h2" and "heat"
+    And the network has 3 timesteps
+    When a link "electrolyser" is attached with a per-timestep efficiency2
+    Then the link is attached
+    And its efficiency2 is held as a series, one value per timestep
+
   Scenario: A mistyped attribute is still refused
     Given a PyPSA network with buses "elec", "h2" and "heat"
     When a link is attached with an attribute named "p_nomm"

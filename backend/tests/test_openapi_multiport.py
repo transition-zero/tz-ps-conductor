@@ -126,3 +126,28 @@ def test_every_declared_family_is_admitted_by_both_projections(
     assert _valid(schemas, "LinkInput", payload)
 
     Link(name="x", bus0="a", bus1="b", **extra)
+
+
+def _published_curve_attributes(schemas: dict[str, Any], stem: str) -> set[str]:
+    """The attributes the contract lets a client send a curve on."""
+    return {
+        name
+        for name, published in schemas[f"{stem}Input"]["properties"].items()
+        if any(option.get("type") == "object" for option in published.get("oneOf", ()))
+    }
+
+
+def test_both_projections_agree_on_curve_capability(schemas: dict[str, Any]) -> None:
+    """The contract must admit a curve exactly where the model accepts one.
+
+    The two are generated from one `curves` block, and each worked out the
+    answer separately. A curve declared on a port family is the case that
+    diverges: upstream declares `rate` on Process, whose fields are `rate0` and
+    `rate1`.
+    """
+    from tz_ps_pypsa import models as generated
+
+    for component_type in generated.component_types:
+        stem = component_type.name
+        model = getattr(generated, stem)
+        assert _published_curve_attributes(schemas, stem) == set(model.curve_fields), stem

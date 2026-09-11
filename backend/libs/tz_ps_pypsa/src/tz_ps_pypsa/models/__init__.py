@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.2.4
-# Registry hash: sha256:4963ba2754dc88013c08d145cae3a9767e804fc80a0a3d9ff18f344251f7ba9c
+# Registry source: PyPSA/PyPSA v1.3.0
+# Registry hash: sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generated component models and their discriminated union."""
@@ -629,6 +629,48 @@ component_types = (
                 is_output_field=False,
             ),
             ParameterType(
+                name="maintainable",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.BOOL,
+                display_name="Maintainable",
+                description="Apply maintenance scheduling constraints.",
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="maintenance_duration",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance Duration",
+                description=(
+                    "Elapsed time per maintenance event. Each event covers "
+                    "consecutive snapshots whose weightings sum to at least this "
+                    "value. Only if `maintainable=True`. [hours]"
+                ),
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="maintenance_pu",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance Pu",
+                description=(
+                    "Fraction of capacity unavailable during maintenance (0-1). Only "
+                    "if `maintainable=True`. [per unit]"
+                ),
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="maintenance_events",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.INT,
+                display_name="Maintenance Events",
+                description=(
+                    "Number of required maintenance events per optimization horizon. "
+                    "Only if `maintainable=True`."
+                ),
+                is_output_field=False,
+            ),
+            ParameterType(
                 name="start_up_cost",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
@@ -835,6 +877,29 @@ component_types = (
                 is_output_field=True,
             ),
             ParameterType(
+                name="maintenance",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance",
+                description=(
+                    "Maintenance status (1=in maintenance). Only returned if `maintainable=True`."
+                ),
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="maintenance_start",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance Start",
+                description=(
+                    "Whether a maintenance event begins in the snapshot (1 is yes, 0 "
+                    "is no). Only returned if `maintainable=True`."
+                ),
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
                 name="mu_upper",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
@@ -876,6 +941,27 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Down",
                 description="Shadow price of lower ramp down limit [currency/MWh]",
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="capital_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Capital Cost Piecewise Opt",
+                description=(
+                    "Optimised capital cost when using piecewise linearisation. [currency/MW]"
+                ),
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="marginal_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Marginal Cost Piecewise Opt",
+                description=(
+                    "Optimised marginal cost when using piecewise linearisation. [currency/MWh]"
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
             ),
@@ -996,9 +1082,9 @@ component_types = (
                     'Name of line standard type. If this is not an empty string "", '
                     "the line standard type impedance parameters are multiplied with "
                     "the `length` and divided/multiplied by `num_parallel` to compute "
-                    "`x`, `r`, etc. This will override any values set in `r`, `x, and "
-                    "`b`. If the string is empty, values manually provided for `r`, "
-                    "`x`, etc. are taken."
+                    "`x`, `r`, etc. This will override any values set in `r`, `x`, "
+                    "and `b`. If the string is empty, values manually provided for "
+                    "`r`, `x`, etc. are taken."
                 ),
                 is_output_field=False,
             ),
@@ -1425,6 +1511,16 @@ component_types = (
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
             ),
+            ParameterType(
+                name="capital_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Capital Cost Piecewise Opt",
+                description=(
+                    "Optimised capital cost when using piecewise linearisation. [currency/MVA]"
+                ),
+                is_output_field=True,
+            ),
         ),
     ),
     ComponentType(
@@ -1806,6 +1902,48 @@ component_types = (
                 is_output_field=False,
             ),
             ParameterType(
+                name="maintainable",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.BOOL,
+                display_name="Maintainable",
+                description="Apply maintenance scheduling constraints.",
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="maintenance_duration",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance Duration",
+                description=(
+                    "Elapsed time per maintenance event. Each event covers "
+                    "consecutive snapshots whose weightings sum to at least this "
+                    "value. Only if `maintainable=True`. [hours]"
+                ),
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="maintenance_pu",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance Pu",
+                description=(
+                    "Fraction of capacity unavailable during maintenance (0-1). Only "
+                    "if `maintainable=True`. [per unit]"
+                ),
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="maintenance_events",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.INT,
+                display_name="Maintenance Events",
+                description=(
+                    "Number of required maintenance events per optimization horizon. "
+                    "Only if `maintainable=True`."
+                ),
+                is_output_field=False,
+            ),
+            ParameterType(
                 name="start_up_cost",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
@@ -2026,6 +2164,29 @@ component_types = (
                 is_output_field=True,
             ),
             ParameterType(
+                name="maintenance",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance",
+                description=(
+                    "Maintenance status (1=in maintenance). Only returned if `maintainable=True`."
+                ),
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="maintenance_start",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance Start",
+                description=(
+                    "Whether a maintenance event begins in the snapshot (1 is yes, 0 "
+                    "is no). Only returned if `maintainable=True`."
+                ),
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
                 name="mu_lower",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
@@ -2073,6 +2234,27 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Down",
                 description="Shadow price of lower ramp down limit [currency/MWh]",
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="capital_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Capital Cost Piecewise Opt",
+                description=(
+                    "Optimised capital cost when using piecewise linearisation. [currency/MW]"
+                ),
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="marginal_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Marginal Cost Piecewise Opt",
+                description=(
+                    "Optimised marginal cost when using piecewise linearisation. [currency/MWh]"
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
             ),
@@ -2617,6 +2799,48 @@ component_types = (
                 is_output_field=False,
             ),
             ParameterType(
+                name="maintainable",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.BOOL,
+                display_name="Maintainable",
+                description="Apply maintenance scheduling constraints.",
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="maintenance_duration",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance Duration",
+                description=(
+                    "Elapsed time per maintenance event. Each event covers "
+                    "consecutive snapshots whose weightings sum to at least this "
+                    "value. Only if `maintainable=True`. [hours]"
+                ),
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="maintenance_pu",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance Pu",
+                description=(
+                    "Fraction of capacity unavailable during maintenance (0-1). Only "
+                    "if `maintainable=True`. [per unit]"
+                ),
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="maintenance_events",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.INT,
+                display_name="Maintenance Events",
+                description=(
+                    "Number of required maintenance events per optimization horizon. "
+                    "Only if `maintainable=True`."
+                ),
+                is_output_field=False,
+            ),
+            ParameterType(
                 name="delay0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.INT,
@@ -2750,6 +2974,29 @@ component_types = (
                 is_output_field=True,
             ),
             ParameterType(
+                name="maintenance",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance",
+                description=(
+                    "Maintenance status (1=in maintenance). Only returned if `maintainable=True`."
+                ),
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="maintenance_start",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Maintenance Start",
+                description=(
+                    "Whether a maintenance event begins in the snapshot (1 is yes, 0 "
+                    "is no). Only returned if `maintainable=True`."
+                ),
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
                 name="mu_lower",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
@@ -2797,6 +3044,27 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Down",
                 description="Shadow price of lower ramp down limit [currency/MWh]",
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="capital_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Capital Cost Piecewise Opt",
+                description=(
+                    "Optimised capital cost when using piecewise linearisation. [currency/MW]"
+                ),
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="marginal_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Marginal Cost Piecewise Opt",
+                description=(
+                    "Optimised marginal cost when using piecewise linearisation. [currency/MWh]"
+                ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
             ),
@@ -3455,6 +3723,27 @@ component_types = (
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
             ),
+            ParameterType(
+                name="capital_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Capital Cost Piecewise Opt",
+                description=(
+                    "Optimised capital cost when using piecewise linearisation. [currency/MW]"
+                ),
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="marginal_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Marginal Cost Piecewise Opt",
+                description=(
+                    "Optimised marginal cost when using piecewise linearisation. [currency/MWh]"
+                ),
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
         ),
     ),
     ComponentType(
@@ -3665,9 +3954,9 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost",
                 description=(
-                    "Marginal cost applied to both charging and discharging of 1 MWh. "
-                    "[currency/MWh] A static scalar, or a per-timestep series with "
-                    "one value per timestep."
+                    "Marginal cost of net dispatch of 1 MWh (positive `p` incurs "
+                    "cost; negative `p` is credited). [currency/MWh] A static scalar, "
+                    "or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
@@ -3678,9 +3967,9 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Quadratic",
                 description=(
-                    "Quadratic marginal cost of applied to charging and discharging "
-                    "of 1 MWh. [currency/MWh] A static scalar, or a per-timestep "
-                    "series with one value per timestep."
+                    "Quadratic marginal cost of net dispatch of 1 MWh. [currency/MWh] "
+                    "A static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
@@ -3842,6 +4131,27 @@ component_types = (
                 description=(
                     "Shadow price of storage consistency equations (i.e. water "
                     "values) [currency/MWh]"
+                ),
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="capital_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Capital Cost Piecewise Opt",
+                description=(
+                    "Optimised capital cost when using piecewise linearisation. [currency/MWh]"
+                ),
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="marginal_cost_piecewise_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Marginal Cost Piecewise Opt",
+                description=(
+                    "Optimised marginal cost when using piecewise linearisation. [currency/MWh]"
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -4127,7 +4437,45 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Phase Shift",
-                description="Voltage phase angle shift. Ignored if type defined. [Degrees]",
+                description=(
+                    "Voltage phase angle shift setpoint. Ignored if type defined. "
+                    "Sign convention follows `pf`/`lpf`: the realised flow is P = "
+                    "(theta0 - theta1 - phase_shift) / x, so the KVL cycle constraint "
+                    "reads sum_l C_lk * (x_l * P_l + phase_shift_l) = 0 (in rad). "
+                    "This is the negative of the angle convention in Verboomen 2008 "
+                    "(= -alpha_Verboomen); do not flip the sign towards the paper or "
+                    "LOPF will diverge from `pf`/`lpf` (issue #1220). When "
+                    "`phase_shift_min < phase_shift_max` the shift becomes a "
+                    "per-snapshot decision variable instead and `phase_shift` is "
+                    "ignored. [Degrees] A static scalar, or a per-timestep series "
+                    "with one value per timestep."
+                ),
+                series_support=SeriesSupport.OPTIONAL,
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="phase_shift_min",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Phase Shift Min",
+                description=(
+                    "Lower bound (degrees) for the per-snapshot phase shift. When "
+                    "`phase_shift_min < phase_shift_max` the shift is optimised as a "
+                    "decision variable bounded by `phase_shift_min`/`phase_shift_max` "
+                    "(e.g. a phase-shifting transformer whose tap the TSO optimises); "
+                    "otherwise the shift is fixed to `phase_shift`. [Degrees]"
+                ),
+                is_output_field=False,
+            ),
+            ParameterType(
+                name="phase_shift_max",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Phase Shift Max",
+                description=(
+                    "Upper bound (degrees) for the per-snapshot phase shift. See "
+                    "`phase_shift_min`. [Degrees]"
+                ),
                 is_output_field=False,
             ),
             ParameterType(
@@ -4334,6 +4682,20 @@ component_types = (
                 display_name="Mu Upper",
                 description=(
                     "Shadow price of upper `s_nom` limit. Always non-negative. [currency/MVA]"
+                ),
+                series_support=SeriesSupport.REQUIRED,
+                is_output_field=True,
+            ),
+            ParameterType(
+                name="phase_shift_opt",
+                framework_name=FRAMEWORK_NAME,
+                value_type=ValueType.FLOAT,
+                display_name="Phase Shift Opt",
+                description=(
+                    "Realised per-snapshot voltage phase angle shift. Equals "
+                    "`phase_shift` for fixed transformers; for optimised transformers "
+                    "(`phase_shift_min < phase_shift_max`) it holds the value chosen "
+                    "by `n.optimize()`. [Degrees]"
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,

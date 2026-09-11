@@ -112,6 +112,33 @@ def test_the_declared_rule_matches_the_pypsa_it_was_built_from(
         assert not RE_PORTS_GE_2.match(f"bus{expansion['min_port'] - 1}")
 
 
+def test_the_sign_rule_matches_the_installed_pypsa() -> None:
+    """`ONE_SIGN_CURVES` is keyed by hand from PyPSA's Python, so a bump that
+    moves the rule has to fail here rather than let a network store a curve
+    PyPSA then refuses to build.
+
+    Asserted by behaviour rather than by reading the literal: the rule lives
+    inside a function body, where nothing can import it.
+    """
+    import pypsa
+
+    mixed = {0.0: -0.2, 0.5: 0.1, 1.0: 0.6}
+    for attribute in ("efficiency", "marginal_cost"):
+        network = pypsa.Network()
+        network.add("Bus", "a")
+        network.add("Bus", "b")
+        # `add` is typed with one parameter per attribute, and a str-keyed
+        # mapping cannot be splatted into that, so the call goes through an
+        # untyped alias - the attribute is chosen by the loop.
+        add: Any = network.add
+        try:
+            add("Link", "c", bus0="a", bus1="b", p_nom=100, **{attribute: mixed})
+            refused = False
+        except NotImplementedError:
+            refused = True
+        assert refused is (attribute in generator.ONE_SIGN_CURVES), attribute
+
+
 def test_every_multi_port_component_pypsa_declares_is_covered(
     components: dict[str, Any],
 ) -> None:
@@ -353,3 +380,77 @@ class TestTheStandardTypeCatalogues:
                     if pd.isna(ours) and pd.isna(theirs):
                         continue
                     assert ours == theirs, f"{component_type}.{name}.{column}"
+
+
+def _curves(components: dict[str, Any], name: str) -> dict[str, str]:
+    """The component's curve declarations, as attribute -> x attribute."""
+    declared = components[name].get("curves")
+    assert declared is not None, f"{name} declares no curves"
+    return {row["attribute"]: row["x"] for row in declared}
+
+
+class TestTheCurveDeclaration:
+    """A curve pairs a y attribute with the x attribute it varies against.
+
+    The pairing lives in `pypsa/data/piecewise.csv`, not in the component
+    attribute CSVs, so the generator has to fetch it. Without it nothing can say
+    whether an attribute takes a curve: `capital_cost` takes one on seven
+    component types while keeping the type token `float`.
+    """
+
+    def test_a_generator_declares_the_x_each_curve_varies_against(
+        self, components: dict[str, Any]
+    ) -> None:
+        assert _curves(components, "Generator") == {
+            "marginal_cost": "p_pu",
+            "capital_cost": "p_nom",
+            "efficiency": "p_pu",
+        }
+
+    def test_a_storage_unit_uses_its_own_dispatch_axis(self, components: dict[str, Any]) -> None:
+        assert _curves(components, "StorageUnit")["marginal_cost"] == "p_dispatch_pu"
+
+    def test_a_store_prices_capacity_against_energy(self, components: dict[str, Any]) -> None:
+        assert _curves(components, "Store")["capital_cost"] == "e_nom"
+
+    def test_a_component_with_no_curve_declares_none(self, components: dict[str, Any]) -> None:
+        assert "curves" not in components["Bus"]
+
+    def test_the_declaration_matches_the_installed_pypsa(self, components: dict[str, Any]) -> None:
+        # The generator reads piecewise.csv at the pinned tag. This checks the
+        # committed artefact against the PyPSA actually installed, so a version
+        # that moves an x axis fails here rather than silently changing what a
+        # stored curve means.
+        from pypsa.constants import piecewise_attrs
+
+        for name, entry in components.items():
+            upstream = piecewise_attrs(name)
+            expected = dict(zip(upstream.y, upstream.x, strict=True))
+            if expected:
+                assert _curves(components, name) == expected, name
+            else:
+                assert "curves" not in entry, name
+
+    def test_the_schema_version_records_the_new_section(self) -> None:
+        registry: dict[str, Any] = json.loads(REGISTRY.read_text(encoding="utf-8"))
+        assert registry["schema_version"] == 5
+
+    def test_a_conversion_curve_is_flagged_as_keeping_one_sign(
+        self, components: dict[str, Any]
+    ) -> None:
+        rows = {row["attribute"]: row for row in components["Link"]["curves"]}
+
+        assert rows["efficiency"]["one_sign"] is True
+        # A cost may legitimately go negative, so it carries no such flag.
+        assert "one_sign" not in rows["marginal_cost"]
+        assert "one_sign" not in rows["capital_cost"]
+
+    def test_a_per_unit_curve_names_the_capacity_it_is_scaled_by(
+        self, components: dict[str, Any]
+    ) -> None:
+        # The solver multiplies a per-unit x by this capacity, so a curve that
+        # names one is a curve the capacity has to be fixed and positive for.
+        rows = {row["attribute"]: row for row in components["Store"]["curves"]}
+
+        assert rows["marginal_cost"]["scaled_by"] == "e_nom"
+        assert "scaled_by" not in rows["capital_cost"]

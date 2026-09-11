@@ -4,7 +4,7 @@
 # Per-component-type OpenAPI schemas projected from the PyPSA component
 # registry (pypsa.gen.json) by ci_scripts/generate_openapi_components.py.
 #
-# Registry source: PyPSA/PyPSA v1.2.4 (sha256:4963ba2754dc88013c08d145cae3a9767e804fc80a0a3d9ff18f344251f7ba9c)
+# Registry source: PyPSA/PyPSA v1.3.0 (sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb)
 #
 # Regenerate with `make openapi`; CI runs `make openapi-check` and fails
 # on drift. The x-content-hash key fingerprints the schema payload.
@@ -340,10 +340,22 @@ Generator:
       description: Prime mover energy carrier (e.g. coal, gas, wind, solar); required for
         global constraints on primary energy in optimisation
     marginal_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0.0
       description: Marginal cost of production of 1 MWh. [currency/MWh] A static scalar in
-        the component body; a per-timestep series is set separately.
+        the component body; a per-timestep series is set separately. May also be a piecewise
+        linear curve, written in the component body as an object of breakpoint to value.
     marginal_cost_quadratic:
       type: number
       default: 0.0
@@ -362,10 +374,23 @@ Generator:
       default: Infinity
       description: Lifetime of the generator. [years]
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized investment
         costs). Used directly in optimization unless `overnight_cost` is specified. [currency/MW]
+        May also be a piecewise linear curve, written in the component body as an object of
+        breakpoint to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -383,15 +408,47 @@ Generator:
       description: Fixed period operation and maintenance costs per MW, added to annuitized
         investment cost. [currency/MW]
     efficiency:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 1
       description: Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~).
         This is required for global constraints on primary energy in optimization. [per unit]
-        A static scalar in the component body; a per-timestep series is set separately.
+        A static scalar in the component body; a per-timestep series is set separately. May
+        also be a piecewise linear curve, written in the component body as an object of breakpoint
+        to value.
     committable:
       type: boolean
       default: false
       description: Apply unit commitment constraints.
+    maintainable:
+      type: boolean
+      default: false
+      description: Apply maintenance scheduling constraints.
+    maintenance_duration:
+      type: number
+      default: 0
+      description: Elapsed time per maintenance event. Each event covers consecutive snapshots
+        whose weightings sum to at least this value. Only if `maintainable=True`. [hours]
+    maintenance_pu:
+      type: number
+      default: 1.0
+      description: Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.
+        [per unit]
+    maintenance_events:
+      type: integer
+      default: 1
+      description: Number of required maintenance events per optimization horizon. Only if
+        `maintainable=True`.
     start_up_cost:
       type: number
       default: 0
@@ -556,10 +613,22 @@ GeneratorInput:
       description: Prime mover energy carrier (e.g. coal, gas, wind, solar); required for
         global constraints on primary energy in optimisation
     marginal_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0.0
       description: Marginal cost of production of 1 MWh. [currency/MWh] A static scalar in
-        the component body; a per-timestep series is set separately.
+        the component body; a per-timestep series is set separately. May also be a piecewise
+        linear curve, written in the component body as an object of breakpoint to value.
     marginal_cost_quadratic:
       type: number
       default: 0.0
@@ -578,10 +647,23 @@ GeneratorInput:
       default: Infinity
       description: Lifetime of the generator. [years]
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized investment
         costs). Used directly in optimization unless `overnight_cost` is specified. [currency/MW]
+        May also be a piecewise linear curve, written in the component body as an object of
+        breakpoint to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -599,15 +681,47 @@ GeneratorInput:
       description: Fixed period operation and maintenance costs per MW, added to annuitized
         investment cost. [currency/MW]
     efficiency:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 1
       description: Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~).
         This is required for global constraints on primary energy in optimization. [per unit]
-        A static scalar in the component body; a per-timestep series is set separately.
+        A static scalar in the component body; a per-timestep series is set separately. May
+        also be a piecewise linear curve, written in the component body as an object of breakpoint
+        to value.
     committable:
       type: boolean
       default: false
       description: Apply unit commitment constraints.
+    maintainable:
+      type: boolean
+      default: false
+      description: Apply maintenance scheduling constraints.
+    maintenance_duration:
+      type: number
+      default: 0
+      description: Elapsed time per maintenance event. Each event covers consecutive snapshots
+        whose weightings sum to at least this value. Only if `maintainable=True`. [hours]
+    maintenance_pu:
+      type: number
+      default: 1.0
+      description: Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.
+        [per unit]
+    maintenance_events:
+      type: integer
+      default: 1
+      description: Number of required maintenance events per optimization horizon. Only if
+        `maintainable=True`.
     start_up_cost:
       type: number
       default: 0
@@ -802,8 +916,8 @@ Line:
       description: Name of line standard type. If this is not an empty string "", the line
         standard type impedance parameters are multiplied with the `length` and divided/multiplied
         by `num_parallel` to compute `x`, `r`, etc. This will override any values set in `r`,
-        `x, and `b`. If the string is empty, values manually provided for `r`, `x`, etc. are
-        taken.
+        `x`, and `b`. If the string is empty, values manually provided for `r`, `x`, etc.
+        are taken.
     x:
       type: number
       default: 0
@@ -862,11 +976,23 @@ Line:
         lines). [per unit] A static scalar in the component body; a per-timestep series is
         set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment
         costs). Used directly unless `overnight_cost` is specified. Any `length` factor must
-        already be included. [currency/MVA]
+        already be included. [currency/MVA] May also be a piecewise linear curve, written
+        in the component body as an object of breakpoint to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -953,8 +1079,8 @@ LineInput:
       description: Name of line standard type. If this is not an empty string "", the line
         standard type impedance parameters are multiplied with the `length` and divided/multiplied
         by `num_parallel` to compute `x`, `r`, etc. This will override any values set in `r`,
-        `x, and `b`. If the string is empty, values manually provided for `r`, `x`, etc. are
-        taken.
+        `x`, and `b`. If the string is empty, values manually provided for `r`, `x`, etc.
+        are taken.
     x:
       type: number
       default: 0
@@ -1013,11 +1139,23 @@ LineInput:
         lines). [per unit] A static scalar in the component body; a per-timestep series is
         set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment
         costs). Used directly unless `overnight_cost` is specified. Any `length` factor must
-        already be included. [currency/MVA]
+        already be included. [currency/MVA] May also be a piecewise linear curve, written
+        in the component body as an object of breakpoint to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -1216,13 +1354,25 @@ Link:
       description: Carrier of the link describing its technology (e.g. gas boiler, electrolyser,
         HVDC link).
     efficiency:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 1
       description: Efficiency of energy transfer from `bus0` to `bus1`. Can be time-dependent
         (e.g. to represent temperature-dependent heat pump COP).  Further efficiency attributes
         for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed
         (e.g. `efficiency2`, `efficiency3`, etc.). [per unit] A static scalar in the component
-        body; a per-timestep series is set separately.
+        body; a per-timestep series is set separately. May also be a piecewise linear curve,
+        written in the component body as an object of breakpoint to value.
     active:
       type: boolean
       default: true
@@ -1280,11 +1430,23 @@ Link:
         [per unit of p_nom] A static scalar in the component body; a per-timestep series is
         set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `p_nom` by 1 MW (unit of `bus0`, e.g. annuitized
         investment costs). Used directly unless `overnight_cost` is specified. Any `length`
-        factor must already be included. [currency/MW]
+        factor must already be included. [currency/MW] May also be a piecewise linear curve,
+        written in the component body as an object of breakpoint to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -1302,12 +1464,24 @@ Link:
       description: Fixed period operation and maintenance costs per MW (unit of `bus0`), added
         to annuitized investment cost. [currency/MW]
     marginal_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0.0
       description: Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable
         operation and maintenance costs of an electrolyser but excluding electricity costs).
         [currency/MWh] A static scalar in the component body; a per-timestep series is set
-        separately.
+        separately. May also be a piecewise linear curve, written in the component body as
+        an object of breakpoint to value.
     marginal_cost_quadratic:
       type: number
       default: 0.0
@@ -1333,6 +1507,25 @@ Link:
       type: boolean
       default: false
       description: Apply unit commitment constraints.
+    maintainable:
+      type: boolean
+      default: false
+      description: Apply maintenance scheduling constraints.
+    maintenance_duration:
+      type: number
+      default: 0
+      description: Elapsed time per maintenance event. Each event covers consecutive snapshots
+        whose weightings sum to at least this value. Only if `maintainable=True`. [hours]
+    maintenance_pu:
+      type: number
+      default: 1.0
+      description: Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.
+        [per unit]
+    maintenance_events:
+      type: integer
+      default: 1
+      description: Number of required maintenance events per optimization horizon. Only if
+        `maintainable=True`.
     start_up_cost:
       type: number
       default: 0
@@ -1416,7 +1609,18 @@ Link:
       description: An additional cyclic_delay port attribute, expanded from cyclic_delay.
         PyPSA creates these per network instance.
     ^efficiency(?:[2-9]|[1-9]\d+)$:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 1
       description: An additional efficiency port attribute, expanded from efficiency. PyPSA
         creates these per network instance.
@@ -1453,13 +1657,25 @@ LinkInput:
       description: Carrier of the link describing its technology (e.g. gas boiler, electrolyser,
         HVDC link).
     efficiency:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 1
       description: Efficiency of energy transfer from `bus0` to `bus1`. Can be time-dependent
         (e.g. to represent temperature-dependent heat pump COP).  Further efficiency attributes
         for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed
         (e.g. `efficiency2`, `efficiency3`, etc.). [per unit] A static scalar in the component
-        body; a per-timestep series is set separately.
+        body; a per-timestep series is set separately. May also be a piecewise linear curve,
+        written in the component body as an object of breakpoint to value.
     active:
       type: boolean
       default: true
@@ -1517,11 +1733,23 @@ LinkInput:
         [per unit of p_nom] A static scalar in the component body; a per-timestep series is
         set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `p_nom` by 1 MW (unit of `bus0`, e.g. annuitized
         investment costs). Used directly unless `overnight_cost` is specified. Any `length`
-        factor must already be included. [currency/MW]
+        factor must already be included. [currency/MW] May also be a piecewise linear curve,
+        written in the component body as an object of breakpoint to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -1539,12 +1767,24 @@ LinkInput:
       description: Fixed period operation and maintenance costs per MW (unit of `bus0`), added
         to annuitized investment cost. [currency/MW]
     marginal_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0.0
       description: Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable
         operation and maintenance costs of an electrolyser but excluding electricity costs).
         [currency/MWh] A static scalar in the component body; a per-timestep series is set
-        separately.
+        separately. May also be a piecewise linear curve, written in the component body as
+        an object of breakpoint to value.
     marginal_cost_quadratic:
       type: number
       default: 0.0
@@ -1570,6 +1810,25 @@ LinkInput:
       type: boolean
       default: false
       description: Apply unit commitment constraints.
+    maintainable:
+      type: boolean
+      default: false
+      description: Apply maintenance scheduling constraints.
+    maintenance_duration:
+      type: number
+      default: 0
+      description: Elapsed time per maintenance event. Each event covers consecutive snapshots
+        whose weightings sum to at least this value. Only if `maintainable=True`. [hours]
+    maintenance_pu:
+      type: number
+      default: 1.0
+      description: Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.
+        [per unit]
+    maintenance_events:
+      type: integer
+      default: 1
+      description: Number of required maintenance events per optimization horizon. Only if
+        `maintainable=True`.
     start_up_cost:
       type: number
       default: 0
@@ -1652,7 +1911,18 @@ LinkInput:
       description: An additional cyclic_delay port attribute, expanded from cyclic_delay.
         PyPSA creates these per network instance.
     ^efficiency(?:[2-9]|[1-9]\d+)$:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 1
       description: An additional efficiency port attribute, expanded from efficiency. PyPSA
         creates these per network instance.
@@ -1793,21 +2063,45 @@ Process:
       description: Carrier of the process describing its technology (e.g. gas boiler, electrolyser,
         HVDC process).
     rate0:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: -1
       description: Rate of energy transfer at `bus0` relative to internal power `p`. Can be
         time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for
         further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g.
         `rate2`, `rate3`, etc.). [per unit] A static scalar in the component body; a per-timestep
-        series is set separately.
+        series is set separately. May also be a piecewise linear curve, written in the component
+        body as an object of breakpoint to value.
     rate1:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 1
       description: Rate of energy transfer at `bus1` relative to internal power `p`. Can be
         time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for
         further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g.
         `rate2`, `rate3`, etc.). [per unit] A static scalar in the component body; a per-timestep
-        series is set separately.
+        series is set separately. May also be a piecewise linear curve, written in the component
+        body as an object of breakpoint to value.
     active:
       type: boolean
       default: true
@@ -1866,11 +2160,23 @@ Process:
         [per unit of p_nom] A static scalar in the component body; a per-timestep series is
         set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `p_nom` by 1 MW (unit of internal power
         `p`, e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified.
-        Any `length` factor must already be included. [currency/MW]
+        Any `length` factor must already be included. [currency/MW] May also be a piecewise
+        linear curve, written in the component body as an object of breakpoint to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -1888,12 +2194,24 @@ Process:
       description: Fixed period operation and maintenance costs per MW (unit of internal power
         `p`), added to annuitized investment cost. [currency/MW]
     marginal_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0.0
       description: Marginal cost of 1 MWh of internal power `p` (e.g. including variable operation
         and maintenance costs of an electrolyser but excluding electricity costs). Equals
         the cost per MWh at `bus0` when `rate0=-1`. [currency/MWh] A static scalar in the
-        component body; a per-timestep series is set separately.
+        component body; a per-timestep series is set separately. May also be a piecewise linear
+        curve, written in the component body as an object of breakpoint to value.
     marginal_cost_quadratic:
       type: number
       default: 0.0
@@ -1971,6 +2289,25 @@ Process:
       default: NaN
       description: Maximum decrease at shut down, per unit of `p_nom`. Only used if `committable=True`.
         Ignored if NaN. [per unit]
+    maintainable:
+      type: boolean
+      default: false
+      description: Apply maintenance scheduling constraints.
+    maintenance_duration:
+      type: number
+      default: 0
+      description: Elapsed time per maintenance event. Each event covers consecutive snapshots
+        whose weightings sum to at least this value. Only if `maintainable=True`. [hours]
+    maintenance_pu:
+      type: number
+      default: 1.0
+      description: Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.
+        [per unit]
+    maintenance_events:
+      type: integer
+      default: 1
+      description: Number of required maintenance events per optimization horizon. Only if
+        `maintainable=True`.
     delay0:
       type: integer
       default: 0
@@ -2016,7 +2353,18 @@ Process:
       description: An additional cyclic_delay port attribute, expanded from cyclic_delay1.
         PyPSA creates these per network instance.
     ^rate(?:[2-9]|[1-9]\d+)$:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 1
       description: An additional rate port attribute, expanded from rate1. PyPSA creates these
         per network instance.
@@ -2053,21 +2401,45 @@ ProcessInput:
       description: Carrier of the process describing its technology (e.g. gas boiler, electrolyser,
         HVDC process).
     rate0:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: -1
       description: Rate of energy transfer at `bus0` relative to internal power `p`. Can be
         time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for
         further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g.
         `rate2`, `rate3`, etc.). [per unit] A static scalar in the component body; a per-timestep
-        series is set separately.
+        series is set separately. May also be a piecewise linear curve, written in the component
+        body as an object of breakpoint to value.
     rate1:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 1
       description: Rate of energy transfer at `bus1` relative to internal power `p`. Can be
         time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for
         further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g.
         `rate2`, `rate3`, etc.). [per unit] A static scalar in the component body; a per-timestep
-        series is set separately.
+        series is set separately. May also be a piecewise linear curve, written in the component
+        body as an object of breakpoint to value.
     active:
       type: boolean
       default: true
@@ -2126,11 +2498,23 @@ ProcessInput:
         [per unit of p_nom] A static scalar in the component body; a per-timestep series is
         set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `p_nom` by 1 MW (unit of internal power
         `p`, e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified.
-        Any `length` factor must already be included. [currency/MW]
+        Any `length` factor must already be included. [currency/MW] May also be a piecewise
+        linear curve, written in the component body as an object of breakpoint to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -2148,12 +2532,24 @@ ProcessInput:
       description: Fixed period operation and maintenance costs per MW (unit of internal power
         `p`), added to annuitized investment cost. [currency/MW]
     marginal_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0.0
       description: Marginal cost of 1 MWh of internal power `p` (e.g. including variable operation
         and maintenance costs of an electrolyser but excluding electricity costs). Equals
         the cost per MWh at `bus0` when `rate0=-1`. [currency/MWh] A static scalar in the
-        component body; a per-timestep series is set separately.
+        component body; a per-timestep series is set separately. May also be a piecewise linear
+        curve, written in the component body as an object of breakpoint to value.
     marginal_cost_quadratic:
       type: number
       default: 0.0
@@ -2231,6 +2627,25 @@ ProcessInput:
       default: NaN
       description: Maximum decrease at shut down, per unit of `p_nom`. Only used if `committable=True`.
         Ignored if NaN. [per unit]
+    maintainable:
+      type: boolean
+      default: false
+      description: Apply maintenance scheduling constraints.
+    maintenance_duration:
+      type: number
+      default: 0
+      description: Elapsed time per maintenance event. Each event covers consecutive snapshots
+        whose weightings sum to at least this value. Only if `maintainable=True`. [hours]
+    maintenance_pu:
+      type: number
+      default: 1.0
+      description: Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.
+        [per unit]
+    maintenance_events:
+      type: integer
+      default: 1
+      description: Number of required maintenance events per optimization horizon. Only if
+        `maintainable=True`.
     delay0:
       type: integer
       default: 0
@@ -2275,7 +2690,18 @@ ProcessInput:
       description: An additional cyclic_delay port attribute, expanded from cyclic_delay1.
         PyPSA creates these per network instance.
     ^rate(?:[2-9]|[1-9]\d+)$:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 1
       description: An additional rate port attribute, expanded from rate1. PyPSA creates these
         per network instance.
@@ -2529,10 +2955,23 @@ StorageUnit:
       description: Cost of spilling 1 MWh [currency/MWh] A static scalar in the component
         body; a per-timestep series is set separately.
     marginal_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Marginal cost of production (discharge) of 1 MWh. [currency/MWh] A static
-        scalar in the component body; a per-timestep series is set separately.
+        scalar in the component body; a per-timestep series is set separately. May also be
+        a piecewise linear curve, written in the component body as an object of breakpoint
+        to value.
     marginal_cost_quadratic:
       type: number
       default: 0
@@ -2544,10 +2983,23 @@ StorageUnit:
       description: Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h]
         A static scalar in the component body; a per-timestep series is set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized investment
-        costs). Used directly unless `overnight_cost` is specified. [currency/MW]
+        costs). Used directly unless `overnight_cost` is specified. [currency/MW] May also
+        be a piecewise linear curve, written in the component body as an object of breakpoint
+        to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -2725,10 +3177,23 @@ StorageUnitInput:
       description: Cost of spilling 1 MWh [currency/MWh] A static scalar in the component
         body; a per-timestep series is set separately.
     marginal_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Marginal cost of production (discharge) of 1 MWh. [currency/MWh] A static
-        scalar in the component body; a per-timestep series is set separately.
+        scalar in the component body; a per-timestep series is set separately. May also be
+        a piecewise linear curve, written in the component body as an object of breakpoint
+        to value.
     marginal_cost_quadratic:
       type: number
       default: 0
@@ -2740,10 +3205,23 @@ StorageUnitInput:
       description: Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h]
         A static scalar in the component body; a per-timestep series is set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized investment
-        costs). Used directly unless `overnight_cost` is specified. [currency/MW]
+        costs). Used directly unless `overnight_cost` is specified. [currency/MW] May also
+        be a piecewise linear curve, written in the component body as an object of breakpoint
+        to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -2928,26 +3406,51 @@ Store:
       default: 1
       description: Sign denoting orientation of the energy variable (`e`).
     marginal_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
-      description: Marginal cost applied to both charging and discharging of 1 MWh. [currency/MWh]
-        A static scalar in the component body; a per-timestep series is set separately.
+      description: Marginal cost of net dispatch of 1 MWh (positive `p` incurs cost; negative
+        `p` is credited). [currency/MWh] A static scalar in the component body; a per-timestep
+        series is set separately. May also be a piecewise linear curve, written in the component
+        body as an object of breakpoint to value.
     marginal_cost_quadratic:
       type: number
       default: 0
-      description: Quadratic marginal cost of applied to charging and discharging of 1 MWh.
-        [currency/MWh] A static scalar in the component body; a per-timestep series is set
-        separately.
+      description: Quadratic marginal cost of net dispatch of 1 MWh. [currency/MWh] A static
+        scalar in the component body; a per-timestep series is set separately.
     marginal_cost_storage:
       type: number
       default: 0
       description: Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h]
         A static scalar in the component body; a per-timestep series is set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `e_nom` by 1 MWh (e.g. annuitized investment
-        costs). Used directly unless `overnight_cost` is specified. [currency/MWh]
+        costs). Used directly unless `overnight_cost` is specified. [currency/MWh] May also
+        be a piecewise linear curve, written in the component body as an object of breakpoint
+        to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -3081,26 +3584,51 @@ StoreInput:
       default: 1
       description: Sign denoting orientation of the energy variable (`e`).
     marginal_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
-      description: Marginal cost applied to both charging and discharging of 1 MWh. [currency/MWh]
-        A static scalar in the component body; a per-timestep series is set separately.
+      description: Marginal cost of net dispatch of 1 MWh (positive `p` incurs cost; negative
+        `p` is credited). [currency/MWh] A static scalar in the component body; a per-timestep
+        series is set separately. May also be a piecewise linear curve, written in the component
+        body as an object of breakpoint to value.
     marginal_cost_quadratic:
       type: number
       default: 0
-      description: Quadratic marginal cost of applied to charging and discharging of 1 MWh.
-        [currency/MWh] A static scalar in the component body; a per-timestep series is set
-        separately.
+      description: Quadratic marginal cost of net dispatch of 1 MWh. [currency/MWh] A static
+        scalar in the component body; a per-timestep series is set separately.
     marginal_cost_storage:
       type: number
       default: 0
       description: Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h]
         A static scalar in the component body; a per-timestep series is set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `e_nom` by 1 MWh (e.g. annuitized investment
-        costs). Used directly unless `overnight_cost` is specified. [currency/MWh]
+        costs). Used directly unless `overnight_cost` is specified. [currency/MWh] May also
+        be a piecewise linear curve, written in the component body as an object of breakpoint
+        to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -3234,10 +3762,23 @@ Transformer:
       description: The maximum allowed absolute flow per unit of `s_nom` for the oprimisation.
         [per unit] A static scalar in the component body; a per-timestep series is set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment
-        costs). Used directly unless `overnight_cost` is specified. [currency/MVA]
+        costs). Used directly unless `overnight_cost` is specified. [currency/MVA] May also
+        be a piecewise linear curve, written in the component body as an object of breakpoint
+        to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -3280,7 +3821,26 @@ Transformer:
     phase_shift:
       type: number
       default: 0
-      description: Voltage phase angle shift. Ignored if type defined. [Degrees]
+      description: 'Voltage phase angle shift setpoint. Ignored if type defined. Sign convention
+        follows `pf`/`lpf`: the realised flow is P = (theta0 - theta1 - phase_shift) / x,
+        so the KVL cycle constraint reads sum_l C_lk * (x_l * P_l + phase_shift_l) = 0 (in
+        rad). This is the negative of the angle convention in Verboomen 2008 (= -alpha_Verboomen);
+        do not flip the sign towards the paper or LOPF will diverge from `pf`/`lpf` (issue
+        #1220). When `phase_shift_min < phase_shift_max` the shift becomes a per-snapshot
+        decision variable instead and `phase_shift` is ignored. [Degrees] A static scalar
+        in the component body; a per-timestep series is set separately.'
+    phase_shift_min:
+      type: number
+      default: 0
+      description: Lower bound (degrees) for the per-snapshot phase shift. When `phase_shift_min
+        < phase_shift_max` the shift is optimised as a decision variable bounded by `phase_shift_min`/`phase_shift_max`
+        (e.g. a phase-shifting transformer whose tap the TSO optimises); otherwise the shift
+        is fixed to `phase_shift`. [Degrees]
+    phase_shift_max:
+      type: number
+      default: 0
+      description: Upper bound (degrees) for the per-snapshot phase shift. See `phase_shift_min`.
+        [Degrees]
     active:
       type: boolean
       default: true
@@ -3397,10 +3957,23 @@ TransformerInput:
       description: The maximum allowed absolute flow per unit of `s_nom` for the oprimisation.
         [per unit] A static scalar in the component body; a per-timestep series is set separately.
     capital_cost:
-      type: number
+      oneOf:
+      - type: number
+      - type: object
+        description: 'A piecewise linear curve, as breakpoint to value. Each key is a number
+          written as a string, because a JSON object has string keys. Two keys naming the
+          same number are refused. The order they are written in does not matter: a JSON object
+          carries none, so the breakpoints are sorted on the way in.'
+        additionalProperties:
+          type: number
+        propertyNames:
+          pattern: ^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])
+        minProperties: 2
       default: 0
       description: Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment
-        costs). Used directly unless `overnight_cost` is specified. [currency/MVA]
+        costs). Used directly unless `overnight_cost` is specified. [currency/MVA] May also
+        be a piecewise linear curve, written in the component body as an object of breakpoint
+        to value.
     overnight_cost:
       $ref: '#/ExtendedFloat'
       default: NaN
@@ -3443,7 +4016,26 @@ TransformerInput:
     phase_shift:
       type: number
       default: 0
-      description: Voltage phase angle shift. Ignored if type defined. [Degrees]
+      description: 'Voltage phase angle shift setpoint. Ignored if type defined. Sign convention
+        follows `pf`/`lpf`: the realised flow is P = (theta0 - theta1 - phase_shift) / x,
+        so the KVL cycle constraint reads sum_l C_lk * (x_l * P_l + phase_shift_l) = 0 (in
+        rad). This is the negative of the angle convention in Verboomen 2008 (= -alpha_Verboomen);
+        do not flip the sign towards the paper or LOPF will diverge from `pf`/`lpf` (issue
+        #1220). When `phase_shift_min < phase_shift_max` the shift becomes a per-snapshot
+        decision variable instead and `phase_shift` is ignored. [Degrees] A static scalar
+        in the component body; a per-timestep series is set separately.'
+    phase_shift_min:
+      type: number
+      default: 0
+      description: Lower bound (degrees) for the per-snapshot phase shift. When `phase_shift_min
+        < phase_shift_max` the shift is optimised as a decision variable bounded by `phase_shift_min`/`phase_shift_max`
+        (e.g. a phase-shifting transformer whose tap the TSO optimises); otherwise the shift
+        is fixed to `phase_shift`. [Degrees]
+    phase_shift_max:
+      type: number
+      default: 0
+      description: Upper bound (degrees) for the per-snapshot phase shift. See `phase_shift_min`.
+        [Degrees]
     active:
       type: boolean
       default: true
@@ -3788,4 +4380,4 @@ ComponentUpdate:
       Store: '#/StoreUpdate'
       Transformer: '#/TransformerUpdate'
       TransformerType: '#/TransformerTypeUpdate'
-x-content-hash: sha256:041dfe770814777712b5f34494ba86ab0ffb0587fef2e32fe36fcbb57d6825a0
+x-content-hash: sha256:460c3c8cb0facc10a2dbdc6a8e8d3e6d5d82f2fa04615bc3e2f195ef695dbbeb

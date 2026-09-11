@@ -660,3 +660,82 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
 @then(parsers.parse('the refusal names "{name}" as the type the path addresses'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     assert f"{name!r}" in _body(lifecycle_context)["detail"], _body(lifecycle_context)
+
+
+_CAPITAL_COST_CURVE = {"0": 0.0, "500": 400000.0}
+
+
+@when(
+    parsers.parse('a generator carrying a capital_cost curve is added to "{project}"/"{network}"')
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    client = _client(lifecycle_context)
+    post(client, components_url("buses", project, network), {"component_type": "Bus", "name": "b"})
+    lifecycle_context.response = post(
+        client,
+        components_url("generators", project, network),
+        {
+            "component_type": "Generator",
+            "name": "g",
+            "bus": "b",
+            "capital_cost": _CAPITAL_COST_CURVE,
+        },
+    )
+
+
+_MAINTENANCE = {
+    "maintainable": True,
+    "maintenance_duration": 48.0,
+    "maintenance_events": 2,
+    "maintenance_pu": 0.25,
+}
+
+
+@when(
+    parsers.parse(
+        'a generator carrying the maintenance attributes is added to "{project}"/"{network}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    client = _client(lifecycle_context)
+    post(client, components_url("buses", project, network), {"component_type": "Bus", "name": "b"})
+    lifecycle_context.response = post(
+        client,
+        components_url("generators", project, network),
+        {"component_type": "Generator", "name": "g", "bus": "b", **_MAINTENANCE},
+    )
+
+
+@then("the created body carries the maintenance attributes")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+
+    assert {key: body[key] for key in _MAINTENANCE} == _MAINTENANCE
+
+
+@then("the listed generator carries the same maintenance attributes")
+def _(lifecycle_context: LifecycleContext) -> None:
+    listed = _body(lifecycle_context)["items"]
+
+    assert [{key: item[key] for key in _MAINTENANCE} for item in listed] == [_MAINTENANCE]
+
+
+def _as_numbers(curve: dict[str, float]) -> dict[float, float]:
+    """A JSON object has string keys, so "0" and "0.0" are the same breakpoint."""
+    return {float(x): y for x, y in curve.items()}
+
+
+@then("the created body carries the capital_cost curve")
+def _(lifecycle_context: LifecycleContext) -> None:
+    written = _as_numbers(_body(lifecycle_context)["capital_cost"])
+
+    assert written == _as_numbers(_CAPITAL_COST_CURVE)
+
+
+@then("the listed generator carries the same capital_cost curve")
+def _(lifecycle_context: LifecycleContext) -> None:
+    listed = _body(lifecycle_context)["items"]
+
+    assert [_as_numbers(item["capital_cost"]) for item in listed] == [
+        _as_numbers(_CAPITAL_COST_CURVE)
+    ]

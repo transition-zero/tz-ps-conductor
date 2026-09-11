@@ -7,10 +7,11 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentModel
-from tz_ps_models.errors import UnknownFrameworkError
+from tz_ps_models.errors import BreakpointOrderError, UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
-from tz_ps_models.parameter import ParameterType, ValueType
+from tz_ps_models.parameter import Parameter, ParameterType, ValueKind, ValueType
+from tz_ps_models.values import coerce_curve
 
 
 class _MockFramework(Framework):
@@ -175,3 +176,139 @@ def test_model_copy_revalidates_the_whole_parameter() -> None:
 
     with pytest.raises(ValueError):
         constant.model_copy(update={"value_kind": "not-a-kind"})
+
+
+class TestABreakpointSpelling:
+    """A curve key is read by the same grammar the published schema states, so a
+    client that validates against the contract cannot be refused a body the API
+    would accept, nor accepted one it would not."""
+
+    @pytest.mark.parametrize("key", ["0", "-1", "+1", "0.5", ".5", "5.", "1e3", "1.5E-3"])
+    def test_a_spelling_the_contract_publishes_is_read(self, key: str) -> None:
+        x_values, _ = coerce_curve({key: 1.0, "1000": 2.0}, "capital_cost")
+
+        assert x_values[0] == float(key)
+
+    @pytest.mark.parametrize(
+        "key", [" 5 ", "1_0", "\t2", "5\n", "inf", "nan", "abc", "1,5", "\u0661"]
+    )
+    def test_a_spelling_the_contract_refuses_is_refused(self, key: str) -> None:
+        # `float` reads all of these; the contract does not publish them, and an
+        # underscore is the trap - `float("1_0")` is 10.0, not 1.0.
+        with pytest.raises(ValueError, match="not all numbers"):
+            coerce_curve({key: 1.0, "1000": 2.0}, "capital_cost")
+
+
+class TestACurve:
+    """A curve is indexed by breakpoint, and each y value is paired with an x.
+
+    ``values`` keeps its meaning as the y values; ``x_values`` holds the
+    coordinate each one sits at. Both invariants below need no network to judge,
+    so they belong here rather than in ``validate_values``.
+    """
+
+    def test_a_curve_holds_its_x_values(self) -> None:
+        curve = Parameter(
+            attribute="marginal_cost",
+            value_kind=ValueKind.CURVE,
+            x_values=(0.0, 0.5, 1.0),
+            values=(0.0, 30.0, 75.0),
+        )
+
+        assert curve.x_values == (0.0, 0.5, 1.0)
+        assert curve.values == (0.0, 30.0, 75.0)
+
+    def test_the_other_kinds_hold_no_x_values(self) -> None:
+        constant = Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(400.0,))
+
+        assert constant.x_values == ()
+
+    def test_a_curve_of_one_breakpoint_is_refused(self) -> None:
+        with pytest.raises(ValidationError, match="at least two breakpoints"):
+            Parameter(
+                attribute="marginal_cost",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0,),
+                values=(0.0,),
+            )
+
+    def test_a_ragged_curve_is_refused(self) -> None:
+        with pytest.raises(ValidationError, match="3 x values and 2"):
+            Parameter(
+                attribute="marginal_cost",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 0.5, 1.0),
+                values=(0.0, 30.0),
+            )
+
+    def test_x_values_that_do_not_increase_are_refused(self) -> None:
+        # PyPSA sorts the rows on import, so a curve stored out of order saves
+        # here and then means something else there.
+        with pytest.raises(ValidationError, match="strictly increasing") as caught:
+            Parameter(
+                attribute="marginal_cost",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 1.0, 0.5),
+                values=(0.0, 75.0, 30.0),
+            )
+
+        # pydantic keeps the raised exception in the error context, so the type
+        # this package chose survives the wrapping.
+        raised = caught.value.errors()[0]["ctx"]["error"]
+        assert isinstance(raised, BreakpointOrderError)
+
+    def test_a_non_finite_x_coordinate_is_refused(self) -> None:
+        # `values` keeps a non-finite number as a sentinel string, but an x
+        # coordinate has no such spelling: NaN dumps as JSON null and the whole
+        # stored network then reads as a corrupt record.
+        with pytest.raises(ValidationError, match="finite"):
+            Parameter(
+                attribute="capital_cost",
+                value_kind=ValueKind.CURVE,
+                x_values=(float("nan"), 1.0),
+                values=(0.0, 1.0),
+            )
+
+    def test_an_infinite_x_coordinate_is_refused(self) -> None:
+        with pytest.raises(ValidationError, match="finite"):
+            Parameter(
+                attribute="capital_cost",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, float("inf")),
+                values=(0.0, 1.0),
+            )
+
+    def test_a_non_finite_y_value_is_refused(self) -> None:
+        # `values` keeps a non-finite number as a sentinel string, which is right
+        # for a series. A curve is published as an object of number to number, so
+        # a sentinel there is a body that violates our own contract and a string
+        # handed to the solver.
+        with pytest.raises(ValidationError, match="finite"):
+            Parameter(
+                attribute="capital_cost",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 1.0),
+                values=(float("nan"), 1.0),
+            )
+
+    def test_x_values_are_serialised_as_a_list_like_the_values(self) -> None:
+        # The two halves of one curve must dump to the same type, or a document
+        # compared against one parsed back from JSON differs on the x half only.
+        dumped = Parameter(
+            attribute="capital_cost",
+            value_kind=ValueKind.CURVE,
+            x_values=(0.0, 1.0),
+            values=(0.0, 2.0),
+        ).model_dump()
+
+        assert dumped["x_values"] == [0.0, 1.0]
+        assert isinstance(dumped["x_values"], list)
+
+    def test_x_values_on_a_series_are_refused(self) -> None:
+        with pytest.raises(ValidationError, match="only a curve"):
+            Parameter(
+                attribute="p_max_pu",
+                value_kind=ValueKind.SERIES,
+                x_values=(0.0, 1.0),
+                values=(0.1, 0.2),
+            )

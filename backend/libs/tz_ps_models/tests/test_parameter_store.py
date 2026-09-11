@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel, SeriesRemoval
 from tz_ps_models.component import ComponentType
+from tz_ps_models.errors import ValueKindError
 from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
     SeriesSupport,
+    ValueKind,
     ValueType,
 )
 
@@ -124,7 +126,7 @@ class TestParameter:
     def test_parameter_carries_no_component_identity(self) -> None:
         # component_type / component_name are not fields on Parameter; identity
         # lives on the owning component.
-        assert set(Parameter.model_fields) == {"attribute", "value_kind", "values"}
+        assert set(Parameter.model_fields) == {"attribute", "value_kind", "x_values", "values"}
 
     def test_non_finite_values_use_the_extended_float_sentinels(self) -> None:
         assert _param(values=["NaN", "Infinity", -1.0]).values == ("NaN", "Infinity", -1.0)
@@ -1029,3 +1031,265 @@ def test_model_copy_evicts_what_it_replaces() -> None:
     network = NetworkModel(name="n", framework_name="pypsa", timesteps=("a", "b"))
     network.add_or_replace(copied)
     assert len(NetworkModel.model_validate(network.model_dump()).parameters) == 1
+
+
+class _Curved(ComponentModel):
+    """A generator that takes a curve on the two attributes below, and a series
+    on one of them, as a framework's generated model declares it."""
+
+    series_fields = frozenset({"p_max_pu"})
+    curve_fields = frozenset({"p_max_pu", "marginal_cost"})
+
+
+class TestValidatingACurve:
+    """A curve is indexed by breakpoint, so neither of the two checks
+    ``validate_values`` makes for a series applies to it.
+
+    Its own shape is settled on ``Parameter``, which needs no network to judge
+    it. Whether the attribute takes a curve at all is settled here, because the
+    restore and import paths do not go through ``set_parameter``'s own check.
+    """
+
+    def _with_curve(self, attribute: str, timesteps: tuple[str, ...] = ("s0", "s1")) -> None:
+        Framework.register(_RegisteredFramework())
+        network = NetworkModel(name="n", framework_name="regfw", timesteps=timesteps)
+        generator = _Curved(name="solar", component_type="Generator")
+        network.set_components([generator])
+        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+            Parameter(
+                attribute=attribute,
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 0.5, 1.0),
+                values=(0.0, 30.0, 75.0),
+            ),
+            check_capability=False,
+        )
+        network.validate_values()
+
+    def test_a_curve_on_a_series_capable_attribute_validates(self) -> None:
+        self._with_curve("p_max_pu")
+
+    def test_a_curve_on_an_attribute_declared_static_validates(self) -> None:
+        # marginal_cost is declared SeriesSupport.NONE, which resolves to a
+        # declared kind of CONSTANT. A curve is neither, and the declaration is
+        # about time rather than about curves, so it must not contradict one.
+        self._with_curve("marginal_cost")
+
+    def test_a_curve_is_not_measured_against_the_timesteps(self) -> None:
+        # Three breakpoints against five timesteps is not a length mismatch: a
+        # curve has no time axis at all.
+        self._with_curve("p_max_pu", timesteps=("s0", "s1", "s2", "s3", "s4"))
+
+
+class _Scaled(ComponentModel):
+    """A component whose p_max_pu curve is scaled by p_nom, as a framework's
+    generated model declares it."""
+
+    series_fields = frozenset({"p_max_pu"})
+    curve_fields = frozenset({"p_max_pu"})
+    curve_scaled_by = {"p_max_pu": "p_nom"}
+
+
+class _Absolute(ComponentModel):
+    """A component whose capital_cost curve runs along an absolute axis, so no
+    capacity scales it - as a framework's generated model declares it."""
+
+    curve_fields = frozenset({"capital_cost"})
+
+
+class _SignConstrained(ComponentModel):
+    """A component whose efficiency curve may not change sign, as a framework's
+    generated model declares it."""
+
+    curve_fields = frozenset({"efficiency"})
+    # Annotated because the base does not declare it yet; pydantic would read a
+    # plain assignment as a new model field.
+    curve_one_sign: ClassVar[frozenset[str]] = frozenset({"efficiency"})
+
+
+class TestACurveThatMayNotChangeSign:
+    """A conversion curve turns an input into an output, so a curve crossing zero
+    would have the component run backwards partway along its own range. The
+    framework has no formulation for that and refuses to build the model."""
+
+    def _network(self, values: tuple[float, ...]) -> NetworkModel:
+        Framework.register(_RegisteredFramework())
+        network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
+        network.set_components([_SignConstrained(name="solar", component_type="Generator")])
+        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+            Parameter(
+                attribute="efficiency",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 0.5, 1.0),
+                values=values,
+            ),
+            check_capability=False,
+        )
+        return network
+
+    def test_an_all_positive_curve_validates(self) -> None:
+        self._network((0.0, 0.3, 0.6)).validate_values()
+
+    def test_an_all_negative_curve_validates(self) -> None:
+        self._network((0.0, -0.3, -0.6)).validate_values()
+
+    def test_a_curve_that_crosses_zero_is_refused(self) -> None:
+        with pytest.raises(ValueKindError, match="one sign"):
+            self._network((-0.2, 0.0, 0.6)).validate_values()
+
+
+class TestACurveOnAnAttributeThatTakesNone:
+    """``set_parameter`` settles capability when a curve is written, but the
+    restore and import paths pass ``check_capability=False`` and trust what was
+    validated when the network was written. The network boundary is where a curve
+    that arrived that way is caught."""
+
+    def _network(self, component: ComponentModel) -> NetworkModel:
+        Framework.register(_RegisteredFramework())
+        network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
+        network.set_components([component])
+        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+            Parameter(
+                attribute="p_max_pu",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 1.0),
+                values=(0.0, 0.9),
+            ),
+            check_capability=False,
+        )
+        return network
+
+    def test_a_curve_on_an_attribute_the_type_does_not_declare_is_refused(self) -> None:
+        # _Absolute declares capital_cost and nothing else.
+        with pytest.raises(ValueKindError, match="not curve-capable"):
+            self._network(_Absolute(name="solar", component_type="Generator")).validate_values()
+
+    def test_a_known_type_that_declares_no_curve_refuses_one(self) -> None:
+        # _Gen is a framework's own model and declares no curve. That is an
+        # answer, not a silence: it knows it takes none.
+        with pytest.raises(ValueKindError, match="not curve-capable"):
+            self._network(_Gen(name="solar", component_type="Generator")).validate_values()
+
+    def test_a_component_the_framework_does_not_describe_is_left_alone(self) -> None:
+        # A network restored without its framework degrades to plain
+        # ComponentModels, which cannot say what any attribute takes. Absence of
+        # an answer is not a denial: a stored network must still load.
+        self._network(ComponentModel(name="solar", component_type="Generator")).validate_values()
+
+
+class TestACurveOnAnAbsoluteAxis:
+    """A curve whose x axis is an absolute quantity is scaled by nothing, so
+    none of the capacity rules apply to it. It must still start at 0: a curve
+    starting higher hides a lower bound the component does not declare, and the
+    framework refuses it when the network is rebuilt.
+    """
+
+    def _network(self, x_values: tuple[float, ...]) -> NetworkModel:
+        Framework.register(_RegisteredFramework())
+        network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
+        network.set_components([_Absolute(name="solar", component_type="Generator")])
+        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+            Parameter(
+                attribute="capital_cost",
+                value_kind=ValueKind.CURVE,
+                x_values=x_values,
+                values=(0.0, 400_000.0),
+            ),
+            check_capability=False,
+        )
+        return network
+
+    def test_a_curve_starting_at_zero_validates(self) -> None:
+        self._network((0.0, 500.0)).validate_values()
+
+    def test_a_curve_starting_above_zero_is_refused(self) -> None:
+        with pytest.raises(ValueKindError, match="must start at 0"):
+            self._network((100.0, 500.0)).validate_values()
+
+    def test_it_is_not_measured_against_a_capacity(self) -> None:
+        # 500 is a capacity in MW, not a fraction of one, so the rule that a
+        # per-unit curve reaches 1 must not be applied here.
+        self._network((0.0, 500.0)).validate_values()
+
+
+class TestACurveOnAPerUnitAxis:
+    """A curve whose x axis is per-unit is scaled by the component's nominal
+    capacity when the solver builds its model, so that capacity must be a fixed,
+    positive, finite number. Storing one that is not gives a network that saves
+    and cannot be solved.
+    """
+
+    def _network(
+        self, x_values: tuple[float, ...] = (0.0, 1.0), **generator: float | bool
+    ) -> NetworkModel:
+        Framework.register(_RegisteredFramework())
+        network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
+        component = _Scaled(name="solar", component_type="Generator", **generator)  # type: ignore[arg-type]
+        network.set_components([component])
+        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+            Parameter(
+                attribute="p_max_pu",
+                value_kind=ValueKind.CURVE,
+                x_values=x_values,
+                values=tuple(float(index) for index in range(len(x_values))),
+            ),
+            check_capability=False,
+        )
+        return network
+
+    def test_a_curve_that_stops_short_of_the_full_capacity_is_refused(self) -> None:
+        # A per-unit axis runs from none of the capacity to all of it. A curve
+        # ending at 0.5 silently caps the component at half its capacity, which
+        # the framework refuses when the network is rebuilt.
+        with pytest.raises(ValueKindError, match="must reach 1"):
+            self._network(x_values=(0.0, 0.5), p_nom=100.0).validate_values()
+
+    def test_a_curve_that_does_not_start_at_zero_is_refused(self) -> None:
+        with pytest.raises(ValueKindError, match="must start at 0"):
+            self._network(x_values=(0.5, 1.0), p_nom=100.0).validate_values()
+
+    def test_a_curve_reaching_past_the_full_capacity_validates(self) -> None:
+        # Only a curve stopping short is a hidden bound; one that runs past 1 is
+        # not, and the framework accepts it.
+        self._network(x_values=(0.0, 1.0, 1.5), p_nom=100.0).validate_values()
+
+    def test_a_fixed_positive_capacity_validates(self) -> None:
+        self._network(p_nom=100.0).validate_values()
+
+    def test_a_capacity_held_as_an_explicit_constant_validates(self) -> None:
+        # A constant lives in the explicit parameter slot with its field cleared,
+        # so reading the field alone reports a capacity that is there as missing
+        # and refuses a network the framework builds.
+        network = self._network()
+        component = network.get(_solar_key())
+        assert component is not None
+        component.set_parameter(
+            Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(100.0,))
+        )
+
+        network.validate_values()
+
+    def test_an_extendable_component_is_refused(self) -> None:
+        with pytest.raises(ValueKindError, match="fixed"):
+            self._network(p_nom=100.0, p_nom_extendable=True).validate_values()
+
+    def test_an_extendable_flag_held_as_a_constant_is_refused(self) -> None:
+        # The flag shares the explicit-parameter slot the same way a capacity
+        # does, and a cleared field reads as not extendable.
+        network = self._network(p_nom=100.0)
+        component = network.get(_solar_key())
+        assert component is not None
+        component.set_parameter(
+            Parameter(attribute="p_nom_extendable", value_kind=ValueKind.CONSTANT, values=(1.0,))
+        )
+
+        with pytest.raises(ValueKindError, match="fixed"):
+            network.validate_values()
+
+    def test_a_zero_capacity_is_refused(self) -> None:
+        with pytest.raises(ValueKindError, match="p_nom"):
+            self._network(p_nom=0.0).validate_values()
+
+    def test_a_missing_capacity_is_refused(self) -> None:
+        with pytest.raises(ValueKindError, match="p_nom"):
+            self._network().validate_values()

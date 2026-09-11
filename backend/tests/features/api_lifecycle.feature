@@ -257,3 +257,27 @@ Feature: Driving a solve over the HTTP API
     And the run's results are read
     Then the API answers 200
     And the outputs name only types the framework declares
+
+  # A curve is written in the component body, the same way a scalar is, so a
+  # client sets one over HTTP without reaching for a second endpoint.
+  Scenario: a piecewise curve is written and read back over HTTP
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And a generator carrying a capital_cost curve is added to "acme"/"baseline"
+    Then the API answers 201
+    And the created body carries the capital_cost curve
+    When the "generators" of "acme"/"baseline" are listed
+    Then the listed generator carries the same capital_cost curve
+
+  # PyPSA 1.3.0 added scheduled maintenance. A modeller sets it in the component
+  # body like any other attribute, so nothing new is needed to reach it.
+  Scenario: the maintenance attributes are written and read back over HTTP
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And a generator carrying the maintenance attributes is added to "acme"/"baseline"
+    Then the API answers 201
+    And the created body carries the maintenance attributes
+    When the "generators" of "acme"/"baseline" are listed
+    Then the listed generator carries the same maintenance attributes

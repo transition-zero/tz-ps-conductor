@@ -1,6 +1,6 @@
 """load_pypsa_network - a path becomes a loaded PyPSA network, or a typed refusal.
 
-Every classification here was checked against what PyPSA 1.2.4 actually raises,
+Every classification here was checked against what PyPSA 1.3.0 actually raises,
 not assumed: a missing path and a path whose parent is a file both surface as
 FileNotFoundError, bytes that are not NetCDF surface as a ValueError from
 xarray's backend guessing, and a truncated file surfaces as an OSError from the

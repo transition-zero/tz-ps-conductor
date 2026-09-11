@@ -12,7 +12,7 @@ from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus
 from tz_ps_pypsa.statics import classify_types
 
-# Real PyPSA v1.2.4 standard type names, named once so a version rename is a
+# Real PyPSA v1.3.0 standard type names, named once so a version rename is a
 # single-line change rather than a hunt across every fixture and assertion.
 STD_LINE = "NAYY 4x50 SE"
 STD_LINE_ALT = "149-AL1/24-ST1A 10.0"

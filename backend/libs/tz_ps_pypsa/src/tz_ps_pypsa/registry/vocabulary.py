@@ -34,6 +34,7 @@ class FieldType(StrEnum):
     STRING = "string"
     STATIC = "static"
     STATIC_OR_SERIES = "static or series"
+    STATIC_OR_PIECEWISE_OR_SERIES = "static or piecewise or series"
     SERIES = "series"
     GEOMETRY = "geometry"
 
@@ -44,6 +45,18 @@ class Status(StrEnum):
     INPUT_REQUIRED = "Input (required)"
     INPUT_OPTIONAL = "Input (optional)"
     OUTPUT = "Output"
+
+
+# The input tokens whose value may be a scalar or a per-timestep series. From PyPSA
+# 1.3.0 an attribute that also accepts a piecewise linear curve reads `static or
+# piecewise or series`, and it takes a scalar and a series exactly as `static or
+# series` does. Which attributes take a curve is a separate question, answered by
+# the registry's `curves` block: every `capital_cost` takes one under the token
+# `float`.
+SERIES_CAPABLE_TYPES: Final = (
+    FieldType.STATIC_OR_SERIES,
+    FieldType.STATIC_OR_PIECEWISE_OR_SERIES,
+)
 
 
 @dataclass(frozen=True)
@@ -61,7 +74,7 @@ class Attribute:
     def from_row(cls, row: dict[str, str]) -> Attribute:
         """Parse a raw registry row; whitespace is normalised, vocabulary enforced.
 
-        The ``.strip()`` calls absorb upstream data typos (PyPSA 1.2.4's
+        The ``.strip()`` calls absorb upstream data typos (PyPSA 1.3.0's
         transformers.csv has ``' Input (required)'`` on ``model``); an
         unrecognised type or status raises ``ValueError``.
         """
@@ -91,6 +104,72 @@ class Attribute:
         (e.g. ``name``, ``Generator.bus``).
         """
         return self.status is Status.INPUT_REQUIRED and interpret_default(self.default) is UNSET
+
+
+def curve_capable_fields(component: dict[str, Any], attributes: list[Attribute]) -> frozenset[str]:
+    """The input fields a caller can write a curve to, for one component type.
+
+    Not simply the declared curve attributes. Two of those name no field. An
+    output attribute has no field at all. A multi-port family names the family:
+    upstream declares a curve on ``rate``, while Process holds ``rate0`` and
+    ``rate1`` and grows the rest per network instance, so every numbered member
+    takes the family's curve.
+
+    Both projections read this, so the generated models and the published
+    contract cannot disagree about a port family.
+    """
+    declared = [row["attribute"] for row in component.get("curves") or ()]
+    written = {a.name for a in attributes if a.is_input}
+    families = {
+        family["name"] for family in (component.get("port_expansion") or {}).get("families", ())
+    }
+    capable: set[str] = set()
+    for name in declared:
+        if name in written:
+            capable.add(name)
+        elif name in families:
+            capable.update(
+                held for held in written if held.startswith(name) and held[len(name) :].isdigit()
+            )
+    return frozenset(capable)
+
+
+def curve_scaling_capacities(component: dict[str, Any], capable: frozenset[str]) -> dict[str, str]:
+    """For each curve on a per-unit axis, the capacity it is scaled by.
+
+    Keyed by every field that takes the curve, so a port family's numbered
+    members each carry the entry the family declares.
+    """
+    scaled: dict[str, str] = {}
+    for row in component.get("curves") or ():
+        nominal = row.get("scaled_by")
+        if nominal is None:
+            continue
+        for field in _members_of(row["attribute"], capable):
+            scaled[field] = nominal
+    return scaled
+
+
+def curve_sign_constrained(component: dict[str, Any], capable: frozenset[str]) -> frozenset[str]:
+    """The fields whose curve may not cross zero, keyed the same way."""
+    return frozenset(
+        field
+        for row in component.get("curves") or ()
+        if row.get("one_sign")
+        for field in _members_of(row["attribute"], capable)
+    )
+
+
+def _members_of(declared: str, capable: frozenset[str]) -> list[str]:
+    """The capable fields one declared curve attribute covers.
+
+    A declaration names the family, so ``rate`` covers ``rate0`` and ``rate1``.
+    """
+    return [
+        field
+        for field in capable
+        if field == declared or (field.startswith(declared) and field[len(declared) :].isdigit())
+    ]
 
 
 def parse_attributes(stem: str, component: dict[str, Any]) -> list[Attribute]:
