@@ -6,13 +6,17 @@ from typing import NamedTuple
 import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
-    GitJSONNetworkWarehouse,
-    GitJSONProjectWarehouse,
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+    GitJSONNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+    GitJSONProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 
 

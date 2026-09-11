@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from tz_ps_datawarehouse import (
     EmptyIdempotencyKeyError,
-    GitCommandError,
-    GitNotInstalledError,
     IdempotencyConflictError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -12,6 +10,7 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 from tz_ps_models import NetworkKey, VersionId
 
 _KEY = NetworkKey(project="acme", name="baseline")

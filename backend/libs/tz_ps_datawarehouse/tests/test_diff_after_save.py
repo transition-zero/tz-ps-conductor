@@ -10,7 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import JsonNetworkWarehouse, JsonProjectWarehouse
+from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_models import ComponentModel, NetworkModel, ProjectModel
 from tz_ps_models.parameter import Parameter
 

@@ -70,3 +70,25 @@ def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> Non
     # Assert
     assert isinstance(store, SqliteRunStore)
     assert (tmp_path / "state" / "jobs.sqlite").is_file()
+
+
+_ADAPTERS_AND_DRIVER_ERRORS = [
+    "GitJSONNetworkWarehouse",
+    "GitJSONProjectWarehouse",
+    "JsonNetworkWarehouse",
+    "JsonProjectWarehouse",
+    "GitCommandError",
+    "GitNotInstalledError",
+]
+
+
+@pytest.mark.parametrize("name", _ADAPTERS_AND_DRIVER_ERRORS)
+def test_the_package_root_publishes_no_backend(name: str) -> None:
+    """Reach a backend at its own module path, or build one with build_warehouse.
+    The root is contracts, config and errors a caller can act on."""
+    # Arrange
+    import tz_ps_datawarehouse
+
+    # Assert
+    assert name not in tz_ps_datawarehouse.__all__
+    assert not hasattr(tz_ps_datawarehouse, name)

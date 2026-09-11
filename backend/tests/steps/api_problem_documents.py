@@ -14,14 +14,18 @@ from filelock import FileLock
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
-    GitJSONNetworkWarehouse,
-    GitJSONProjectWarehouse,
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
     NetworkWarehouse,
     VersionConflictError,
     Warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+    GitJSONNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+    GitJSONProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_http.routes import warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
