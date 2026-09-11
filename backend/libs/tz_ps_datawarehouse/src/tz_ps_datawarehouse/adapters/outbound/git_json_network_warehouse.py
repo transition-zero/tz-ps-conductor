@@ -6,9 +6,10 @@ where each segment is _paths' one-way encoding of the name).
 Git is the sole source of truth for content - every Protocol method reads
 via git plumbing. Every write that moves current also publishes it through
 ``_json_mirror.NetworkMirror`` into the same layout JsonNetworkWarehouse reads, so a
-network is readable there with no separate step; ``add_run_version`` does not, since it
-never moves current. Version metadata (title, description, parent) still lives only in
-the commit message and commit graph - the mirror carries none of it.
+network is readable there with no separate step; ``update()`` called with
+``authored_by`` does not, since it never moves current. Version metadata (title,
+description, parent) still lives only in the commit message and commit graph - the
+mirror carries none of it.
 
 Construction reconciles the mirror in both directions: ``_git.ensure_repo`` imports a
 record written under NON_VERSIONED, and ``_reconcile_a_missing_mirror`` below settles
@@ -39,6 +40,8 @@ from tz_ps_models import (
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    RunAttempt,
+    SolvedSeriesSet,
     VersionId,
     VersionInfo,
 )
@@ -55,6 +58,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_name,
     project_segment,
 )
+from tz_ps_datawarehouse.adapters.outbound._project_gate import git_project_exists, project_lock
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SolvedHandover,
     add_solved_series,
@@ -69,11 +73,12 @@ from tz_ps_datawarehouse.errors import (
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    ProjectNotFoundError,
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkSave, NetworkWarehouse, SolveOutput
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse, validate_run_facts
 
 logger = logging.getLogger(__name__)
 
@@ -282,7 +287,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             # A run's version moves no current ref, so nothing the mirror holds
             # moves - but the version and attempt refs it does write still have to
             # be settled against a delete. Held for the recheck and the transaction
-            # together, or add_run_version's own existence check passes, a delete
+            # together, or _appended_by_a_run's own existence check passes, a delete
             # removes every ref it found, and these land afterwards: refs for a
             # record with no current ref, which a later network of the same name
             # would report as history it never had.
@@ -365,13 +370,18 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             return 1
         return _git.read_commit_metadata(self._root, parent_sha).version_number + 1
 
+    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+        with project_lock(self._root, network.project_name):
+            if not git_project_exists(self._root, network.project_name):
+                log_and_raise(logger, ProjectNotFoundError(network.project_name))
+            return self._insert(network, title=title, description=description)
+
     def _insert(self, network: NetworkModel, *, title: str, description: str = "") -> VersionInfo:
         """Create the first version of a network record.
 
-        Not part of the NetworkWarehouse Protocol: the only public entry
-        point for creating a network is ProjectWarehouse.add_network(),
-        which validates the project exists before delegating here -
-        mirrors JsonNetworkWarehouse._insert.
+        Not part of the NetworkWarehouse Protocol: `add()` validates the
+        project exists before delegating here - mirrors
+        JsonNetworkWarehouse._insert.
         """
         key = network.network_key
         project, name = _segments_for(key)
@@ -393,16 +403,39 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-    def update(self, save: NetworkSave) -> VersionInfo:
-        key = save.network.network_key
+    def update(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        parent_version_id: VersionId = VersionId.LATEST,
+        authored_by: RunAttempt | None = None,
+        series: SolvedSeriesSet | None = None,
+    ) -> VersionInfo:
+        validate_run_facts(authored_by, parent_version_id, series)
+        key = network.network_key
+        if authored_by is None:
+            return self._appended_by_a_person(key, network, title, description, parent_version_id)
+        return self._appended_by_a_run(
+            key, network, title, description, parent_version_id, authored_by, series
+        )
+
+    def _appended_by_a_person(
+        self,
+        key: NetworkKey,
+        network: NetworkModel,
+        title: str,
+        description: str,
+        parent_version_id: VersionId,
+    ) -> VersionInfo:
         guard = self._tip_guard_for(key)
-        if save.parent_version_id is None:
+        if parent_version_id == VersionId.LATEST:
             parent_sha = guard.expected
         else:
-            parent_sha = self._version_sha_of(key, save.parent_version_id)
+            parent_sha = self._version_sha_of(key, parent_version_id)
         info = self._write_version(
-            key,
-            _Save(save.network, save.title, save.description, parent_sha, current=guard),
+            key, _Save(network, title, description, parent_sha, current=guard)
         )
         logger.info(
             "updated network %r (project %r) to version %d",
@@ -412,30 +445,40 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
         return info
 
-    def add_run_version(self, solved: SolveOutput) -> VersionInfo:
-        key = solved.network.network_key
+    def _appended_by_a_run(
+        self,
+        key: NetworkKey,
+        network: NetworkModel,
+        title: str,
+        description: str,
+        parent_version_id: VersionId,
+        authored_by: RunAttempt,
+        series: SolvedSeriesSet | None,
+    ) -> VersionInfo:
         if not self.exists(key):
             log_and_raise(logger, NetworkNotFoundError(key))
-        written = self._version_this_attempt_wrote(solved.attempt_id)
+        written = self._version_this_attempt_wrote(authored_by.attempt_id)
         if written is not None:
-            logger.info("attempt %s already authored a version; writing nothing", solved.attempt_id)
+            logger.info(
+                "attempt %s already authored a version; writing nothing", authored_by.attempt_id
+            )
             return written
         info = self._write_version(
             key,
             _Save(
-                solved.network,
-                solved.title,
-                solved.description,
-                self._version_sha_of(key, solved.parent_version_id),
+                network,
+                title,
+                description,
+                self._version_sha_of(key, parent_version_id),
                 current=None,
-                authoring_run_id=str(solved.run_id),
-                attempt_id=str(solved.attempt_id),
-                handover=SolvedHandover.of(solved.series, self._limits, self._max_inline_length),
+                authoring_run_id=authored_by.run_id,
+                attempt_id=authored_by.attempt_id,
+                handover=SolvedHandover.of(series, self._limits, self._max_inline_length),
             ),
         )
         logger.info(
             "run %s authored version %d of network %r (project %r); current version unchanged",
-            solved.run_id,
+            authored_by.run_id,
             info.version_number,
             key.name,
             key.project,

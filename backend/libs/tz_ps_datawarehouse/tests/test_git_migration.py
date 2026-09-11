@@ -24,7 +24,6 @@ from tz_ps_datawarehouse import (
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
-    NetworkSave,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -61,9 +60,9 @@ def _seed(root: Path, *, project: str = PROJECT, names: tuple[str, ...] = (NETWO
     projects = JsonProjectWarehouse(root, networks)
     projects.create(ProjectModel(name=project, description="seeded"))
     for name in names:
-        projects.add_network(
+        networks.add(
             NetworkModel(project_name=project, name=name, framework_name="pypsa"),
-            title=f"created {name}",
+            f"created {name}",
             description="from the json warehouse",
         )
 
@@ -105,9 +104,7 @@ def test_a_migrated_version_dates_its_trailer_and_its_author_line_alike(
 
 def test_a_migrated_naive_timestamp_leaves_the_history_oldest_first(tmp_path: Path) -> None:
     warehouse = _migrated_from_a_naive_timestamp(tmp_path)
-    warehouse.update(
-        NetworkSave(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v2")
-    )
+    warehouse.update(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v2")
 
     assert [info.version_number for info in warehouse.get_history(KEY)] == [1, 2]
 
@@ -148,7 +145,7 @@ class TestMigratesUnderTheOriginalNames:
     def test_migrated_networks_get_no_title_or_description(self, tmp_path: Path) -> None:
         # The pre-migration JSON file never stored a title/description (there is no
         # version block in it), so the commit the migration produces can only carry
-        # the fixed, empty values - not whatever a caller passed to add_network().
+        # the fixed, empty values - not whatever a caller passed to add().
         _seed(tmp_path)
 
         history = GitJSONNetworkWarehouse(tmp_path).get_history(KEY)
@@ -208,8 +205,8 @@ class TestResume:
         GitJSONNetworkWarehouse(tmp_path)
 
         networks = JsonNetworkWarehouse(tmp_path)
-        JsonProjectWarehouse(tmp_path, networks).add_network(
-            NetworkModel(project_name=PROJECT, name="late", framework_name="pypsa"), title="late"
+        networks.add(
+            NetworkModel(project_name=PROJECT, name="late", framework_name="pypsa"), "late"
         )
 
         assert sorted(GitJSONNetworkWarehouse(tmp_path).list()) == sorted(
@@ -227,9 +224,8 @@ def _seeded_via_git(root: Path) -> None:
     networks = GitJSONNetworkWarehouse(root)
     projects = GitJSONProjectWarehouse(root, networks)
     projects.create(ProjectModel(name=PROJECT))
-    projects.add_network(
-        NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"),
-        title="created baseline",
+    networks.add(
+        NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "created baseline"
     )
 
 
@@ -257,7 +253,7 @@ class TestAMirrorEditedOutsideGit:
 
         edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
         edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
-        JsonNetworkWarehouse(tmp_path).update(NetworkSave(edited, "edited outside git"))
+        JsonNetworkWarehouse(tmp_path).update(edited, "edited outside git")
 
         warehouse = GitJSONNetworkWarehouse(tmp_path)
         history = warehouse.get_history(KEY)
@@ -301,7 +297,7 @@ class TestAFailedPublishMarker:
         edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
         edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
         with pytest.raises(RuntimeError):
-            warehouse.update(NetworkSave(edited, "v2"))
+            warehouse.update(edited, "v2")
         monkeypatch.undo()
 
         # The ref move and mirror write both landed - only the marker publish
@@ -395,7 +391,7 @@ class TestTheMigrationScanRacesALiveWriter:
             constructing = pool.submit(GitJSONNetworkWarehouse, tmp_path)
             assert entered.wait(timeout=5.0), "the scan did not reach its divergence check"
 
-            writing = pool.submit(warehouse.update, NetworkSave(edited, "v2"))
+            writing = pool.submit(warehouse.update, edited, "v2")
             assert not wait([writing], timeout=0.5).done, (
                 "the write proceeded while the scan held the record lock"
             )
@@ -571,10 +567,7 @@ class TestAPublishMarkerNothingHereWrote:
         networks = GitJSONNetworkWarehouse(tmp_path)
         projects = GitJSONProjectWarehouse(tmp_path, networks)
         projects.create(ProjectModel(name=PROJECT))
-        projects.add_network(
-            NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"),
-            title="v1",
-        )
+        networks.add(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v1")
         ref = _git.network_mirror_ref(project_segment(PROJECT), encode_segment(NETWORK))
         _git.update_refs(tmp_path, [_git.RefUpdate(ref, _git.hash_object(tmp_path, b"\xff\xfe"))])
 
@@ -608,7 +601,7 @@ class TestANetworkHoldingALongSeries:
         generator = ComponentModel(name="gas", component_type="Generator")
         network.add_or_replace(generator)
         generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
-        projects.add_network(network, title="created baseline")
+        networks.add(network, "created baseline")
         return values
 
     def test_the_warehouse_constructs(self, tmp_path: Path) -> None:

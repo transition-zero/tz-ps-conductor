@@ -12,7 +12,6 @@ from typing import Protocol
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
-    SolveOutput,
     VersionNotFoundError,
 )
 from tz_ps_models import (
@@ -23,6 +22,7 @@ from tz_ps_models import (
     Outcome,
     RecordResult,
     Run,
+    RunAttempt,
     RunResult,
     VersionId,
 )
@@ -141,15 +141,12 @@ class LocalSolveWorker:
         solved.project_name = run.network.project
         solved.name = run.network.name
         try:
-            info = self._networks.add_run_version(
-                SolveOutput(
-                    network=solved,
-                    title=f"results of run {run.run_id}",
-                    run_id=run.run_id,
-                    attempt_id=job_id,
-                    parent_version_id=run.network.version_id,
-                    series=attempt.series,
-                )
+            info = self._networks.update(
+                solved,
+                f"results of run {run.run_id}",
+                authored_by=RunAttempt(run_id=run.run_id, attempt_id=job_id),
+                parent_version_id=run.network.version_id,
+                series=attempt.series,
             )
         except (NetworkNotFoundError, VersionNotFoundError):
             logger.warning(

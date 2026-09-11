@@ -3,6 +3,10 @@
 Date: 2026-08-25
 Issue: 138
 
+> **2026-09-10:** `NetworkSave`, `SolveOutput` and `add_run_version`, the warehouse
+> write API this document designs against, have since been superseded and deleted.
+> See `docs/specs/2026-09-10-warehouse-write-api-design.md` for what replaced them.
+
 ## 0. What shipped, where it differs from this design
 
 This document was written before the work and kept as written. The code took a

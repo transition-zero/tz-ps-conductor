@@ -52,9 +52,9 @@ def unreachable_run_store(database_url: str) -> UnreachableRunStore:
 def stored_network(networks: JsonNetworkWarehouse, tmp_path: Path) -> NetworkRef:
     projects = JsonProjectWarehouse(tmp_path / "warehouse", networks)
     projects.create(ProjectModel(name="acme"))
-    version = projects.add_network(
+    version = networks.add(
         NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
-        title="create network",
+        "create network",
     )
     return NetworkRef(project="acme", name="baseline", version_id=version.version_id)
 

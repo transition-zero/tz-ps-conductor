@@ -21,7 +21,6 @@ from tz_ps_datawarehouse import (
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
-    NetworkSave,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
@@ -120,9 +119,7 @@ class TestNetworkErrorLogging:
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(VersionNotFoundError),
         ):
-            network_warehouse.update(
-                NetworkSave(_network(), "v2", parent_version_id=VersionId("nope"))
-            )
+            network_warehouse.update(_network(), "v2", parent_version_id=VersionId("nope"))
         _assert_warning_logged(caplog)
 
     def test_delete_version_last_version_logs_warning(
@@ -140,7 +137,7 @@ class TestNetworkErrorLogging:
         self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJSONNetworkWarehouse
     ) -> None:
         v1 = network_warehouse._insert(_network(), title="v1")
-        network_warehouse.update(NetworkSave(_network(), "v2"))
+        network_warehouse.update(_network(), "v2")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(VersionHasDerivedVersionsError),
@@ -201,7 +198,7 @@ class TestProjectErrorLogging:
         network_warehouse: GitJSONNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        project_warehouse.add_network(_network(), title="v1")
+        network_warehouse.add(_network(), "v1")
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
             pytest.raises(ProjectHasNetworksError),

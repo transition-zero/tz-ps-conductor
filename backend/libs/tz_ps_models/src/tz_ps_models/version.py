@@ -1,13 +1,37 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import NewType
+from typing import Any, ClassVar
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, GetCoreSchemaHandler
+from pydantic_core import core_schema
 
 from tz_ps_models.types import NetworkStatus
 
-VersionId = NewType("VersionId", str)
+
+class VersionId(str):
+    """A stored version's id. Values beginning with "@" are reserved sentinels and
+    can never name a stored version: a git sha is hex, and the JSON adapter's id is
+    an integer mtime.
+    """
+
+    __slots__ = ()
+
+    LATEST: ClassVar[VersionId]
+    """The network's current version. What a save attaches to unless it names a parent.
+
+    Compare with ``==``, never ``is``: pydantic rebuilds the value through validation,
+    so identity does not survive a round trip.
+    """
+
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls, source: Any, handler: GetCoreSchemaHandler
+    ) -> core_schema.CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
+
+
+VersionId.LATEST = VersionId("@latest")
 
 
 class VersionInfo(BaseModel):

@@ -90,7 +90,7 @@ def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
     projects.create("acme")
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
-    version = warehouse.projects.add_network(filed, title="create network")
+    version = warehouse.networks.add(filed, "create network")
     return NetworkRef(project="acme", name=filed.name, version_id=version.version_id)
 
 
@@ -130,7 +130,7 @@ def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
     load = filed.get(ComponentKey(name="load_1", component_type="Load"))
     assert load is not None
     load.p_set = (100.0, 200.0, 150.0)
-    version = warehouse.projects.add_network(filed, title="create network")
+    version = warehouse.networks.add(filed, "create network")
     return NetworkRef(project="acme", name=filed.name, version_id=version.version_id)
 
 
@@ -192,7 +192,7 @@ class TestAFailedPublish:
             def __getattr__(self, name: str) -> object:
                 return getattr(real, name)
 
-            def add_run_version(self, solved: object) -> object:
+            def update(self, *args: object, **kwargs: object) -> object:
                 raise OSError("no space left on device")
 
         runner.worker._networks = _Refusing()  # type: ignore[assignment]

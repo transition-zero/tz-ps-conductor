@@ -64,8 +64,7 @@ def networks(_both_warehouses: _Warehouses) -> NetworkWarehouse:
 
 @pytest.fixture()
 def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
-    """The project warehouse matching `networks`, which is what creates a
-    network's first version."""
+    """The project warehouse matching `networks`."""
     return _both_warehouses.projects
 
 

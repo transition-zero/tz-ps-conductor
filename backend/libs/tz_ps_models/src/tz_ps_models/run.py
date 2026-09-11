@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
+from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
@@ -54,3 +55,17 @@ class RunView(BaseModel):
 
     run: Run
     latest_attempt: Job
+
+
+class RunAttempt(NamedTuple):
+    """Which attempt at which run authored a version.
+
+    Keyed on the attempt, not the run: a retry is a second attempt at the same run,
+    and it must be able to author the version its predecessor failed to.
+
+    Field order is ``(run_id, attempt_id)`` — the reverse of ``Job(job_id, run_id)``.
+    Construct with keywords; a swap type-checks.
+    """
+
+    run_id: str
+    attempt_id: str

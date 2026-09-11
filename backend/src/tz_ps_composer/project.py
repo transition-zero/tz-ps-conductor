@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_datawarehouse import NetworkSave
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
@@ -139,16 +138,9 @@ class Project:
         parent_version_id: VersionId | None,
     ) -> VersionInfo:
         if parent_version_id is None:
-            return self._warehouse.projects.add_network(
-                network.model, title=title, description=description
-            )
+            return self._warehouse.networks.add(network.model, title, description=description)
         return self._warehouse.networks.update(
-            NetworkSave(
-                network=network.model,
-                title=title,
-                description=description,
-                parent_version_id=parent_version_id,
-            )
+            network.model, title, description=description, parent_version_id=parent_version_id
         )
 
 

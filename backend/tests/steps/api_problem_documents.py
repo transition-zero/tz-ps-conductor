@@ -18,7 +18,6 @@ from tz_ps_datawarehouse import (
     GitJSONProjectWarehouse,
     JsonNetworkWarehouse,
     JsonProjectWarehouse,
-    NetworkSave,
     NetworkWarehouse,
     VersionConflictError,
 )
@@ -26,7 +25,10 @@ from tz_ps_http.routes import warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
     NetworkKey,
+    NetworkModel,
     NetworkVersion,
+    RunAttempt,
+    SolvedSeriesSet,
     VersionId,
     VersionInfo,
 )
@@ -96,9 +98,18 @@ class _SupersededNetworks:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._networks, name)
 
-    def update(self, save: NetworkSave) -> VersionInfo:
+    def update(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        parent_version_id: VersionId = VersionId.LATEST,
+        authored_by: RunAttempt | None = None,
+        series: SolvedSeriesSet | None = None,
+    ) -> VersionInfo:
         raise VersionConflictError(
-            save.network.network_key, VersionId("the-version-read"), VersionId("the-version-now")
+            network.network_key, VersionId("the-version-read"), VersionId("the-version-now")
         )
 
 

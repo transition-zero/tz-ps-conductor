@@ -172,16 +172,16 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   listing does not keep a `Run`-only sibling, for the same reason `NetworkWarehouse` has
   no plain `get`.
 - **What a run-authored version guarantees depends on whether the backend keeps
-  genealogy.** A versioned adapter answers `add_run_version` with a version naming the
-  run and its parent, readable by its own id, and writes one version per *attempt*
-  however often the publish replays. Per attempt, not per run: a failed attempt authors
-  a version too, carrying its status and no outputs, so a guard keyed on the run would
-  answer a retry with that empty version and the run would name results it does not
-  hold. `SolveOutput.attempt_id` is that key, and the git adapter both claims a ref for
-  it and writes it as an `Authoring-Attempt` commit trailer — the trailer is what keeps
-  two attempts that fail the same way in the same second two commits rather than one.
-  A `NON_VERSIONED` adapter accepts `run_id`, `attempt_id` and
-  `parent_version_id` because the Protocol requires them and stores none of them, the
+  genealogy.** A versioned adapter answers `update(..., authored_by=...)` with a
+  version naming the run and its parent, readable by its own id, and writes one
+  version per *attempt* however often the publish replays. Per attempt, not per run: a
+  failed attempt authors a version too, carrying its status and no outputs, so a guard
+  keyed on the run would answer a retry with that empty version and the run would name
+  results it does not hold. `RunAttempt.attempt_id` is that key, and the git adapter
+  both claims a ref for it and writes it as an `Authoring-Attempt` commit trailer — the
+  trailer is what keeps two attempts that fail the same way in the same second two
+  commits rather than one. A `NON_VERSIONED` adapter accepts `authored_by` and
+  `parent_version_id` because the Protocol requires them and stores neither, the
   same rule `update` follows for `title` and `description`: its answer names no run and
   no parent, it validates no parent, and a replay rewrites the one version. Only the
   results survive, as the stored network. The contract suite reads
@@ -303,11 +303,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A run authors a network version, and that version does not become the latest one.**
   A solve reads one version and writes another. If a person edits the network while the
   solve runs, their edit stays the current version, so the results cannot be appended to
-  the tip. `NetworkWarehouse.add_run_version` writes the version and leaves the
-  current one alone. It is a second method beside `update` rather than an argument on it,
-  because a flag deciding whether the tip moves is the boolean flag argument the coding
-  rules refuse. Its `parent_version_id` is required, not defaulted: a solve always knows
-  the version it read, and defaulting to the tip would attach the results to the edit.
+  the tip. `NetworkWarehouse.update` writes that version off its `authored_by` argument
+  and leaves the current one alone. The distinction rides on `authored_by: RunAttempt |
+  None`, a value object, rather than a `becomes_current` flag — a flag deciding whether
+  the tip moves is the boolean flag argument the coding rules refuse. Its
+  `parent_version_id` is required, not defaulted, when `authored_by` is given: a solve
+  always knows the version it read, and defaulting to the tip would attach the results
+  to the edit.
 
   The git adapter writes the version ref and the run ref only, and moves no current ref.
   The JSON adapter keeps one version, ignores `parent_version_id`, and replaces that
@@ -515,9 +517,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   but it costs an import: `job.py` took `RunId` from `run.py`, so `RunView` — a `Run`
   with its `latest_attempt`, whose subject is the run — could not sit beside `Run`
   without a cycle. The tests cover the confusion those types guarded against, and a
-  parameter named `run_id` says which id it is. `VersionId` stays a `NewType`: it is not
-  one of a confusable pair, and nothing imports it across a module boundary that would
-  form a cycle.
+  parameter named `run_id` says which id it is. `VersionId` is a `str` subclass instead,
+  because a `NewType` cannot carry the `LATEST` sentinel a plain `str` value can: it is
+  still not one of a confusable pair, and it still crosses no module boundary that would
+  form a cycle. Pydantic sees it as a plain string through its own
+  `__get_pydantic_core_schema__` hook, so this changes no wire format or config file.
 - **Errors:** each package raises its own typed errors, never a bare `ValueError`, so a
   transport can map them to status codes. The composer's live in
   `src/tz_ps_composer/errors.py` and subclass `ValueError` via `ComposerError`. An
@@ -828,10 +832,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   genealogy is stored.
 - **A git warehouse writes a `JsonNetworkWarehouse`/`JsonProjectWarehouse` record on
   every write that moves current** — `_json_mirror.NetworkMirror`/`ProjectMirror`,
-  called from `_write_version` and `_commit_project` — never on `add_run_version`,
-  which deliberately leaves current alone. Git commits first; the mirror publish is
-  held under the same record lock as the ref transaction that moved current, so a
-  second writer reading the new tip and starting its own write still waits for the
+  called from `_write_version` and `_commit_project` — never on `update` called with
+  `authored_by`, which deliberately leaves current alone. Git commits first; the mirror
+  publish is held under the same record lock as the ref transaction that moved current,
+  so a second writer reading the new tip and starting its own write still waits for the
   first writer to finish publishing, rather than racing to overwrite its mirror record.
   A mirror write that then fails is left to raise: the version is already committed to
   git, so the caller sees the failure rather than a silently stale mirror. Nothing is
@@ -959,7 +963,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   still holds is kept with a warning instead of deleted: `ProjectHasNetworksError` is
   the rule both adapters' `delete()` enforce, so a `NON_VERSIONED` delete cannot have
   produced that state, and honouring it would leave networks under a project
-  `add_network` itself refuses to create.
+  `NetworkWarehouse.add` itself refuses to create.
 
   A live `update()` writing a mirror record it finds missing is the other half of this,
   and the two do not disagree: an update self-heals a mirror write that failed
@@ -979,20 +983,21 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   points to — the write's own new version — rather than only what delete actually meant
   to remove.
 
-  **`add_run_version` takes that lock too, even though it publishes no mirror.** It
-  moves no current ref, so nothing the mirror holds moves — but it does write a version
-  ref and an attempt ref, and those have to be settled against a delete like anything
-  else: unguarded, its existence check passes, a delete removes every ref it found, and
-  those two land afterwards, leaving a version and an attempt ref for a record with no
-  current ref. Nothing reads them until a network of the same name is created again,
-  which then reports a version authored by the incarnation that was deleted, and
-  answers a replayed publish with it. The lock is taken in `_write_version`'s
-  no-current branch, around a recheck of existence and the ref transaction only — the
-  commit itself stays outside it, exactly as the current-moving branch already does,
-  since a solve's publish can be writing a year of hourly results and must not hold the
-  record against an interactive edit while it does. `_version_sha_of` stays outside as
-  well, so a parent version a concurrent delete removed still reports
-  `VersionNotFoundError` rather than being reported as the network's absence.
+  **`update` called with `authored_by` takes that lock too, even though it publishes no
+  mirror.** It moves no current ref, so nothing the mirror holds moves — but it does
+  write a version ref and an attempt ref, and those have to be settled against a delete
+  like anything else: unguarded, its existence check passes, a delete removes every ref
+  it found, and those two land afterwards, leaving a version and an attempt ref for a
+  record with no current ref. Nothing reads them until a network of the same name is
+  created again, which then reports a version authored by the incarnation that was
+  deleted, and answers a replayed publish with it. The lock is taken in
+  `_write_version`'s no-current branch, around a recheck of existence and the ref
+  transaction only — the commit itself stays outside it, exactly as the current-moving
+  branch already does, since a solve's publish can be writing a year of hourly results
+  and must not hold the record against an interactive edit while it does.
+  `_version_sha_of` stays outside as well, so a parent version a concurrent delete
+  removed still reports `VersionNotFoundError` rather than being reported as the
+  network's absence.
 
   Both `delete()`s also remove the mirror record **before** deleting git's refs, not
   after. If the mirror removal fails, current stays exactly where it was, so the
