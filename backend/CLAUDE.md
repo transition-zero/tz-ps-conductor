@@ -1147,9 +1147,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   local scratch space and never a storage address. A one-argument factory means a later
   dependency changes no plugin's signature. This mirrors `FileLoader`, which states this
   package's other creation contract the same way.
-- **A solver derives each output key from the input keys and from nothing else.** A
-  retried attempt then writes the objects its predecessor wrote, and a replayed publish
-  reads what the solve wrote. A uuid or a timestamp in an output key breaks both.
+- **A solver derives each output key from `SolveRequest.solve_id` and the input keys, and
+  from nothing else.** A retried attempt then writes the objects its predecessor wrote,
+  and a replayed publish reads what the solve wrote. A uuid or a timestamp made inside the
+  solver breaks both. `solve_id` is in that function because `params` sits outside the
+  input handover, so one handover can serve two requests that ask for different things;
+  without it both writes address the same two objects. The caller owns `solve_id`, it
+  stays the same across every retry of one solve, and it differs between any two solves
+  that may write different results.
 
 ## Naming
 
