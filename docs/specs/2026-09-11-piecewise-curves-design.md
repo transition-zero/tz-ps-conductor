@@ -94,7 +94,9 @@ Three more are structural, checked when the curve is written:
 - At least two breakpoints. One point describes no line.
 - Breakpoints strictly increase along x. A repeated coordinate is refused,
   including two spellings of one number such as `"0"` and `"0.0"`.
-- Every y value is a finite number or one of the extended-float sentinels.
+- Every y value is a finite number. A series may carry the extended-float
+  sentinels for infinity and unset; a curve may not, and the published schema
+  admits only JSON numbers for one.
 
 ## 5. Decisions
 
