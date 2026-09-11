@@ -3367,7 +3367,7 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_testing" }
 dependencies = [
     { name = "pytest" },
-    { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
+    { name = "tz-ps-datawarehouse", extra = ["parquet", "sqlite"] },
     { name = "tz-ps-durable-runner" },
     { name = "tz-ps-runner" },
 ]
@@ -3375,7 +3375,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "pytest", specifier = ">=8" },
-    { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-datawarehouse", extras = ["sqlite", "parquet"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
 ]

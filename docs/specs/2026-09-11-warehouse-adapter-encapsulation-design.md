@@ -98,16 +98,15 @@ today.
 ### The composition root
 
 `dependencies.py` loses `ComposerWarehouse`, `_build_git_warehouse`,
-`_build_non_versioned_warehouse` and the `WarehouseKind` branch. Both builders
-become delegations:
+`_build_non_versioned_warehouse` and the `WarehouseKind` branch. Its own
+`build_run_store` goes too — `build_runner` was its only caller and now reaches the
+library directly — leaving one builder, which stays zero-argument because
+`get_warehouse` calls it and `tests/test_dependencies.py` monkeypatches it by name:
 
 ```python
-def build_run_store(storage: StorageConfig) -> DurableRunStore:
-    return dw.build_run_store(storage)
-
 def build_warehouse() -> Warehouse:
     configure_logging(get_config(LoggingConfig))
-    return dw.build_warehouse(get_config(StorageConfig))
+    return datawarehouse.build_warehouse(get_config(StorageConfig))
 ```
 
 `ComposerWarehouse` is renamed to `Warehouse` and imported from
