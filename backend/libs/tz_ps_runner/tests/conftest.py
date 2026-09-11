@@ -10,9 +10,8 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
     NetworkWarehouse,
+    ProjectWarehouse,
     RunRequest,
     RunStore,
 )
@@ -49,8 +48,7 @@ def unreachable_run_store(database_url: str) -> UnreachableRunStore:
 
 
 @pytest.fixture
-def stored_network(networks: JsonNetworkWarehouse, tmp_path: Path) -> NetworkRef:
-    projects = JsonProjectWarehouse(tmp_path / "warehouse", networks)
+def stored_network(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkRef:
     projects.create(ProjectModel(name="acme"))
     version = networks.add(
         NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
@@ -68,11 +66,6 @@ def run_id(run_store: RunStore, stored_network: NetworkRef) -> str:
 @pytest.fixture
 def runner_executor() -> Executor:
     return NullExecutor()
-
-
-@pytest.fixture
-def networks(tmp_path: Path) -> JsonNetworkWarehouse:
-    return JsonNetworkWarehouse(tmp_path / "warehouse")
 
 
 @pytest.fixture
