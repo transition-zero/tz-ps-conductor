@@ -124,9 +124,15 @@ re-export through a consumer.
 - `run_store` returns `DurableRunStore`, built by
   `build_run_store(StorageConfig(root_path=str(tmp_path)))`.
 - `build_durable_runner` builds its store the same way.
-- New `warehouse`, `networks` and `projects` fixtures, built by `build_warehouse`
-  with `NON_VERSIONED`, typed `Warehouse` / `NetworkWarehouse` /
-  `ProjectWarehouse`.
+- New `networks` and `projects` fixtures, typed `NetworkWarehouse` and
+  `ProjectWarehouse`, both derived from a private `_tmp_warehouse` fixture that
+  calls `build_warehouse` with `NON_VERSIONED` so the pair shares one root.
+
+  The pair fixture is private deliberately. `libs/tz_ps_http/tests/conftest.py:16`
+  already defines a `warehouse` fixture returning the *process* warehouse, because
+  a run authors a version of the network it read and the runner and the test must
+  see the same one. A shared fixture of that name would be shadowed there and mean
+  something different everywhere else.
 - `database_url` stays. A member test that deliberately subclasses an adapter to
   inject a failure still needs a raw URL.
 
@@ -155,8 +161,10 @@ The line is *shipped code*, which is what the enforcement can reach.
 
 - `warehouse.py:11-13` and `:161` — describe the backends by what they guarantee
   (one keeps every version, one keeps only the current one), not by class name.
-- `tz_ps_http/app.py:273, 280` — "the git backend opens its repository here"
-  becomes the versioned backend opening its storage.
+- `tz_ps_http/app.py:273, 280-282` — "the git backend opens its repository here"
+  becomes the versioned backend opening its storage. The sentence after it, "the
+  default backend touches no file until a request", is also wrong now that `GIT`
+  is the default, and goes.
 - `backend/CLAUDE.md` — the "Contracts at the package root, driver-backed adapters
   at their module path" bullet is rewritten: the composition root asks the library
   to build and never names an adapter, held by the import-linter contract below.
