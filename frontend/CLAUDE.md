@@ -67,9 +67,16 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
 - `src/routeTree.gen.ts` and `src/styles.css` are excluded from Biome's
   `files.includes`.
 
+## Pre-commit
+
+The root `.pre-commit-config.yaml` runs `biome check --write` on a staged change
+under `frontend/`. It rewrites files, so a commit that trips it aborts and the
+fixes need re-staging. It needs `pnpm install` to have been run — `pnpm exec`
+resolves Biome from `node_modules`, which is what keeps the version pinned in
+`package.json` alone.
+
 ## Not yet set up
 
 No test runner, and no CI workflow (`.github/workflows/` has `backend.yml` only)
 — a `frontend.yml` needs the same `paths: frontend/**` and
-`defaults.run.working-directory` treatment the backend workflow uses. Root
-pre-commit has no Biome hook yet either.
+`defaults.run.working-directory` treatment the backend workflow uses.
