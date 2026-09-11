@@ -25,7 +25,7 @@ class SolveAttempt(NamedTuple):
     handover: NetworkHandoverKeys | None = None
     """Where the solve wrote its work, as keys and never as stores: a checkpoint writes
     its value down and reads it back. A publish that runs again builds the stores from
-    these with ``stores_from``."""
+    these with ``build_stores``."""
 
 
 class Published(NamedTuple):

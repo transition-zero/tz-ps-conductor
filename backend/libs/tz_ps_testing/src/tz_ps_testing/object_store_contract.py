@@ -1,7 +1,7 @@
 """What every ObjectStore must do, run against each adapter.
 
 The class name does not start with ``Test``, so pytest collects nothing here. An
-adapter's suite subclasses it and overrides the ``objects`` fixture.
+adapter's suite subclasses it and overrides the ``object_store_factory`` fixture.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ SERIES = ObjectKey("handover/job-7/1/series.parquet")
 CONTENT = b"the bytes of one object"
 
 
-def written(store: ObjectStore, content: bytes) -> None:
+def write(store: ObjectStore, content: bytes) -> None:
     with store.open_for_write() as stream:
         stream.write(content)
 
@@ -29,60 +29,76 @@ def read(store: ObjectStore) -> bytes:
 
 class ObjectStoreContract:
     @pytest.fixture()
-    def objects(self) -> ObjectStoreFactory:
+    def object_store_factory(self) -> ObjectStoreFactory:
         raise NotImplementedError("override this fixture with the factory under test")
 
-    def test_a_store_holds_the_key_it_was_built_for(self, objects: ObjectStoreFactory) -> None:
-        assert objects.store_for(DOCUMENT).key == DOCUMENT
+    def test_a_store_holds_the_key_it_was_built_for(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        assert object_store_factory.build_store(DOCUMENT).key == DOCUMENT
 
-    def test_an_object_reads_back_byte_for_byte(self, objects: ObjectStoreFactory) -> None:
-        store = objects.store_for(DOCUMENT)
+    def test_an_object_reads_back_byte_for_byte(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        store = object_store_factory.build_store(DOCUMENT)
 
-        written(store, CONTENT)
+        write(store, CONTENT)
 
         assert read(store) == CONTENT
 
-    def test_two_stores_for_one_key_see_one_object(self, objects: ObjectStoreFactory) -> None:
-        written(objects.store_for(DOCUMENT), CONTENT)
+    def test_two_stores_for_one_key_see_one_object(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        write(object_store_factory.build_store(DOCUMENT), CONTENT)
 
-        assert read(objects.store_for(DOCUMENT)) == CONTENT
+        assert read(object_store_factory.build_store(DOCUMENT)) == CONTENT
 
-    def test_a_second_write_replaces_the_object(self, objects: ObjectStoreFactory) -> None:
-        store = objects.store_for(DOCUMENT)
-        written(store, CONTENT)
+    def test_a_second_write_replaces_the_object(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        store = object_store_factory.build_store(DOCUMENT)
+        write(store, CONTENT)
 
-        written(store, b"shorter")
+        write(store, b"shorter")
 
         assert read(store) == b"shorter"
 
-    def test_a_read_of_an_absent_object_raises(self, objects: ObjectStoreFactory) -> None:
+    def test_a_read_of_an_absent_object_raises(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
         with pytest.raises(ObjectNotFoundError):
-            read(objects.store_for(DOCUMENT))
+            read(object_store_factory.build_store(DOCUMENT))
 
-    def test_an_absent_object_is_reported_absent(self, objects: ObjectStoreFactory) -> None:
-        assert objects.store_for(DOCUMENT).has_object() is False
+    def test_an_absent_object_is_reported_absent(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        assert object_store_factory.build_store(DOCUMENT).exists() is False
 
-    def test_a_written_object_is_reported_present(self, objects: ObjectStoreFactory) -> None:
-        store = objects.store_for(DOCUMENT)
+    def test_a_written_object_is_reported_present(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        store = object_store_factory.build_store(DOCUMENT)
 
-        written(store, CONTENT)
+        write(store, CONTENT)
 
-        assert store.has_object() is True
+        assert store.exists() is True
 
-    def test_a_failed_write_leaves_no_object(self, objects: ObjectStoreFactory) -> None:
-        store = objects.store_for(DOCUMENT)
+    def test_a_failed_write_leaves_no_object(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        store = object_store_factory.build_store(DOCUMENT)
 
         with pytest.raises(RuntimeError), store.open_for_write() as stream:
             stream.write(b"half of it")
             raise RuntimeError("the solve died here")
 
-        assert store.has_object() is False
+        assert store.exists() is False
 
     def test_a_failed_write_leaves_an_existing_object_alone(
-        self, objects: ObjectStoreFactory
+        self, object_store_factory: ObjectStoreFactory
     ) -> None:
-        store = objects.store_for(DOCUMENT)
-        written(store, CONTENT)
+        store = object_store_factory.build_store(DOCUMENT)
+        write(store, CONTENT)
 
         with pytest.raises(RuntimeError), store.open_for_write() as stream:
             stream.write(b"half of it")
@@ -90,10 +106,12 @@ class ObjectStoreContract:
 
         assert read(store) == CONTENT
 
-    def test_a_read_stream_seeks_to_the_end_and_back(self, objects: ObjectStoreFactory) -> None:
+    def test_a_read_stream_seeks_to_the_end_and_back(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
         """A parquet file puts its footer last, so a reader seeks before it reads."""
-        store = objects.store_for(SERIES)
-        written(store, CONTENT)
+        store = object_store_factory.build_store(SERIES)
+        write(store, CONTENT)
 
         with store.open_for_read_seekable() as stream:
             stream.seek(-4, 2)
@@ -104,49 +122,67 @@ class ObjectStoreContract:
         assert footer == CONTENT[-4:]
         assert head == CONTENT[:3]
 
-    def test_delete_removes_the_object(self, objects: ObjectStoreFactory) -> None:
-        store = objects.store_for(DOCUMENT)
-        written(store, CONTENT)
+    def test_discard_removes_the_object(self, object_store_factory: ObjectStoreFactory) -> None:
+        store = object_store_factory.build_store(DOCUMENT)
+        write(store, CONTENT)
 
-        store.delete()
+        store.discard()
 
-        assert store.has_object() is False
+        assert store.exists() is False
 
-    def test_delete_of_an_absent_object_raises_nothing(self, objects: ObjectStoreFactory) -> None:
-        objects.store_for(DOCUMENT).delete()
-
-    def test_keys_under_matches_a_whole_segment(self, objects: ObjectStoreFactory) -> None:
-        """`run/21` is not under `run/2`, however the two keys compare as text."""
-        written(objects.store_for(ObjectKey("run/2/network.json")), CONTENT)
-        written(objects.store_for(ObjectKey("run/21/network.json")), CONTENT)
-
-        assert list(objects.keys_under(ObjectKey("run/2"))) == [ObjectKey("run/2/network.json")]
-
-    def test_keys_under_returns_an_object_sitting_at_the_prefix(
-        self, objects: ObjectStoreFactory
+    def test_discard_of_an_absent_object_raises_nothing(
+        self, object_store_factory: ObjectStoreFactory
     ) -> None:
-        written(objects.store_for(ObjectKey("run/2")), CONTENT)
+        object_store_factory.build_store(DOCUMENT).discard()
 
-        assert list(objects.keys_under(ObjectKey("run/2"))) == [ObjectKey("run/2")]
+    def test_iterate_keys_under_matches_a_whole_segment(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        """`run/21` is not under `run/2`, however the two keys compare as text."""
+        write(object_store_factory.build_store(ObjectKey("run/2/network.json")), CONTENT)
+        write(object_store_factory.build_store(ObjectKey("run/21/network.json")), CONTENT)
 
-    def test_keys_under_returns_lexical_order(self, objects: ObjectStoreFactory) -> None:
+        found = object_store_factory.iterate_keys_under(ObjectKey("run/2"))
+
+        assert list(found) == [ObjectKey("run/2/network.json")]
+
+    def test_iterate_keys_under_returns_an_object_sitting_at_the_prefix(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        write(object_store_factory.build_store(ObjectKey("run/2")), CONTENT)
+
+        found = object_store_factory.iterate_keys_under(ObjectKey("run/2"))
+
+        assert list(found) == [ObjectKey("run/2")]
+
+    def test_iterate_keys_under_returns_lexical_order(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
         for key in ("run/1/c", "run/1/a", "run/1/b"):
-            written(objects.store_for(ObjectKey(key)), CONTENT)
+            write(object_store_factory.build_store(ObjectKey(key)), CONTENT)
 
-        assert list(objects.keys_under(ObjectKey("run/1"))) == [
+        found = object_store_factory.iterate_keys_under(ObjectKey("run/1"))
+
+        assert list(found) == [
             ObjectKey("run/1/a"),
             ObjectKey("run/1/b"),
             ObjectKey("run/1/c"),
         ]
 
-    def test_keys_under_returns_object_keys(self, objects: ObjectStoreFactory) -> None:
-        written(objects.store_for(DOCUMENT), CONTENT)
+    def test_iterate_keys_under_returns_object_keys(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        write(object_store_factory.build_store(DOCUMENT), CONTENT)
 
-        found = objects.keys_under(ObjectKey("handover"))
+        found = object_store_factory.iterate_keys_under(ObjectKey("handover"))
 
         assert all(isinstance(each, ObjectKey) for each in found)
 
-    def test_keys_under_an_empty_prefix_returns_nothing(self, objects: ObjectStoreFactory) -> None:
-        written(objects.store_for(DOCUMENT), CONTENT)
+    def test_iterate_keys_under_an_empty_prefix_returns_nothing(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> None:
+        write(object_store_factory.build_store(DOCUMENT), CONTENT)
 
-        assert list(objects.keys_under(ObjectKey("nothing/here"))) == []
+        found = object_store_factory.iterate_keys_under(ObjectKey("nothing/here"))
+
+        assert list(found) == []

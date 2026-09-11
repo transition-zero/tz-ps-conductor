@@ -51,21 +51,28 @@ class ObjectStore(Protocol):
 
     def open_for_read_seekable(self) -> BinaryIO: ...
     def open_for_write(self) -> AbstractContextManager[BinaryIO]: ...
-    def has_object(self) -> bool: ...
-    def delete(self) -> None: ...
+    def exists(self) -> bool: ...
+    def discard(self) -> None: ...
 
 
 class ObjectStoreFactory(Protocol):
-    def store_for(self, key: ObjectKey) -> ObjectStore: ...
-    def keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]: ...
+    def build_store(self, key: ObjectKey) -> ObjectStore: ...
+    def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]: ...
 ```
 
 A key on its own means nothing. It means something only inside one store. A store built
 for one key carries both halves of that address in one value, so a caller cannot hold
 one half and guess the other.
 
-The factory owns the namespace, so `keys_under` sits there and not on the store. A store
-that serves one object cannot answer a question about a second one.
+The factory owns the namespace, so `iterate_keys_under` sits there and not on the store.
+A store that serves one object cannot answer a question about a second one.
+
+Two verbs here are new to the vocabulary in `backend/CLAUDE.md`, and this design adds
+both rows. `open_` answers a stream and not the content, so `read_` would promise the
+wrong thing. `iterate_` answers one key at a time, so `list_` would promise a whole
+`list` and force every adapter to hold a bucket prefix in memory. `discard` takes the
+row that already exists: the vocabulary reserves `delete_` for a removal that raises on
+an absent thing, and rule 4 below says this one raises nothing.
 
 ### The four rules an adapter must hold
 
@@ -82,7 +89,7 @@ that serves one object cannot answer a question about a second one.
    end, so a reader seeks to the end first and then seeks back to each column chunk it
    wants. An adapter for a remote store may hold this rule by staging the object on
    local disk when the stream opens.
-4. **`delete` on an absent object raises nothing.**
+4. **`discard` on an absent object raises nothing.**
 
 ### Why the read stream is seekable
 
@@ -115,6 +122,7 @@ class NetworkHandoverStores:
     network_document_store: ObjectStore
     series_table_store: ObjectStore
 
+    @property
     def keys(self) -> NetworkHandoverKeys: ...
 
 
@@ -123,7 +131,9 @@ class NetworkHandoverKeys:
     network_document: ObjectKey
     series_table: ObjectKey
 
-    def stores_from(self, objects: ObjectStoreFactory) -> NetworkHandoverStores: ...
+    def build_stores(
+        self, object_store_factory: ObjectStoreFactory
+    ) -> NetworkHandoverStores: ...
 ```
 
 A handover puts one network into the object store as two objects: a JSON document that
@@ -138,8 +148,8 @@ Two forms are necessary, and each one is necessary for a different reason.
 - `NetworkHandoverKeys` crosses a DBOS checkpoint, inside `SolveAttempt`. A checkpoint
   writes its value down and reads it back, so it can only hold keys.
 
-The two methods above are the whole relation between the forms. A publish that runs
-again after a crash reads the keys back out of the checkpoint and calls `stores_from`.
+The property and the call above are the whole relation between the forms. A publish that runs
+again after a crash reads the keys back out of the checkpoint and calls `build_stores`.
 
 ## 6. The Solver contract
 
@@ -152,7 +162,7 @@ class ComputeLimits:
 
 @dataclass(frozen=True)
 class SolverDependencies:
-    objects: ObjectStoreFactory
+    object_store_factory: ObjectStoreFactory
     limits: ComputeLimits
 
 
@@ -275,7 +285,7 @@ the bare module `tests`, so no package can import another package's tests.
 
 - `object_store_contract.py` holds `ObjectStoreContract`. Its name does not start with
   `Test`, so pytest collects nothing where it is defined. An adapter's suite subclasses
-  it and overrides one `objects` fixture. Stack position 3 does that.
+  it and overrides one `object_store_factory` fixture. Stack position 3 does that.
 - `in_memory_object_store.py` holds `InMemoryObjectStoreFactory`. Stack positions 4 to 7
   test against it, so neither the warehouse nor the solver needs `tz_ps_objectstore`,
   even in its own suite. The separation then holds by the design and not only by the

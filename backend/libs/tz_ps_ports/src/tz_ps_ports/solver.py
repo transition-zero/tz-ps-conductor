@@ -26,7 +26,7 @@ class ComputeLimits:
 
 @dataclass(frozen=True)
 class SolverDependencies:
-    objects: ObjectStoreFactory
+    object_store_factory: ObjectStoreFactory
     limits: ComputeLimits
 
 

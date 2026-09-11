@@ -22,10 +22,10 @@ class InMemoryObjectStoreFactory:
     def __init__(self) -> None:
         self._objects: dict[ObjectKey, bytes] = {}
 
-    def store_for(self, key: ObjectKey) -> ObjectStore:
+    def build_store(self, key: ObjectKey) -> ObjectStore:
         return InMemoryObjectStore(key, self._objects)
 
-    def keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
+    def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
         below = f"{prefix}{_SEPARATOR}"
         yield from sorted(key for key in self._objects if key == prefix or key.startswith(below))
 
@@ -43,12 +43,12 @@ class InMemoryObjectStore:
 
     @contextmanager
     def open_for_write(self) -> Iterator[BinaryIO]:
-        written = io.BytesIO()
-        yield written
-        self._objects[self.key] = written.getvalue()
+        stream = io.BytesIO()
+        yield stream
+        self._objects[self.key] = stream.getvalue()
 
-    def has_object(self) -> bool:
+    def exists(self) -> bool:
         return self.key in self._objects
 
-    def delete(self) -> None:
+    def discard(self) -> None:
         self._objects.pop(self.key, None)

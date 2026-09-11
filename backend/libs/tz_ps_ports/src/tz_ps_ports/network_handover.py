@@ -19,10 +19,10 @@ class NetworkHandoverKeys:
     network_document: ObjectKey
     series_table: ObjectKey
 
-    def stores_from(self, objects: ObjectStoreFactory) -> NetworkHandoverStores:
+    def build_stores(self, object_store_factory: ObjectStoreFactory) -> NetworkHandoverStores:
         return NetworkHandoverStores(
-            network_document_store=objects.store_for(self.network_document),
-            series_table_store=objects.store_for(self.series_table),
+            network_document_store=object_store_factory.build_store(self.network_document),
+            series_table_store=object_store_factory.build_store(self.series_table),
         )
 
 
@@ -38,6 +38,7 @@ class NetworkHandoverStores:
     network_document_store: ObjectStore
     series_table_store: ObjectStore
 
+    @property
     def keys(self) -> NetworkHandoverKeys:
         return NetworkHandoverKeys(
             network_document=self.network_document_store.key,
