@@ -600,11 +600,18 @@ class NetworkModel(NamedModel):
 
     @staticmethod
     def _check_a_curve_starts_at_zero(key: ComponentKey, parameter: Parameter) -> None:
-        """A curve that begins above zero bounds its x from below without saying
-        so, which is a different component from the one the modeller described.
+        """Above zero, not away from zero. PyPSA's own test is ``> 0``, and this
+        mirrors it.
 
-        A first breakpoint below zero is left alone: that bounds nothing, and
-        refusing it would refuse a curve the framework accepts.
+        A curve that begins above zero bounds its x from below without saying so,
+        which is what ``p_min_pu`` and ``p_nom_min`` are for. A curve that begins
+        below zero bounds nothing, and the component may genuinely run that far:
+        a link with ``p_min_pu`` of -1 flows both ways, and its curve spans the
+        range it can reach. Refusing one would refuse a model PyPSA builds and
+        solves.
+
+        PyPSA's message reads "curves must start at 0", which invites tightening
+        this to ``!= 0``. Its code does not say that.
         """
         if parameter.x_values and parameter.x_values[0] > 0:
             raise ValueKindError(
