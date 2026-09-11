@@ -52,6 +52,12 @@ def _(multi_port_context: MultiPortContext, first: str, second: str, third: str)
     multi_port_context.network = network
 
 
+@given(parsers.parse("the network has {count:d} timesteps"))
+def _(multi_port_context: MultiPortContext, count: int) -> None:
+    assert multi_port_context.network is not None
+    multi_port_context.network.timesteps = tuple(f"t{index}" for index in range(count))
+
+
 @given("the generated OpenAPI component schemas")
 def _(multi_port_context: MultiPortContext) -> None:
     multi_port_context.schemas = yaml.safe_load(_SPEC.read_text(encoding="utf-8"))
@@ -84,6 +90,23 @@ def _(multi_port_context: MultiPortContext, name: str, source: str, sink: str, e
         bus2=extra,
         rate1=0.4,
         rate2=0.45,
+    )
+
+
+_PER_TIMESTEP_EFFICIENCY = [0.1, 0.2, 0.3]
+
+
+@when(parsers.parse('a link "{name}" is attached with a per-timestep efficiency2'))
+def _(multi_port_context: MultiPortContext, name: str) -> None:
+    _attach(
+        multi_port_context,
+        "Link",
+        name,
+        bus0="elec",
+        bus1="h2",
+        bus2="heat",
+        efficiency=0.7,
+        efficiency2=list(_PER_TIMESTEP_EFFICIENCY),
     )
 
 
@@ -132,6 +155,19 @@ def _(multi_port_context: MultiPortContext, bus: str, family: str, value: float)
     wire = multi_port_context.attached.to_wire()
     assert wire["bus2"] == bus
     assert wire[f"{family}2"] == value
+
+
+@then("its efficiency2 is held as a series, one value per timestep")
+def _(multi_port_context: MultiPortContext) -> None:
+    link = multi_port_context.attached
+    network = multi_port_context.network
+    assert link is not None and network is not None
+    parameter = link.get_parameter("efficiency2")
+    assert parameter is not None
+    assert parameter.values == tuple(_PER_TIMESTEP_EFFICIENCY)
+    assert len(parameter.values) == len(network.timesteps)
+    # A series lives in the parameter, not the field, so the two cannot disagree.
+    assert link.to_wire().get("efficiency2") is None
 
 
 @then("its wire body carries bus2 as an empty name")

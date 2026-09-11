@@ -91,15 +91,21 @@ def _split_one(parameter: dict[str, Any], rows: list[Row], max_inline_length: in
 
 
 _CONSTANT = "constant"
+_CURVE = "curve"
 
 
 def _is_a_series(parameter: dict[str, Any]) -> bool:
     """A constant is one number whatever its length says, so the limit never applies.
 
+    A curve is excluded for a different reason. The parquet table is indexed by
+    timestep, so a curve's values written there are indistinguishable from a
+    per-timestep series of the same attribute, and its x coordinates have no
+    column at all. A curve stays in the document however long it is.
+
     Absence means series: ``Parameter`` omits ``value_kind`` from the wire when it is
     the default, so comparing against "series" matches nothing a real network produces.
     """
-    return bool(parameter.get("value_kind", "") != _CONSTANT)
+    return parameter.get("value_kind", "") not in (_CONSTANT, _CURVE)
 
 
 def _rows_of(parameter: dict[str, Any], values: Sequence[Any]) -> Iterable[Row]:

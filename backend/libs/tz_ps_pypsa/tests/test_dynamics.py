@@ -12,6 +12,7 @@ from typing import Any
 import pandas as pd
 import pytest
 from tz_ps_models import ComponentKey
+from tz_ps_models.parameter import ValueKind
 from tz_ps_pypsa.statics import PyPSAMethods
 
 SNAPS = pd.Index(["s0", "s1", "s2"])
@@ -74,6 +75,51 @@ class TestImportDynamics:
         )
         assert model.timesteps == ("s0", "s1", "s2")
         assert model.effective_value(_solar(), "p_max_pu") == (0.1, 0.2, 0.3)
+
+    def test_a_piecewise_capable_attribute_still_imports_its_series(self) -> None:
+        # marginal_cost carries PyPSA 1.3.0's `static or piecewise or series`. The
+        # import pass reads a component type's series_fields, and an attribute
+        # missing from that set is read as a solver output and skipped with no
+        # warning - so this is the guard on that mapping.
+        model = _import(
+            _network(
+                [
+                    _gen_group(
+                        {"solar": {"bus": "z1"}},
+                        {"marginal_cost": _frame({"solar": [10.0, 20.0, 30.0]})},
+                    )
+                ]
+            )
+        )
+        assert model.effective_value(_solar(), "marginal_cost") == (10.0, 20.0, 30.0)
+
+    def test_a_network_carrying_a_piecewise_curve_keeps_it(self) -> None:
+        # PyPSA leaves the attribute's declared default in the static frame
+        # where a curve is set, so an import that read only that frame handed
+        # back a generator priced at 0.0.
+        group = _gen_group(
+            {"solar": {"bus": "z1", "p_nom": 400.0}},
+            {"p_max_pu": _frame({"solar": [0.1, 0.2, 0.3]})},
+        )
+        columns = pd.MultiIndex.from_tuples(
+            [("solar", "p_pu"), ("solar", "marginal_cost")], names=["name", "attribute"]
+        )
+        group.piecewise = {
+            "marginal_cost": pd.DataFrame(
+                [[0.0, 0.0], [0.5, 30.0], [1.0, 75.0]],
+                index=pd.Index([0, 1, 2], name="breakpoint"),
+                columns=columns,
+            )
+        }
+
+        model = _import(_network([group]))
+
+        assert model.effective_value(_solar(), "p_nom") == 400.0
+        assert model.effective_value(_solar(), "p_max_pu") == (0.1, 0.2, 0.3)
+        curve = next(p for p in model.get(_solar()).parameters if p.attribute == "marginal_cost")
+        assert curve.value_kind is ValueKind.CURVE
+        assert curve.x_values == (0.0, 0.5, 1.0)
+        assert curve.values == (0.0, 30.0, 75.0)
 
     def test_dynamic_series_overrides_the_static_scalar(self) -> None:
         model = _import(
@@ -458,3 +504,167 @@ class TestSeriesForARowThatWasSkipped:
         )
         with pytest.raises(ValueError, match="no component"):
             _import(network)
+
+
+class TestImportingACurve:
+    """A curve reaches the model as a curve, not as the attribute's default.
+
+    Before this, the import warned and dropped it, which handed back a
+    generator priced at 0.0 with only a log line to say so.
+    """
+
+    def _curve_frame(self, columns: list[tuple[str, str]], rows: list[list[float]]) -> pd.DataFrame:
+        return pd.DataFrame(
+            rows,
+            index=pd.Index(range(len(rows)), name="breakpoint"),
+            columns=pd.MultiIndex.from_tuples(columns, names=["name", "attribute"]),
+        )
+
+    def test_a_curve_arrives_as_a_curve_parameter(self) -> None:
+        group = _gen_group({"solar": {"bus": "z1", "p_nom": 400.0}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [("solar", "p_pu"), ("solar", "marginal_cost")],
+                [[0.0, 0.0], [0.5, 30.0], [1.0, 75.0]],
+            )
+        }
+
+        model = _import(_network([group]))
+
+        curve = next(p for p in model.get(_solar()).parameters if p.attribute == "marginal_cost")
+        assert curve.value_kind is ValueKind.CURVE
+        assert curve.x_values == (0.0, 0.5, 1.0)
+        assert curve.values == (0.0, 30.0, 75.0)
+
+    def test_the_attribute_no_longer_reads_as_its_default(self) -> None:
+        group = _gen_group({"solar": {"bus": "z1", "p_nom": 400.0}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [("solar", "p_pu"), ("solar", "marginal_cost")], [[0.0, 0.0], [1.0, 75.0]]
+            )
+        }
+
+        model = _import(_network([group]))
+
+        assert model.effective_value(_solar(), "marginal_cost") is None
+
+    def test_a_ragged_curve_keeps_each_component_at_its_own_length(self) -> None:
+        # pypsa pads a shorter curve with trailing NaN so every curve shares one
+        # breakpoint axis. Each component keeps only its own points.
+        group = _gen_group({"solar": {"bus": "z1"}, "wind": {"bus": "z1"}}, {})
+        nan = float("nan")
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [
+                    ("solar", "p_pu"),
+                    ("solar", "marginal_cost"),
+                    ("wind", "p_pu"),
+                    ("wind", "marginal_cost"),
+                ],
+                [[0.0, 0.0, 0.0, 0.0], [0.5, 30.0, 1.0, 12.0], [1.0, 75.0, nan, nan]],
+            )
+        }
+
+        model = _import(_network([group]))
+
+        solar = next(p for p in model.get(_solar()).parameters if p.attribute == "marginal_cost")
+        wind_key = ComponentKey(name="wind", component_type="Generator")
+        wind = next(p for p in model.get(wind_key).parameters if p.attribute == "marginal_cost")
+        assert solar.x_values == (0.0, 0.5, 1.0)
+        assert wind.x_values == (0.0, 1.0)
+
+    def test_a_curve_with_one_usable_breakpoint_is_reported(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # One point describes no line, so the curve cannot be held. Dropping it
+        # without a word is the failure this module exists to prevent.
+        nan = float("nan")
+        group = _gen_group({"solar": {"bus": "z1"}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [("solar", "p_pu"), ("solar", "marginal_cost")], [[0.0, 0.0], [nan, nan]]
+            )
+        }
+
+        with caplog.at_level("WARNING"):
+            model = _import(_network([group]))
+
+        assert model.get(_solar()).parameters == ()
+        assert "solar" in caplog.text
+        assert "marginal_cost" in caplog.text
+
+    def test_a_curve_the_model_refuses_is_reported_not_fatal(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # A file written by a fork, or an older writer, can hold a curve our own
+        # invariants refuse. The static pass downgrades that class of failure to
+        # a warning and a generic component, and this pass must do the same: one
+        # bad curve must not fail a whole network import.
+        group = _gen_group({"solar": {"bus": "z1"}, "wind": {"bus": "z1"}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [
+                    ("solar", "p_pu"),
+                    ("solar", "marginal_cost"),
+                    ("wind", "p_pu"),
+                    ("wind", "marginal_cost"),
+                ],
+                [[0.0, 0.0, 0.0, 0.0], [1.0, 10.0, 1.0, 75.0], [1.0, 20.0, 2.0, 90.0]],
+            )
+        }
+
+        with caplog.at_level("WARNING"):
+            model = _import(_network([group]))
+
+        # The good curve survives; the refused one is named.
+        wind = ComponentKey(name="wind", component_type="Generator")
+        assert model.get(wind).get_parameter("marginal_cost") is not None
+        assert model.get(_solar()).get_parameter("marginal_cost") is None
+        assert "solar" in caplog.text
+        assert "strictly increasing" in caplog.text
+
+    def test_a_subnetwork_group_is_not_walked_for_curves(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # SubNetwork is wholly derived and never added to the model, so walking
+        # it would warn once per row about components that are absent by design.
+        group = _gen_group({"solar": {"bus": "z1"}}, {})
+        subnetwork = _gen_group({"sub_0": {"bus": "z1"}}, {})
+        subnetwork.name = "SubNetwork"
+        subnetwork.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [("sub_0", "p_pu"), ("sub_0", "marginal_cost")], [[0.0, 0.0], [1.0, 75.0]]
+            )
+        }
+
+        with caplog.at_level("WARNING"):
+            _import(_network([group, subnetwork]))
+
+        assert "sub_0" not in caplog.text
+
+    def test_a_curve_on_an_attribute_typed_float_still_arrives(self) -> None:
+        # capital_cost takes a curve while keeping the type token `float`.
+        group = _gen_group({"solar": {"bus": "z1"}}, {})
+        group.piecewise = {
+            "capital_cost": self._curve_frame(
+                [("solar", "p_nom"), ("solar", "capital_cost")], [[0.0, 0.0], [500.0, 400.0]]
+            )
+        }
+
+        model = _import(_network([group]))
+
+        curve = next(p for p in model.get(_solar()).parameters if p.attribute == "capital_cost")
+        assert curve.values == (0.0, 400.0)
+
+    def test_reading_the_curve_replaces_the_warning(self, caplog: pytest.LogCaptureFixture) -> None:
+        group = _gen_group({"solar": {"bus": "z1"}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [("solar", "p_pu"), ("solar", "marginal_cost")], [[0.0, 0.0], [1.0, 75.0]]
+            )
+        }
+
+        with caplog.at_level("WARNING"):
+            _import(_network([group]))
+
+        assert "not imported" not in caplog.text

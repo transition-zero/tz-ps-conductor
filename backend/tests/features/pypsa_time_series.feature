@@ -42,3 +42,27 @@ Feature: Per-timestep time series in the framework models
     Then the result compares equal to the original
     And the non-finite values round-trip as "NaN", "Infinity", "-Infinity"
     And model_dump() stays valid JSON (allow_nan=False rejects a bare NaN/inf)
+
+  Scenario: A retyped attribute keeps its series
+    Given a pypsa.Network with 3 hourly timesteps
+    And generator "solar" has a populated marginal_cost series
+    When the network is imported
+    Then "solar" carries the marginal_cost series
+
+  # marginal_cost is typed `static or piecewise or series` in 1.3.0. The new token
+  # still admits both shapes the old one did, so neither kind of value is lost.
+  Scenario: A retyped attribute still takes either a scalar or a series
+    Given a pypsa.Network with 3 hourly timesteps
+    And generator "solar" has a populated marginal_cost series
+    And generator "wind" has only a static marginal_cost scalar of 42
+    When the network is imported
+    Then "solar" carries the marginal_cost series
+    And "wind" carries no series and keeps its static marginal_cost of 42
+
+  # 1.3.0 lets the optimiser re-tap a transformer per snapshot, so phase_shift
+  # became static-or-series where it used to be a single number.
+  Scenario: A transformer's phase shift varies over time
+    Given a pypsa.Network with 3 hourly timesteps
+    And transformer "tx" has a populated phase_shift series
+    When the network is imported
+    Then "tx" carries the phase_shift series
