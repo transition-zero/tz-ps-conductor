@@ -60,7 +60,7 @@ class Solver(Protocol):
         ...
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        """Compute, write the output handover, and return the two stores written to.
+        """Compute, write the output handover, and return it.
 
         Read the input handover through the two streams it answers. Build the output
         handover from the ``ObjectStore`` this solver was created with, write both
