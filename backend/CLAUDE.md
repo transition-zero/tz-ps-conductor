@@ -1214,6 +1214,20 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   new object, so a read never silently drops unsaved edits.
 - **A `Network` carries the `VersionInfo` it was read at**, so a caller needing both the
   model and its version metadata does not read twice.
+- **An object store key is a value type, `ObjectKey`.** It lives in `tz_ps_models`, and
+  `tz_ps_models` itself never uses it — the position `SERIES_COLUMNS` already holds, where
+  a package below records what two packages above it agree on. It subclasses `str`, so it
+  writes to JSON as a plain string and survives a DBOS checkpoint; a frozen dataclass with
+  one field would write `{"value": "a/b"}`. Its constructor refuses an empty key, a leading
+  or trailing `/`, a backslash, a `.` or `..` segment, and an empty segment, so one place
+  refuses a bad key before any adapter sees it. A str subclass needs
+  `__get_pydantic_core_schema__` or pydantic builds no schema for it at all. Never use a
+  `Path` and never use a plain `str` where a key belongs.
+- **Dropping a solve's outputs from a stored document is `tz_ps_models`' job.**
+  `document_without_results` sits beside `NetworkModel.clear_results` in `network.py` and
+  applies the same rule to a JSON document. The warehouse authors a run's version from the
+  parent document without ever building a `NetworkModel`, so the rule has to exist in both
+  forms; keeping them in one file is what stops them drifting.
 
 ## Naming
 
