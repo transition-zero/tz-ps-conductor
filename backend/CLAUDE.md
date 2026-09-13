@@ -1248,6 +1248,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   store with `build_store`, and owns `iterate_keys_under` — a store that serves one object
   cannot answer a question about a second one. The warehouse and the solver each receive a
   factory and never an adapter; `tz_ps_composer` is the only package that names one.
+- **One `ObjectStore` reads and writes any object, addressed by key.** Every method
+  takes an `ObjectKey`, and there is no factory: a factory existed only to turn a key
+  into a single-object store, which a store that takes a key does not need. The
+  warehouse and the solver each receive a store and never an adapter; `tz_ps_composer`
+  is the only package that names one.
+- **A read answers `SeekableBinaryStream`, a write answers `WritableBinaryStream`, and
+  neither is a `BinaryIO`.** `BinaryIO` lists both `seek` and `write` among its members,
+  so a checker accepts a stream that declares a method and raises when a caller uses it.
+  They are two Protocols and not one, because a stream opened for reading declares
+  `write` and raises when it is called, so one Protocol covering both would promise at
+  the call site what it cannot deliver. A parquet reader jumps to the footer before it
+  reads a row group, so that failure reaches a solve rather than a test. The Protocol
+  narrows it; the conformance suite is what proves it per adapter.
 - **A write to an object store is a context manager; a read is not.**
   `open_for_write()` changes the object only when the block exits without an exception,
   so a crashed solve never leaves a half-written parquet object that reads as a whole
@@ -1259,30 +1272,30 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   tell a finished write from an abandoned one: a `COPY` that raises part-way leaves an
   object that `exists` reports as present. A caller that writes through DuckDB must
   `discard` the key when its own write raises. The direct `open_for_write` path is
-  unaffected and still leaves the object untouched.
-- **`open_for_read_seekable` is named for its cost.** A parquet file puts its footer at
-  the end, so a reader seeks to the end before it reads anything, and DuckDB opens a path
-  or a URL rather than a Python file object. A sequential-only stream would close off the
-  fsspec route for every adapter ever written; measured, it fails where a seekable one
-  reads 2,000,000 rows. An adapter for a remote store may hold the rule by staging the
-  object on local disk as the stream opens.
-- **`open_` and `iterate_` are the two verbs this port added to the vocabulary.**
-  `open_` answers a stream and not the content, so `read_` would promise the wrong thing.
-  `iterate_` answers one key at a time, so `list_` would promise a whole `list` and force
-  every adapter to hold a bucket prefix in memory. **Naming** carries both rows.
+  unaffected and still leaves the object untouched. `ObjectStoreFileSystem` is one
+  `fsspec` filesystem written against the port, so it serves every adapter and names
+  none. Register it on a connection and name an object `objectstore://<key>`; this is
+  why `fsspec` is a real dependency of `tz_ps_ports` and not a dev-only tool: the port
+  ships `ObjectStoreFileSystem`, which subclasses fsspec's own filesystem base class.
 - **`ObjectStore.discard` removes and never raises.** The vocabulary reserves `delete_`
   for a removal that raises when the object is absent. An object store repeats a delete
   after a crash, so absence is not a fault here.
-- **A handover has a live form and a recorded form.** `NetworkHandoverStores` holds two
-  open stores and crosses the Solver port. `NetworkHandoverKeys` holds two keys and
-  crosses a DBOS checkpoint, which writes its value down and reads it back.
-  The property `NetworkHandoverStores.keys` and the call
-  `NetworkHandoverKeys.build_stores(object_store_factory)` are the whole relation between
-  them.
+- **A `NetworkHandover` holds one `ObjectStore` and two private keys, and gives out
+  neither.** Its format is fixed: the topology is JSON and the series are parquet,
+  whatever the size of the network. That fixes the wire between the warehouse and the
+  solver and not what git stores, where `DEFAULT_MAX_INLINE_SERIES_LENGTH` still governs
+  a short series.
+- **A handover crosses a checkpoint as a `NetworkHandoverRecord`.** `as_record` and
+  `from_record(record, object_store)` are the only code that reads a key or builds one,
+  so `SolveAttempt` carries a `NetworkHandoverRecord` and no id, never a live store. Do
+  not pickle the handover instead: the stored value would carry the storage root, so a
+  replay would inherit the dead process's storage rather than reading through its own,
+  and a pickle records the store class's import path, so renaming it breaks every
+  workflow in flight across that deploy.
 - **The composition root creates a solver through `SolverFactory`. No caller of `solve`
   ever creates one.** `SolverRegistry` loads each solver from the `tz_ps_runner.solvers`
   entry-point group and calls its factory once, giving it the one `SolverDependencies`
-  that `tz_ps_composer` built. That value holds an `ObjectStoreFactory` and an optional
+  that `tz_ps_composer` built. That value holds an `ObjectStore` and an optional
   `ComputeLimits`, and the runner passes neither: a runner hands a solver the work and
   never the machine it runs on. Split by what a value is a fact about: `ComputeLimits` is
   a fact about the machine and goes in at creation, and `SolveRequest` is a fact about
