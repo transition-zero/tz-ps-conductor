@@ -6,7 +6,7 @@ Parent: [#208](https://github.com/transition-zero/tz-ps-composer/issues/208), st
 
 ## 1. The problem
 
-`SolvedSeriesSet` in `tz_ps_models` holds one field, `location: Path`. That field says
+`SeriesHandover` in `tz_ps_models` holds one field, `location: Path`. That field says
 which directory holds the parquet files that a solve wrote.
 
 A `Path` is wrong for three reasons:
@@ -26,7 +26,7 @@ object by a key. This document designs that key.
 This design changes `tz_ps_models` only. It adds no dependency to that package.
 `tz_ps_models` depends on pydantic alone, and it must stay that way.
 
-`SERIES_COLUMNS` in `solved_series.py` does not change. It is the parquet contract, and
+`SERIES_COLUMNS` in `series_handover.py` does not change. It is the parquet contract, and
 the solver and the warehouse already agree on it.
 
 ## 3. Decisions
@@ -85,12 +85,13 @@ never name that type. The handover pair therefore lives in `tz_ps_ports`.
 
 `ObjectKey` stays here, and decision 2 in section 3 says why.
 
-## 6. `RunResult`
+## 6. `RunResult` and `SeriesHandover`
 
-`RunResult.series: SolvedSeriesSet | None` goes, and nothing replaces it.
+`RunResult.series: SeriesHandover | None` stays here, and `SeriesHandover` stays with
+it. Both go in a later part of the stack, and section 9 says when.
 
-`SolvedSeriesSet` goes with it. The class holds one field, and after #208 that field is
-neither a path nor a key: the solver hands back two open object stores.
+`SeriesHandover` must go in the end. The class holds one field, and after #208 that
+field is neither a path nor a key: the solver hands back two open object stores.
 
 `RunResult` then has one job again. It is the read path type. `Runner.result(run_id)`
 returns it, and `tz_ps_http/results.py` reads every solved number out of
@@ -100,7 +101,11 @@ it is.
 That single job is the point. `RunResult` may hold one Python object for each number,
 because the read path is allowed to. The solve boundary is the boundary that #208 exists
 to make small. A type that sits on both boundaries takes the weaker of the two rules, so
-this type sits on one.
+this type must sit on one.
+
+This part does not do that removal, because eight files still name `SeriesHandover`.
+This part therefore adds `ObjectKey` and `document_without_results` and removes nothing,
+which keeps every package in the backend able to import.
 
 ## 7. `document_without_results`
 
@@ -172,16 +177,25 @@ A new file, `tests/test_object_key.py`, covers the key itself. Nothing else in
 - A pydantic model refuses an unusable key.
 - A key is written to JSON as a plain string.
 
-## 9. What fails after this change
+## 9. What this part leaves for a later part
 
-Three packages name `SolvedSeriesSet` today:
+Nothing fails after this change. This part adds two things and removes none, so every
+package still imports and every test still passes.
 
-- `tz_ps_ports/solve_steps.py`
-- `tz_ps_datawarehouse/adapters/outbound/_series_codec.py`
-- `tz_ps_solver_pypsa/statics.py`
+`SeriesHandover` stays until no file names it. Eight files name it today, in four
+packages:
 
-They fail to typecheck after this change. Stack positions 2, 4 and 6 correct them. The
-stack merges in one operation, so `main` never holds this state.
+- `tz_ps_ports/solve_steps.py`, which stack position 2 changes
+- `tz_ps_datawarehouse`: `warehouse.py`, `adapters/outbound/_series_codec.py`,
+  `adapters/outbound/json_network_warehouse.py`,
+  `adapters/outbound/git_json_network_warehouse.py` and
+  `tests/test_network_warehouse_contract.py`, which stack position 4 changes
+- `tz_ps_solver_pypsa/statics.py`, which stack position 6 changes
+- `tests/steps/api_problem_documents.py`, which follows the part that changes
+  `RunResult`
+
+The part that removes the last of these names deletes `SeriesHandover` and
+`RunResult.series` as well. `SERIES_COLUMNS` stays where it is, as section 2 says.
 
 The work is complete when both of these pass:
 
