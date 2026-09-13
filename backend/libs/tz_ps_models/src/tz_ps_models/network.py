@@ -27,10 +27,10 @@ from tz_ps_models.component import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
-    component_type_name,
+    get_component_type_name,
 )
 from tz_ps_models.errors import ValueCountError, ValueKindError
-from tz_ps_models.framework import Framework, resolve_declared_kind
+from tz_ps_models.framework import Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import (
     ExtendedFloat,
@@ -60,7 +60,7 @@ class NetworkModel(NamedModel):
     per-timestep series is owned by the component it belongs to and is set there
     (``component.set_parameter`` or ``component.attribute = [...]``); the network
     only projects those series into the wire ``parameters`` list and offers
-    read-only views (``parameters_for``, ``effective_value``). A series must have
+    read-only views (``list_component_parameters``, ``find_value``). A series must have
     one value per timestep. Because a series is set on a component that does not
     know the timesteps, that check runs at the network boundary - ``validate_values()``,
     called explicitly and by save and solve - rather than on assignment.
@@ -94,7 +94,7 @@ class NetworkModel(NamedModel):
 
     @field_validator("metadata")
     @classmethod
-    def _refuse_a_series_as_metadata(cls, metadata: dict[str, Any]) -> dict[str, Any]:
+    def _validate_metadata_values(cls, metadata: dict[str, Any]) -> dict[str, Any]:
         for name, value in metadata.items():
             if not is_metadata_value(value):
                 raise ValueError(
@@ -303,7 +303,7 @@ class NetworkModel(NamedModel):
             if isinstance(c, ComponentModel):
                 components.append(c)
             elif isinstance(c, dict):
-                built = fw.make_component(c)
+                built = fw.build_component(c)
                 if not isinstance(built, ComponentModel):
                     raise TypeError(
                         f"component factory must return ComponentModel, got {type(built)}"
@@ -352,9 +352,9 @@ class NetworkModel(NamedModel):
                 )
             # The network owns only the identity; strip it and let the component
             # rebuild the parameter from the rest. Duplicate detection, capability
-            # trust and (deferred) length live on the component's attach_from_wire.
+            # trust and (deferred) length live on the component's add_serialized_parameter.
             body = {k: v for k, v in raw.items() if k not in identity_keys}
-            component.attach_from_wire(body)
+            component.add_serialized_parameter(body)
 
     @computed_field  # type: ignore
     @property
@@ -400,7 +400,7 @@ class NetworkModel(NamedModel):
     def _serialize_components(self, data: tuple[ComponentModel, ...]) -> list[dict[str, Any]]:
         # Each component serializes its own body (series excluded); the network
         # only collects them.
-        return [c.wire_body() for c in data]
+        return [c.serialize_stored_body() for c in data]
 
     @property
     def parameters(self) -> tuple[Parameter, ...]:
@@ -426,18 +426,18 @@ class NetworkModel(NamedModel):
         data["parameters"] = [
             {"component_type": key.component_type, "component_name": key.name, **body}
             for key, component in self._components_by_key()
-            for body in component.parameter_wire_bodies()
+            for body in component.serialize_parameters()
         ]
         return data
 
-    def get(self, key: ComponentKey) -> ComponentModel | None:
+    def find_component(self, key: ComponentKey) -> ComponentModel | None:
         return self._components.get(key)
 
-    def get_of_class(
+    def find_component_of_class(
         self, component_class: type[ComponentModelType], name: str
     ) -> ComponentModelType | None:
-        type_name = component_type_name(component_class)
-        self.verify_component_type(type_name)
+        type_name = get_component_type_name(component_class)
+        self.validate_component_type(type_name)
         stored = self._components.get(ComponentKey(name=name, component_type=type_name))
         if isinstance(stored, component_class):
             return stored
@@ -478,27 +478,27 @@ class NetworkModel(NamedModel):
         self.status = NetworkStatus.NOT_RUN
 
     def _drop_outputs_of(self, component: ComponentModel) -> None:
-        component_type = self.component_type_named(component.component_type)
+        component_type = self.find_component_type(component.component_type)
         if component_type is None:
             return
         for parameter in component.parameters:
-            if component_type.names_an_output(parameter.attribute):
+            if component_type.is_output_attribute(parameter.attribute):
                 component.remove_series(parameter.attribute)
 
-    def component_type_named(self, name: str) -> ComponentType | None:
+    def find_component_type(self, name: str) -> ComponentType | None:
         """The component type this network's framework declares under ``name``, or None.
 
         None when the framework is not registered, or declares no such type: an edit
         must still work, and nothing can be called an output without it.
 
-        Matched exactly, as ``Framework.component_type_named`` matches. The HTTP
+        Matched exactly, as ``Framework.find_component_type`` matches. The HTTP
         vocabulary's ``declared_type_named`` lowercases first and is a different rule.
         """
         from tz_ps_models.framework import Framework
 
         if not Framework.is_registered(self.framework_name):
             return None
-        return self.framework.component_type_named(name)
+        return self.framework.find_component_type(name)
 
     # -- parameters ---------------------------------------------------------
 
@@ -521,9 +521,9 @@ class NetworkModel(NamedModel):
                     # count against, and ``SeriesSupport`` describes time rather
                     # than curves, so its declared kind refuses every curve on a
                     # static attribute. A curve has its own rule instead.
-                    self._check_a_curve_can_be_solved(key, component, parameter)
+                    self._validate_a_curve_can_be_solved(key, component, parameter)
                     continue
-                declared = resolve_declared_kind(
+                declared = find_declared_kind(
                     component.component_type, parameter.attribute, self.framework_name
                 )
                 if declared is not None and declared is not parameter.value_kind:
@@ -538,7 +538,7 @@ class NetworkModel(NamedModel):
                 raise ValueCountError(self._describe_value_count(key, parameter, expected))
 
     @staticmethod
-    def _check_a_curve_can_be_solved(
+    def _validate_a_curve_can_be_solved(
         key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> None:
         """A curve has to describe the component's whole operating range, and one
@@ -548,21 +548,21 @@ class NetworkModel(NamedModel):
         Checked here rather than left to the solver: save calls this, so without
         it a network stores and then cannot be solved.
         """
-        NetworkModel._check_the_attribute_takes_a_curve(key, component, parameter)
-        NetworkModel._check_a_curve_starts_at_zero(key, parameter)
-        if type(component).curve_keeps_one_sign(parameter.attribute):
-            NetworkModel._check_a_curve_keeps_one_sign(key, parameter)
-        nominal = type(component).scaling_capacity_for(parameter.attribute)
+        NetworkModel._validate_the_attribute_takes_a_curve(key, component, parameter)
+        NetworkModel._validate_a_curve_starts_at_zero(key, parameter)
+        if type(component).has_one_sign_rule(parameter.attribute):
+            NetworkModel._validate_a_curve_keeps_one_sign(key, parameter)
+        nominal = type(component).find_scaling_capacity(parameter.attribute)
         if nominal is None:
             return
-        NetworkModel._check_a_curve_reaches_the_full_capacity(key, parameter, nominal)
+        NetworkModel._validate_a_curve_reaches_the_full_capacity(key, parameter, nominal)
         # The flag is looked up rather than assumed: a framework that does not
         # name it this way simply has no flag to find. Both places it can be
         # held are read: as a constant parameter, which clears the field, and as
-        # the field itself, which effective_value cannot see because a bool is
+        # the field itself, which find_value cannot see because a bool is
         # not a number.
         flag = f"{nominal}_extendable"
-        if component.effective_value(flag) or getattr(component, flag, False):
+        if component.find_value(flag) or getattr(component, flag, False):
             raise ValueKindError(
                 f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
                 f"curve, which is scaled by {nominal!r}, so {nominal!r} must be fixed."
@@ -570,7 +570,7 @@ class NetworkModel(NamedModel):
         # The value in force, not the field: a constant lives in the explicit
         # parameter slot with its field cleared, so the field reads None for a
         # capacity that is there.
-        capacity = component.effective_value(nominal)
+        capacity = component.find_value(nominal)
         if not isinstance(capacity, (int, float)) or not math.isfinite(capacity) or capacity <= 0:
             raise ValueKindError(
                 f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
@@ -579,7 +579,7 @@ class NetworkModel(NamedModel):
             )
 
     @staticmethod
-    def _check_the_attribute_takes_a_curve(
+    def _validate_the_attribute_takes_a_curve(
         key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> None:
         """``set_parameter`` settles this when a curve is written, but the restore
@@ -596,14 +596,14 @@ class NetworkModel(NamedModel):
         takes, so a stored network must still load through them.
         """
         holder = type(component)
-        if holder is not ComponentModel and not holder.accepts_curve(parameter.attribute):
+        if holder is not ComponentModel and not holder.can_hold_curve(parameter.attribute):
             raise ValueKindError(
                 f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
                 f"curve, but that attribute is not curve-capable for this component."
             )
 
     @staticmethod
-    def _check_a_curve_starts_at_zero(key: ComponentKey, parameter: Parameter) -> None:
+    def _validate_a_curve_starts_at_zero(key: ComponentKey, parameter: Parameter) -> None:
         """Above zero, not away from zero. PyPSA's own test is ``> 0``, and this
         mirrors it.
 
@@ -625,7 +625,7 @@ class NetworkModel(NamedModel):
             )
 
     @staticmethod
-    def _check_a_curve_keeps_one_sign(key: ComponentKey, parameter: Parameter) -> None:
+    def _validate_a_curve_keeps_one_sign(key: ComponentKey, parameter: Parameter) -> None:
         """A conversion curve turns an input into an output, so one crossing zero
         would run the component backwards partway along its own range. The
         framework has no formulation for that.
@@ -641,7 +641,7 @@ class NetworkModel(NamedModel):
             )
 
     @staticmethod
-    def _check_a_curve_reaches_the_full_capacity(
+    def _validate_a_curve_reaches_the_full_capacity(
         key: ComponentKey, parameter: Parameter, nominal: str
     ) -> None:
         """A per-unit axis runs from none of the capacity to all of it, so a
@@ -667,7 +667,7 @@ class NetworkModel(NamedModel):
             f"{parameter.attribute!r}, but the network has {expected} timesteps"
         )
 
-    def parameters_for(self, key: ComponentKey) -> list[Parameter]:
+    def list_component_parameters(self, key: ComponentKey) -> list[Parameter]:
         """All parameters attached to a component, in attribute order.
 
         A read-only view; a series is attached and removed on the component
@@ -679,7 +679,7 @@ class NetworkModel(NamedModel):
             return []
         return list(component.parameters)
 
-    def effective_value(
+    def find_value(
         self,
         key: ComponentKey,
         attribute: str,
@@ -695,8 +695,13 @@ class NetworkModel(NamedModel):
             return None
         # Read under the spelling the component actually holds: a caller asking in
         # another case would otherwise find nothing held and be answered with None.
-        held_as = component.attribute_spelled(attribute)
-        return None if held_as is None else component.effective_value(held_as)
+        held_as = self._find_held_spelling(attribute, component.list_attribute_names())
+        return None if held_as is None else component.find_value(held_as)
+
+    @staticmethod
+    def _find_held_spelling(attribute: str, held: list[str]) -> str | None:
+        wanted = attribute.lower()
+        return next((name for name in held if name.lower() == wanted), None)
 
     def remove_if_present(self, key: ComponentKey) -> ComponentModel | None:
         """Remove an attached component from the network if present.
@@ -711,12 +716,18 @@ class NetworkModel(NamedModel):
         return removed
 
     @overload
-    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
+    def list_components_of_type(
+        self, component_type: str | ComponentType
+    ) -> list[ComponentModel]: ...
 
     @overload
-    def of_type(self, component_type: type[ComponentModelType]) -> list[ComponentModelType]: ...
+    def list_components_of_type(
+        self, component_type: type[ComponentModelType]
+    ) -> list[ComponentModelType]: ...
 
-    def of_type(self, component_type: str | ComponentType | type[ComponentModel]) -> list[Any]:
+    def list_components_of_type(
+        self, component_type: str | ComponentType | type[ComponentModel]
+    ) -> list[Any]:
         """All components of one type, in insertion order.
 
         The type may be a type name, a ComponentType, or a component class. A
@@ -725,31 +736,35 @@ class NetworkModel(NamedModel):
         stored as a plain ComponentModel is not one of them.
         """
         if isinstance(component_type, type):
-            return self._of_class(component_type)
-        return self._of_type_name(component_type)
+            return self._list_components_of_class(component_type)
+        return self._list_components_of_type_name(component_type)
 
-    def _of_class(self, component_class: type[ComponentModelType]) -> list[ComponentModelType]:
-        self.verify_component_type(component_type_name(component_class))
+    def _list_components_of_class(
+        self, component_class: type[ComponentModelType]
+    ) -> list[ComponentModelType]:
+        self.validate_component_type(get_component_type_name(component_class))
         return [c for c in self._components.values() if isinstance(c, component_class)]
 
-    def verify_component_type(self, type_name: str) -> None:
+    def validate_component_type(self, type_name: str) -> None:
         """A no-op when the framework isn't registered, so an unvalidated network
         stays usable."""
         if Framework.is_registered(self.framework_name):
             self.framework.require_component_type(type_name)
 
-    def _of_type_name(self, component_type: str | ComponentType) -> list[ComponentModel]:
+    def _list_components_of_type_name(
+        self, component_type: str | ComponentType
+    ) -> list[ComponentModel]:
         """A ComponentType whose framework_name doesn't match this network's framework
-        (tidied-name comparison) yields an empty list — it isn't a valid type here."""
+        (normalised-name comparison) yields an empty list — it isn't a valid type here."""
         if isinstance(component_type, ComponentType):
-            if not Framework.component_type_matches_framework(component_type, self.framework_name):
+            if not Framework.is_owned_by_framework(component_type, self.framework_name):
                 return []
-            return self._of_normalised_type(component_type.name)
+            return self._list_components_of_normalised_type(component_type.name)
         if isinstance(component_type, str):
-            return self._of_normalised_type(component_type)
+            return self._list_components_of_normalised_type(component_type)
         raise TypeError(f"component type must be str or ComponentType, not {component_type!r}")
 
-    def _of_normalised_type(self, type_name: str) -> list[ComponentModel]:
+    def _list_components_of_normalised_type(self, type_name: str) -> list[ComponentModel]:
         type_label = "component type"
         normalised_type = NamedModel.normalise_name(type_name, type_label)
         return [

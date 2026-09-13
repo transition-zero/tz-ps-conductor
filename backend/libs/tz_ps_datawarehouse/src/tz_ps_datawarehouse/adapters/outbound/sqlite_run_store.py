@@ -417,4 +417,4 @@ def _stand_in_for(status: JobStatus) -> Outcome | None:
     succeeded one has lost the reference to its results and can report none."""
     if status is not JobStatus.FAILED:
         return None
-    return Outcome.failure(FailureReason.UNKNOWN, detail=_UNREADABLE_DETAIL)
+    return Outcome.build_failure(FailureReason.UNKNOWN, detail=_UNREADABLE_DETAIL)

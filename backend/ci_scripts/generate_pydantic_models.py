@@ -11,7 +11,7 @@ Rules applied mechanically (see issue #25):
     package ``__init__`` builds ``Component`` discriminated on it
   - registry defaults are documentation (``json_schema_extra``), never
     Pydantic defaults -- optional fields are ``<type> | None = None`` and
-    sparse wire bodies come from ``ComponentModel.to_wire``
+    sparse wire bodies come from ``ComponentModel.serialize_write_body``
   - numeric fields with a non-finite registry default use ``ExtendedFloat``
     (number | "Infinity" / "-Infinity" / "NaN"), matching the OpenAPI
     projection byte-for-byte in semantics
@@ -49,11 +49,11 @@ from tz_ps_pypsa.registry.vocabulary import (
     UNSET,
     Attribute,
     FieldType,
-    curve_capable_fields,
-    curve_scaling_capacities,
-    curve_sign_constrained,
     interpret_default,
     parse_attributes,
+    parse_curve_capacities,
+    parse_curve_fields,
+    parse_one_sign_curves,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -300,20 +300,20 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         return cls._PORT_ADAPTER[family]
 
     @classmethod
-    def accepts_series(cls, name: str) -> bool:
+    def can_hold_series(cls, name: str) -> bool:
         """A port attribute is series-capable exactly when its base is.
 
         PyPSA expands the coefficient into the dynamic attributes, so a
         time-varying efficiency2 is as valid as a time-varying efficiency - and
         no fixed set can name it, since the family is unbounded.
         """
-        if super().accepts_series(name):
+        if super().can_hold_series(name):
             return True
         match = cls._PORT_ATTRIBUTE.match(name)
-        return match is not None and super().accepts_series(cls._PORT_BASE[match.group("family")])
+        return match is not None and super().can_hold_series(cls._PORT_BASE[match.group("family")])
 
     @classmethod
-    def _curve_base(cls, name: str) -> str:
+    def _get_curve_base(cls, name: str) -> str:
         """PyPSA folds a suffixed name onto the attribute it expands from to find
         that curve's rules, so efficiency2 is governed by efficiency wherever
         efficiency is. The family is unbounded, so no fixed set can name it.
@@ -691,9 +691,9 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
             attributes,
             header,
             expansions[stem],
-            sorted(curve_capable_fields(component, attributes)),
-            curve_scaling_capacities(component, curve_capable_fields(component, attributes)),
-            curve_sign_constrained(component, curve_capable_fields(component, attributes)),
+            sorted(parse_curve_fields(component, attributes)),
+            parse_curve_capacities(component, parse_curve_fields(component, attributes)),
+            parse_one_sign_curves(component, parse_curve_fields(component, attributes)),
         )
         descriptions[stem] = component["description"]
         parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]

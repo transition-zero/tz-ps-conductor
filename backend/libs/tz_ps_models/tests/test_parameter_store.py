@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel, SeriesRemoval
+from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel, SeriesRemovalMode
 from tz_ps_models.component import ComponentType
 from tz_ps_models.errors import ValueKindError
 from tz_ps_models.parameter import (
@@ -69,7 +69,7 @@ class _RegisteredFramework(Framework):
             ),
         )
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         extra = {k: v for k, v in data.items() if k not in ("name", "component_type")}
         return _Gen(name=data["name"], component_type=data["component_type"], **extra)
 
@@ -97,7 +97,7 @@ def _solar_key() -> ComponentKey:
 
 def _solar(network: NetworkModel) -> ComponentModel:
     """The solar component held by ``network`` (series are set on it, not the network)."""
-    component = network.get(_solar_key())
+    component = network.find_component(_solar_key())
     assert component is not None
     return component
 
@@ -204,7 +204,7 @@ class TestComponentParameters:
         gen = _Gen(name="solar", component_type="Generator")
         parameter = _param(values=(0.1, 0.2))
         assert gen.set_parameter(parameter) is None
-        assert gen.get_parameter("p_max_pu") == parameter
+        assert gen.find_parameter("p_max_pu") == parameter
         assert gen.parameters == (parameter,)
 
     def test_set_parameter_replacing_returns_the_displaced_one(self) -> None:
@@ -220,7 +220,7 @@ class TestComponentParameters:
         parameter = _param(values=(0.1, 0.2))
         gen.set_parameter(parameter)
         assert gen.remove_series("p_max_pu") == parameter
-        assert gen.get_parameter("p_max_pu") is None
+        assert gen.find_parameter("p_max_pu") is None
 
     def test_remove_reverts_to_the_static_scalar_by_default(self) -> None:
         # A series overwrites the field's scalar; removing it reverts to that
@@ -233,8 +233,8 @@ class TestComponentParameters:
     def test_remove_with_clear_drops_the_static_too(self) -> None:
         gen = _Gen(name="solar", component_type="Generator", p_max_pu=0.9)  # type: ignore[call-arg]
         gen.set_parameter(_param(values=(0.1, 0.2)))
-        gen.remove_series("p_max_pu", mode=SeriesRemoval.CLEAR)
-        assert gen.get_parameter("p_max_pu") is None
+        gen.remove_series("p_max_pu", mode=SeriesRemovalMode.CLEAR)
+        assert gen.find_parameter("p_max_pu") is None
         assert getattr(gen, "p_max_pu", None) is None
 
     def test_remove_reverts_to_none_when_no_static_was_set(self) -> None:
@@ -266,14 +266,14 @@ class TestComponentParameters:
         gen = _Gen(name="solar", component_type="Generator", p_max_pu=0.9)  # type: ignore[call-arg]
         gen.p_max_pu = [0.1, 0.2]
         gen.p_max_pu = []
-        assert gen.get_parameter("p_max_pu") is None
+        assert gen.find_parameter("p_max_pu") is None
         assert getattr(gen, "p_max_pu", None) is None
 
     def test_setting_an_empty_series_via_set_parameter_clears(self) -> None:
         gen = _Gen(name="solar", component_type="Generator")
         gen.set_parameter(_param(values=(0.1, 0.2)))
         gen.set_parameter(_param(values=()))
-        assert gen.get_parameter("p_max_pu") is None
+        assert gen.find_parameter("p_max_pu") is None
 
     def test_a_series_field_is_excluded_from_metadata(self) -> None:
         gen = _Gen(name="solar", component_type="Generator", p_nom=100.0)  # type: ignore[call-arg]
@@ -281,10 +281,10 @@ class TestComponentParameters:
         assert "p_max_pu" not in gen.metadata
         assert gen.metadata["p_nom"] == 100.0
 
-    def test_a_series_field_is_excluded_from_to_wire(self) -> None:
+    def test_a_series_field_is_excluded_from_serialize_write_body(self) -> None:
         gen = _Gen(name="solar", component_type="Generator", p_nom=100.0)  # type: ignore[call-arg]
         gen.set_parameter(_param(values=(0.1, 0.2)))
-        assert "p_max_pu" not in gen.to_wire()
+        assert "p_max_pu" not in gen.serialize_write_body()
 
 
 class TestEffectiveValue:
@@ -292,23 +292,23 @@ class TestEffectiveValue:
         network = _network(p_max_pu=0.5)
         key = _solar_key()
         # no series yet -> the static scalar
-        assert network.effective_value(key, "p_max_pu") == 0.5
+        assert network.find_value(key, "p_max_pu") == 0.5
         # a series overrides the static scalar
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
-        assert network.effective_value(key, "p_max_pu") == (0.1, 0.2)
+        assert network.find_value(key, "p_max_pu") == (0.1, 0.2)
         # neither series nor static -> None (registry default is not materialised)
-        assert network.effective_value(key, "marginal_cost") is None
+        assert network.find_value(key, "marginal_cost") is None
 
-    def test_effective_value_of_unknown_component_is_none(self) -> None:
-        assert _network().effective_value(ComponentKey("ghost", "Generator"), "p_max_pu") is None
+    def test_find_value_of_unknown_component_is_none(self) -> None:
+        assert _network().find_value(ComponentKey("ghost", "Generator"), "p_max_pu") is None
 
     def test_non_numeric_attribute_returns_none(self) -> None:
         # the static fallback must not return a non-numeric attribute value.
-        assert _network().effective_value(_solar_key(), "component_type") is None
+        assert _network().find_value(_solar_key(), "component_type") is None
 
     def test_extended_float_sentinel_static_is_returned(self) -> None:
         network = _network(p_max_pu="Infinity")
-        assert network.effective_value(_solar_key(), "p_max_pu") == "Infinity"
+        assert network.find_value(_solar_key(), "p_max_pu") == "Infinity"
 
 
 class TestEquality:
@@ -328,7 +328,7 @@ class TestTimestepLifecycle:
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         network.timesteps = ("s0", "s1")  # identical canonical tuple
         assert network.timesteps == ("s0", "s1")
-        assert network.parameters_for(_solar_key())
+        assert network.list_component_parameters(_solar_key())
 
     def test_changing_timesteps_while_parameters_exist_is_allowed(self) -> None:
         # The alignment guard is deferred to a later network-validation step, so
@@ -337,7 +337,7 @@ class TestTimestepLifecycle:
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         network.timesteps = ("x", "y", "z")
         assert network.timesteps == ("x", "y", "z")
-        assert network.parameters_for(_solar_key())
+        assert network.list_component_parameters(_solar_key())
 
     def test_clearing_timesteps_while_parameters_exist_is_allowed(self) -> None:
         network = _network()
@@ -351,7 +351,7 @@ class TestTimestepLifecycle:
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         network.timesteps = (s for s in ["s0", "s1"])  # type: ignore[assignment]
         assert network.timesteps == ("s0", "s1")
-        assert network.parameters_for(_solar_key())
+        assert network.list_component_parameters(_solar_key())
 
     def test_model_copy_canonicalises_the_timesteps_update(self) -> None:
         network = NetworkModel(name="n", framework_name="test", timesteps=("s0", "s1"))
@@ -368,7 +368,7 @@ class TestComponentLifecycle:
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         removed = network.remove_if_present(_solar_key())
         assert removed is not None
-        assert network.parameters_for(_solar_key()) == []
+        assert network.list_component_parameters(_solar_key()) == []
         assert network.parameters == ()
 
     def test_set_components_dropping_a_series_holder_drops_its_series(self) -> None:
@@ -376,7 +376,7 @@ class TestComponentLifecycle:
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         other = _Gen(name="wind", component_type="Generator")
         network.set_components([other])
-        assert network.parameters_for(_solar_key()) == []
+        assert network.list_component_parameters(_solar_key()) == []
         assert network.parameters == ()
 
     def test_set_components_replacing_same_key_replaces_its_series(self) -> None:
@@ -387,8 +387,8 @@ class TestComponentLifecycle:
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         replacement = _Gen(name="solar", component_type="Generator")
         network.set_components([replacement])
-        assert network.parameters_for(_solar_key()) == []
-        assert network.effective_value(_solar_key(), "p_max_pu") is None
+        assert network.list_component_parameters(_solar_key()) == []
+        assert network.find_value(_solar_key(), "p_max_pu") is None
 
     def test_set_components_replacement_brings_its_own_series(self) -> None:
         network = _network()
@@ -396,7 +396,7 @@ class TestComponentLifecycle:
         replacement = _Gen(name="solar", component_type="Generator")
         replacement.set_parameter(_param(values=(0.9, 0.8)))
         network.set_components([replacement])
-        assert network.effective_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
+        assert network.find_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
 
     def test_replacing_a_component_replaces_its_series(self) -> None:
         # A series rides on its component: a fresh replacement carrying no series
@@ -406,8 +406,8 @@ class TestComponentLifecycle:
         replacement = _Gen(name="solar", component_type="Generator")
         network.add_or_replace(replacement)
         assert replacement.parameters == ()
-        assert network.parameters_for(_solar_key()) == []
-        assert network.effective_value(_solar_key(), "p_max_pu") is None
+        assert network.list_component_parameters(_solar_key()) == []
+        assert network.find_value(_solar_key(), "p_max_pu") is None
 
     def test_replacement_brings_its_own_series(self) -> None:
         network = _network()
@@ -415,7 +415,7 @@ class TestComponentLifecycle:
         replacement = _Gen(name="solar", component_type="Generator")
         replacement.set_parameter(_param(values=(0.9, 0.8)))
         network.add_or_replace(replacement)
-        assert network.effective_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
+        assert network.find_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
 
     def test_replacing_with_a_non_capable_component_is_allowed(self) -> None:
         # No capability revalidation on replace: the old series simply go.
@@ -426,7 +426,7 @@ class TestComponentLifecycle:
             series_fields = frozenset()
 
         network.add_or_replace(_PlainGen(name="solar", component_type="Generator"))
-        assert network.parameters_for(_solar_key()) == []
+        assert network.list_component_parameters(_solar_key()) == []
 
 
 class TestRoundTrip:
@@ -490,7 +490,7 @@ class TestRoundTrip:
         assert dumped["parameters"][0]["value_kind"] == "constant"
 
         restored = NetworkModel.model_validate(dumped)
-        reloaded = restored.parameters_for(_solar_key())[0]
+        reloaded = restored.list_component_parameters(_solar_key())[0]
         assert reloaded.value_kind is ValueKind.CONSTANT
         assert reloaded.values == (10.0,)
         restored.validate_values()
@@ -506,11 +506,11 @@ class TestRoundTrip:
         solar.set_parameter(
             Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(7.0,))
         )
-        assert solar.get_parameter("p_max_pu") is not None
+        assert solar.find_parameter("p_max_pu") is not None
 
         solar.set_parameter(Parameter(attribute="p_max_pu", values=()))
 
-        assert solar.get_parameter("p_max_pu") is None
+        assert solar.find_parameter("p_max_pu") is None
 
     def test_a_refused_parameter_names_the_component_that_held_it(self) -> None:
         """A stored network holds hundreds of parameters across dozens of components.
@@ -577,7 +577,7 @@ class TestRoundTrip:
         }
         network = NetworkModel.model_validate(payload)  # must not raise
         key = ComponentKey("solar", "Generator")
-        assert network.effective_value(key, "p_max_pu") == (0.1, 0.2)
+        assert network.find_value(key, "p_max_pu") == (0.1, 0.2)
 
     def test_restore_rejects_a_non_list_parameters_field(self) -> None:
         payload = {
@@ -639,7 +639,7 @@ class TestRoundTrip:
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         restored = NetworkModel.model_validate(network.model_dump())  # must not raise
         assert restored.parameters == network.parameters
-        assert restored.effective_value(_solar_key(), "p_max_pu") == (0.1, 0.2)
+        assert restored.find_value(_solar_key(), "p_max_pu") == (0.1, 0.2)
 
 
 def test_changing_an_attributes_value_kind_replaces_it_and_says_so() -> None:
@@ -658,7 +658,7 @@ def test_changing_an_attributes_value_kind_replaces_it_and_says_so() -> None:
     displaced = generator.set_parameter(Parameter(attribute="p_max_pu", values=(0.5, 0.5)))
 
     assert displaced == constant
-    held = generator.get_parameter("p_max_pu")
+    held = generator.find_parameter("p_max_pu")
     assert held is not None
     assert held.values == (0.5, 0.5)
 
@@ -675,7 +675,7 @@ def test_a_constant_replaces_a_series_on_the_same_attribute() -> None:
     # Same attribute: one slot, whichever store backs it.
     assert displaced is not None and displaced.values == (0.1, 0.2)
     assert len(generator.parameters) == 1
-    held = generator.get_parameter("p_max_pu")
+    held = generator.find_parameter("p_max_pu")
     assert held is not None
     assert held.value_kind is ValueKind.CONSTANT
 
@@ -689,7 +689,7 @@ def test_a_constant_can_be_removed_again() -> None:
     )
 
     assert generator.remove_series("p_max_pu") is not None
-    assert generator.get_parameter("p_max_pu") is None
+    assert generator.find_parameter("p_max_pu") is None
     assert generator.has_parameters is False
 
 
@@ -702,7 +702,7 @@ def test_a_constant_does_not_need_the_attribute_to_be_series_capable() -> None:
     component.set_parameter(
         Parameter(attribute="operating_life", value_kind=ValueKind.CONSTANT, values=(30.0,))
     )
-    assert component.get_parameter("operating_life") is not None
+    assert component.find_parameter("operating_life") is not None
 
 
 def test_a_constants_value_in_force_is_a_scalar_not_a_one_long_series() -> None:
@@ -715,7 +715,7 @@ def test_a_constants_value_in_force_is_a_scalar_not_a_one_long_series() -> None:
 
     # A constant is one value; reading it should give that value, not a tuple
     # holding it, or every caller has to know to unwrap.
-    assert component.effective_value("operating_life") == 30.0
+    assert component.find_value("operating_life") == 30.0
 
 
 def test_a_constant_gives_back_the_scalar_it_replaced() -> None:
@@ -730,11 +730,11 @@ def test_a_constant_gives_back_the_scalar_it_replaced() -> None:
     # A constant shares the attribute's slot with any scalar there, exactly as a
     # series does, so removing it reverts to that scalar rather than losing it.
     component.remove_series("operating_life")
-    assert component.effective_value("operating_life") == 5.0
+    assert component.find_value("operating_life") == 5.0
 
 
 def test_removing_a_constant_can_clear_the_slot_instead() -> None:
-    from tz_ps_models.component import SeriesRemoval
+    from tz_ps_models.component import SeriesRemovalMode
     from tz_ps_models.parameter import ValueKind
 
     component = ComponentModel(name="c1", component_type="technology")
@@ -743,8 +743,8 @@ def test_removing_a_constant_can_clear_the_slot_instead() -> None:
         Parameter(attribute="operating_life", value_kind=ValueKind.CONSTANT, values=(30.0,))
     )
 
-    component.remove_series("operating_life", mode=SeriesRemoval.CLEAR)
-    assert component.effective_value("operating_life") is None
+    component.remove_series("operating_life", mode=SeriesRemovalMode.CLEAR)
+    assert component.find_value("operating_life") is None
 
 
 def test_assigning_a_series_over_a_constant_replaces_it() -> None:
@@ -760,7 +760,7 @@ def test_assigning_a_series_over_a_constant_replaces_it() -> None:
     # honour the same one-slot rule set_parameter does - otherwise the attribute
     # holds two parameters with the same identity and the network cannot reload.
     assert len(generator.parameters) == 1
-    assert generator.effective_value("p_max_pu") == (1.0, 2.0, 3.0)
+    assert generator.find_value("p_max_pu") == (1.0, 2.0, 3.0)
 
 
 def test_assigning_a_scalar_over_a_constant_replaces_it() -> None:
@@ -774,7 +774,7 @@ def test_assigning_a_scalar_over_a_constant_replaces_it() -> None:
 
     # A scalar is static metadata, not a parameter, so the constant is gone and
     # nothing replaces it in the parameter list - the field alone holds the value.
-    assert component.effective_value("operating_life") == 40.0
+    assert component.find_value("operating_life") == 40.0
     assert component.parameters == ()
 
 
@@ -791,7 +791,7 @@ def test_a_rejected_assignment_leaves_the_stored_value_alone() -> None:
         component.operating_life = {"not": "a value"}
 
     # The write never happened, so nothing it would have displaced may be gone.
-    assert component.effective_value("operating_life") == 30.0
+    assert component.find_value("operating_life") == 30.0
 
 
 def test_a_scalar_written_over_a_constant_becomes_what_removal_reverts_to() -> None:
@@ -808,7 +808,7 @@ def test_a_scalar_written_over_a_constant_becomes_what_removal_reverts_to() -> N
     # 0.9 is what the field held when the series took the slot, so that is what
     # removing the series must bring back - not the 0.5 from two writes earlier.
     generator.remove_series("p_max_pu")
-    assert generator.effective_value("p_max_pu") == 0.9
+    assert generator.find_value("p_max_pu") == 0.9
 
 
 def test_a_copied_component_does_not_share_its_parameters() -> None:
@@ -827,15 +827,15 @@ def test_a_copied_component_does_not_share_its_parameters() -> None:
     # The copy inherits the original's parameters. Asserted before it writes its
     # own, because overwriting the same attribute gives identical results whether
     # the inherited store arrived or was empty.
-    inherited = other.get_parameter("p_max_pu")
+    inherited = other.find_parameter("p_max_pu")
     assert inherited is not None and inherited.values == (1.0,)
 
     other.set_parameter(
         Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(3.0,))
     )
 
-    original = renamed.get_parameter("p_max_pu")
-    copied = other.get_parameter("p_max_pu")
+    original = renamed.find_parameter("p_max_pu")
+    copied = other.find_parameter("p_max_pu")
     assert original is not None
     assert copied is not None
     assert original.values == (1.0,)
@@ -859,7 +859,7 @@ def test_two_spellings_of_one_attribute_are_refused() -> None:
 
 
 def test_the_scalar_behind_a_series_is_a_session_memory() -> None:
-    from tz_ps_models.component import SeriesRemoval
+    from tz_ps_models.component import SeriesRemovalMode
     from tz_ps_models.network import NetworkModel
 
     network = _registered_network()
@@ -872,10 +872,10 @@ def test_the_scalar_behind_a_series_is_a_session_memory() -> None:
 
     # The scalar a series displaced is not on the wire - there is nowhere to put
     # it - so a reloaded network reverts to nothing rather than to 0.5.
-    assert solar.remove_series("p_max_pu", mode=SeriesRemoval.REVERT_TO_STATIC) is not None
-    assert solar.effective_value("p_max_pu") == 0.5
-    assert restored.remove_series("p_max_pu", mode=SeriesRemoval.REVERT_TO_STATIC) is not None
-    assert restored.effective_value("p_max_pu") is None
+    assert solar.remove_series("p_max_pu", mode=SeriesRemovalMode.REVERT_TO_STATIC) is not None
+    assert solar.find_value("p_max_pu") == 0.5
+    assert restored.remove_series("p_max_pu", mode=SeriesRemovalMode.REVERT_TO_STATIC) is not None
+    assert restored.find_value("p_max_pu") is None
 
 
 def test_a_second_spelling_is_refused_on_assignment_too() -> None:
@@ -960,7 +960,7 @@ def test_a_series_is_held_in_the_component_field() -> None:
     generator.set_parameter(Parameter(attribute="p_max_pu", values=(0.1, 0.5, 0.9)))
 
     assert getattr(generator, "p_max_pu", None) == (0.1, 0.5, 0.9)
-    assert generator.get_parameter("p_max_pu") is not None
+    assert generator.find_parameter("p_max_pu") is not None
     assert len(generator.parameters) == 1
 
     # Direct assignment is the other way in, and must land in the same place.
@@ -1055,7 +1055,7 @@ class TestValidatingACurve:
         network = NetworkModel(name="n", framework_name="regfw", timesteps=timesteps)
         generator = _Curved(name="solar", component_type="Generator")
         network.set_components([generator])
-        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+        network.find_component(_solar_key()).set_parameter(  # type: ignore[union-attr]
             Parameter(
                 attribute=attribute,
                 value_kind=ValueKind.CURVE,
@@ -1116,7 +1116,7 @@ class TestACurveThatMayNotChangeSign:
         Framework.register(_RegisteredFramework())
         network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
         network.set_components([_SignConstrained(name="solar", component_type="Generator")])
-        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+        network.find_component(_solar_key()).set_parameter(  # type: ignore[union-attr]
             Parameter(
                 attribute="efficiency",
                 value_kind=ValueKind.CURVE,
@@ -1148,7 +1148,7 @@ class TestACurveOnAnAttributeThatTakesNone:
         Framework.register(_RegisteredFramework())
         network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
         network.set_components([component])
-        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+        network.find_component(_solar_key()).set_parameter(  # type: ignore[union-attr]
             Parameter(
                 attribute="p_max_pu",
                 value_kind=ValueKind.CURVE,
@@ -1188,7 +1188,7 @@ class TestACurveOnAnAbsoluteAxis:
         Framework.register(_RegisteredFramework())
         network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
         network.set_components([_Absolute(name="solar", component_type="Generator")])
-        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+        network.find_component(_solar_key()).set_parameter(  # type: ignore[union-attr]
             Parameter(
                 attribute="capital_cost",
                 value_kind=ValueKind.CURVE,
@@ -1226,7 +1226,7 @@ class TestACurveOnAPerUnitAxis:
         network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
         component = _Scaled(name="solar", component_type="Generator", **generator)  # type: ignore[arg-type]
         network.set_components([component])
-        network.get(_solar_key()).set_parameter(  # type: ignore[union-attr]
+        network.find_component(_solar_key()).set_parameter(  # type: ignore[union-attr]
             Parameter(
                 attribute="p_max_pu",
                 value_kind=ValueKind.CURVE,
@@ -1261,7 +1261,7 @@ class TestACurveOnAPerUnitAxis:
         # so reading the field alone reports a capacity that is there as missing
         # and refuses a network the framework builds.
         network = self._network()
-        component = network.get(_solar_key())
+        component = network.find_component(_solar_key())
         assert component is not None
         component.set_parameter(
             Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(100.0,))
@@ -1277,7 +1277,7 @@ class TestACurveOnAPerUnitAxis:
         # The flag shares the explicit-parameter slot the same way a capacity
         # does, and a cleared field reads as not extendable.
         network = self._network(p_nom=100.0)
-        component = network.get(_solar_key())
+        component = network.find_component(_solar_key())
         assert component is not None
         component.set_parameter(
             Parameter(attribute="p_nom_extendable", value_kind=ValueKind.CONSTANT, values=(1.0,))

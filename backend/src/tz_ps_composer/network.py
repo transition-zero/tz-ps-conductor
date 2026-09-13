@@ -22,7 +22,7 @@ from tz_ps_models import (
     Parameter,
     VersionId,
     VersionInfo,
-    resolve_series_fields,
+    get_series_fields,
 )
 from tz_ps_runner import Runner, SolveRun
 
@@ -205,7 +205,7 @@ class Network:
     ) -> ComponentModel:
         # Before the build, not after it: a type the framework does not declare is its
         # own error, and left to the build it arrives as a union-tag failure instead.
-        self._verify_component_type(component_type)
+        self._validate_component_type(component_type)
         if self.framework_is_registered():
             component = self._validated_component(component_type, name, attributes)
         else:
@@ -229,7 +229,7 @@ class Network:
         """A framework validates with pydantic, whose ValidationError says nothing a
         transport can map, so it is translated here rather than left to escape."""
         try:
-            return self.framework.make_component(
+            return self.framework.build_component(
                 {"component_type": component_type, "name": name, **attributes}
             )
         except ValidationError as exc:
@@ -243,8 +243,8 @@ class Network:
                 failures,
             ) from exc
 
-    def _verify_component_type(self, component_type: str) -> None:
-        self._model.verify_component_type(component_type)
+    def _validate_component_type(self, component_type: str) -> None:
+        self._model.validate_component_type(component_type)
 
     @property
     def components(self) -> tuple[ComponentModel, ...]:
@@ -269,8 +269,8 @@ class Network:
     def get(self, component_type: str | type[ComponentModel], name: str) -> ComponentModel | None:
         """The component of that type and name, or None."""
         if isinstance(component_type, type):
-            return self._model.get_of_class(component_type, name)
-        return self._model.get(ComponentKey(component_type=component_type, name=name))
+            return self._model.find_component_of_class(component_type, name)
+        return self._model.find_component(ComponentKey(component_type=component_type, name=name))
 
     @overload
     def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
@@ -280,7 +280,7 @@ class Network:
 
     def of_type(self, component_type: str | ComponentType | type[ComponentModel]) -> list[Any]:
         """All components of one type, in insertion order."""
-        return self._model.of_type(component_type)
+        return self._model.list_components_of_type(component_type)
 
     def set_parameter(self, component: ComponentModel, parameter: Parameter) -> None:
         """Attach a parameter to a component of this network.
@@ -291,13 +291,13 @@ class Network:
         invisible to it.
         """
         key = ComponentKey(component_type=component.component_type, name=component.name)
-        if self._model.get(key) is not component:
+        if self._model.find_component(key) is not component:
             raise ComponentNotFoundError(
                 f"{component.name!r} of type {component.component_type!r} is not in "
                 f"{self.name!r}, so the parameter would attach to nothing this network holds."
             )
         component.set_parameter(
-            parameter, capable=resolve_series_fields(component, self.framework_name)
+            parameter, capable=get_series_fields(component, self.framework_name)
         )
         # A component is edited in place here, so the model cannot see the edit.
         self._model.clear_results()
@@ -317,8 +317,8 @@ class Network:
         Raises ValueError if component_type isn't declared by this network's
         framework, or if the component is already in the network.
         """
-        self._verify_component_type(component.component_type)
-        existing = self._model.get(
+        self._validate_component_type(component.component_type)
+        existing = self._model.find_component(
             ComponentKey(component_type=component.component_type, name=component.name)
         )
         if existing is not None:
@@ -345,7 +345,7 @@ class Network:
         framework. If the component is already in the network, returns the
         replaced component. Otherwise, returns None.
         """
-        self._verify_component_type(component.component_type)
+        self._validate_component_type(component.component_type)
         return self._model.add_or_replace(component)
 
     def remove(self, component_type: str, name: str) -> ComponentModel:
@@ -399,9 +399,9 @@ class Network:
         "invalid type" from a legitimate "not found".
         """
         key = ComponentKey(component_type=component.component_type, name=component.name)
-        stored = self._model.get(key)
+        stored = self._model.find_component(key)
         if stored is None or not isinstance(stored, type(component)):
-            self._verify_component_type(component.component_type)
+            self._validate_component_type(component.component_type)
             return None
         self._model.remove_if_present(key)
         return stored

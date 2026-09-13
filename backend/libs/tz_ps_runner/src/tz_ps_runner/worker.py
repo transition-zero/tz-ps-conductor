@@ -54,7 +54,7 @@ def _cleared(model: NetworkModel | None, outcome: Outcome) -> NetworkModel | Non
 def _no_network_outcome(task: SolveTask) -> Outcome:
     """Do not report a deleted network as ``STORAGE_ERROR``: nothing is wrong with the
     disk, and a re-publish would find nothing to publish."""
-    return Outcome.failure(
+    return Outcome.build_failure(
         FailureReason.UNKNOWN,
         detail=(
             f"version {task.network.version_id} of network {task.network.name!r} "
@@ -105,13 +105,15 @@ class LocalSolveWorker:
             except SolveFailure as failure:
                 # A SolveFailure a non-conforming solver malformed is refused by Outcome,
                 # and the guard below turns that refusal into a solver error.
-                failed = Outcome.failure(failure.reason, failure.detail)
+                failed = Outcome.build_failure(failure.reason, failure.detail)
                 return SolveAttempt(failed, _cleared(model, failed))
         except TransientSolveError:
             raise
         except Exception as exc:
             logger.exception("solver failed for job %r", task.job_id)
-            failed = Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}")
+            failed = Outcome.build_failure(
+                FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}"
+            )
             return SolveAttempt(failed, _cleared(model, failed))
 
     def _solved(self, task: SolveTask, model: NetworkModel) -> SolveAttempt:
@@ -119,7 +121,7 @@ class LocalSolveWorker:
         self._lifecycle.mark_running(task.job_id)
         destination = self._handover.destination_for(task.job_id, task.attempt)
         results = solver.solve(SolveRequest(model, task.params, destination))
-        success = Outcome.success()
+        success = Outcome.build_success()
         return SolveAttempt(success, apply_results(model, results, success), results.series)
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
@@ -130,7 +132,7 @@ class LocalSolveWorker:
             # reaches its record step.
             logger.exception("could not read the run of job %r", job_id)
             return Published(
-                Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
+                Outcome.build_failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
                 None,
             )
         if run.network is None or run.network.version_id is None or attempt.solved is None:
@@ -159,7 +161,7 @@ class LocalSolveWorker:
                 # The solve already failed; the failed write is not what to report.
                 return Published(attempt.outcome, None)
             return Published(
-                Outcome.failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
+                Outcome.build_failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
                 None,
             )
         return Published(attempt.outcome, info.version_id)
@@ -198,4 +200,4 @@ class LocalSolveWorker:
 
 
 def _solver_error(exc: Exception) -> Outcome:
-    return Outcome.failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}")
+    return Outcome.build_failure(FailureReason.SOLVER_ERROR, f"{type(exc).__name__}: {exc}")

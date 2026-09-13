@@ -33,7 +33,7 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunAttempt,
-    SolvedSeriesSet,
+    SeriesHandover,
     VersionId,
     VersionInfo,
 )
@@ -48,7 +48,7 @@ class Warehouse:
 def validate_run_facts(
     authored_by: RunAttempt | None,
     parent_version_id: VersionId,
-    series: SolvedSeriesSet | None,
+    series: SeriesHandover | None,
 ) -> None:
     """The contract's own precondition, so both adapters refuse the same calls.
 
@@ -153,7 +153,7 @@ class NetworkWarehouse(Protocol):
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         authored_by: RunAttempt | None = None,
-        series: SolvedSeriesSet | None = None,
+        series: SeriesHandover | None = None,
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 

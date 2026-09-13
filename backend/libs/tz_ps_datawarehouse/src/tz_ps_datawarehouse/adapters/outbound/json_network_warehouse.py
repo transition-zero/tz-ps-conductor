@@ -36,7 +36,7 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunAttempt,
-    SolvedSeriesSet,
+    SeriesHandover,
     VersionId,
     VersionInfo,
 )
@@ -206,7 +206,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         authored_by: RunAttempt | None = None,
-        series: SolvedSeriesSet | None = None,
+        series: SeriesHandover | None = None,
     ) -> VersionInfo:
         validate_run_facts(authored_by, parent_version_id, series)
         key = network.network_key

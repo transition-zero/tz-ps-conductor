@@ -122,9 +122,9 @@ class TestGeneratorEmission:
 
 
 class TestGeneratedModels:
-    def test_to_wire_is_sparse_plus_identity(self) -> None:
+    def test_serialize_write_body_is_sparse_plus_identity(self) -> None:
         g = Generator(name="gen_1", bus="zone_1", p_nom=2000)
-        assert g.to_wire() == {
+        assert g.serialize_write_body() == {
             "name": "gen_1",
             "component_type": "Generator",
             "bus": "zone_1",
@@ -134,7 +134,7 @@ class TestGeneratedModels:
     def test_explicit_none_is_omitted_from_wire(self) -> None:
         """Write bodies have no nullable fields: set-to-None means not set."""
         g = Generator(name="gen_1", bus="zone_1", p_nom=None)
-        assert "p_nom" not in g.to_wire()
+        assert "p_nom" not in g.serialize_write_body()
 
     def test_unknown_attribute_rejected(self) -> None:
         with pytest.raises(ValidationError):
@@ -142,7 +142,7 @@ class TestGeneratedModels:
 
     def test_extended_float_accepts_string_encodings(self) -> None:
         bus = Bus(name="b", v_mag_pu_max="Infinity")
-        assert bus.to_wire()["v_mag_pu_max"] == "Infinity"
+        assert bus.serialize_write_body()["v_mag_pu_max"] == "Infinity"
 
     def test_union_discriminates_on_component_type(self) -> None:
         adapter: TypeAdapter[Component] = TypeAdapter(Component)
@@ -154,7 +154,7 @@ class TestGeneratedModels:
         fills them on add, so the write model must not demand them --
         example-1 adds its line with only x and s_nom."""
         t = Transformer(name="t1", bus0="a", bus1="b")
-        assert t.to_wire() == {
+        assert t.serialize_write_body() == {
             "name": "t1",
             "component_type": "Transformer",
             "bus0": "a",
@@ -230,15 +230,15 @@ class TestDerivedTypeMetadata:
         line = Line(name="line_1", bus0="zone_1", bus1="zone_2")
         assert line.component_key == ComponentKey(name="line_1", component_type="Line")
 
-    def test_metadata_consistent_with_to_wire(self) -> None:
+    def test_metadata_consistent_with_serialize_write_body(self) -> None:
         b = Bus(name="b", v_nom=110.0, carrier="AC")
-        wire = b.to_wire()
+        wire = b.serialize_write_body()
         for key, value in b.metadata.items():
             assert wire[key] == value
 
-    def test_generator_metadata_consistent_with_to_wire(self) -> None:
+    def test_generator_metadata_consistent_with_serialize_write_body(self) -> None:
         g = Generator(name="gen_1", bus="zone_1", p_nom=2000.0, marginal_cost=10.0)
-        wire = g.to_wire()
+        wire = g.serialize_write_body()
         for key, value in g.metadata.items():
             assert wire[key] == value
 
@@ -394,8 +394,8 @@ class TestSeriesCapability:
         # clones from, and 1.3.0 retyped both. A port attribute is series-capable
         # exactly when its base is, so losing the base would strip capability
         # from an unbounded family no `series_fields` set can name.
-        assert Link.accepts_series("efficiency2")
-        assert Process.accepts_series("rate2")
+        assert Link.can_hold_series("efficiency2")
+        assert Process.can_hold_series("rate2")
 
     def test_an_expanded_port_is_scaled_by_whatever_its_base_is(self) -> None:
         # A curve on a per-unit axis is scaled by the component's nominal
@@ -403,19 +403,19 @@ class TestSeriesCapability:
         # axis. Without the fold the capacity reads as None, so the network
         # validator finds nothing to check and an extendable component saves a
         # curve that cannot be exported.
-        assert Link.scaling_capacity_for("efficiency2") == "p_nom"
-        assert Process.scaling_capacity_for("rate2") == "p_nom"
-        assert Link.scaling_capacity_for("bus2") is None
+        assert Link.find_scaling_capacity("efficiency2") == "p_nom"
+        assert Process.find_scaling_capacity("rate2") == "p_nom"
+        assert Link.find_scaling_capacity("bus2") is None
 
     def test_a_conversion_curve_is_declared_as_keeping_one_sign(self) -> None:
         # PyPSA refuses a rate or efficiency curve that crosses zero, and it
         # applies that to an expanded port as it does to the base.
-        assert Link.curve_keeps_one_sign("efficiency")
-        assert Link.curve_keeps_one_sign("efficiency2")
-        assert Process.curve_keeps_one_sign("rate2")
+        assert Link.has_one_sign_rule("efficiency")
+        assert Link.has_one_sign_rule("efficiency2")
+        assert Process.has_one_sign_rule("rate2")
         # A cost may legitimately go negative, so no such rule applies to it.
-        assert not Link.curve_keeps_one_sign("marginal_cost")
-        assert not Generator.curve_keeps_one_sign("capital_cost")
+        assert not Link.has_one_sign_rule("marginal_cost")
+        assert not Generator.has_one_sign_rule("capital_cost")
 
     def test_phase_shift_is_series_capable_on_the_component_not_the_catalogue(self) -> None:
         # PyPSA 1.3.0 lets the optimiser re-tap a transformer per snapshot, so a
@@ -608,7 +608,7 @@ class TestACurveOnAGeneratedModel:
 
         generator.capital_cost = {0.0: 0.0, 900.0: 9.0}
 
-        curve = generator.get_parameter("capital_cost")
+        curve = generator.find_parameter("capital_cost")
         assert curve is not None
         assert curve.x_values == (0.0, 900.0)
 
@@ -640,7 +640,7 @@ class TestEveryWritePathHoldsACurve:
 
         link.efficiency = {0.0: 0.0, 1.0: 0.6}
 
-        curve = link.get_parameter("efficiency")
+        curve = link.find_parameter("efficiency")
         assert curve is not None
         assert curve.value_kind is ValueKind.CURVE
         assert curve.x_values == (0.0, 1.0)
@@ -650,7 +650,7 @@ class TestEveryWritePathHoldsACurve:
             update={"efficiency": {0.0: 0.0, 1.0: 0.6}}
         )
 
-        curve = copied.get_parameter("efficiency")
+        curve = copied.find_parameter("efficiency")
         assert curve is not None
         assert curve.value_kind is ValueKind.CURVE
 
@@ -697,7 +697,7 @@ class TestACurveOnAnExpandedPort:
     def test_the_wire_body_carries_the_curve(self) -> None:
         # A curve is written in the component body, so it has to come back in
         # one: a body read back must be a body that can be sent again.
-        assert self._link().to_wire()["efficiency2"] == {0.0: 0.0, 1.0: 0.6}
+        assert self._link().serialize_write_body()["efficiency2"] == {0.0: 0.0, 1.0: 0.6}
 
 
 class TestACurveDeclaredOnAPortFamily:
@@ -707,16 +707,16 @@ class TestACurveDeclaredOnAPortFamily:
     """
 
     def test_the_numbered_fields_of_the_family_take_a_curve(self) -> None:
-        assert Process.accepts_curve("rate0")
-        assert Process.accepts_curve("rate1")
+        assert Process.can_hold_curve("rate0")
+        assert Process.can_hold_curve("rate1")
 
     def test_an_expanded_port_of_the_family_takes_a_curve(self) -> None:
-        assert Process.accepts_curve("rate2")
+        assert Process.can_hold_curve("rate2")
 
     def test_a_curve_can_be_written_to_one(self) -> None:
         process = Process(name="p", bus0="a", bus1="b", p_nom=100, rate1={0.0: 0.0, 1.0: 0.9})
 
-        curve = process.get_parameter("rate1")
+        curve = process.find_parameter("rate1")
         assert curve is not None
         assert curve.value_kind is ValueKind.CURVE
 
@@ -746,14 +746,14 @@ class TestTheWireBodyRoundTripsACurve:
             efficiency={0.0: 0.0, 0.5: 0.5, 1.0: 0.6},
         )
 
-        assert link.to_wire()["efficiency"] == {0.0: 0.0, 0.5: 0.5, 1.0: 0.6}
+        assert link.serialize_write_body()["efficiency"] == {0.0: 0.0, 0.5: 0.5, 1.0: 0.6}
 
     def test_the_body_it_produces_can_be_sent_again(self) -> None:
         original = Link(
             name="ccgt", bus0="gas", bus1="elec", p_nom=100, efficiency={0.0: 0.0, 1.0: 0.6}
         )
 
-        assert Link(**original.to_wire()) == original
+        assert Link(**original.serialize_write_body()) == original
 
 
 class TestACurveIsNotDisplacedBySurprise:
@@ -778,7 +778,7 @@ class TestTheOrderOfAWrittenCurve:
     def test_a_curve_given_out_of_order_is_sorted(self) -> None:
         generator = Generator(name="g", bus="b", capital_cost={"1": 75.0, "0": 0.0})  # type: ignore[dict-item]
 
-        curve = generator.get_parameter("capital_cost")
+        curve = generator.find_parameter("capital_cost")
         assert curve is not None
         assert curve.x_values == (0.0, 1.0)
         assert curve.values == (0.0, 75.0)
@@ -790,7 +790,7 @@ class TestTheOrderOfAWrittenCurve:
             capital_cost={"1.0": 75.0, "0.5": 30.0, "0.0": 0.0},  # type: ignore[dict-item]
         )
 
-        curve = generator.get_parameter("capital_cost")
+        curve = generator.find_parameter("capital_cost")
         assert curve is not None
         assert dict(zip(curve.x_values, curve.values, strict=True)) == {
             0.0: 0.0,

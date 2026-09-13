@@ -34,7 +34,7 @@ class RecordingWork:
     def compute(self, task: SolveTask) -> SolveAttempt:
         self.calls.append(task)
         self.called.set()
-        return SolveAttempt(Outcome.success(), None)
+        return SolveAttempt(Outcome.build_success(), None)
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         self.published.append(job_id)
@@ -52,7 +52,7 @@ class BlockingWork:
     def compute(self, task: SolveTask) -> SolveAttempt:
         self.started.set()
         self.release.wait(timeout=_TIMEOUT_SECONDS)
-        return SolveAttempt(Outcome.success(), None)
+        return SolveAttempt(Outcome.build_success(), None)
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         return Published(attempt.outcome, None)

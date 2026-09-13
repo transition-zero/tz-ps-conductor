@@ -673,8 +673,8 @@ class TestIdentifiersWrittenAsCharacterArrays:
         path = self._file_with_character_identifiers(tmp_path)
         model = PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
 
-        buses = {component.name for component in model.of_type("Bus")}
-        generator = model.of_type("Generator")[0]
+        buses = {component.name for component in model.list_components_of_type("Bus")}
+        generator = model.list_components_of_type("Generator")[0]
 
         assert generator.metadata["bus"] in buses, (generator.metadata["bus"], buses)
 

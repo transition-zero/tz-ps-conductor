@@ -307,12 +307,12 @@ def test_mark_running_on_an_unknown_job_raises(run_store: RunStore) -> None:
 
 def test_record_outcome_on_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
-        run_store.record_outcome("nope", Outcome.success())
+        run_store.record_outcome("nope", Outcome.build_success())
 
 
 def test_a_late_mark_running_does_not_resurrect_a_succeeded_job(run_store: RunStore) -> None:
     job_id = run_store.create_job(RUN)
-    run_store.record_outcome(job_id, Outcome.success())
+    run_store.record_outcome(job_id, Outcome.build_success())
 
     assert run_store.mark_running(job_id) is JobStatus.SUCCEEDED
 
@@ -330,10 +330,10 @@ def test_a_late_mark_running_does_not_reopen_a_terminal_job_to_a_second_write(
     run_store: RunStore,
 ) -> None:
     job_id = run_store.create_job(RUN)
-    run_store.record_outcome(job_id, Outcome.success())
+    run_store.record_outcome(job_id, Outcome.build_success())
 
     run_store.mark_running(job_id)
-    assert run_store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE)) is (
+    assert run_store.record_outcome(job_id, Outcome.build_failure(FailureReason.INFEASIBLE)) is (
         RecordResult.CONFLICT
     )
 
@@ -345,9 +345,9 @@ def test_a_storage_failure_is_no_more_replaceable_than_any_other(
     run_store: RunStore,
 ) -> None:
     job_id = run_store.create_job(RUN)
-    run_store.record_outcome(job_id, Outcome.failure(FailureReason.STORAGE_ERROR))
+    run_store.record_outcome(job_id, Outcome.build_failure(FailureReason.STORAGE_ERROR))
 
-    assert run_store.record_outcome(job_id, Outcome.success()) is RecordResult.CONFLICT
+    assert run_store.record_outcome(job_id, Outcome.build_success()) is RecordResult.CONFLICT
 
     assert run_store.get_job(job_id).status is JobStatus.FAILED
 
@@ -357,9 +357,9 @@ def test_a_conflicting_terminal_write_is_refused_and_logged(
 ) -> None:
     job_id = run_store.create_job(RUN)
 
-    run_store.record_outcome(job_id, Outcome.success())
+    run_store.record_outcome(job_id, Outcome.build_success())
     with caplog.at_level(logging.ERROR):
-        result = run_store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
+        result = run_store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
 
     assert result is RecordResult.CONFLICT
     assert any("conflicting outcome" in record.message for record in caplog.records)
@@ -374,8 +374,8 @@ def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate(
     run_store: RunStore,
 ) -> None:
     job_id = run_store.create_job(RUN)
-    first = Outcome.failure(FailureReason.TIMED_OUT, detail="the first detail")
-    second = Outcome.failure(FailureReason.TIMED_OUT, detail="the second detail")
+    first = Outcome.build_failure(FailureReason.TIMED_OUT, detail="the first detail")
+    second = Outcome.build_failure(FailureReason.TIMED_OUT, detail="the second detail")
 
     assert run_store.record_outcome(job_id, first) is RecordResult.APPLIED
     assert run_store.record_outcome(job_id, second) is RecordResult.DUPLICATE
@@ -388,7 +388,7 @@ def test_a_redelivered_terminal_write_of_the_same_status_is_a_duplicate(
 def test_the_run_outlives_a_terminal_write(run_store: RunStore) -> None:
     job_id = run_store.create_job(RUN)
 
-    run_store.record_outcome(job_id, Outcome.success())
+    run_store.record_outcome(job_id, Outcome.build_success())
 
     assert run_store.get_job(job_id).run_id == RUN
 
@@ -398,7 +398,7 @@ def test_a_successful_attempt_finishes_its_run(run_store: RunStore) -> None:
     never read as unfinished."""
     submission = run_store.submit(RunRequest())
 
-    run_store.record_outcome(submission.job_id, Outcome.success())
+    run_store.record_outcome(submission.job_id, Outcome.build_success())
 
     assert run_store.get(submission.run_id).finished_at is not None
 
@@ -406,7 +406,7 @@ def test_a_successful_attempt_finishes_its_run(run_store: RunStore) -> None:
 def test_a_failed_attempt_leaves_its_run_unfinished(run_store: RunStore) -> None:
     submission = run_store.submit(RunRequest())
 
-    run_store.record_outcome(submission.job_id, Outcome.failure(FailureReason.INFEASIBLE))
+    run_store.record_outcome(submission.job_id, Outcome.build_failure(FailureReason.INFEASIBLE))
 
     assert run_store.get(submission.run_id).finished_at is None
 
@@ -414,11 +414,11 @@ def test_a_failed_attempt_leaves_its_run_unfinished(run_store: RunStore) -> None
 def test_a_run_keeps_the_time_its_first_success_stamped(run_store: RunStore) -> None:
     """A redelivered completion must not move the time the results became readable."""
     submission = run_store.submit(RunRequest())
-    run_store.record_outcome(submission.job_id, Outcome.success())
+    run_store.record_outcome(submission.job_id, Outcome.build_success())
     finished_at = run_store.get(submission.run_id).finished_at
 
     retry = run_store.create_job(submission.run_id)
-    run_store.record_outcome(retry, Outcome.success())
+    run_store.record_outcome(retry, Outcome.build_success())
 
     assert run_store.get(submission.run_id).finished_at == finished_at
 
@@ -433,7 +433,7 @@ def test_a_successful_outcome_names_the_version_it_authored(run_store: RunStore)
     submission = run_store.submit(RunRequest(network=BASELINE))
 
     run_store.record_outcome(
-        submission.job_id, Outcome.success(), output_version_id=VersionId("v4")
+        submission.job_id, Outcome.build_success(), output_version_id=VersionId("v4")
     )
 
     run = run_store.get(submission.run_id)
@@ -450,7 +450,7 @@ def test_a_failed_outcome_still_names_the_version_carrying_its_status(
 
     run_store.record_outcome(
         submission.job_id,
-        Outcome.failure(FailureReason.INFEASIBLE),
+        Outcome.build_failure(FailureReason.INFEASIBLE),
         output_version_id=VersionId("v4"),
     )
 
@@ -462,7 +462,7 @@ def test_a_failed_outcome_still_names_the_version_carrying_its_status(
 def test_a_run_that_authored_nothing_keeps_no_output_version(run_store: RunStore) -> None:
     submission = run_store.submit(RunRequest())
 
-    run_store.record_outcome(submission.job_id, Outcome.success())
+    run_store.record_outcome(submission.job_id, Outcome.build_success())
 
     assert run_store.get(submission.run_id).output_version_id is None
 
@@ -475,11 +475,11 @@ def test_an_attempt_that_authored_nothing_drops_the_earlier_attempts_version(
     submission = run_store.submit(RunRequest(network=BASELINE))
     run_store.record_outcome(
         submission.job_id,
-        Outcome.failure(FailureReason.INFEASIBLE),
+        Outcome.build_failure(FailureReason.INFEASIBLE),
         output_version_id=VersionId("v_fail"),
     )
 
     retry = run_store.create_job(submission.run_id)
-    run_store.record_outcome(retry, Outcome.success())
+    run_store.record_outcome(retry, Outcome.build_success())
 
     assert run_store.get(submission.run_id).output_version_id is None

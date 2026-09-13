@@ -106,7 +106,7 @@ class Attribute:
         return self.status is Status.INPUT_REQUIRED and interpret_default(self.default) is UNSET
 
 
-def curve_capable_fields(component: dict[str, Any], attributes: list[Attribute]) -> frozenset[str]:
+def parse_curve_fields(component: dict[str, Any], attributes: list[Attribute]) -> frozenset[str]:
     """The input fields a caller can write a curve to, for one component type.
 
     Not simply the declared curve attributes. Two of those name no field. An
@@ -134,7 +134,7 @@ def curve_capable_fields(component: dict[str, Any], attributes: list[Attribute])
     return frozenset(capable)
 
 
-def curve_scaling_capacities(component: dict[str, Any], capable: frozenset[str]) -> dict[str, str]:
+def parse_curve_capacities(component: dict[str, Any], capable: frozenset[str]) -> dict[str, str]:
     """For each curve on a per-unit axis, the capacity it is scaled by.
 
     Keyed by every field that takes the curve, so a port family's numbered
@@ -145,22 +145,22 @@ def curve_scaling_capacities(component: dict[str, Any], capable: frozenset[str])
         nominal = row.get("scaled_by")
         if nominal is None:
             continue
-        for field in _members_of(row["attribute"], capable):
+        for field in _list_members(row["attribute"], capable):
             scaled[field] = nominal
     return scaled
 
 
-def curve_sign_constrained(component: dict[str, Any], capable: frozenset[str]) -> frozenset[str]:
+def parse_one_sign_curves(component: dict[str, Any], capable: frozenset[str]) -> frozenset[str]:
     """The fields whose curve may not cross zero, keyed the same way."""
     return frozenset(
         field
         for row in component.get("curves") or ()
         if row.get("one_sign")
-        for field in _members_of(row["attribute"], capable)
+        for field in _list_members(row["attribute"], capable)
     )
 
 
-def _members_of(declared: str, capable: frozenset[str]) -> list[str]:
+def _list_members(declared: str, capable: frozenset[str]) -> list[str]:
     """The capable fields one declared curve attribute covers.
 
     A declaration names the family, so ``rate`` covers ``rate0`` and ``rate1``.

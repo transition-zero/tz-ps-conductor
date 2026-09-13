@@ -30,7 +30,7 @@ def test_every_installed_framework_is_registered_by_the_composition_root() -> No
         "from tz_ps_composer.dependencies import discover_frameworks; "
         "discover_frameworks(); "
         "from tz_ps_models.framework import Framework; "
-        "print(sorted(Framework.get_names()))"
+        "print(sorted(Framework.list_framework_names()))"
     )
     assert "PyPSA" in registered
 

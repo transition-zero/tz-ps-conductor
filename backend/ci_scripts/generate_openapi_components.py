@@ -63,9 +63,9 @@ from tz_ps_pypsa.registry import (
     UNSET,
     Attribute,
     FieldType,
-    curve_capable_fields,
     interpret_default,
     parse_attributes,
+    parse_curve_fields,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -425,7 +425,7 @@ def build(registry: dict[str, Any]) -> dict[str, Any]:
                 stem,
                 attributes,
                 component.get("port_expansion"),
-                curve_capable_fields(component, attributes),
+                parse_curve_fields(component, attributes),
             )
         )
     spec.update(generic_schemas(list_names))

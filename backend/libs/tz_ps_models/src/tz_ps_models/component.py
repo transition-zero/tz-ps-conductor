@@ -25,12 +25,12 @@ from tz_ps_models.parameter import (
 from tz_ps_models.types import ExtendedFloat, NamedModel
 from tz_ps_models.values import (
     MetadataValue,
-    coerce_curve,
-    coerce_series,
     is_breakpoint,
     is_curve_value,
     is_metadata_value,
     is_series_value,
+    normalise_curve,
+    normalise_series,
 )
 
 if TYPE_CHECKING:
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 _NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 
 
-def _check_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
+def _validate_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
     """Read a written curve's keys as written, before pydantic coerces them.
 
     A declared curve field is typed ``Mapping[float, float]``, and pydantic gets
@@ -84,7 +84,7 @@ def _as_extended_float(value: object) -> ExtendedFloat | None:
     return None
 
 
-class SeriesRemoval(StrEnum):
+class SeriesRemovalMode(StrEnum):
     """What happens to a field when its series is removed.
 
     A series and a static scalar share one field slot, so attaching a series
@@ -153,7 +153,7 @@ class ComponentModel(NamedModel):
     base; a framework's generated models override it."""
 
     @classmethod
-    def _curve_base(cls, name: str) -> str:
+    def _get_curve_base(cls, name: str) -> str:
         """The attribute whose curve rules govern ``name``.
 
         A multi-port model overrides this to fold a suffixed name onto the
@@ -166,19 +166,19 @@ class ComponentModel(NamedModel):
         return name
 
     @classmethod
-    def scaling_capacity_for(cls, name: str) -> str | None:
-        return cls.curve_scaled_by.get(cls._curve_base(name))
+    def find_scaling_capacity(cls, name: str) -> str | None:
+        return cls.curve_scaled_by.get(cls._get_curve_base(name))
 
     @classmethod
-    def curve_keeps_one_sign(cls, name: str) -> bool:
-        return cls._curve_base(name) in cls.curve_one_sign
+    def has_one_sign_rule(cls, name: str) -> bool:
+        return cls._get_curve_base(name) in cls.curve_one_sign
 
     @classmethod
-    def accepts_curve(cls, name: str) -> bool:
-        return cls._curve_base(name) in cls.curve_fields
+    def can_hold_curve(cls, name: str) -> bool:
+        return cls._get_curve_base(name) in cls.curve_fields
 
     @classmethod
-    def accepts_series(cls, name: str) -> bool:
+    def can_hold_series(cls, name: str) -> bool:
         """A subclass whose capable attributes cannot be enumerated overrides this -
         PyPSA expands a multi-port coefficient per network instance, so
         ``efficiency2`` is capable exactly when ``efficiency`` is, and no fixed
@@ -258,13 +258,13 @@ class ComponentModel(NamedModel):
         # a rejected assignment take the attribute's previous value with it.
         if (
             is_curve_value(value)
-            and self._names_an_attribute(name)
-            and type(self).accepts_curve(name)
+            and self._is_an_attribute_name(name)
+            and type(self).can_hold_curve(name)
         ):
             # Kept off the field, so the generic path below never runs and never
             # releases the slot this fills. A mapping the attribute cannot hold
             # falls through instead, and pydantic refuses it by name.
-            x_values, values = coerce_curve(value, name)
+            x_values, values = normalise_curve(value, name)
             self.set_parameter(
                 Parameter(
                     attribute=name,
@@ -275,12 +275,12 @@ class ComponentModel(NamedModel):
             )
             return
 
-        if self._names_an_attribute(name):
-            self._refuse_to_displace_a_curve(name, value)
+        if self._is_an_attribute_name(name):
+            self._validate_no_displaced_curve(name, value)
 
         if is_series_value(value):
-            self._reject_a_second_spelling(name)
-            if not type(self).accepts_series(name):
+            self._validate_attribute_spelling(name)
+            if not type(self).can_hold_series(name):
                 raise ValueError(f"attribute {name!r} is not series-capable for this component")
             if len(value) == 0:
                 self._clear_field(name)
@@ -294,7 +294,7 @@ class ComponentModel(NamedModel):
         # Assignment is the other write path into an attribute, and without this
         # a second spelling is accepted here, saved, and refused only on reload.
         if name not in ("name", "component_type"):
-            self._reject_a_second_spelling(name)
+            self._validate_attribute_spelling(name)
         replaced_a_series = is_series_value(getattr(self, name, None))
         super().__setattr__(name, value)
         displaced_a_constant = self._release_explicit_slot(name)
@@ -304,7 +304,7 @@ class ComponentModel(NamedModel):
             # revert to it rather than to something written before it.
             self._static_behind_series.pop(name, None)
 
-    def _refuse_to_displace_a_curve(self, name: str, value: Any) -> None:
+    def _validate_no_displaced_curve(self, name: str, value: Any) -> None:
         """Every write below the curve branch releases the explicit slot, which
         is where a curve lives, so each would drop one without saying so.
 
@@ -312,7 +312,7 @@ class ComponentModel(NamedModel):
         ``model_copy(update=...)`` reach the slot through here instead, so the
         guard has to sit on both paths or the two disagree.
         """
-        held = self.get_parameter(name)
+        held = self.find_parameter(name)
         if held is None or held.value_kind is not ValueKind.CURVE:
             return
         written = "series" if is_series_value(value) else "constant"
@@ -322,7 +322,7 @@ class ComponentModel(NamedModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _check_written_curves(cls, data: Any) -> Any:
+    def _validate_written_curves(cls, data: Any) -> Any:
         """Runs before field validation, which is the only moment a written
         curve's keys are still exactly what the caller sent."""
         if not isinstance(data, Mapping):
@@ -331,9 +331,9 @@ class ComponentModel(NamedModel):
             if (
                 isinstance(attribute, str)
                 and is_curve_value(value)
-                and cls.accepts_curve(attribute)
+                and cls.can_hold_curve(attribute)
             ):
-                _check_written_breakpoints(attribute, value)
+                _validate_written_breakpoints(attribute, value)
         return data
 
     @model_validator(mode="after")
@@ -343,8 +343,8 @@ class ComponentModel(NamedModel):
         The mapping is an input form. It becomes a curve ``Parameter``, which is
         the slot a constant uses, and the field is cleared.
         """
-        for attribute, value in list(self._written_curves()):
-            x_values, values = coerce_curve(value, attribute)
+        for attribute, value in list(self._list_written_curves()):
+            x_values, values = normalise_curve(value, attribute)
             self._clear_field(attribute)
             self.set_parameter(
                 Parameter(
@@ -356,7 +356,7 @@ class ComponentModel(NamedModel):
             )
         return self
 
-    def _written_curves(self) -> list[tuple[str, Mapping[Any, Any]]]:
+    def _list_written_curves(self) -> list[tuple[str, Mapping[Any, Any]]]:
         # Only these names can hold one. `_validate_metadata` has already refused
         # a mapping anywhere else, and this runs on every validated assignment,
         # so scanning all the fields would walk fifty names to find nothing.
@@ -383,7 +383,7 @@ class ComponentModel(NamedModel):
     def _normalise_constructed_series(self, attribute: str, value: Any) -> None:
         if not is_series_value(value):
             return
-        coerced = coerce_series(value)
+        coerced = normalise_series(value)
         if len(coerced) == 0:
             self._write_field(attribute, None)
         elif not isinstance(value, tuple) or coerced != value:
@@ -405,7 +405,7 @@ class ComponentModel(NamedModel):
         # metadata (a year of hourly values does not belong here).
         return {k: v for k, v in unfiltered.items() if v is not None and not is_series_value(v)}
 
-    def to_wire(self) -> dict[str, Any]:
+    def serialize_write_body(self) -> dict[str, Any]:
         """Sparse wire body: explicitly set fields plus the identity fields.
 
         ``exclude_unset`` keeps unset attributes off the wire so registry
@@ -418,7 +418,7 @@ class ComponentModel(NamedModel):
         """
         dumped: dict[str, Any] = self.model_dump(exclude_unset=True, exclude_none=True)
         data = {k: v for k, v in dumped.items() if not is_series_value(v)}
-        data.update(self._curves_on_the_wire())
+        data.update(self._serialize_curves())
         data["name"] = self.name
         data["component_type"] = self.component_type
         # An empty `unmapped` is left out: the write path refuses this field, so
@@ -427,11 +427,11 @@ class ComponentModel(NamedModel):
             data.pop("unmapped", None)
         return data
 
-    def wire_body(self) -> dict[str, Any]:
+    def serialize_stored_body(self) -> dict[str, Any]:
         """The component's serialized body for a network dump.
 
         Every non-None field except series-valued ones: a series travels in the
-        network-level parameters list (see ``parameter_wire_bodies``), never in a
+        network-level parameters list (see ``serialize_parameters``), never in a
         component body, so it is not emitted twice.
 
         Keys are sorted, because an extra field keeps the order it was assigned
@@ -478,12 +478,12 @@ class ComponentModel(NamedModel):
             if k in _NOT_ATTRIBUTES or v is None:
                 continue
             if is_curve_value(v):
-                if not cls.accepts_curve(k):
+                if not cls.can_hold_curve(k):
                     raise ValueError(f"attribute {k!r} is not curve-capable for this component")
                 continue
             if is_series_value(v):
                 # A series is only valid on a series-capable attribute.
-                if not cls.accepts_series(k):
+                if not cls.can_hold_series(k):
                     raise ValueError(f"attribute {k!r} is not series-capable for this component")
                 continue
             if not cls.is_metadata_value(v):
@@ -520,22 +520,22 @@ class ComponentModel(NamedModel):
         validation (restore of a generic component whose ``series_fields`` may be
         empty even though the attribute was capable when written).
 
-        ``capable`` is checked alongside the component's own ``accepts_series``,
+        ``capable`` is checked alongside the component's own ``can_hold_series``,
         not instead of it. A component cannot reach its framework, so a framework
         that declares capability without generated classes is invisible to it:
-        the caller resolves capability once, through ``resolve_series_fields``,
+        the caller resolves capability once, through ``get_series_fields``,
         and passes it here. The two are unioned because a resolved set can be
         *incomplete* rather than exhaustive - a multi-port type expands its
         attributes per network instance, so no set names them all, and reading
         that absence as a denial would refuse a legitimate write.
         """
-        self._reject_a_second_spelling(parameter.attribute)
+        self._validate_attribute_spelling(parameter.attribute)
         holds_a_series = parameter.value_kind is ValueKind.SERIES
         allowed = type(self).series_fields if capable is None else capable
         # The union of the two, not one instead of the other. A resolved set is
         # incomplete rather than exhaustive for a type whose ports expand per
         # network instance: nothing can enumerate `efficiency2`.
-        accepted = parameter.attribute in allowed or type(self).accepts_series(parameter.attribute)
+        accepted = parameter.attribute in allowed or type(self).can_hold_series(parameter.attribute)
         if check_capability and holds_a_series and not accepted:
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
@@ -546,12 +546,12 @@ class ComponentModel(NamedModel):
         if (
             check_capability
             and parameter.value_kind is ValueKind.CURVE
-            and not type(self).accepts_curve(parameter.attribute)
+            and not type(self).can_hold_curve(parameter.attribute)
         ):
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not curve-capable for this component"
             )
-        displaced = self.get_parameter(parameter.attribute)
+        displaced = self.find_parameter(parameter.attribute)
         if (
             displaced is not None
             and displaced.value_kind is ValueKind.CURVE
@@ -581,7 +581,7 @@ class ComponentModel(NamedModel):
             raise ValueError(f"no store for value kind {parameter.value_kind!r}")
         return displaced
 
-    def _reject_a_second_spelling(self, attribute: str) -> None:
+    def _validate_attribute_spelling(self, attribute: str) -> None:
         held = (
             set(self._explicit_parameters)
             | set(type(self).model_fields)
@@ -604,7 +604,7 @@ class ComponentModel(NamedModel):
         # reloaded. Reports whether an entry was there.
         return self._explicit_parameters.pop(attribute, None) is not None
 
-    def get_parameter(self, attribute: str) -> Parameter | None:
+    def find_parameter(self, attribute: str) -> Parameter | None:
         """The parameter attached to this attribute, or None."""
         found = self._explicit_parameters.get(attribute)
         if found is not None:
@@ -614,7 +614,7 @@ class ComponentModel(NamedModel):
             return None
         return Parameter(attribute=attribute, values=tuple(value))
 
-    def effective_value(self, attribute: str) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
+    def find_value(self, attribute: str) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
         """The value in force for an attribute: series if present, else static.
 
         Returns the attached series when there is one, else the static scalar,
@@ -626,9 +626,9 @@ class ComponentModel(NamedModel):
         A curve reads as ``None``. It has no value in force: which value applies
         depends on a quantity the solver chooses. Returning its y values here
         would hand back a tuple no different in shape from a series. Read it
-        with ``get_parameter`` instead.
+        with ``find_parameter`` instead.
         """
-        parameter = self.get_parameter(attribute)
+        parameter = self.find_parameter(attribute)
         if parameter is not None:
             if parameter.value_kind is ValueKind.CURVE:
                 return None
@@ -639,7 +639,7 @@ class ComponentModel(NamedModel):
             return parameter.values
         return _as_extended_float(getattr(self, attribute, None))
 
-    def _curves_on_the_wire(self) -> dict[str, dict[float, ExtendedFloat]]:
+    def _serialize_curves(self) -> dict[str, dict[float, ExtendedFloat]]:
         """A curve is written in the component body and has no other wire home, so
         it has to come back in one: a body read back must be a body that can be
         sent again.
@@ -650,27 +650,20 @@ class ComponentModel(NamedModel):
             if parameter.value_kind is ValueKind.CURVE
         }
 
-    def attribute_spelled(self, attribute: str) -> str | None:
-        """How this component spells an attribute, ignoring case, or None.
-
-        A framework and a caller may disagree on case - a stored attribute may be
-        ``CapitalCost`` while a notebook asks for ``capitalcost`` - and a lookup
-        that misses reads as "nothing held" rather than as a miss.
-        """
-        wanted = attribute.lower()
-        for name in (*type(self).model_fields, *(self.__pydantic_extra__ or {})):
-            if name.lower() == wanted:
-                return name
-        for name in self._explicit_parameters:
-            if name.lower() == wanted:
-                return name
-        return None
+    def list_attribute_names(self) -> list[str]:
+        """A column kept in ``unmapped`` is not one of these."""
+        held = (
+            *type(self).model_fields,
+            *(self.__pydantic_extra__ or {}),
+            *self._explicit_parameters,
+        )
+        return [name for name in dict.fromkeys(held) if name not in _NOT_ATTRIBUTES]
 
     def remove_series(
         self,
         attribute: str,
         *,
-        mode: SeriesRemoval = SeriesRemoval.REVERT_TO_STATIC,
+        mode: SeriesRemovalMode = SeriesRemovalMode.REVERT_TO_STATIC,
     ) -> Parameter | None:
         """Remove and return a parameter, or None if there is none.
 
@@ -680,13 +673,15 @@ class ComponentModel(NamedModel):
         """
         removed = self._explicit_parameters.pop(attribute, None)
         if removed is None:
-            removed = self.get_parameter(attribute)
+            removed = self.find_parameter(attribute)
         if removed is None:
             return None
         # The removed parameter shared the field's slot, so it may have displaced
         # a scalar - revert to it unless asked to clear.
         remembered = self._static_behind_series.pop(attribute, None)
-        self._write_field(attribute, remembered if mode is SeriesRemoval.REVERT_TO_STATIC else None)
+        self._write_field(
+            attribute, remembered if mode is SeriesRemovalMode.REVERT_TO_STATIC else None
+        )
         return removed
 
     @property
@@ -708,7 +703,7 @@ class ComponentModel(NamedModel):
         """Whether any parameter is attached, in either store."""
         return bool(self._series_field_names()) or bool(self._explicit_parameters)
 
-    def parameter_wire_bodies(self) -> list[dict[str, Any]]:
+    def serialize_parameters(self) -> list[dict[str, Any]]:
         """Each attached parameter as a wire dict, in attribute order.
 
         No component identity: the network adds ``component_type`` /
@@ -716,7 +711,7 @@ class ComponentModel(NamedModel):
         """
         return [parameter.model_dump() for parameter in self.parameters]
 
-    def attach_from_wire(self, body: Mapping[str, Any]) -> None:
+    def add_serialized_parameter(self, body: Mapping[str, Any]) -> None:
         """Reconstruct a parameter from its wire body and attach it (restore path).
 
         ``body`` is one serialized parameter with its component identity already
@@ -745,7 +740,7 @@ class ComponentModel(NamedModel):
                 f"parameter {body.get('attribute')!r} on component {self.name!r} of type "
                 f"{self.component_type!r} was refused: {refused}"
             ) from refused
-        if self.get_parameter(parameter.attribute) is not None:
+        if self.find_parameter(parameter.attribute) is not None:
             raise ValueError(
                 f"duplicate parameter for attribute {parameter.attribute!r} on "
                 f"component {self.name!r}"
@@ -787,7 +782,7 @@ class ComponentModel(NamedModel):
         self._write_field(attribute, None)
 
     @staticmethod
-    def _names_an_attribute(name: str) -> bool:
+    def _is_an_attribute_name(name: str) -> bool:
         """A private attribute and the identity fields are not component
         attributes, and a private one holds a mapping of its own."""
         return not name.startswith("_") and name not in _NOT_ATTRIBUTES
@@ -853,13 +848,13 @@ class ComponentType(NamedModel):
     ``p3``, and no fixed list of parameter types reaches either.
     """
 
-    def names_an_output(self, attribute: str) -> bool:
+    def is_output_attribute(self, attribute: str) -> bool:
         declared = any(
             each.name == attribute and each.is_output_field for each in self.parameter_types
         )
-        return declared or self._names_an_expanded_output(attribute)
+        return declared or self._is_expanded_output_attribute(attribute)
 
-    def _names_an_expanded_output(self, attribute: str) -> bool:
+    def _is_expanded_output_attribute(self, attribute: str) -> bool:
         """Whether ``attribute`` is a solved output this type grows per component
         instance, which ``parameter_types`` cannot name."""
         if self.expanded_output_pattern is None:
@@ -881,9 +876,9 @@ class ComponentType(NamedModel):
 ComponentModelType = TypeVar("ComponentModelType", bound=ComponentModel)
 
 
-def component_type_name(component_class: type[ComponentModel]) -> str:
+def get_component_type_name(component_class: type[ComponentModel]) -> str:
     """The ``component_type`` a component class declares as its field default."""
-    _require_component_class(component_class)
+    _validate_component_class(component_class)
     field = component_class.model_fields.get("component_type")
     default = None if field is None else field.default
     if not isinstance(default, str) or not default:
@@ -894,7 +889,7 @@ def component_type_name(component_class: type[ComponentModel]) -> str:
     return default
 
 
-def _require_component_class(component_class: type[ComponentModel]) -> None:
+def _validate_component_class(component_class: type[ComponentModel]) -> None:
     if not (isinstance(component_class, type) and issubclass(component_class, ComponentModel)):
         raise TypeError(
             f"component class must be a ComponentModel subclass, not {component_class!r}"

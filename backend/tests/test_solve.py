@@ -236,7 +236,9 @@ def test_an_edit_since_the_last_save_is_stored_before_the_solve(
     read_back = get_warehouse().networks.get_version(
         NetworkKey(project=UNFILED_PROJECT, name=n.name), version_id=n.version
     )
-    assert read_back.network.get(ComponentKey(name="b0", component_type="Bus")) is not None
+    assert (
+        read_back.network.find_component(ComponentKey(name="b0", component_type="Bus")) is not None
+    )
 
 
 def test_a_solve_that_changed_nothing_stores_nothing(

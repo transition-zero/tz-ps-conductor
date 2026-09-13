@@ -36,7 +36,7 @@ def _series(network: Network, name: str, component_type: str, attribute: str) ->
     """The per-timestep series attached to a component's attribute, or None."""
     component = network.get(component_type, name)
     assert component is not None
-    parameter = component.get_parameter(attribute)
+    parameter = component.find_parameter(attribute)
     return parameter.values if parameter is not None else None
 
 

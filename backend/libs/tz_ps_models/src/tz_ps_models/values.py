@@ -27,12 +27,12 @@ def is_curve_value(value: Any) -> TypeGuard[Mapping[Any, Any]]:
 
     A mapping means nothing else as a component attribute value, so the shape
     alone identifies it. Whether the attribute may hold one is a separate
-    question, answered by ``ComponentModel.accepts_curve``.
+    question, answered by ``ComponentModel.can_hold_curve``.
     """
     return isinstance(value, Mapping)
 
 
-def coerce_curve(
+def normalise_curve(
     value: Mapping[Any, Any], attribute: str
 ) -> tuple[tuple[float, ...], tuple[ExtendedFloat, ...]]:
     """Split a written curve into its x and y tuples, sorted by x.
@@ -47,7 +47,7 @@ def coerce_curve(
     not all numbers.
     """
     items = list(value.items())
-    x_values = _x_coordinates(items, attribute)
+    x_values = _parse_x_coordinates(items, attribute)
     paired = sorted(zip(x_values, (y for _, y in items), strict=True), key=lambda pair: pair[0])
     return (
         tuple(x for x, _ in paired),
@@ -74,9 +74,9 @@ reads ``"1_0"`` as 10.0.
 _BREAKPOINT = re.compile(BREAKPOINT_PATTERN)
 
 
-def _x_coordinates(items: list[tuple[Any, Any]], attribute: str) -> tuple[float, ...]:
+def _parse_x_coordinates(items: list[tuple[Any, Any]], attribute: str) -> tuple[float, ...]:
     try:
-        return tuple(_x_coordinate(x) for x, _ in items)
+        return tuple(_parse_x_coordinate(x) for x, _ in items)
     except (TypeError, ValueError) as exc:
         raise ValueError(
             f"{attribute!r} is a curve whose x coordinates are not all numbers: "
@@ -95,11 +95,11 @@ def is_breakpoint(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
-def _x_coordinate(x: Any) -> float:
+def _parse_x_coordinate(x: Any) -> float:
     if not is_breakpoint(x):
         raise ValueError(x)
     return float(x)
 
 
-def coerce_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
+def normalise_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
     return tuple(_finite_or_sentinel(item) for item in value)

@@ -105,7 +105,7 @@ class Runner:
             logger.exception("executor failed to accept job %r", job_id)
             self.update_job_status(
                 job_id,
-                Outcome.failure(
+                Outcome.build_failure(
                     FailureReason.DISPATCH_ERROR, detail=f"{type(exc).__name__}: {exc}"
                 ),
             )

@@ -41,7 +41,7 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunAttempt,
-    SolvedSeriesSet,
+    SeriesHandover,
     VersionId,
     VersionInfo,
 )
@@ -327,10 +327,10 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             _git.update_refs(self._root, updates)
         except GitCommandError:
             if save.current is not None:
-                self._reject_a_moved_tip(key, save.current)
+                self._validate_unmoved_tip(key, save.current)
             raise
 
-    def _reject_a_moved_tip(self, key: NetworkKey, guard: _TipGuard) -> None:
+    def _validate_unmoved_tip(self, key: NetworkKey, guard: _TipGuard) -> None:
         """Read the ref back rather than parse git's message: what it holds now says
         which failure this was. Returning means git failed for its own reasons, and
         the caller rethrows.
@@ -411,7 +411,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         authored_by: RunAttempt | None = None,
-        series: SolvedSeriesSet | None = None,
+        series: SeriesHandover | None = None,
     ) -> VersionInfo:
         validate_run_facts(authored_by, parent_version_id, series)
         key = network.network_key
@@ -453,7 +453,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         description: str,
         parent_version_id: VersionId,
         authored_by: RunAttempt,
-        series: SolvedSeriesSet | None,
+        series: SeriesHandover | None,
     ) -> VersionInfo:
         if not self.exists(key):
             log_and_raise(logger, NetworkNotFoundError(key))

@@ -45,8 +45,8 @@ class _StubFramework(Framework):
             ),
         )
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
-        raise NotImplementedError("`make_component` not implemented")
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        raise NotImplementedError("`build_component` not implemented")
 
     def import_network(self, network: Any) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented")

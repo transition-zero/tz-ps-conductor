@@ -12,7 +12,7 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRef,
     Outcome,
-    SolvedSeriesSet,
+    SeriesHandover,
     VersionId,
 )
 
@@ -31,7 +31,7 @@ class SolveAttempt(NamedTuple):
     """Carries the solve's scalars and statics only. The per-timestep values are not
     here: they are in ``series``."""
 
-    series: SolvedSeriesSet | None = None
+    series: SeriesHandover | None = None
 
 
 class Published(NamedTuple):

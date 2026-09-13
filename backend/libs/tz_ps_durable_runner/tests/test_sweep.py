@@ -51,7 +51,7 @@ def test_the_failure_goes_through_the_completion_seam(store: SqliteRunStore) -> 
 
 def test_a_finished_job_is_left_alone(store: SqliteRunStore) -> None:
     job_id = store.create_job(RUN)
-    store.record_outcome(job_id, Outcome.failure(FailureReason.INFEASIBLE))
+    store.record_outcome(job_id, Outcome.build_failure(FailureReason.INFEASIBLE))
 
     assert fail_stranded_jobs(store, RecordingCompletion(store)) == []
 

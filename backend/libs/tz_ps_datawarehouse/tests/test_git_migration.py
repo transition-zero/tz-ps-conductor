@@ -617,7 +617,7 @@ class TestANetworkHoldingALongSeries:
         values = self._seed_with_a_long_series(tmp_path)
 
         imported = GitJSONNetworkWarehouse(tmp_path).get_version(KEY).network
-        held = imported.get(ComponentKey(name="gas", component_type="Generator"))
+        held = imported.find_component(ComponentKey(name="gas", component_type="Generator"))
 
         assert held is not None
         assert {each.attribute: each.values for each in held.parameters}["p"] == values

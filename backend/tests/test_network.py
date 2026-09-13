@@ -10,7 +10,7 @@ from tz_ps_models import (
     ComponentModel,
     Framework,
     NamedModel,
-    SeriesRemoval,
+    SeriesRemovalMode,
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
@@ -461,7 +461,7 @@ class TestSeries:
         self._solar(network).remove_series("p_max_pu")  # default: revert to scalar
         assert self._solar(network).p_max_pu == 0.4
         self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
-        self._solar(network).remove_series("p_max_pu", mode=SeriesRemoval.CLEAR)
+        self._solar(network).remove_series("p_max_pu", mode=SeriesRemovalMode.CLEAR)
         assert self._solar(network).p_max_pu is None
 
     def test_assigning_an_empty_list_clears_the_series(self) -> None:
@@ -625,7 +625,7 @@ class TestSetParameter:
 
         network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
 
-        held = generic.get_parameter("p_max_pu")
+        held = generic.find_parameter("p_max_pu")
         assert held is not None and held.values == (0.4, 0.5)
         network.model.validate_values()
 
@@ -639,4 +639,4 @@ class TestSetParameter:
         # refuses everything: the same component takes a series on the attribute
         # PyPSA does declare as series-capable.
         network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
-        assert generic.get_parameter("p_max_pu") is not None
+        assert generic.find_parameter("p_max_pu") is not None

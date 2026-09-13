@@ -178,7 +178,7 @@ def test_a_listed_run_carries_its_latest_attempt(runner: Runner, run_id: str) ->
 def test_update_job_status_records_the_outcome(runner: Runner, run_id: str) -> None:
     job_id = runner.runs.create_job(run_id)
 
-    runner.update_job_status(job_id, Outcome.failure(FailureReason.INFEASIBLE))
+    runner.update_job_status(job_id, Outcome.build_failure(FailureReason.INFEASIBLE))
 
     job = runner.runs.get_job(job_id)
     assert job.status is JobStatus.FAILED
@@ -186,11 +186,11 @@ def test_update_job_status_records_the_outcome(runner: Runner, run_id: str) -> N
 
 def test_update_job_status_is_idempotent(runner: Runner, run_id: str) -> None:
     job_id = runner.runs.create_job(run_id)
-    first = Outcome.success()
+    first = Outcome.build_success()
 
     runner.update_job_status(job_id, first)
     # A redelivery of the same terminal status is a no-op; first write wins.
-    runner.update_job_status(job_id, Outcome.success())
+    runner.update_job_status(job_id, Outcome.build_success())
 
     job = runner.runs.get_job(job_id)
     assert job.outcome == first
@@ -199,7 +199,7 @@ def test_update_job_status_is_idempotent(runner: Runner, run_id: str) -> None:
 def test_a_successful_completion_finishes_the_run(runner: Runner, run_id: str) -> None:
     job_id = runner.runs.create_job(run_id)
 
-    runner.update_job_status(job_id, Outcome.success())
+    runner.update_job_status(job_id, Outcome.build_success())
 
     assert runner.get_run(run_id).finished_at is not None
 
@@ -214,13 +214,13 @@ def test_a_completion_during_the_read_still_resolves_the_waiter(
     submission = store.submit(RunRequest())
 
     def complete() -> None:
-        runner.update_job_status(submission.job_id, Outcome.success())
+        runner.update_job_status(submission.job_id, Outcome.build_success())
 
     store.complete = complete
 
     completion = runner.completion_of(submission.run_id)
 
-    assert completion.future.result(timeout=_TIMEOUT_SECONDS) == Outcome.success()
+    assert completion.future.result(timeout=_TIMEOUT_SECONDS) == Outcome.build_success()
 
 
 def test_discarding_a_waiter_drops_the_attempt_it_was_keyed_on(runner: Runner, run_id: str) -> None:
@@ -230,6 +230,6 @@ def test_discarding_a_waiter_drops_the_attempt_it_was_keyed_on(runner: Runner, r
     runner.runs.create_job(run_id)
 
     runner.discard_waiter(completion.job_id)
-    runner.update_job_status(completion.job_id, Outcome.success())
+    runner.update_job_status(completion.job_id, Outcome.build_success())
 
     assert not completion.future.done()

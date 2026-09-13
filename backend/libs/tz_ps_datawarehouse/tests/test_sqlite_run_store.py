@@ -55,7 +55,7 @@ def test_a_run_survives_reopening_the_database(database_url: str) -> None:
 def test_a_finished_stamp_survives_reopening(database_url: str) -> None:
     store = SqliteRunStore(database_url)
     submission = store.submit(RunRequest())
-    store.record_outcome(submission.job_id, Outcome.success())
+    store.record_outcome(submission.job_id, Outcome.build_success())
 
     assert SqliteRunStore(database_url).get(submission.run_id).finished_at is not None
 
@@ -119,7 +119,7 @@ def test_a_failure_reason_and_detail_survive_reopening(database_url: str) -> Non
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
     store.record_outcome(
-        job_id, Outcome.failure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
+        job_id, Outcome.build_failure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
     )
 
     job = SqliteRunStore(database_url).get_job(job_id)
@@ -139,7 +139,7 @@ def test_the_run_survives_reopening(database_url: str) -> None:
 def test_a_successful_outcome_survives_reopening(database_url: str) -> None:
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
-    store.record_outcome(job_id, Outcome.success())
+    store.record_outcome(job_id, Outcome.build_success())
 
     job = SqliteRunStore(database_url).get_job(job_id)
 
@@ -162,8 +162,8 @@ def _overwrite_outcome(database_url: str, job_id: str, outcome_json: str) -> Non
 def test_a_job_whose_outcome_is_unreadable_does_not_fail_the_listing(database_url: str) -> None:
     store = SqliteRunStore(database_url)
     readable, unreadable = store.create_job(RUN), store.create_job(RUN)
-    store.record_outcome(readable, Outcome.failure(FailureReason.INFEASIBLE))
-    store.record_outcome(unreadable, Outcome.failure(FailureReason.TIMED_OUT))
+    store.record_outcome(readable, Outcome.build_failure(FailureReason.INFEASIBLE))
+    store.record_outcome(unreadable, Outcome.build_failure(FailureReason.TIMED_OUT))
     _overwrite_outcome(database_url, unreadable, _NEWER_OUTCOME)
 
     jobs = SqliteRunStore(database_url).list_jobs()
@@ -174,7 +174,7 @@ def test_a_job_whose_outcome_is_unreadable_does_not_fail_the_listing(database_ur
 def test_an_unreadable_outcome_leaves_a_failed_job_reporting_a_failure(database_url: str) -> None:
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
-    store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
+    store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
     _overwrite_outcome(database_url, job_id, _NEWER_OUTCOME)
 
     job = SqliteRunStore(database_url).get_job(job_id)
@@ -188,7 +188,7 @@ def test_an_unreadable_outcome_leaves_a_succeeded_job_without_one(database_url: 
     """There is no honest stand-in: the reference to the results is what was lost."""
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
-    store.record_outcome(job_id, Outcome.success())
+    store.record_outcome(job_id, Outcome.build_success())
     _overwrite_outcome(database_url, job_id, '{"is_success":true,"medium":"parquet"}')
 
     job = SqliteRunStore(database_url).get_job(job_id)
@@ -203,7 +203,7 @@ def test_an_unreadable_outcome_is_logged_with_the_value_that_was_stored(
     """The log is the only place the stored value survives; the wire gets fixed wording."""
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
-    store.record_outcome(job_id, Outcome.failure(FailureReason.TIMED_OUT))
+    store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
     _overwrite_outcome(database_url, job_id, _NEWER_OUTCOME)
 
     with caplog.at_level(logging.ERROR):
@@ -224,9 +224,9 @@ def test_pending_dispatches_lists_only_non_terminal_jobs(run_store: DurableRunSt
     running = run_store.create_job(RUN)
     run_store.mark_running(running)
     succeeded = run_store.create_job(RUN)
-    run_store.record_outcome(succeeded, Outcome.success())
+    run_store.record_outcome(succeeded, Outcome.build_success())
     failed = run_store.create_job(RUN)
-    run_store.record_outcome(failed, Outcome.failure(FailureReason.TIMED_OUT))
+    run_store.record_outcome(failed, Outcome.build_failure(FailureReason.TIMED_OUT))
 
     assert {job.job_id for job in run_store.pending_dispatches()} == {submitted, running}
 
@@ -289,7 +289,7 @@ def test_concurrent_writers_do_not_lose_outcomes(run_store: DurableRunStore) -> 
 
     def record(job_id: str) -> None:
         barrier.wait()
-        run_store.record_outcome(job_id, Outcome.success())
+        run_store.record_outcome(job_id, Outcome.build_success())
 
     threads = [threading.Thread(target=record, args=(job_id,)) for job_id in job_ids]
     for thread in threads:
@@ -331,8 +331,8 @@ def test_two_stores_racing_a_terminal_write_refuse_the_loser(database_url: str) 
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [
-            pool.submit(record, winner, Outcome.success()),
-            pool.submit(record, loser, Outcome.failure(FailureReason.TIMED_OUT)),
+            pool.submit(record, winner, Outcome.build_success()),
+            pool.submit(record, loser, Outcome.build_failure(FailureReason.TIMED_OUT)),
         ]
         results = {future.result() for future in futures}
 

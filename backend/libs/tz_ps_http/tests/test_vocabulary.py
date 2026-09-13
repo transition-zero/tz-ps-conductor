@@ -33,8 +33,8 @@ class _StubFramework(Framework):
     def component_types(self) -> tuple[ComponentType, ...]:
         return self._declared
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
-        raise NotImplementedError("`make_component` not implemented")
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        raise NotImplementedError("`build_component` not implemented")
 
     def import_network(self, network: Any) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented")
@@ -174,14 +174,14 @@ def test_a_body_carries_the_declared_spelling_not_the_stored_one(
     # A stored casing the framework did not declare (`bus` against `Bus`) still goes out
     # as `Bus`, because the write path compares the discriminator exactly - a body read
     # back has to be one the same API would accept back. Asserting it differs from
-    # `to_wire` is what stops the translation being quietly dropped as redundant.
+    # `serialize_write_body` is what stops the translation being quietly dropped as redundant.
     from tz_ps_http.routes import _component_body
 
     component = ComponentModel(name="b1", component_type="bus")
     body = _component_body(component, Vocabulary.of(FRAMEWORK_NAME))
 
     assert body["component_type"] == "Bus"
-    assert component.to_wire()["component_type"] == "bus"
+    assert component.serialize_write_body()["component_type"] == "bus"
 
 
 def test_the_revision_changes_when_a_type_name_changes() -> None:

@@ -55,7 +55,7 @@ def _single_bus_network(generator_capacity: float) -> NetworkModel:
 def _expandable_network() -> NetworkModel:
     """The same one bus and 500 MW load, with the generator's capacity to be chosen."""
     model = _single_bus_network(generator_capacity=0)
-    generator = model.get(ComponentKey(name="gen_1", component_type="Generator"))
+    generator = model.find_component(ComponentKey(name="gen_1", component_type="Generator"))
     assert generator is not None
     generator.p_nom_extendable = True
     generator.capital_cost = 1
@@ -80,7 +80,7 @@ def test_export_builds_a_pypsa_network_mirroring_the_model() -> None:
 def _time_resolved_network() -> NetworkModel:
     model = _single_bus_network(generator_capacity=2000)
     model.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")
-    load = model.get(ComponentKey(name="load_1", component_type="Load"))
+    load = model.find_component(ComponentKey(name="load_1", component_type="Load"))
     assert load is not None
     load.p_set = (100.0, 200.0, 150.0)
     return model
@@ -197,7 +197,7 @@ def test_extract_results_reports_only_fields_the_framework_calls_outputs(tmp_pat
 
     framework = Framework.get(FRAMEWORK_NAME)
     outputs = {
-        each.name for each in framework.parameters_by_type("Generator") if each.is_output_field
+        each.name for each in framework.list_parameter_types("Generator") if each.is_output_field
     }
     assert {each.attribute for each in parameters} <= outputs
 

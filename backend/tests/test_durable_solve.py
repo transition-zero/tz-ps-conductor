@@ -128,7 +128,7 @@ def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
     filed.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")
-    load = filed.get(ComponentKey(name="load_1", component_type="Load"))
+    load = filed.find_component(ComponentKey(name="load_1", component_type="Load"))
     assert load is not None
     load.p_set = (100.0, 200.0, 150.0)
     version = warehouse.networks.add(filed, "create network")

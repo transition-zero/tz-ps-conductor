@@ -27,12 +27,12 @@ def apply_results(network: NetworkModel, result: RunResult, outcome: Outcome) ->
     # twice.
     solved.clear_results()
     for key, parameters in result.result_parameters.items():
-        component = solved.get(key)
-        declared = solved.component_type_named(key.component_type)
+        component = solved.find_component(key)
+        declared = solved.find_component_type(key.component_type)
         if component is None or declared is None:
             continue
         for parameter in parameters:
-            if not declared.names_an_output(parameter.attribute):
+            if not declared.is_output_attribute(parameter.attribute):
                 # A solver reads its results off frames carrying the inputs too. Written
                 # here an input would become the network's own, and clear_results only
                 # drops outputs, so no later edit would ever take it back out.
@@ -82,13 +82,13 @@ def _is_a_number(value: object) -> bool:
 
 
 def _outputs_of(network: NetworkModel, component: ComponentModel) -> tuple[Parameter, ...]:
-    declared = network.component_type_named(component.component_type)
+    declared = network.find_component_type(component.component_type)
     if declared is None:
         return ()
     return tuple(
         parameter
         for parameter in component.parameters
-        if declared.names_an_output(parameter.attribute)
+        if declared.is_output_attribute(parameter.attribute)
     )
 
 

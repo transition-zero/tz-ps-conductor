@@ -37,15 +37,15 @@ class Framework(Protocol):
         if not isinstance(framework, Framework):
             raise TypeError(f"Expected framework to be a Framework, not {type(framework)}")
 
-        tidied_name = cls._normalise_name(framework.name)
-        if tidied_name in _frameworks:
-            return _frameworks[tidied_name]
+        normalised_name = cls._normalise_name(framework.name)
+        if normalised_name in _frameworks:
+            return _frameworks[normalised_name]
 
-        _frameworks[tidied_name] = framework
+        _frameworks[normalised_name] = framework
         return framework
 
     @classmethod
-    def get_names(cls) -> list[str]:
+    def list_framework_names(cls) -> list[str]:
         """Gets a list of framework names currently registered"""
         return [fw.name for fw in _frameworks.values()]
 
@@ -56,14 +56,14 @@ class Framework(Protocol):
         :param framework_name:
         :return:
         """
-        tidied_name = cls._tidied_or_none(framework_name)
-        if tidied_name is None or tidied_name not in _frameworks:
+        normalised_name = cls._find_normalised_name(framework_name)
+        if normalised_name is None or normalised_name not in _frameworks:
             raise UnknownFrameworkError(f"framework {framework_name!r} not registered")
-        return _frameworks[tidied_name]
+        return _frameworks[normalised_name]
 
     @classmethod
-    def _tidied_or_none(cls, framework_name: str) -> str | None:
-        """None for a name that is empty once tidied. A lookup answers "not registered"
+    def _find_normalised_name(cls, framework_name: str) -> str | None:
+        """None for a name that is empty once normalised. A lookup answers "not registered"
         for one rather than raising a bare ValueError a transport cannot map."""
         try:
             return cls._normalise_name(framework_name)
@@ -71,17 +71,17 @@ class Framework(Protocol):
             return None
 
     @classmethod
-    def get_all(cls) -> list[Framework]:
+    def list_frameworks(cls) -> list[Framework]:
         """Gets a list of framework models currently registered"""
         return [*_frameworks.values()]
 
     @classmethod
     def is_registered(cls, framework_name: str) -> bool:
         """Check if a framework is registered."""
-        return cls._tidied_or_none(framework_name) in _frameworks
+        return cls._find_normalised_name(framework_name) in _frameworks
 
     @classmethod
-    def require_registered(cls, framework_name: str) -> None:
+    def validate_framework_name(cls, framework_name: str) -> None:
         """Raise UnknownFrameworkError unless this deployment registers the framework."""
         cls.get(framework_name)
 
@@ -101,13 +101,13 @@ class Framework(Protocol):
         return ()
 
     @abstractmethod
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         """
         Make a component model using the framework's factory function
         :param data: raw component data as a dict
         :return: component model
         """
-        raise NotImplementedError("`make_component` method is not implemented")
+        raise NotImplementedError("`build_component` method is not implemented")
 
     def import_network(self, network: Any) -> NetworkModel:
         """
@@ -117,7 +117,7 @@ class Framework(Protocol):
         """
         raise NotImplementedError("`import_network` method is not implemented")
 
-    def component_type_named(self, name: str) -> ComponentType | None:
+    def find_component_type(self, name: str) -> ComponentType | None:
         """The declared type whose name matches exactly, or None.
 
         Exact, unlike ``require_component_type``, which normalises first: this answers
@@ -134,7 +134,7 @@ class Framework(Protocol):
         """The ComponentType this framework declares for ``type_name``.
 
         Raises UnknownComponentTypeError if no declared component type matches
-        (tidied-name comparison).
+        (normalised-name comparison).
         """
         normalised_name = NamedModel.normalise_name(type_name, "component type")
         matching = next(
@@ -147,34 +147,32 @@ class Framework(Protocol):
         return matching
 
     @classmethod
-    def component_type_matches_framework(
-        cls, component_type: ComponentType, framework_name: str
-    ) -> bool:
-        """Whether component_type.framework_name matches framework_name (tidied-name comparison).
+    def is_owned_by_framework(cls, component_type: ComponentType, framework_name: str) -> bool:
+        """Both names are normalised before they are compared.
 
-        A classmethod (rather than an instance method) so this works without
-        a registered Framework instance to call it on — NetworkModel.of_type
-        uses this to check a ComponentType against a network's framework_name
-        string, which may not correspond to any currently-registered framework.
+        A classmethod rather than an instance method, so it works without a registered
+        Framework to call it on: NetworkModel.list_components_of_type checks a
+        ComponentType against a framework_name string that may name no registered
+        framework.
         """
         return cls._normalise_name(component_type.framework_name) == cls._normalise_name(
             framework_name
         )
 
-    def owns_component_type(self, component_type: ComponentType) -> bool:
-        """Whether component_type belongs to this framework (tidied-name comparison)."""
-        return self.component_type_matches_framework(component_type, self.name)
+    def has_component_type(self, component_type: ComponentType) -> bool:
+        """Whether component_type belongs to this framework (normalised-name comparison)."""
+        return self.is_owned_by_framework(component_type, self.name)
 
-    def parameters_by_type(self, component_type: str | ComponentType) -> list[ParameterType]:
+    def list_parameter_types(self, component_type: str | ComponentType) -> list[ParameterType]:
         """The ParameterTypes declared for ``component_type``.
 
         ``component_type`` may be a type name (resolved via
         ``require_component_type``) or a ``ComponentType``, which is verified
-        as belonging to this framework (tidied-name comparison).
+        as belonging to this framework (normalised-name comparison).
         """
         if isinstance(component_type, str):
             component_type = self.require_component_type(component_type)
-        elif not self.owns_component_type(component_type):
+        elif not self.has_component_type(component_type):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return list(component_type.parameter_types)
 
@@ -184,7 +182,7 @@ class ComponentModelFramework(Framework):
     def name(self) -> str:
         return "ComponentModelFramework"
 
-    def make_component(self, data: dict[str, Any]) -> ComponentModel:
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
         name = data.get("name")
         if not isinstance(name, str):
             raise ValueError("`name` must be a string")
@@ -203,14 +201,14 @@ class ComponentModelFramework(Framework):
 
 
 def get_framework_or_fallback(framework_name: str) -> Framework:
-    tidied_name = NamedModel.normalise_name(framework_name, "framework name")
-    if tidied_name in _frameworks:
-        return _frameworks[tidied_name]
+    normalised_name = NamedModel.normalise_name(framework_name, "framework name")
+    if normalised_name in _frameworks:
+        return _frameworks[normalised_name]
     else:
         return ComponentModelFramework()
 
 
-def resolve_series_fields(component: ComponentModel, framework_name: str) -> frozenset[str]:
+def get_series_fields(component: ComponentModel, framework_name: str) -> frozenset[str]:
     """The attributes of ``component`` that may carry a per-timestep series.
 
     Resolution order: the registered framework's ``ComponentType`` for this
@@ -258,7 +256,7 @@ _DECLARED_KIND: dict[SeriesSupport, ValueKind | None] = {
 }
 
 
-def resolve_declared_kind(
+def find_declared_kind(
     component_type: str, attribute: str, framework_name: str
 ) -> ValueKind | None:
     """The kind a framework says an attribute has, or None if it says nothing.
@@ -267,7 +265,7 @@ def resolve_declared_kind(
     opinion to contradict: an attribute it does not declare at all, and one it
     declares as ``SeriesSupport.OPTIONAL``.
 
-    Separate from ``resolve_series_fields``, where "not capable" and "not
+    Separate from ``get_series_fields``, where "not capable" and "not
     declared" are the same empty answer.
     """
     found = _find_parameter_type(component_type, attribute, framework_name)

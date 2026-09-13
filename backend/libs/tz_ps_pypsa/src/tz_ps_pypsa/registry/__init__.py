@@ -21,11 +21,11 @@ from tz_ps_pypsa.registry.vocabulary import (
     Attribute,
     FieldType,
     Status,
-    curve_capable_fields,
-    curve_scaling_capacities,
-    curve_sign_constrained,
     interpret_default,
     parse_attributes,
+    parse_curve_capacities,
+    parse_curve_fields,
+    parse_one_sign_curves,
 )
 
 _ARTEFACT = Path(__file__).parent / "pypsa.gen.json"
@@ -103,9 +103,9 @@ __all__ = [
     "FieldType",
     "Status",
     "interpret_default",
-    "curve_capable_fields",
-    "curve_scaling_capacities",
-    "curve_sign_constrained",
+    "parse_curve_fields",
+    "parse_curve_capacities",
+    "parse_one_sign_curves",
     "parse_attributes",
     "document",
     "registry_version",

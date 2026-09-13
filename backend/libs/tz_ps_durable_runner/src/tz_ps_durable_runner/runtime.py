@@ -193,7 +193,7 @@ def _record(job_id: str, published: Published) -> None:
 def _record_exhausted(job_id: str, detail: str) -> None:
     _require_runtime().work.record(
         job_id,
-        Published(Outcome.failure(FailureReason.RETRIES_EXHAUSTED, detail=detail), None),
+        Published(Outcome.build_failure(FailureReason.RETRIES_EXHAUSTED, detail=detail), None),
     )
 
 

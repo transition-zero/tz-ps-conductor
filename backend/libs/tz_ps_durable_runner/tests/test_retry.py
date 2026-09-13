@@ -28,7 +28,7 @@ class FlakyWork:
         self.calls += 1
         if self.calls <= self._failures:
             raise TransientSolveError(f"attempt {self.calls} failed")
-        return SolveAttempt(Outcome.success(), None)
+        return SolveAttempt(Outcome.build_success(), None)
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         return Published(attempt.outcome, None)

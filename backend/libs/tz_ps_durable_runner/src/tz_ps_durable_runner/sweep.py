@@ -60,6 +60,6 @@ def _is_recoverable(status: WorkflowStatus) -> bool:
 
 
 def _stranded_outcome(job_id: str) -> Outcome:
-    return Outcome.failure(
+    return Outcome.build_failure(
         FailureReason.DISPATCH_ERROR, detail=f"job {job_id}: no workflow will run it"
     )

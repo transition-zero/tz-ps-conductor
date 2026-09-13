@@ -196,10 +196,12 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         try:
             _git.update_refs(self._root, [_git.RefUpdate(ref, commit_sha, expected)])
         except GitCommandError:
-            self._reject_a_duplicate(project, ref, expected)
+            self._validate_no_duplicate_project(project, ref, expected)
             raise
 
-    def _reject_a_duplicate(self, project: ProjectModel, ref: str, expected: str) -> None:
+    def _validate_no_duplicate_project(
+        self, project: ProjectModel, ref: str, expected: str
+    ) -> None:
         """Read the ref back rather than parse git's message. Returning means git failed
         for its own reasons, and the caller rethrows.
         """

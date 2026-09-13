@@ -95,7 +95,7 @@ def create_network(
     warehouse: WarehouseDep,
 ) -> schemas.Network:
     # An unregistered framework's component types could not be validated.
-    Framework.require_registered(body.framework)
+    Framework.validate_framework_name(body.framework)
     owner = Project.using(warehouse).get(project)
     network = Network(name=body.name, framework=body.framework)
     info = owner.save_network(network, title="create network", description=_note_of(request))
@@ -348,7 +348,7 @@ def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schema
     declared spelling (`Bus`), because the write path compares the discriminator
     exactly."""
     declared = vocabulary.declared_type_for(component.component_type)
-    return {**component.to_wire(), "component_type": declared.name}
+    return {**component.serialize_write_body(), "component_type": declared.name}
 
 
 # -- runs --------------------------------------------------------------------

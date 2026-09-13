@@ -35,7 +35,7 @@ def _series_fields_by_type(framework_name: str) -> dict[str, frozenset[str]]:
     Read from the framework's ComponentTypes so an output attribute (e.g. a
     solved ``p``) is excluded up front: its column, if present, is skipped
     silently rather than rejected as non-series-capable. Keyed on the normalised
-    type name so the lookup matches ``resolve_series_fields`` (case-insensitive).
+    type name so the lookup matches ``get_series_fields`` (case-insensitive).
     """
     framework = get_framework_or_fallback(framework_name)
     return {
@@ -116,20 +116,20 @@ def _carry_anyway(
     An attribute that *is* declared and is not series-capable is an output, left out
     on purpose.
     """
-    if _accepts_series(base_model, component_type, attribute):
+    if _can_hold_series(base_model, component_type, attribute):
         return True
     return not declared.declares(attribute)
 
 
-def _accepts_series(base_model: NetworkModel, component_type: str, attribute: str) -> bool:
+def _can_hold_series(base_model: NetworkModel, component_type: str, attribute: str) -> bool:
     """Ask any component of this type whether the attribute may carry a series.
 
     Asked of a component rather than the type: the answer for an expanded port
-    attribute depends on the instance, which is why ``accepts_series`` is a hook on
+    attribute depends on the instance, which is why ``can_hold_series`` is a hook on
     the component at all.
     """
-    for component in base_model.of_type(component_type):
-        return bool(type(component).accepts_series(attribute))
+    for component in base_model.list_components_of_type(component_type):
+        return bool(type(component).can_hold_series(attribute))
     return False
 
 
@@ -191,7 +191,7 @@ def _attach_series(
                 str(component_name),
             )
             continue
-        component = base_model.get(
+        component = base_model.find_component(
             ComponentKey(name=str(component_name), component_type=component_type)
         )
         if component is None:

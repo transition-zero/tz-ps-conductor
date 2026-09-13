@@ -162,7 +162,7 @@ class TestFrameworkRegistration:
     def test_framework_builder(self) -> None:
         metadata = {"name": "zone_1", "component_type": "Bus", "x": 100, "y": 200}
         framework = Framework.get(FRAMEWORK_NAME)
-        bus = framework.make_component(metadata)
+        bus = framework.build_component(metadata)
         assert bus is not None
         assert isinstance(bus, Bus)
         assert bus.x == 100
@@ -180,21 +180,21 @@ class TestFrameworkImportNetwork:
         assert network.name == mock_network.name
         assert len(network.components) == 7
 
-        buses = network.of_type("Bus")
+        buses = network.list_components_of_type("Bus")
         assert len(buses) == 2
         assert buses[0].name == "zone_1"
         assert buses[0].metadata == {}
         assert buses[1].name == "zone_2"
         assert buses[1].metadata == {}
 
-        loads = network.of_type("Load")
+        loads = network.list_components_of_type("Load")
         assert len(loads) == 2
         assert loads[0].name == "load_1"
         assert loads[0].metadata == {"bus": "zone_1", "p_set": 500}
         assert loads[1].name == "load_2"
         assert loads[1].metadata == {"bus": "zone_2", "p_set": 1500}
 
-        generators = network.of_type("Generator")
+        generators = network.list_components_of_type("Generator")
         assert len(generators) == 2
         assert generators[0].name == "gen_1"
         assert generators[0].metadata == {
@@ -211,7 +211,7 @@ class TestFrameworkImportNetwork:
             "marginal_cost_quadratic": 0.01,
         }
 
-        lines = network.of_type("Line")
+        lines = network.list_components_of_type("Line")
         assert len(lines) == 1
         assert lines[0].name == "line_1"
         assert lines[0].metadata == {"bus0": "zone_1", "bus1": "zone_2", "x": 0.01, "s_nom": 400}
@@ -234,7 +234,7 @@ class TestReadComponentDefaultsStatusFiltering:
 
         result = framework.import_network(network)
 
-        widgets = result.of_type("Widget")
+        widgets = result.list_components_of_type("Widget")
         assert len(widgets) == 1
         assert widgets[0].metadata == {"input_attr": 1.0}
 
@@ -249,7 +249,7 @@ class TestReadComponentDefaultsStatusFiltering:
 
         result = framework.import_network(network)
 
-        widgets = result.of_type("Widget")
+        widgets = result.list_components_of_type("Widget")
         assert widgets[0].metadata == {"foo": 1.0}
 
     def test_keeps_attributes_with_non_output_status(self) -> None:
@@ -264,7 +264,7 @@ class TestReadComponentDefaultsStatusFiltering:
 
         result = framework.import_network(network)
 
-        widgets = result.of_type("Widget")
+        widgets = result.list_components_of_type("Widget")
         assert widgets[0].metadata == {"foo": 1.0, "bar": 2.0}
 
 
@@ -283,7 +283,7 @@ class TestImportPypsaNetworkSkipsEmptyComponentGroups:
         result = framework.import_network(network)
 
         assert len(result.components) == 1
-        assert result.of_type("Bus")[0].name == "bus_1"
+        assert result.list_components_of_type("Bus")[0].name == "bus_1"
 
 
 class TestCheckNonDefaultEdgeCases:
@@ -305,7 +305,7 @@ class TestCheckNonDefaultEdgeCases:
 
         result = framework.import_network(network)
 
-        widgets = result.of_type("Widget")
+        widgets = result.list_components_of_type("Widget")
         assert len(widgets) == 1
         assert widgets[0].metadata == {"foo": 1.0}
 
@@ -323,7 +323,7 @@ class TestCheckNonDefaultEdgeCases:
 
         result = framework.import_network(network)
 
-        widgets = {w.name: w for w in result.of_type("Widget")}
+        widgets = {w.name: w for w in result.list_components_of_type("Widget")}
         assert widgets["widget_1"].metadata == {}
         assert widgets["widget_2"].metadata == {"nan_attr": 3.5}
 
@@ -399,11 +399,11 @@ def _import(network: Any) -> NetworkModel:
 
 
 def _stored_line_type_names(result: NetworkModel) -> set[str]:
-    return {c.name for c in result.of_type("LineType")}
+    return {c.name for c in result.list_components_of_type("LineType")}
 
 
 def _stored_trafo_type_names(result: NetworkModel) -> set[str]:
-    return {c.name for c in result.of_type("TransformerType")}
+    return {c.name for c in result.list_components_of_type("TransformerType")}
 
 
 class TestImportClassifiesLineTypes:
@@ -419,7 +419,7 @@ class TestImportClassifiesLineTypes:
 
     def test_referenced_standard_type_carries_its_values(self) -> None:
         net = FakeNetwork(line_refs={"l1": STD_LINE})
-        stored = {c.name: c for c in _import(net).of_type("LineType")}
+        stored = {c.name: c for c in _import(net).list_components_of_type("LineType")}
         # r_per_length differs from the group default, so it is captured as metadata.
         assert stored[STD_LINE].metadata["r_per_length"] == 0.642
 
@@ -450,7 +450,7 @@ class TestImportExcludesSubNetwork:
     def test_subnetwork_components_are_not_stored(self) -> None:
         sub = _grp("SubNetwork", pd.DataFrame({"carrier": {"sub_0": "AC"}}))
         result = _import(FakeNetwork(extra=[sub]))
-        assert result.of_type("SubNetwork") == []
+        assert result.list_components_of_type("SubNetwork") == []
 
 
 class _RefLacksLineTypeTable:
@@ -472,7 +472,7 @@ class TestImportMissingStandardTable:
         # type(net)() -> _RefLacksLineTypeTable() has no LineType table; the seeded
         # instance does. Without a standard reference every row is user-defined.
         result = _import(_RefLacksLineTypeTable(seed=True))
-        assert {c.name for c in result.of_type("LineType")} == {"custom_type"}
+        assert {c.name for c in result.list_components_of_type("LineType")} == {"custom_type"}
 
 
 class TestImportHandlesOneShotComponents:
@@ -482,7 +482,7 @@ class TestImportHandlesOneShotComponents:
         bus = _grp("Bus", pd.DataFrame({"v_nom": {"b0": 10.0}}))
         net = SimpleNamespace(name="gen-net", components=(g for g in [bus]))
         result = _import(net)
-        assert {c.name for c in result.of_type("Bus")} == {"b0"}
+        assert {c.name for c in result.list_components_of_type("Bus")} == {"b0"}
 
 
 class TestUndeclaredStaticColumns:
@@ -503,7 +503,7 @@ class TestUndeclaredStaticColumns:
 
     @staticmethod
     def _bus(model: NetworkModel) -> Any:
-        component = model.get(ComponentKey("z1", "Bus"))
+        component = model.find_component(ComponentKey("z1", "Bus"))
         assert component is not None
         return component
 
@@ -614,7 +614,7 @@ class TestTheGenericFallback:
     def test_the_component_is_still_imported(self) -> None:
         model = _import(self._network_with_a_bad_row())
 
-        assert model.get(ComponentKey("z1", "Bus")) is not None
+        assert model.find_component(ComponentKey("z1", "Bus")) is not None
 
     def test_falling_back_is_warned_about(self, caplog: pytest.LogCaptureFixture) -> None:
         with caplog.at_level("WARNING"):
@@ -657,7 +657,7 @@ class TestUndeclaredColumnsThatAreAwkward:
         # value off the row by name silently missed these.
         model = _import(self._bus_network({"x-coord": 1.0, "2020_cap": 2.0}))
 
-        carried = model.get(ComponentKey("z1", "Bus"))
+        carried = model.find_component(ComponentKey("z1", "Bus"))
         assert carried is not None
         assert carried.unmapped == {"x-coord": 1.0, "2020_cap": 2.0}
 
@@ -666,7 +666,7 @@ class TestUndeclaredColumnsThatAreAwkward:
         # raise a second time from inside the handler and take the whole file with it.
         model = _import(self._bus_network({"commissioned": pd.Timestamp("2020-01-01")}))
 
-        assert model.get(ComponentKey("z1", "Bus")) is not None
+        assert model.find_component(ComponentKey("z1", "Bus")) is not None
 
     def test_a_value_the_field_cannot_hold_is_warned_about(
         self, caplog: pytest.LogCaptureFixture
@@ -682,7 +682,7 @@ class TestUndeclaredColumnsThatAreAwkward:
             self._bus_network({"commissioned": pd.Timestamp("2020-01-01"), "region": "north"})
         )
 
-        carried = model.get(ComponentKey("z1", "Bus"))
+        carried = model.find_component(ComponentKey("z1", "Bus"))
         assert carried is not None
         assert carried.unmapped == {"region": "north"}
 
