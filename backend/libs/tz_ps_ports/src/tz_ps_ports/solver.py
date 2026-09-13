@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from tz_ps_ports.network_handover import NetworkHandoverStores
+from tz_ps_ports.network_handover import NetworkHandover
+from tz_ps_ports.object_store import ObjectStore
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,7 @@ class ComputeLimits:
 
 @dataclass(frozen=True)
 class SolverDependencies:
-    object_store_factory: ObjectStoreFactory
+    object_store: ObjectStore
 
     limits: ComputeLimits | None = None
     """A budget for a solve that runs in this process, and ``None`` when there is none.
@@ -47,7 +48,7 @@ class SolveRequest:
     different results. A run id serves; a uuid made per attempt does not."""
 
     params: Mapping[str, object]
-    input_handover: NetworkHandoverStores
+    input_handover: NetworkHandover
 
 
 class Solver(Protocol):
@@ -58,12 +59,12 @@ class Solver(Protocol):
         """Whether the solver runtime is ready. Must be side-effect free."""
         ...
 
-    def solve(self, request: SolveRequest) -> NetworkHandoverStores:
+    def solve(self, request: SolveRequest) -> NetworkHandover:
         """Compute, write the output handover, and return the two stores written to.
 
-        Read the input handover through the two stores the request names. Build the two
-        output stores from the ``ObjectStoreFactory`` this solver was created with, and
-        write both.
+        Read the input handover through the two streams it answers. Build the output
+        handover from the ``ObjectStore`` this solver was created with, write both
+        objects, and return it.
 
         Derive each output key from ``request.solve_id`` and the input keys, and from
         nothing else. A retried attempt then writes the objects its predecessor wrote,

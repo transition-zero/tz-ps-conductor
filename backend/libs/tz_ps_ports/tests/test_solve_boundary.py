@@ -15,8 +15,7 @@ from typing import Any
 import pytest
 from tz_ps_models import NetworkModel, Parameter
 from tz_ps_ports import (
-    NetworkHandoverKeys,
-    NetworkHandoverStores,
+    NetworkHandoverRecord,
     Published,
     SolveAttempt,
     Solver,
@@ -33,8 +32,7 @@ BOUNDARY = (
     SolveAttempt,
     SolveTask,
     Published,
-    NetworkHandoverStores,
-    NetworkHandoverKeys,
+    NetworkHandoverRecord,
 )
 
 
