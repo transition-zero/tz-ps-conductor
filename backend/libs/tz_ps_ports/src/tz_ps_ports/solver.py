@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Protocol
 
 from tz_ps_ports.network_handover import NetworkHandoverStores
-from tz_ps_ports.object_store import ObjectStoreFactory
 
 
 @dataclass(frozen=True)

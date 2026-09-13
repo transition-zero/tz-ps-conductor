@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from tz_ps_models import ObjectKey
 
-from tz_ps_ports.object_store import ObjectStore, ObjectStoreFactory
+from tz_ps_ports.object_store import ObjectStore
 
 
 @dataclass(frozen=True)

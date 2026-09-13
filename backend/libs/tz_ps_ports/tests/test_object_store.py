@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import pickle
+from collections.abc import Iterator
+from contextlib import AbstractContextManager
 
 import pytest
 from tz_ps_models import ObjectKey
-from tz_ps_ports import ObjectNotFoundError
+from tz_ps_ports import ObjectNotFoundError, ObjectStore, SeekableBinaryStream
 
 KEY = ObjectKey("handover/job-7/1/series.parquet")
 
@@ -29,3 +32,34 @@ def test_it_rebuilds_from_its_args() -> None:
 def test_it_refuses_a_key_that_is_not_one() -> None:
     with pytest.raises(ValueError):
         ObjectNotFoundError(ObjectKey("/absolute"))
+
+
+def test_the_store_is_structural_and_needs_no_base_class() -> None:
+    """An adapter satisfies the port by shape, so no adapter imports it to subclass it."""
+
+    class Adapter:
+        def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream:
+            return io.BytesIO(b"x")
+
+        def open_for_write(self, key: ObjectKey) -> AbstractContextManager[SeekableBinaryStream]:
+            raise NotImplementedError
+
+        def exists(self, key: ObjectKey) -> bool:
+            return False
+
+        def discard(self, key: ObjectKey) -> None:
+            return None
+
+        def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
+            return iter(())
+
+    store: ObjectStore = Adapter()
+
+    assert store.open_for_read_seekable(KEY).read() == b"x"
+
+
+def test_the_factory_is_gone() -> None:
+    """One store serves a whole namespace, so nothing turns a key into a store."""
+    import tz_ps_ports
+
+    assert not hasattr(tz_ps_ports, "ObjectStoreFactory")
