@@ -10,45 +10,35 @@ from __future__ import annotations
 import io
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import BinaryIO
 
 from tz_ps_models import ObjectKey
-from tz_ps_ports import ObjectNotFoundError, ObjectStore
+from tz_ps_ports import ObjectNotFoundError, SeekableBinaryStream
 
 _SEPARATOR = "/"
 
 
-class InMemoryObjectStoreFactory:
+class InMemoryObjectStore:
     def __init__(self) -> None:
         self._objects: dict[ObjectKey, bytes] = {}
 
-    def build_store(self, key: ObjectKey) -> ObjectStore:
-        return InMemoryObjectStore(key, self._objects)
+    def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream:
+        try:
+            return io.BytesIO(self._objects[key])
+        except KeyError:
+            raise ObjectNotFoundError(key) from None
+
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[SeekableBinaryStream]:
+        stream = io.BytesIO()
+        yield stream
+        self._objects[key] = stream.getvalue()
+
+    def exists(self, key: ObjectKey) -> bool:
+        return key in self._objects
+
+    def discard(self, key: ObjectKey) -> None:
+        self._objects.pop(key, None)
 
     def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
         below = f"{prefix}{_SEPARATOR}"
         yield from sorted(key for key in self._objects if key == prefix or key.startswith(below))
-
-
-class InMemoryObjectStore:
-    def __init__(self, key: ObjectKey, objects: dict[ObjectKey, bytes]) -> None:
-        self.key = key
-        self._objects = objects
-
-    def open_for_read_seekable(self) -> BinaryIO:
-        try:
-            return io.BytesIO(self._objects[self.key])
-        except KeyError:
-            raise ObjectNotFoundError(self.key) from None
-
-    @contextmanager
-    def open_for_write(self) -> Iterator[BinaryIO]:
-        stream = io.BytesIO()
-        yield stream
-        self._objects[self.key] = stream.getvalue()
-
-    def exists(self) -> bool:
-        return self.key in self._objects
-
-    def discard(self) -> None:
-        self._objects.pop(self.key, None)

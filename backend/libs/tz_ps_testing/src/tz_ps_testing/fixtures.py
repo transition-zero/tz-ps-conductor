@@ -8,7 +8,7 @@ import pytest
 
 if TYPE_CHECKING:
     from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-    from tz_ps_ports import ObjectStoreFactory
+    from tz_ps_ports import ObjectStore
     from tz_ps_runner import Runner, SolverRegistry
 
 BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
@@ -28,11 +28,11 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def object_store_factory() -> ObjectStoreFactory:
+def object_store() -> ObjectStore:
     """The in-memory object store, so a suite gets it without naming an adapter."""
-    from tz_ps_testing.in_memory_object_store import InMemoryObjectStoreFactory
+    from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-    return InMemoryObjectStoreFactory()
+    return InMemoryObjectStore()
 
 
 @pytest.fixture
