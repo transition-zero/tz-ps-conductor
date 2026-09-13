@@ -81,7 +81,7 @@ class Framework(Protocol):
         return cls._find_normalised_name(framework_name) in _frameworks
 
     @classmethod
-    def reject_unknown_framework(cls, framework_name: str) -> None:
+    def validate_framework_name(cls, framework_name: str) -> None:
         """Raise UnknownFrameworkError unless this deployment registers the framework."""
         cls.get(framework_name)
 

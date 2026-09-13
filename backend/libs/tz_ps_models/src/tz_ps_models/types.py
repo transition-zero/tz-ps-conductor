@@ -27,13 +27,13 @@ def require_addressable_name(name: str) -> str:
     nothing else: a component name never reaches a path, and refusing one would refuse
     an imported network that holds it.
     """
-    _reject_a_character_no_path_carries(name)
+    _validate_name_characters(name)
     if name in _RELATIVE_PATH_NAMES:
         raise ValueError(f"name {name!r} reads as a relative path rather than as a name")
     return name
 
 
-def _reject_a_character_no_path_carries(name: str) -> None:
+def _validate_name_characters(name: str) -> None:
     found = _CHARACTERS_A_PATH_SEGMENT_CANNOT_CARRY.intersection(name)
     if found:
         raise ValueError(f"name {name!r} may not contain {' '.join(sorted(found))}")

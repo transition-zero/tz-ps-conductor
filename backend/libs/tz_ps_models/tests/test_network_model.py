@@ -1103,21 +1103,19 @@ class TestClassLookupVerifiesTheComponentType:
         assert network.find_component_of_class(_Line, "l1") is None
 
 
-class TestVerifyComponentType:
+class TestValidateComponentType:
     def test_accepts_a_declared_type(self) -> None:
         Framework.register(_BusOnlyFramework("bus_fw"))
-        NetworkModel(name="n", framework_name="bus_fw").reject_unknown_component_type("Bus")
+        NetworkModel(name="n", framework_name="bus_fw").validate_component_type("Bus")
 
     def test_rejects_an_undeclared_type(self) -> None:
         Framework.register(_BusOnlyFramework("bus_fw"))
         network = NetworkModel(name="n", framework_name="bus_fw")
         with pytest.raises(ValueError, match="Invalid component type Line"):
-            network.reject_unknown_component_type("Line")
+            network.validate_component_type("Line")
 
     def test_an_unregistered_framework_accepts_any_type(self) -> None:
-        NetworkModel(name="n", framework_name="not_registered_fw").reject_unknown_component_type(
-            "Line"
-        )
+        NetworkModel(name="n", framework_name="not_registered_fw").validate_component_type("Line")
 
 
 class _SeriesComponent(ComponentModel):
@@ -1139,10 +1137,10 @@ def test_a_series_must_hold_one_value_per_timestep(
     network.add_or_replace(component)
 
     if valid:
-        network.reject_invalid_values()
+        network.validate_values()
         return
     with pytest.raises(ValueCountError) as raised:
-        network.reject_invalid_values()
+        network.validate_values()
     message = str(raised.value)
     assert "g1" in message and "p_max_pu" in message
     assert str(count) in message and "3" in message
@@ -1161,10 +1159,10 @@ def test_validation_is_explicit_so_a_network_can_be_built_in_any_order(
     network.add_or_replace(component)
 
     with pytest.raises(ValueCountError, match="3 values.*0 timesteps"):
-        network.reject_invalid_values()
+        network.validate_values()
 
     network.timesteps = ("2025", "2030", "2035")
-    network.reject_invalid_values()
+    network.validate_values()
 
 
 def test_a_constant_holds_one_value_whatever_the_timestep_count(framework: Framework) -> None:
@@ -1179,7 +1177,7 @@ def test_a_constant_holds_one_value_whatever_the_timestep_count(framework: Frame
 
     # One value against three timesteps is correct for a constant: it does not
     # vary, so it is not padded out to a series of identical values.
-    network.reject_invalid_values()
+    network.validate_values()
 
     held = component.find_parameter("p_max_pu")
     assert held is not None
@@ -1244,7 +1242,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
     network.add_or_replace(component)
 
     with pytest.raises(ValueKindError, match="varies"):
-        network.reject_invalid_values()
+        network.validate_values()
 
 
 def test_an_attribute_the_framework_does_not_declare_is_left_alone(
@@ -1261,7 +1259,7 @@ def test_an_attribute_the_framework_does_not_declare_is_left_alone(
     )
     network.add_or_replace(component)
 
-    network.reject_invalid_values()
+    network.validate_values()
 
 
 def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:

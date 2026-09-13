@@ -191,7 +191,7 @@ def test_a_declared_field_counts_as_a_spelling_already_held() -> None:
 
 class TestDeclaredValueKinds:
     """`find_declared_kind` reports what a framework says an attribute's kind is,
-    and `NetworkModel.reject_invalid_values` refuses a parameter that contradicts it.
+    and `NetworkModel.validate_values` refuses a parameter that contradicts it.
 
     PyPSA declares three classes, not two: an attribute is static, must vary, or may
     be either. The third is the common case for an input, and the framework has no
@@ -243,7 +243,7 @@ class TestDeclaredValueKinds:
         }
 
         with pytest.raises(ValueKindError, match="p_nom"):
-            NetworkModel.model_validate(wire).reject_invalid_values()
+            NetworkModel.model_validate(wire).validate_values()
 
     def test_a_constant_on_a_series_only_output_is_refused_on_restore(self) -> None:
         # A constant is not a series, so excluding outputs from the series-capable
@@ -269,7 +269,7 @@ class TestDeclaredValueKinds:
         }
 
         with pytest.raises(ValueKindError, match="'p'"):
-            NetworkModel.model_validate(wire).reject_invalid_values()
+            NetworkModel.model_validate(wire).validate_values()
 
     def test_a_static_value_is_accepted_where_pypsa_permits_either(self) -> None:
         # A single static `p_max_pu` is ordinary PyPSA. Declaring the attribute a
@@ -290,4 +290,4 @@ class TestDeclaredValueKinds:
             Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(0.9,))
         )
 
-        network.reject_invalid_values()
+        network.validate_values()

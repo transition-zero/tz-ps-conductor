@@ -543,7 +543,7 @@ class TestUndeclaredStaticColumns:
     def test_the_carried_values_survive_validation(self) -> None:
         model = _import(self._bus_network({"min_self_sufficiency": {"z1": 0.6}}))
 
-        model.reject_invalid_values()
+        model.validate_values()
 
 
 class TestRowsWithNoName:

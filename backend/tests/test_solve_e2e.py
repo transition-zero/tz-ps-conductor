@@ -50,7 +50,7 @@ def _assert_gen_1_dispatches_500(result: object) -> None:
     dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
     assert _values_of(dispatch, "p") == pytest.approx([500.0])
     # 500 MW at a marginal cost of 10.
-    assert result.get_attribute(OBJECTIVE) == pytest.approx(5000.0)
+    assert result.attribute(OBJECTIVE) == pytest.approx(5000.0)
 
 
 def _values_of(parameters: Sequence[Parameter], attribute: str) -> list[float]:

@@ -124,7 +124,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   Creating a network against it is refused by name (422 `unknown-framework`), but one
   already stored loads with its series intact, because the restore path trusts the
   validation done when they were written. What breaks is quieter: every component
-  degrades to a generic `ComponentModel`, `reject_invalid_values` stops checking value
+  degrades to a generic `ComponentModel`, `validate_values` stops checking value
   kinds because nothing declares one, and a later series write is refused as not
   series-capable without naming the framework as the cause.
 - **Each framework is its own package.** Framework packages are siblings in the
@@ -720,14 +720,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   same identity, which saves and then fails to load.
 - **A series holds one value per timestep, a constant exactly one, and a parameter's kind must
   match what its framework declares.** All three are checked by
-  `NetworkModel.reject_invalid_values()`, called explicitly and by save and solve - not
+  `NetworkModel.validate_values()`, called explicitly and by save and solve - not
   when a parameter is attached, because a component cannot see the network's timesteps.
 - **No framework default is resolved or stored.** A component holding nothing for an
   attribute reads as `None`, and so does one holding a non-numeric value. `ParameterType`
   carries no default field; add one with the code that reads it, not before.
 - **A framework declares series capability with one three-valued `SeriesSupport`**, not
   with a pair of booleans. `NONE` refuses a series, `REQUIRED` accepts nothing else, and
-  `OPTIONAL` permits either kind - which is no opinion for `reject_invalid_values` to
+  `OPTIONAL` permits either kind - which is no opinion for `validate_values` to
   contradict, so `find_declared_kind` answers `None` for it.
 - **A component cannot reach its framework.** `get_series_fields` and
   `find_declared_kind` live in `framework.py` and take the framework name;
@@ -1132,8 +1132,8 @@ JSON key all stay until a decision moves them.
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |
 | `record_` | Write a fact about work that already ran | reports a disposition | a path where a repeat is a fault |
 | `mark_` | Advance a stored record to a named state | raises | an in-memory flag |
-| `require_` | **Return the thing**, or raise | raises | a guard that returns nothing, which is `reject_` |
-| `reject_` | A guard. Raises when the named condition holds | no absent case | anything that returns a value |
+| `require_` | **Return the thing**, or raise | raises | a guard that returns nothing, which is `validate_` |
+| `validate_` | A guard. Raises when the thing it names is not valid | no absent case | anything that returns a value |
 | `is_` / `has_` / `can_` / `holds_` | A predicate, returning `bool` | answers `False` | anything that raises |
 | `normalise_` | The canonical form of a value | raises | a check that returns nothing |
 | `serialize_` | A model into its wire or storage shape | no absent case | reading one back, which is `parse_` |
@@ -1192,17 +1192,17 @@ is the question form.
 
 ### One word for a guard
 
-A call that checks a condition, raises, and returns nothing is `reject_`. Do not spell it
-`refuse_`, `validate_` or `verify_`. Name the condition it refuses, so
-`_reject_a_second_spelling` reads as one sentence.
+A call that checks a condition, raises, and returns nothing is `validate_`. Do not spell
+it `refuse_`, `reject_` or `verify_`. Name the thing it checks, so
+`_validate_attribute_spelling` reads as one sentence.
 
 A call that checks a condition and returns the checked thing is `require_`.
 
 A call that checks a condition and answers a value that is not the checked thing is
 neither. Name it for the value it answers.
 
-The one exception is a pydantic validator, which keeps `_validate_...`. Pydantic calls it
-and no reader calls it.
+A pydantic validator takes the same word with a leading underscore. The underscore is what
+separates the two: a reader calls `validate_...`, and only pydantic calls `_validate_...`.
 
 ### The series nouns
 
@@ -1289,7 +1289,7 @@ A new verb must earn its row. Two questions decide it.
 1. **Does a verb in the table already hold this meaning?** If one does, use that verb. A
    second word for one meaning is the problem this vocabulary exists to remove. `fetch_`,
    `retrieve_` and `lookup_` are all `get_` or `find_`. `make_` and `construct_` are
-   `build_`. `verify_`, `validate_` and `refuse_` are all `reject_`.
+   `build_`. `verify_`, `reject_` and `refuse_` are all `validate_`.
 2. **Can the new row answer both questions the vocabulary asks?** Say what the call does,
    and say what happens when the thing is absent. A verb that cannot answer the second
    question is too vague to name anything.
@@ -1302,7 +1302,7 @@ series nouns** above.
 
 ### The exceptions to every rule above
 
-A rule with no written exception gets broken quietly. These five cases disagree with the
+A rule with no written exception gets broken quietly. These six cases disagree with the
 rules above and are correct as they stand.
 
 - **A storage contract keeps `exists`** as its question form, rather than `has_...`.
@@ -1316,7 +1316,12 @@ rules above and are correct as they stand.
   raising, so the table makes it neither `get_` nor `find_`. The name says the fallback, so
   no caller is surprised. Do not read it as licence for a second `get_` that answers
   `None`.
-- **A pydantic validator keeps `_validate_...`.**
+- **A pydantic validator keeps `_validate_...` even when it returns a value.** The table
+  refuses a `validate_` that returns something, and a pydantic validator returns the value
+  it checked.
+- **`RunResult.attribute(name)` keeps a noun name.** It reads one solved scalar and raises
+  `UnknownAttributeError` when the run produced none, so it behaves as a `get_`. Do not
+  read it as licence for a second noun-named call.
 
 ## Coding practices
 

@@ -327,10 +327,10 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             _git.update_refs(self._root, updates)
         except GitCommandError:
             if save.current is not None:
-                self._reject_a_moved_tip(key, save.current)
+                self._validate_unmoved_tip(key, save.current)
             raise
 
-    def _reject_a_moved_tip(self, key: NetworkKey, guard: _TipGuard) -> None:
+    def _validate_unmoved_tip(self, key: NetworkKey, guard: _TipGuard) -> None:
         """Read the ref back rather than parse git's message: what it holds now says
         which failure this was. Returning means git failed for its own reasons, and
         the caller rethrows.

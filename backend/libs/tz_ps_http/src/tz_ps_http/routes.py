@@ -94,7 +94,7 @@ def create_network(
     warehouse: WarehouseDep,
 ) -> schemas.Network:
     # An unregistered framework's component types could not be validated.
-    Framework.reject_unknown_framework(body.framework)
+    Framework.validate_framework_name(body.framework)
     owner = Project.using(warehouse).get(project)
     network = Network(name=body.name, framework=body.framework)
     info = owner.save_network(network, title="create network", description=_note_of(request))

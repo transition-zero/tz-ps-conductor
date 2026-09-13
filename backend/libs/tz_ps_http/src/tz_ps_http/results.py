@@ -42,7 +42,7 @@ class SolvedSeries:
 
 def objective_of(result: RunResult, subject: str) -> float:
     try:
-        value = result.get_attribute(OBJECTIVE)
+        value = result.attribute(OBJECTIVE)
     except UnknownAttributeError:
         raise UnreportableObjectiveError(subject, "the run never produced") from None
     if _is_non_finite(value):

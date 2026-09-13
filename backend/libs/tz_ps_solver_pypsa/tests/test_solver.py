@@ -192,7 +192,7 @@ def test_solve_reports_the_dispatch_and_the_objective(tmp_path: Path) -> None:
 
     assert _handed_over(tmp_path, "Generator", "p", "gen_1") == pytest.approx([500.0])
     # 500 MW at a marginal cost of 10.
-    assert result.get_attribute(OBJECTIVE) == pytest.approx(5000.0)
+    assert result.attribute(OBJECTIVE) == pytest.approx(5000.0)
 
 
 @requires_pypsa
@@ -211,7 +211,7 @@ def test_solve_reports_how_long_it_took(tmp_path: Path) -> None:
         SolveRequest(_single_bus_network(generator_capacity=2000), {}, _destination(tmp_path))
     )
 
-    assert float(result.get_attribute(SOLVE_TIME)) >= 0.0
+    assert float(result.attribute(SOLVE_TIME)) >= 0.0
 
 
 @requires_pypsa

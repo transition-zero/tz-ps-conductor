@@ -61,7 +61,7 @@ class NetworkModel(NamedModel):
     only projects those series into the wire ``parameters`` list and offers
     read-only views (``list_component_parameters``, ``find_effective_value``). A series must have
     one value per timestep. Because a series is set on a component that does not
-    know the timesteps, that check runs at the network boundary - ``reject_invalid_values()``,
+    know the timesteps, that check runs at the network boundary - ``validate_values()``,
     called explicitly and by save and solve - rather than on assignment.
     """
 
@@ -93,7 +93,7 @@ class NetworkModel(NamedModel):
 
     @field_validator("metadata")
     @classmethod
-    def _refuse_a_series_as_metadata(cls, metadata: dict[str, Any]) -> dict[str, Any]:
+    def _validate_metadata_values(cls, metadata: dict[str, Any]) -> dict[str, Any]:
         for name, value in metadata.items():
             if not is_metadata_value(value):
                 raise ValueError(
@@ -436,7 +436,7 @@ class NetworkModel(NamedModel):
         self, component_class: type[ComponentModelType], name: str
     ) -> ComponentModelType | None:
         type_name = get_component_type_name(component_class)
-        self.reject_unknown_component_type(type_name)
+        self.validate_component_type(type_name)
         stored = self._components.get(ComponentKey(name=name, component_type=type_name))
         if isinstance(stored, component_class):
             return stored
@@ -501,7 +501,7 @@ class NetworkModel(NamedModel):
 
     # -- parameters ---------------------------------------------------------
 
-    def reject_invalid_values(self) -> None:
+    def validate_values(self) -> None:
         """Check every held parameter against what its framework declares.
 
         Three things: that a parameter's kind matches the framework's - a
@@ -568,8 +568,13 @@ class NetworkModel(NamedModel):
             return None
         # Read under the spelling the component actually holds: a caller asking in
         # another case would otherwise find nothing held and be answered with None.
-        held_as = component.find_attribute_spelling(attribute)
+        held_as = self._find_held_spelling(attribute, component.list_attribute_names())
         return None if held_as is None else component.find_effective_value(held_as)
+
+    @staticmethod
+    def _find_held_spelling(attribute: str, held: list[str]) -> str | None:
+        wanted = attribute.lower()
+        return next((name for name in held if name.lower() == wanted), None)
 
     def remove_if_present(self, key: ComponentKey) -> ComponentModel | None:
         """Remove an attached component from the network if present.
@@ -610,10 +615,10 @@ class NetworkModel(NamedModel):
     def _list_components_of_class(
         self, component_class: type[ComponentModelType]
     ) -> list[ComponentModelType]:
-        self.reject_unknown_component_type(get_component_type_name(component_class))
+        self.validate_component_type(get_component_type_name(component_class))
         return [c for c in self._components.values() if isinstance(c, component_class)]
 
-    def reject_unknown_component_type(self, type_name: str) -> None:
+    def validate_component_type(self, type_name: str) -> None:
         """A no-op when the framework isn't registered, so an unvalidated network
         stays usable."""
         if Framework.is_registered(self.framework_name):

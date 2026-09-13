@@ -124,7 +124,7 @@ class Network:
         parameter whose kind contradicts the framework raises ValueKindError and
         a wrong value count raises ValueCountError.
         """
-        self._model.reject_invalid_values()
+        self._model.validate_values()
         project = self.project
         return project.save_network(self, title=title, description=description)
 
@@ -205,7 +205,7 @@ class Network:
     ) -> ComponentModel:
         # Before the build, not after it: a type the framework does not declare is its
         # own error, and left to the build it arrives as a union-tag failure instead.
-        self._verify_component_type(component_type)
+        self._validate_component_type(component_type)
         if self.framework_is_registered():
             component = self._validated_component(component_type, name, attributes)
         else:
@@ -243,8 +243,8 @@ class Network:
                 failures,
             ) from exc
 
-    def _verify_component_type(self, component_type: str) -> None:
-        self._model.reject_unknown_component_type(component_type)
+    def _validate_component_type(self, component_type: str) -> None:
+        self._model.validate_component_type(component_type)
 
     @property
     def components(self) -> tuple[ComponentModel, ...]:
@@ -317,7 +317,7 @@ class Network:
         Raises ValueError if component_type isn't declared by this network's
         framework, or if the component is already in the network.
         """
-        self._verify_component_type(component.component_type)
+        self._validate_component_type(component.component_type)
         existing = self._model.find_component(
             ComponentKey(component_type=component.component_type, name=component.name)
         )
@@ -345,7 +345,7 @@ class Network:
         framework. If the component is already in the network, returns the
         replaced component. Otherwise, returns None.
         """
-        self._verify_component_type(component.component_type)
+        self._validate_component_type(component.component_type)
         return self._model.add_or_replace(component)
 
     def remove(self, component_type: str, name: str) -> ComponentModel:
@@ -401,7 +401,7 @@ class Network:
         key = ComponentKey(component_type=component.component_type, name=component.name)
         stored = self._model.find_component(key)
         if stored is None or not isinstance(stored, type(component)):
-            self._verify_component_type(component.component_type)
+            self._validate_component_type(component.component_type)
             return None
         self._model.remove_if_present(key)
         return stored
@@ -443,7 +443,7 @@ class Network:
         validates the network before anything is submitted, so a parameter whose
         kind contradicts the framework raises ValueKindError and a wrong value
         count raises ValueCountError."""
-        self._model.reject_invalid_values()
+        self._model.validate_values()
         if self._version is None or self._model.model_dump_json() != self._saved_document:
             self._store_before_solving()
         resolved = runner or get_runner()

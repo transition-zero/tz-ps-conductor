@@ -194,7 +194,7 @@ class ComponentModel(NamedModel):
         # write: pydantic validates during the write, so doing it first would let
         # a rejected assignment take the attribute's previous value with it.
         if is_series_value(value):
-            self._reject_a_second_spelling(name)
+            self._validate_attribute_spelling(name)
             if not type(self).can_hold_series(name):
                 raise ValueError(f"attribute {name!r} is not series-capable for this component")
             if len(value) == 0:
@@ -209,7 +209,7 @@ class ComponentModel(NamedModel):
         # Assignment is the other write path into an attribute, and without this
         # a second spelling is accepted here, saved, and refused only on reload.
         if name not in ("name", "component_type"):
-            self._reject_a_second_spelling(name)
+            self._validate_attribute_spelling(name)
         replaced_a_series = is_series_value(getattr(self, name, None))
         super().__setattr__(name, value)
         displaced_a_constant = self._release_explicit_slot(name)
@@ -377,7 +377,7 @@ class ComponentModel(NamedModel):
         attributes per network instance, so no set names them all, and reading
         that absence as a denial would refuse a legitimate write.
         """
-        self._reject_a_second_spelling(parameter.attribute)
+        self._validate_attribute_spelling(parameter.attribute)
         holds_a_series = parameter.value_kind is ValueKind.SERIES
         allowed = type(self).series_fields if capable is None else capable
         # The union of the two, not one instead of the other. A resolved set is
@@ -410,7 +410,7 @@ class ComponentModel(NamedModel):
             raise ValueError(f"no store for value kind {parameter.value_kind!r}")
         return displaced
 
-    def _reject_a_second_spelling(self, attribute: str) -> None:
+    def _validate_attribute_spelling(self, attribute: str) -> None:
         held = (
             set(self._explicit_parameters)
             | set(type(self).model_fields)
@@ -463,21 +463,14 @@ class ComponentModel(NamedModel):
             return parameter.values
         return _as_extended_float(getattr(self, attribute, None))
 
-    def find_attribute_spelling(self, attribute: str) -> str | None:
-        """How this component spells an attribute, ignoring case, or None.
-
-        A framework and a caller may disagree on case - a stored attribute may be
-        ``CapitalCost`` while a notebook asks for ``capitalcost`` - and a lookup
-        that misses reads as "nothing held" rather than as a miss.
-        """
-        wanted = attribute.lower()
-        for name in (*type(self).model_fields, *(self.__pydantic_extra__ or {})):
-            if name.lower() == wanted:
-                return name
-        for name in self._explicit_parameters:
-            if name.lower() == wanted:
-                return name
-        return None
+    def list_attribute_names(self) -> list[str]:
+        """A column kept in ``unmapped`` is not one of these."""
+        held = (
+            *type(self).model_fields,
+            *(self.__pydantic_extra__ or {}),
+            *self._explicit_parameters,
+        )
+        return [name for name in dict.fromkeys(held) if name not in _NOT_ATTRIBUTES]
 
     def remove_series(
         self,
@@ -691,7 +684,7 @@ ComponentModelType = TypeVar("ComponentModelType", bound=ComponentModel)
 
 def get_component_type_name(component_class: type[ComponentModel]) -> str:
     """The ``component_type`` a component class declares as its field default."""
-    _reject_non_component_class(component_class)
+    _validate_component_class(component_class)
     field = component_class.model_fields.get("component_type")
     default = None if field is None else field.default
     if not isinstance(default, str) or not default:
@@ -702,7 +695,7 @@ def get_component_type_name(component_class: type[ComponentModel]) -> str:
     return default
 
 
-def _reject_non_component_class(component_class: type[ComponentModel]) -> None:
+def _validate_component_class(component_class: type[ComponentModel]) -> None:
     if not (isinstance(component_class, type) and issubclass(component_class, ComponentModel)):
         raise TypeError(
             f"component class must be a ComponentModel subclass, not {component_class!r}"

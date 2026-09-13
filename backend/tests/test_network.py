@@ -627,7 +627,7 @@ class TestSetParameter:
 
         held = generic.find_parameter("p_max_pu")
         assert held is not None and held.values == (0.4, 0.5)
-        network.model.reject_invalid_values()
+        network.model.validate_values()
 
     def test_a_series_on_an_attribute_the_framework_calls_static_is_refused(self) -> None:
         network, generic = self._with_a_generic_generator()

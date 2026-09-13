@@ -15,7 +15,7 @@ from tz_ps_models.component import (
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
-from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
+from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind, ValueType
 
 
 def _build_parameter_type(
@@ -516,3 +516,26 @@ class TestUnmappedInAStoredNetwork:
         component = ComponentModel(name="b1", component_type="Bus", unmapped={"country": "DE"})
 
         assert component.serialize_stored_body()["unmapped"] == {"country": "DE"}
+
+
+class TestListAttributeNames:
+    def test_declared_then_extra_then_explicit(self) -> None:
+        component = _BusLike(name="b1", component_type="Bus", v_nom=380.0, country="DE")  # type: ignore[call-arg]
+        component.set_parameter(
+            Parameter(attribute="x_pu", values=(0.1,), value_kind=ValueKind.CONSTANT)
+        )
+
+        assert component.list_attribute_names() == ["v_nom", "carrier", "country", "x_pu"]
+
+    def test_a_constant_on_a_declared_field_is_named_once(self) -> None:
+        component = _BusLike(name="b1", component_type="Bus", v_nom=380.0)
+        component.set_parameter(
+            Parameter(attribute="v_nom", values=(380.0,), value_kind=ValueKind.CONSTANT)
+        )
+
+        assert component.list_attribute_names().count("v_nom") == 1
+
+    def test_the_identity_fields_are_not_attributes(self) -> None:
+        component = _BusLike(name="b1", component_type="Bus", unmapped={"country": "DE"})
+
+        assert component.list_attribute_names() == ["v_nom", "carrier"]

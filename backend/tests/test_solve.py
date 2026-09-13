@@ -95,7 +95,7 @@ def test_successful_solve_reads_back_results_through_the_job(
     job = _settled(_network().solve(runner=_durable_runner(build_durable_runner)))
 
     assert job.status() is JobStatus.SUCCEEDED
-    assert job.result().get_attribute(OBJECTIVE) == 1.23
+    assert job.result().attribute(OBJECTIVE) == 1.23
 
 
 def test_job_failure_is_a_failed_job_not_an_exception(

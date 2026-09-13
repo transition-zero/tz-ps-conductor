@@ -474,7 +474,7 @@ class TestRoundTrip:
         The load itself would still succeed - nothing validates value counts on
         load - so the network would save, reload wrong, and fail its next save or
         solve. The assertions below pin the kind on both sides of the wire, which
-        is what catches it; the timestep count only makes `reject_invalid_values` a
+        is what catches it; the timestep count only makes `validate_values` a
         second witness.
         """
         from tz_ps_models.parameter import ValueKind
@@ -493,7 +493,7 @@ class TestRoundTrip:
         reloaded = restored.list_component_parameters(_solar_key())[0]
         assert reloaded.value_kind is ValueKind.CONSTANT
         assert reloaded.values == (10.0,)
-        restored.reject_invalid_values()
+        restored.validate_values()
 
     def test_an_empty_series_clears_an_attribute_held_as_a_constant(self) -> None:
         # The other slot has to be released, not just the field cleared. Without

@@ -57,8 +57,8 @@ class RunResult(BaseModel):
             for key, each in parameters.items()
         }
 
-    def get_attribute(self, name: str) -> ExtendedFloat:
-        for attribute in self.attributes:
-            if attribute.name == name:
-                return attribute.value
+    def attribute(self, name: str) -> ExtendedFloat:
+        for held in self.attributes:
+            if held.name == name:
+                return held.value
         raise UnknownAttributeError(f"this run produced no {name!r}")
