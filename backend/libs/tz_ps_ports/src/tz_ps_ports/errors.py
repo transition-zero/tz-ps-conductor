@@ -96,7 +96,7 @@ class TransientSolveError(Exception):
 
 
 class ObjectNotFoundError(Exception):
-    """No object sits at the key an ``ObjectStore`` was built for.
+    """No object sits at the key an ``ObjectStore`` was asked to read.
 
     The key reaches ``Exception.__init__`` so that ``args`` matches the constructor, for
     the reason ``TransientSolveError`` gives above: a rebuild from ``args`` that passed

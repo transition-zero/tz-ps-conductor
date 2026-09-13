@@ -32,6 +32,9 @@ class ObjectStore(Protocol):
         half-written parquet object that reads as a whole one. This is why a write is a
         context manager and a read is not: only a write needs to know how the block
         ended.
+
+        A write to a key that already holds an object replaces it. A retried attempt
+        writes the keys its predecessor wrote, so a refusal would fail every retry.
         """
         ...
 
