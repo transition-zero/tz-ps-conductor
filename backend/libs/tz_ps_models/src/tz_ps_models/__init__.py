@@ -16,6 +16,7 @@ from tz_ps_models.errors import (
     ValueKindError,
 )
 from tz_ps_models.framework import Framework, get_series_fields
+from tz_ps_models.handover import HandoverNetworkLocation, ObjectKey
 from tz_ps_models.job import (
     FailureReason,
     Job,
@@ -87,6 +88,8 @@ __all__ = [
     "RunResult",
     "SERIES_COLUMNS",
     "SeriesHandover",
+    "HandoverNetworkLocation",
+    "ObjectKey",
     "Outcome",
     "Job",
     "Run",
