@@ -241,18 +241,20 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   not faults. `DurableConfig` carries a second retry policy for the publish, because the
   first describes a licence server refusing a connection and this one describes a full
   disk.
-- **A solve hands its bulk series over as a file, and the location crosses the ports.**
+- **A solve hands its bulk series over through a `NetworkHandover`, and names no file.**
   A year of hourly results is about 110 million numbers, so none of them may become a
-  Python object on the way in. The solver writes plain parquet to the
-  `SeriesDestination` it is given and names it in `RunResult.series`; the warehouse
-  copies that parquet into the version's own layout with one DuckDB statement. Parquet
-  is the contract and a writer is not: `tz_ps_models.SERIES_COLUMNS` is the whole
-  agreement, and `tz_ps_solver_pypsa` choosing DuckDB binds that solver alone.
+  Python object in either direction. A solver reads the two streams of the input
+  handover it is given, and writes the two streams of the output handover it returns.
+  `RunResult` is no longer what `Solver.solve` answers: `Runner.result` answers one too,
+  and that read path fills `result_parameters` with one Python object per solved number,
+  so a type on both paths takes the weaker of the two rules. Parquet is still the
+  contract and a writer is not: `tz_ps_models.SERIES_COLUMNS` is the whole agreement,
+  and `tz_ps_solver_pypsa` choosing DuckDB binds that solver alone.
 
-  Values covering the whole horizon — `p_nom_opt` and its siblings — stay in
-  `RunResult.result_parameters` as constants. They have no snapshot axis and there are
-  a few thousand of them, so `fold.apply_results` still folds those onto the model. It
-  no longer sees a per-timestep value at all.
+  Values covering the whole horizon, `p_nom_opt` and its siblings, are constants and
+  stay in the handover's topology document. They have no snapshot axis and there are a
+  few thousand of them, so the publish path still folds those onto the model. It no
+  longer sees a per-timestep value at all.
 - **The handover is durable state, not a temporary directory.** It lives at
   `<root_path>/handover/<job_id>/<attempt>/`, derived from the job id and the attempt
   number and from nothing else: a uuid or a timestamp would make a replayed publish read
@@ -1431,7 +1433,7 @@ different step of that path. The qualifier says which step.
 
 | Step | Noun | Package |
 | --- | --- | --- |
-| Where a solver writes its parquet | `SeriesDestination` | `tz_ps_ports` |
+| What a solve reads its input from and writes its output to | `NetworkHandover` | `tz_ps_ports` |
 | The directory a solve wrote and hands over | `SeriesHandover` | `tz_ps_models` |
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
 | One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |

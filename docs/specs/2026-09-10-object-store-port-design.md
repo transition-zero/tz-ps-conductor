@@ -57,7 +57,7 @@ of `backend/CLAUDE.md` with this work.
 ```python
 class ObjectStore(Protocol):
     def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream: ...
-    def open_for_write(self, key: ObjectKey) -> AbstractContextManager[SeekableBinaryStream]: ...
+    def open_for_write(self, key: ObjectKey) -> AbstractContextManager[WritableBinaryStream]: ...
     def exists(self, key: ObjectKey) -> bool: ...
     def discard(self, key: ObjectKey) -> None: ...
     def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]: ...
@@ -77,7 +77,7 @@ instead, in section 7, and gives it more strongly: a caller of a handover cannot
 at all. The single-object store also made a store per object, so listing needed a second
 type, and every consumer that touched two objects held two stores.
 
-### The four rules an adapter must hold
+### The five rules an adapter must hold
 
 1. **A write is atomic.** The object changes only when the block exits without an
    exception. A block that raises leaves the object exactly as it was. This is why a
@@ -89,6 +89,9 @@ type, and every consumer that touched two objects held two stores.
 4. **`discard` on an absent object raises nothing.** An object store repeats a delete
    after a crash, so absence is not a fault. The vocabulary in `backend/CLAUDE.md`
    reserves `delete_` for a removal that raises when the thing is absent.
+5. **A write to a key that already holds an object replaces it.** A retried attempt
+   writes the keys its predecessor wrote, so an adapter that refused the second write
+   would fail every retry. `test_a_second_write_replaces_the_object` enforces it.
 
 `iterate_keys_under` matches on a whole segment and never on characters, so `run/21` is
 not under `run/2`, and it answers in lexical order.
@@ -117,9 +120,32 @@ class SeekableBinaryStream(Protocol):
     def seek(self, offset: int, whence: int = 0, /) -> int: ...
     def tell(self) -> int: ...
     def close(self) -> None: ...
+    def __enter__(self) -> SeekableBinaryStream: ...
+    def __exit__(self, kind, value, trace) -> None: ...
+
+
+class WritableBinaryStream(Protocol):
+    def write(self, data: bytes, /) -> int: ...
+    def close(self) -> None: ...
+    def __enter__(self) -> WritableBinaryStream: ...
+    def __exit__(self, kind, value, trace) -> None: ...
 ```
 
-`io.BytesIO` and an open file both satisfy this without change.
+`io.BytesIO` and an open file both satisfy either one without change. Both carry
+`__enter__` and `__exit__`, because every caller here reads and writes inside a `with`
+block.
+
+**They are two Protocols and not one.** A file opened for reading declares `write` and
+raises only when a caller calls it, so one Protocol covering both would promise at the
+call site what it cannot deliver. That is the same fault `BinaryIO` has, one direction
+over.
+
+**The write type requires no `seek` and no `tell`.** Measured on DuckDB 1.5.5: a `COPY`
+of 2,000,000 rows through a write stream whose `seekable()` answers `False`, and whose
+`seek` and `tell` raise `OSError`, writes the whole object. So nothing calls either one
+on a write. Requiring them would rule out a streaming upload to S3 or GCS, which cannot
+seek backwards without holding the whole object in memory, which is what section 1 says
+this change exists to avoid.
 
 This narrows the promise; it does not complete it. A Protocol catches a return type with
 no `seek`. It cannot catch a `seek` that raises, because that is a runtime fact. The
@@ -152,23 +178,53 @@ the whole purpose of the change described in section 1.
 names no adapter:
 
 ```python
+class _WriteThroughStream(io.RawIOBase):
+    def __init__(self, writing: AbstractContextManager[WritableBinaryStream]) -> None:
+        self._writing = writing
+        self._stream = writing.__enter__()
+
+    def write(self, data):
+        return self._stream.write(data)
+
+    def close(self):
+        if not self.closed:
+            try:
+                self._writing.__exit__(None, None, None)
+            finally:
+                super().close()
+
+
 class ObjectStoreFileSystem(AbstractFileSystem):
     protocol = "objectstore"
 
     def _open(self, path, mode="rb", **kwargs):
         key = ObjectKey(self._strip_protocol(path))
-        if "w" in mode:
-            return self._store.open_for_write(key)
+        if mode in _WRITE_MODES:
+            return _WriteThroughStream(self._store.open_for_write(key))
         return self._store.open_for_read_seekable(key)
 ```
+
+`_open` cannot answer `open_for_write(key)` itself. That call answers a context manager,
+and fsspec calls `write` on whatever `_open` answers, so the wrapper is what turns the one
+into the other. Closing the wrapper is what commits the object.
 
 Proven against two unrelated stores, an in-memory dict and local disk. Each wrote and read
 2,000,000 rows, and neither store mentions fsspec.
 
+**The bridge cannot hold rule 1 of section 4.** It commits when the stream closes, whether
+or not the caller's work succeeded. fsspec gives `close` no exception state, and DuckDB
+closes the handle from its own runtime with no Python exception in flight, so nothing here
+can tell a finished write from an abandoned one: a `COPY` that raises part-way leaves an
+object that `exists` reports as present. A caller that writes through DuckDB must `discard`
+the key when its own write raises. The direct `open_for_write` path is unaffected and still
+leaves the object untouched.
+
 `info` must answer a size, and the port has no size method. The shim gets one by seeking
 to the end, `stream.seek(0, 2)`, which every adapter answers because rule 3 of section 4
-requires it. That costs a remote adapter one extra open per query. If that ever matters,
-the fix is a `size` method on `ObjectStore`, and this design does not add one.
+requires it. That is not one extra open. Measured on DuckDB 1.5.5: one `read_parquet` of
+one object calls `info` six times, so one query opens the same key seven times, six for
+the size and one for the bytes. A remote adapter pays every one of them. The fix is a
+`size` method on `ObjectStore`, and this design does not add one.
 
 **Where the shim lives.** It needs `fsspec`, and both the warehouse and the solver need
 it. The layers contract puts `tz_ps_datawarehouse` below `tz_ps_solver_pypsa`, so a shared
@@ -183,8 +239,8 @@ today only as a transitive dependency of DuckDB, so `tz_ps_ports` must declare i
 class NetworkHandover:
     def open_topology_for_read(self) -> SeekableBinaryStream: ...
     def open_series_for_read(self) -> SeekableBinaryStream: ...
-    def open_topology_for_write(self) -> AbstractContextManager[SeekableBinaryStream]: ...
-    def open_series_for_write(self) -> AbstractContextManager[SeekableBinaryStream]: ...
+    def open_topology_for_write(self) -> AbstractContextManager[WritableBinaryStream]: ...
+    def open_series_for_write(self) -> AbstractContextManager[WritableBinaryStream]: ...
 ```
 
 A handover puts one network into the object store as two objects. It holds an
@@ -501,3 +557,7 @@ has a single writer, so nothing here depends on solving it.
   reads, so the runner carries a token rather than an address.
 - **A stream was a `BinaryIO`.** Section 5 replaces it with `SeekableBinaryStream`,
   because `BinaryIO` promises nothing about seeking.
+- **One stream Protocol became two**, which was the largest shape change the
+  implementation made to this design. A read answers `SeekableBinaryStream` and a write
+  answers `WritableBinaryStream`. Section 5 says why one type cannot serve both, and why
+  the write type requires no seeking.
