@@ -521,7 +521,7 @@ class NetworkModel(NamedModel):
                     # count against, and ``SeriesSupport`` describes time rather
                     # than curves, so its declared kind refuses every curve on a
                     # static attribute. A curve has its own rule instead.
-                    self._check_a_curve_can_be_solved(key, component, parameter)
+                    self._validate_a_curve_can_be_solved(key, component, parameter)
                     continue
                 declared = find_declared_kind(
                     component.component_type, parameter.attribute, self.framework_name
@@ -538,7 +538,7 @@ class NetworkModel(NamedModel):
                 raise ValueCountError(self._describe_value_count(key, parameter, expected))
 
     @staticmethod
-    def _check_a_curve_can_be_solved(
+    def _validate_a_curve_can_be_solved(
         key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> None:
         """A curve has to describe the component's whole operating range, and one
@@ -548,14 +548,14 @@ class NetworkModel(NamedModel):
         Checked here rather than left to the solver: save calls this, so without
         it a network stores and then cannot be solved.
         """
-        NetworkModel._check_the_attribute_takes_a_curve(key, component, parameter)
-        NetworkModel._check_a_curve_starts_at_zero(key, parameter)
-        if type(component).curve_keeps_one_sign(parameter.attribute):
-            NetworkModel._check_a_curve_keeps_one_sign(key, parameter)
-        nominal = type(component).scaling_capacity_for(parameter.attribute)
+        NetworkModel._validate_the_attribute_takes_a_curve(key, component, parameter)
+        NetworkModel._validate_a_curve_starts_at_zero(key, parameter)
+        if type(component).has_one_sign_rule(parameter.attribute):
+            NetworkModel._validate_a_curve_keeps_one_sign(key, parameter)
+        nominal = type(component).find_scaling_capacity(parameter.attribute)
         if nominal is None:
             return
-        NetworkModel._check_a_curve_reaches_the_full_capacity(key, parameter, nominal)
+        NetworkModel._validate_a_curve_reaches_the_full_capacity(key, parameter, nominal)
         # The flag is looked up rather than assumed: a framework that does not
         # name it this way simply has no flag to find. Both places it can be
         # held are read: as a constant parameter, which clears the field, and as
@@ -579,7 +579,7 @@ class NetworkModel(NamedModel):
             )
 
     @staticmethod
-    def _check_the_attribute_takes_a_curve(
+    def _validate_the_attribute_takes_a_curve(
         key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> None:
         """``set_parameter`` settles this when a curve is written, but the restore
@@ -596,14 +596,14 @@ class NetworkModel(NamedModel):
         takes, so a stored network must still load through them.
         """
         holder = type(component)
-        if holder is not ComponentModel and not holder.accepts_curve(parameter.attribute):
+        if holder is not ComponentModel and not holder.can_hold_curve(parameter.attribute):
             raise ValueKindError(
                 f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
                 f"curve, but that attribute is not curve-capable for this component."
             )
 
     @staticmethod
-    def _check_a_curve_starts_at_zero(key: ComponentKey, parameter: Parameter) -> None:
+    def _validate_a_curve_starts_at_zero(key: ComponentKey, parameter: Parameter) -> None:
         """Above zero, not away from zero. PyPSA's own test is ``> 0``, and this
         mirrors it.
 
@@ -625,7 +625,7 @@ class NetworkModel(NamedModel):
             )
 
     @staticmethod
-    def _check_a_curve_keeps_one_sign(key: ComponentKey, parameter: Parameter) -> None:
+    def _validate_a_curve_keeps_one_sign(key: ComponentKey, parameter: Parameter) -> None:
         """A conversion curve turns an input into an output, so one crossing zero
         would run the component backwards partway along its own range. The
         framework has no formulation for that.
@@ -641,7 +641,7 @@ class NetworkModel(NamedModel):
             )
 
     @staticmethod
-    def _check_a_curve_reaches_the_full_capacity(
+    def _validate_a_curve_reaches_the_full_capacity(
         key: ComponentKey, parameter: Parameter, nominal: str
     ) -> None:
         """A per-unit axis runs from none of the capacity to all of it, so a

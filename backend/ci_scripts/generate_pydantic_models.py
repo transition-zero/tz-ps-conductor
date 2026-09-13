@@ -49,11 +49,11 @@ from tz_ps_pypsa.registry.vocabulary import (
     UNSET,
     Attribute,
     FieldType,
-    curve_capable_fields,
-    curve_scaling_capacities,
-    curve_sign_constrained,
     interpret_default,
     parse_attributes,
+    parse_curve_capacities,
+    parse_curve_fields,
+    parse_one_sign_curves,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -313,7 +313,7 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         return match is not None and super().can_hold_series(cls._PORT_BASE[match.group("family")])
 
     @classmethod
-    def _curve_base(cls, name: str) -> str:
+    def _get_curve_base(cls, name: str) -> str:
         """PyPSA folds a suffixed name onto the attribute it expands from to find
         that curve's rules, so efficiency2 is governed by efficiency wherever
         efficiency is. The family is unbounded, so no fixed set can name it.
@@ -691,9 +691,9 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
             attributes,
             header,
             expansions[stem],
-            sorted(curve_capable_fields(component, attributes)),
-            curve_scaling_capacities(component, curve_capable_fields(component, attributes)),
-            curve_sign_constrained(component, curve_capable_fields(component, attributes)),
+            sorted(parse_curve_fields(component, attributes)),
+            parse_curve_capacities(component, parse_curve_fields(component, attributes)),
+            parse_one_sign_curves(component, parse_curve_fields(component, attributes)),
         )
         descriptions[stem] = component["description"]
         parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]

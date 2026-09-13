@@ -403,19 +403,19 @@ class TestSeriesCapability:
         # axis. Without the fold the capacity reads as None, so the network
         # validator finds nothing to check and an extendable component saves a
         # curve that cannot be exported.
-        assert Link.scaling_capacity_for("efficiency2") == "p_nom"
-        assert Process.scaling_capacity_for("rate2") == "p_nom"
-        assert Link.scaling_capacity_for("bus2") is None
+        assert Link.find_scaling_capacity("efficiency2") == "p_nom"
+        assert Process.find_scaling_capacity("rate2") == "p_nom"
+        assert Link.find_scaling_capacity("bus2") is None
 
     def test_a_conversion_curve_is_declared_as_keeping_one_sign(self) -> None:
         # PyPSA refuses a rate or efficiency curve that crosses zero, and it
         # applies that to an expanded port as it does to the base.
-        assert Link.curve_keeps_one_sign("efficiency")
-        assert Link.curve_keeps_one_sign("efficiency2")
-        assert Process.curve_keeps_one_sign("rate2")
+        assert Link.has_one_sign_rule("efficiency")
+        assert Link.has_one_sign_rule("efficiency2")
+        assert Process.has_one_sign_rule("rate2")
         # A cost may legitimately go negative, so no such rule applies to it.
-        assert not Link.curve_keeps_one_sign("marginal_cost")
-        assert not Generator.curve_keeps_one_sign("capital_cost")
+        assert not Link.has_one_sign_rule("marginal_cost")
+        assert not Generator.has_one_sign_rule("capital_cost")
 
     def test_phase_shift_is_series_capable_on_the_component_not_the_catalogue(self) -> None:
         # PyPSA 1.3.0 lets the optimiser re-tap a transformer per snapshot, so a
@@ -707,11 +707,11 @@ class TestACurveDeclaredOnAPortFamily:
     """
 
     def test_the_numbered_fields_of_the_family_take_a_curve(self) -> None:
-        assert Process.accepts_curve("rate0")
-        assert Process.accepts_curve("rate1")
+        assert Process.can_hold_curve("rate0")
+        assert Process.can_hold_curve("rate1")
 
     def test_an_expanded_port_of_the_family_takes_a_curve(self) -> None:
-        assert Process.accepts_curve("rate2")
+        assert Process.can_hold_curve("rate2")
 
     def test_a_curve_can_be_written_to_one(self) -> None:
         process = Process(name="p", bus0="a", bus1="b", p_nom=100, rate1={0.0: 0.0, 1.0: 0.9})

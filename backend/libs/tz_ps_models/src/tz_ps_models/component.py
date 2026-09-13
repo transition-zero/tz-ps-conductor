@@ -25,11 +25,11 @@ from tz_ps_models.parameter import (
 from tz_ps_models.types import ExtendedFloat, NamedModel
 from tz_ps_models.values import (
     MetadataValue,
-    coerce_curve,
     is_breakpoint,
     is_curve_value,
     is_metadata_value,
     is_series_value,
+    normalise_curve,
     normalise_series,
 )
 
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 _NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 
 
-def _check_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
+def _validate_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
     """Read a written curve's keys as written, before pydantic coerces them.
 
     A declared curve field is typed ``Mapping[float, float]``, and pydantic gets
@@ -153,7 +153,7 @@ class ComponentModel(NamedModel):
     base; a framework's generated models override it."""
 
     @classmethod
-    def _curve_base(cls, name: str) -> str:
+    def _get_curve_base(cls, name: str) -> str:
         """The attribute whose curve rules govern ``name``.
 
         A multi-port model overrides this to fold a suffixed name onto the
@@ -166,16 +166,16 @@ class ComponentModel(NamedModel):
         return name
 
     @classmethod
-    def scaling_capacity_for(cls, name: str) -> str | None:
-        return cls.curve_scaled_by.get(cls._curve_base(name))
+    def find_scaling_capacity(cls, name: str) -> str | None:
+        return cls.curve_scaled_by.get(cls._get_curve_base(name))
 
     @classmethod
-    def curve_keeps_one_sign(cls, name: str) -> bool:
-        return cls._curve_base(name) in cls.curve_one_sign
+    def has_one_sign_rule(cls, name: str) -> bool:
+        return cls._get_curve_base(name) in cls.curve_one_sign
 
     @classmethod
-    def accepts_curve(cls, name: str) -> bool:
-        return cls._curve_base(name) in cls.curve_fields
+    def can_hold_curve(cls, name: str) -> bool:
+        return cls._get_curve_base(name) in cls.curve_fields
 
     @classmethod
     def can_hold_series(cls, name: str) -> bool:
@@ -258,13 +258,13 @@ class ComponentModel(NamedModel):
         # a rejected assignment take the attribute's previous value with it.
         if (
             is_curve_value(value)
-            and self._names_an_attribute(name)
-            and type(self).accepts_curve(name)
+            and self._is_an_attribute_name(name)
+            and type(self).can_hold_curve(name)
         ):
             # Kept off the field, so the generic path below never runs and never
             # releases the slot this fills. A mapping the attribute cannot hold
             # falls through instead, and pydantic refuses it by name.
-            x_values, values = coerce_curve(value, name)
+            x_values, values = normalise_curve(value, name)
             self.set_parameter(
                 Parameter(
                     attribute=name,
@@ -275,8 +275,8 @@ class ComponentModel(NamedModel):
             )
             return
 
-        if self._names_an_attribute(name):
-            self._refuse_to_displace_a_curve(name, value)
+        if self._is_an_attribute_name(name):
+            self._validate_no_displaced_curve(name, value)
 
         if is_series_value(value):
             self._validate_attribute_spelling(name)
@@ -304,7 +304,7 @@ class ComponentModel(NamedModel):
             # revert to it rather than to something written before it.
             self._static_behind_series.pop(name, None)
 
-    def _refuse_to_displace_a_curve(self, name: str, value: Any) -> None:
+    def _validate_no_displaced_curve(self, name: str, value: Any) -> None:
         """Every write below the curve branch releases the explicit slot, which
         is where a curve lives, so each would drop one without saying so.
 
@@ -322,7 +322,7 @@ class ComponentModel(NamedModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _check_written_curves(cls, data: Any) -> Any:
+    def _validate_written_curves(cls, data: Any) -> Any:
         """Runs before field validation, which is the only moment a written
         curve's keys are still exactly what the caller sent."""
         if not isinstance(data, Mapping):
@@ -331,9 +331,9 @@ class ComponentModel(NamedModel):
             if (
                 isinstance(attribute, str)
                 and is_curve_value(value)
-                and cls.accepts_curve(attribute)
+                and cls.can_hold_curve(attribute)
             ):
-                _check_written_breakpoints(attribute, value)
+                _validate_written_breakpoints(attribute, value)
         return data
 
     @model_validator(mode="after")
@@ -343,8 +343,8 @@ class ComponentModel(NamedModel):
         The mapping is an input form. It becomes a curve ``Parameter``, which is
         the slot a constant uses, and the field is cleared.
         """
-        for attribute, value in list(self._written_curves()):
-            x_values, values = coerce_curve(value, attribute)
+        for attribute, value in list(self._list_written_curves()):
+            x_values, values = normalise_curve(value, attribute)
             self._clear_field(attribute)
             self.set_parameter(
                 Parameter(
@@ -356,7 +356,7 @@ class ComponentModel(NamedModel):
             )
         return self
 
-    def _written_curves(self) -> list[tuple[str, Mapping[Any, Any]]]:
+    def _list_written_curves(self) -> list[tuple[str, Mapping[Any, Any]]]:
         # Only these names can hold one. `_validate_metadata` has already refused
         # a mapping anywhere else, and this runs on every validated assignment,
         # so scanning all the fields would walk fifty names to find nothing.
@@ -418,7 +418,7 @@ class ComponentModel(NamedModel):
         """
         dumped: dict[str, Any] = self.model_dump(exclude_unset=True, exclude_none=True)
         data = {k: v for k, v in dumped.items() if not is_series_value(v)}
-        data.update(self._curves_on_the_wire())
+        data.update(self._serialize_curves())
         data["name"] = self.name
         data["component_type"] = self.component_type
         # An empty `unmapped` is left out: the write path refuses this field, so
@@ -478,7 +478,7 @@ class ComponentModel(NamedModel):
             if k in _NOT_ATTRIBUTES or v is None:
                 continue
             if is_curve_value(v):
-                if not cls.accepts_curve(k):
+                if not cls.can_hold_curve(k):
                     raise ValueError(f"attribute {k!r} is not curve-capable for this component")
                 continue
             if is_series_value(v):
@@ -546,7 +546,7 @@ class ComponentModel(NamedModel):
         if (
             check_capability
             and parameter.value_kind is ValueKind.CURVE
-            and not type(self).accepts_curve(parameter.attribute)
+            and not type(self).can_hold_curve(parameter.attribute)
         ):
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not curve-capable for this component"
@@ -639,7 +639,7 @@ class ComponentModel(NamedModel):
             return parameter.values
         return _as_extended_float(getattr(self, attribute, None))
 
-    def _curves_on_the_wire(self) -> dict[str, dict[float, ExtendedFloat]]:
+    def _serialize_curves(self) -> dict[str, dict[float, ExtendedFloat]]:
         """A curve is written in the component body and has no other wire home, so
         it has to come back in one: a body read back must be a body that can be
         sent again.
@@ -782,7 +782,7 @@ class ComponentModel(NamedModel):
         self._write_field(attribute, None)
 
     @staticmethod
-    def _names_an_attribute(name: str) -> bool:
+    def _is_an_attribute_name(name: str) -> bool:
         """A private attribute and the identity fields are not component
         attributes, and a private one holds a mapping of its own."""
         return not name.startswith("_") and name not in _NOT_ATTRIBUTES

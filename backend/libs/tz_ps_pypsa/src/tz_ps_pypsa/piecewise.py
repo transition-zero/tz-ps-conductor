@@ -27,11 +27,11 @@ def import_curves(base_model: NetworkModel, components: Any, component_type: str
     if not piecewise:
         return
     for attribute, frame in sorted(piecewise.items()):
-        for name, x_values, values in _curves_in(frame, attribute):
-            _attach(base_model, ComponentKey(name, component_type), attribute, x_values, values)
+        for name, x_values, values in _list_curves(frame, attribute):
+            _add_curve(base_model, ComponentKey(name, component_type), attribute, x_values, values)
 
 
-def _curves_in(
+def _list_curves(
     frame: Any, attribute: str
 ) -> list[tuple[str, tuple[float, ...], tuple[float, ...]]]:
     """One entry per component the frame holds a curve for.
@@ -44,7 +44,7 @@ def _curves_in(
         return []
     found = []
     for name in dict.fromkeys(columns.get_level_values("name")):
-        pairs = _paired(frame, name, attribute)
+        pairs = _list_breakpoint_pairs(frame, name, attribute)
         if len(pairs) < 2:
             # One point describes no line, so there is nothing to hold.
             logger.warning(
@@ -59,7 +59,7 @@ def _curves_in(
     return found
 
 
-def _paired(frame: Any, name: str, attribute: str) -> list[tuple[float, float]]:
+def _list_breakpoint_pairs(frame: Any, name: str, attribute: str) -> list[tuple[float, float]]:
     """Curves of different lengths share one breakpoint axis, so a shorter one
     is padded with NaN. Those rows are padding rather than data."""
     held = frame[name]
@@ -77,7 +77,7 @@ def _is_missing(value: Any) -> bool:
     return value is None or (isinstance(value, float) and math.isnan(value))
 
 
-def _attach(
+def _add_curve(
     base_model: NetworkModel,
     key: ComponentKey,
     attribute: str,
@@ -96,7 +96,7 @@ def _attach(
         )
         return
     holder = type(component)
-    if holder is not ComponentModel and not holder.accepts_curve(attribute):
+    if holder is not ComponentModel and not holder.can_hold_curve(attribute):
         # pypsa held this curve because its own declaration allows it. Ours may
         # not: a file from a fork, or one written against a different version,
         # can carry a curve on an attribute our models do not take. Attached, it

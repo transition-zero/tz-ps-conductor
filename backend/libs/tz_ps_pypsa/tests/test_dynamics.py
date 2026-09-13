@@ -523,7 +523,7 @@ class TestImportingACurveTheModelCannotHold:
         from tz_ps_models import ComponentKey, NetworkModel
         from tz_ps_pypsa import FRAMEWORK_NAME
         from tz_ps_pypsa.models import Generator
-        from tz_ps_pypsa.piecewise import _attach
+        from tz_ps_pypsa.piecewise import _add_curve
 
         generator = Generator(name="solar", bus="b", p_nom=100.0)
         model = NetworkModel(name="n", framework_name=FRAMEWORK_NAME, timesteps=("t0",))
@@ -531,7 +531,7 @@ class TestImportingACurveTheModelCannotHold:
         key = ComponentKey(component_type="Generator", name="solar")
 
         with caplog.at_level(logging.WARNING):
-            _attach(model, key, "p_max_pu", (0.0, 1.0), (0.0, 0.9))
+            _add_curve(model, key, "p_max_pu", (0.0, 1.0), (0.0, 0.9))
 
         assert generator.find_parameter("p_max_pu") is None
         assert "p_max_pu" in caplog.text

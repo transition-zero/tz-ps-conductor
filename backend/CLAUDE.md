@@ -761,7 +761,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   for one: a curve has no value in force until a solve chooses the x. Which
   attributes accept a curve comes from the registry's `curves` block, never from
   the type token - every `capital_cost` takes a curve while typed `float` - and is
-  read through `curve_fields` / `accepts_curve`, which a multi-port model overrides
+  read through `curve_fields` / `can_hold_curve`, which a multi-port model overrides
   exactly as it overrides `can_hold_series`. `validate_values` skips a curve: both of
   its checks are about time, and `SeriesSupport.NONE` resolves to `CONSTANT`, which
   would refuse every curve on a statically typed attribute.

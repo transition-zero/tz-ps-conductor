@@ -11,7 +11,7 @@ from tz_ps_models.errors import BreakpointOrderError, UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import Parameter, ParameterType, ValueKind, ValueType
-from tz_ps_models.values import coerce_curve
+from tz_ps_models.values import normalise_curve
 
 
 class _MockFramework(Framework):
@@ -185,7 +185,7 @@ class TestABreakpointSpelling:
 
     @pytest.mark.parametrize("key", ["0", "-1", "+1", "0.5", ".5", "5.", "1e3", "1.5E-3"])
     def test_a_spelling_the_contract_publishes_is_read(self, key: str) -> None:
-        x_values, _ = coerce_curve({key: 1.0, "1000": 2.0}, "capital_cost")
+        x_values, _ = normalise_curve({key: 1.0, "1000": 2.0}, "capital_cost")
 
         assert x_values[0] == float(key)
 
@@ -196,7 +196,7 @@ class TestABreakpointSpelling:
         # `float` reads all of these; the contract does not publish them, and an
         # underscore is the trap - `float("1_0")` is 10.0, not 1.0.
         with pytest.raises(ValueError, match="not all numbers"):
-            coerce_curve({key: 1.0, "1000": 2.0}, "capital_cost")
+            normalise_curve({key: 1.0, "1000": 2.0}, "capital_cost")
 
 
 class TestACurve:
