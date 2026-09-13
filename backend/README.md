@@ -64,16 +64,16 @@ network is written.
 
 ### Choosing a warehouse backend
 
-`storage.warehouse_kind` is `NON_VERSIONED` by default. Set it to `GIT` to keep every
-version of each network; `GIT` needs the `git` binary on PATH, and without it the
-process fails at start-up rather than quietly storing less.
+`storage.warehouse_kind` is `GIT` by default, keeping every version of each network;
+`GIT` needs the `git` binary on PATH, and without it the process fails at start-up
+rather than quietly storing less. Set it to `NON_VERSIONED` to opt out.
 
 `NON_VERSIONED` keeps one version instead. That matters once a network is solved. A solve
 writes its results as a new version hanging off the version it read, and that version
 deliberately does not become the latest one, so an edit made while the solve was running
 stays the current model. `NON_VERSIONED` has no second version to put the results in: it
 replaces its one version whatever `parent_version_id` names, so a solve that raced an edit
-overwrites that edit. Choose `GIT` if concurrent editing during a solve must not lose work.
+overwrites that edit — the risk the `GIT` default avoids.
 
 `GIT` also keeps every network's and project's current version mirrored in the
 `NON_VERSIONED` layout, written on every save, so going back is just setting

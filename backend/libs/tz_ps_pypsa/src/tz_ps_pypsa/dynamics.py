@@ -116,12 +116,12 @@ def _carry_anyway(
     An attribute that *is* declared and is not series-capable is an output, left out
     on purpose.
     """
-    if _accepts_series(base_model, component_type, attribute):
+    if _can_hold_series(base_model, component_type, attribute):
         return True
     return not declared.declares(attribute)
 
 
-def _accepts_series(base_model: NetworkModel, component_type: str, attribute: str) -> bool:
+def _can_hold_series(base_model: NetworkModel, component_type: str, attribute: str) -> bool:
     """Ask any component of this type whether the attribute may carry a series.
 
     Asked of a component rather than the type: the answer for an expanded port

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
@@ -153,6 +154,23 @@ def test_a_solved_series_is_not_a_result_parameter(tmp_path: Path) -> None:
 
 
 @requires_pypsa
+def test_a_solved_network_carries_the_1_3_0_outputs(tmp_path: Path) -> None:
+    """1.3.0's new outputs arrive because the regenerated models declare them, and
+    they arrive by two routes: a float lands as a constant parameter, a series is
+    handed to the destination instead of becoming one."""
+    parameters = _solved_generator(_expandable_network(), tmp_path)
+
+    by_attribute = {each.attribute: each for each in parameters}
+    capital_cost = by_attribute["capital_cost_piecewise_opt"]
+    assert capital_cost.value_kind is ValueKind.CONSTANT
+    # Zero, not a solved cost: this network sets no capital-cost curve. Asserting
+    # the value is what stops the line above reading as proof that a solved curve
+    # cost came back.
+    assert [float(value) for value in capital_cost.values] == pytest.approx([0.0])
+    assert "marginal_cost_piecewise_opt" not in by_attribute
+
+
+@requires_pypsa
 def test_extract_results_reports_a_whole_horizon_output(tmp_path: Path) -> None:
     """The capacity an expansion chose is one number covering every snapshot, so it is a
     constant rather than a series."""
@@ -247,3 +265,103 @@ def test_solve_maps_an_infeasible_model_to_a_solve_failure(tmp_path: Path) -> No
 
 def test_ambiguous_infeasibility_maps_to_infeasible() -> None:
     assert _failure_reason("infeasible_or_unbounded") is FailureReason.INFEASIBLE
+
+
+def _part_load_network(demand: float) -> NetworkModel:
+    """A gas plant whose efficiency rises with load, as a Link from gas to power.
+
+    The curve says 50% efficient at half output and 60% at full output, so the
+    plant burns more gas per MWh the less hard it runs.
+    """
+    return NetworkModel.model_validate(
+        {
+            "name": "ccgt",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ("h0",),
+            "components": [
+                {"component_type": "Bus", "name": "gas"},
+                {"component_type": "Bus", "name": "elec"},
+                {
+                    "component_type": "Generator",
+                    "name": "gas_supply",
+                    "bus": "gas",
+                    "p_nom": 1000.0,
+                    "marginal_cost": 25.0,
+                },
+                {
+                    "component_type": "Link",
+                    "name": "ccgt",
+                    "bus0": "gas",
+                    "bus1": "elec",
+                    "p_nom": 100.0,
+                    "efficiency": {0.0: 0.0, 0.5: 0.50, 1.0: 0.60},
+                },
+                {
+                    "component_type": "Load",
+                    "name": "demand",
+                    "bus": "elec",
+                    "p_set": demand,
+                },
+            ],
+        }
+    )
+
+
+class TestExportingACurve:
+    """A curve reaches PyPSA as the mapping it was written as.
+
+    Sent as a list of y values instead, PyPSA accepts it as a per-timestep
+    series: `has_piecewise` stays False, the numbers land in `links_t`, and the
+    solve returns a confidently wrong answer with no error.
+    """
+
+    @requires_pypsa
+    def test_the_rebuilt_network_holds_a_curve(self) -> None:
+        rebuilt = export_pypsa_network(_part_load_network(50.0))
+
+        assert rebuilt.components["Link"].has_piecewise("efficiency")
+
+    @requires_pypsa
+    def test_the_curve_is_not_sent_as_a_series(self) -> None:
+        # pypsa keeps a key in links_t for every attribute that can vary, so the
+        # test is that this link has no column in it rather than that the key
+        # is absent.
+        rebuilt = export_pypsa_network(_part_load_network(50.0))
+
+        assert "ccgt" not in rebuilt.links_t.efficiency.columns
+
+    @requires_pypsa
+    def test_the_breakpoints_arrive_in_order(self) -> None:
+        rebuilt = export_pypsa_network(_part_load_network(50.0))
+        curve = rebuilt.components["Link"].piecewise["efficiency"]
+
+        assert list(curve.xs("p_pu", level="attribute", axis=1)["ccgt"]) == [0.0, 0.5, 1.0]
+        assert list(curve.xs("efficiency", level="attribute", axis=1)["ccgt"]) == [0.0, 0.5, 0.6]
+
+    @requires_pypsa
+    def test_the_solve_prices_the_part_load_penalty(self) -> None:
+        # 50 MW out of a 100 MW plant sits on the second segment, so the plant
+        # burns 85.71 MWh of gas rather than the 83.33 a flat 60% would need.
+        rebuilt = export_pypsa_network(_part_load_network(50.0))
+        rebuilt.optimize(solver_name="highs", include_objective_constant=False)
+
+        assert rebuilt.links_t.p0["ccgt"].iloc[0] == pytest.approx(85.714, abs=0.01)
+
+    def test_a_value_kind_with_no_export_is_refused(self) -> None:
+        # The same discipline set_parameter applies: a kind added later fails
+        # here rather than being sent as a list and read as a series.
+        from tz_ps_solver_pypsa.statics import _inputs_of
+
+        with pytest.raises(ValueError, match="no export for value kind"):
+            # Deliberately not a ComponentModel: the point is a kind no model
+            # can hold yet, which only a stand-in can carry.
+            _inputs_of(_HoldingAnUnknownKind())  # type: ignore[arg-type]
+
+
+class _HoldingAnUnknownKind:
+    """Stands in for a component holding a value kind the exporter does not know."""
+
+    metadata: dict[str, object] = {}
+    parameters = (
+        SimpleNamespace(attribute="efficiency", value_kind="mystery", x_values=(), values=(1.0,)),
+    )

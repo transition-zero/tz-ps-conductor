@@ -8,6 +8,7 @@ from tz_ps_models import ComponentModel, NetworkModel
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import create_component
+from tz_ps_pypsa.piecewise import import_curves
 from tz_ps_pypsa.registry import standard_type_table
 
 logger = logging.getLogger(__name__)
@@ -370,6 +371,7 @@ class PyPSAMethods:
                 )
 
             _add_statics(base_model, statics, defaults, declared, component_type, names_to_keep)
+            import_curves(base_model, components, component_type)
 
         # Attach per-timestep series after the statics exist (a parameter is
         # rejected unless its component is already present). Imported lazily to

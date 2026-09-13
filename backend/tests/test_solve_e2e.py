@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import OBJECTIVE, ComponentKey, Parameter, RunResult
+from tz_ps_models import OBJECTIVE, ComponentKey, RunResult
 from tz_ps_runner import JobStatus, SolveRun
 
+from tests.support.solved_values import values_of
 from tz_ps_composer.network import Network
 
 _SOLVE_TIMEOUT_SECONDS = 120.0
@@ -48,14 +49,9 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = _SOLVE_TIMEOUT_S
 def _assert_gen_1_dispatches_500(result: object) -> None:
     assert isinstance(result, RunResult)
     dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
-    assert _values_of(dispatch, "p") == pytest.approx([500.0])
+    assert values_of(dispatch, "p") == pytest.approx([500.0])
     # 500 MW at a marginal cost of 10.
     assert result.attribute(OBJECTIVE) == pytest.approx(5000.0)
-
-
-def _values_of(parameters: Sequence[Parameter], attribute: str) -> list[float]:
-    matching = next(each for each in parameters if each.attribute == attribute)
-    return [float(value) for value in matching.values]
 
 
 def test_unawaited_solve_is_a_passive_job_polled_to_completion(dispatch_network: Network) -> None:

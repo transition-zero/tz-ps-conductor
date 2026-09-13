@@ -24,7 +24,8 @@ from typing import Any
 
 import pytest
 import yaml
-from tz_ps_pypsa.registry import UNSET, FieldType
+from tz_ps_models.values import is_breakpoint
+from tz_ps_pypsa.registry import UNSET, Attribute, FieldType
 
 Row = Callable[..., dict[str, str]]
 
@@ -56,6 +57,25 @@ class TestBaseSchema:
 
     def test_geometry_is_string(self) -> None:
         assert gen._base_schema(FieldType.GEOMETRY, UNSET) == {"type": "string"}
+
+    def test_piecewise_token_is_numeric(self) -> None:
+        schema = gen._base_schema(FieldType.STATIC_OR_PIECEWISE_OR_SERIES, UNSET)
+        assert schema == {"type": "number"}
+
+    def test_a_curve_capable_attribute_admits_a_mapping_too(self) -> None:
+        # The write path accepts `{"0": 0, "500": 400000}` for one of these, so
+        # a schema saying `number` alone refuses a body the API takes.
+        schema = gen._base_schema(FieldType.FLOAT, UNSET, takes_a_curve=True)
+
+        assert schema["oneOf"][0] == {"type": "number"}
+        curve = schema["oneOf"][1]
+        assert curve["type"] == "object"
+        assert curve["additionalProperties"] == {"type": "number"}
+        assert curve["minProperties"] == 2
+
+    def test_piecewise_token_description_names_the_series_option(self, registry_row: Row) -> None:
+        attr = Attribute.from_row(registry_row(type="static or piecewise or series"))
+        assert "a per-timestep series is set separately" in gen._description(attr)
 
 
 def _registry(components: dict[str, Any]) -> dict[str, Any]:
@@ -278,3 +298,114 @@ class TestTheReadSchemaIsWhatAResponseIsCheckedAgainst:
         write_only = set(spec["BusInput"]["properties"]) - set(spec["Bus"]["properties"])
 
         assert not write_only
+
+
+class TestTheContractPublishesACurve:
+    """A curve is written in the component body, so all three schemas carry it:
+    the two write schemas because a client sends one, and the read schema
+    because the response returns one."""
+
+    @pytest.fixture(scope="class")
+    def committed(self) -> dict[str, Any]:
+        loaded: dict[str, Any] = yaml.safe_load(gen.OUTPUT_DEFAULT.read_text(encoding="utf-8"))
+        return loaded
+
+    @pytest.mark.parametrize("schema", ["Generator", "GeneratorInput", "GeneratorUpdate"])
+    def test_a_curve_capable_attribute_admits_a_mapping(
+        self, committed: dict[str, Any], schema: str
+    ) -> None:
+        published = committed[schema]["properties"]["capital_cost"]
+
+        assert any(option.get("type") == "object" for option in published["oneOf"])
+
+    def test_an_attribute_that_takes_no_curve_stays_a_number(
+        self, committed: dict[str, Any]
+    ) -> None:
+        published = committed["GeneratorInput"]["properties"]["p_nom"]
+
+        assert published["type"] == "number"
+        assert "oneOf" not in published
+
+    def test_the_description_does_not_promise_an_order(self, committed: dict[str, Any]) -> None:
+        # A JSON object's members carry no order, and the write path sorts the
+        # breakpoints. Asking a client to write them in order states a
+        # requirement the format cannot express and the runtime ignores.
+        described = committed["GeneratorInput"]["properties"]["capital_cost"]["oneOf"]
+        curve = next(option for option in described if option.get("type") == "object")
+
+        assert "increase" not in curve["description"]
+        assert "same number" in curve["description"]
+
+    def test_the_description_names_the_curve(self, committed: dict[str, Any]) -> None:
+        described = committed["GeneratorInput"]["properties"]["capital_cost"]["description"]
+
+        assert "curve" in described
+
+
+# The keys whose whole mapping is deliberately one node, shared between a
+# component's read, write and merge-patch schemas. Sharing a property's own
+# schema is what must not happen, so the check is an allow-list: naming the
+# suspect keys instead would miss the alias, which PyYAML writes under the
+# reusing key (`capital_cost: *id001`) rather than on any key of the schema.
+_MAY_SHARE_A_NODE = ("properties", "patternProperties", "unmapped")
+
+
+def test_no_property_schema_is_shared_between_properties() -> None:
+    """A shared nested object is dumped once and aliased everywhere else, and an
+    OpenAPI file threaded with YAML anchors is hard to read and not every tool
+    resolves them. The same reason `component_schemas` deep-copies.
+    """
+    emitted = gen.OUTPUT_DEFAULT.read_text(encoding="utf-8")
+    shared = [
+        line
+        for line in emitted.splitlines()
+        if ("&id" in line or "*id" in line)
+        and not any(line.strip().startswith(f"{key}:") for key in _MAY_SHARE_A_NODE)
+    ]
+
+    assert shared == []
+
+
+class TestTheCurveKeyPattern:
+    """The published key pattern and the write path read the same grammar, so a
+    validating client neither refuses a body the API takes nor accepts one it
+    refuses."""
+
+    ACCEPTED = ("0", "-1", "+1", "0.5", ".5", "5.", "1e3", "1.5E-3")
+    REFUSED = (
+        "",
+        "abc",
+        "1,5",
+        "--1",
+        "1e",
+        "inf",
+        "nan",
+        " 5 ",
+        "1_0",
+        "\t2",
+        "5\n",
+        "\u0661",
+    )
+
+    @pytest.fixture(scope="class")
+    def pattern(self) -> str:
+        published: str = gen._CURVE_SCHEMA["propertyNames"]["pattern"]
+        return published
+
+    @pytest.mark.parametrize("key", ACCEPTED)
+    def test_the_pattern_accepts_a_spelling_the_write_path_reads(
+        self, pattern: str, key: str
+    ) -> None:
+        assert is_breakpoint(key)
+        assert re.match(pattern, key), key
+
+    @pytest.mark.parametrize("key", REFUSED)
+    def test_the_pattern_refuses_a_spelling_the_write_path_refuses(
+        self, pattern: str, key: str
+    ) -> None:
+        # `5\n` is the trap: Python's `$` also matches before a trailing
+        # newline, so a validator built on Python's `re` - which is what most
+        # JSON Schema libraries for Python use - would pass a key the API then
+        # refuses. The pattern has to close itself without relying on `$`.
+        assert not is_breakpoint(key)
+        assert not re.match(pattern, key), key

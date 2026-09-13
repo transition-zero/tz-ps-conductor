@@ -56,11 +56,14 @@ from pathlib import Path
 from typing import Any, Final
 
 import yaml
+from tz_ps_models.values import BREAKPOINT_PATTERN
 from tz_ps_pypsa.registry import (
     NON_FINITE,
+    SERIES_CAPABLE_TYPES,
     UNSET,
     Attribute,
     FieldType,
+    curve_capable_fields,
     interpret_default,
     parse_attributes,
 )
@@ -99,15 +102,53 @@ HEADER = """\
 """
 
 
-def _base_schema(ftype: FieldType, default: object) -> dict[str, Any]:
+_CURVE_SCHEMA: Final = {
+    "type": "object",
+    "description": (
+        "A piecewise linear curve, as breakpoint to value. Each key is a number "
+        "written as a string, because a JSON object has string keys. Two keys "
+        "naming the same number are refused. The order they are written in does "
+        "not matter: a JSON object carries none, so the breakpoints are sorted on "
+        "the way in."
+    ),
+    "additionalProperties": {"type": "number"},
+    # The write path's own grammar, so a validating client never refuses a body
+    # the API accepts nor accepts one it refuses. Anchored here because the
+    # shared pattern is not. The tail is a lookahead rather than `$`: in Python's
+    # regex `$` also matches before a trailing newline, so a validator built on
+    # it would pass `"5\n"`, which the write path refuses.
+    "propertyNames": {"pattern": f"^{BREAKPOINT_PATTERN}(?![\\s\\S])"},
+    "minProperties": 2,
+}
+
+
+def _base_schema(
+    ftype: FieldType, default: object, *, takes_a_curve: bool = False
+) -> dict[str, Any]:
     """Return the type skeleton for one registry field type.
 
     The match is exhaustive over :class:`FieldType` with no catch-all: a new
     registry type token fails at :meth:`Attribute.from_row`, and an
     unprojected member fails here -- never a silent ``string`` fallback.
+
+    Curve capability is separate from the type token and cannot be read off it:
+    every ``capital_cost`` takes a curve while typed ``float``. The registry's
+    ``curves`` block is the only source, so the caller passes the answer in.
     """
+    scalar = _scalar_schema(ftype, default)
+    if not takes_a_curve:
+        return scalar
+    return {"oneOf": [scalar, deepcopy(_CURVE_SCHEMA)]}
+
+
+def _scalar_schema(ftype: FieldType, default: object) -> dict[str, Any]:
     match ftype:
-        case FieldType.FLOAT | FieldType.STATIC | FieldType.STATIC_OR_SERIES:
+        case (
+            FieldType.FLOAT
+            | FieldType.STATIC
+            | FieldType.STATIC_OR_SERIES
+            | FieldType.STATIC_OR_PIECEWISE_OR_SERIES
+        ):
             if default in NON_FINITE:
                 return {"$ref": "#/ExtendedFloat"}
             return {"type": "number"}
@@ -124,26 +165,31 @@ def _base_schema(ftype: FieldType, default: object) -> dict[str, Any]:
             )
 
 
-def _description(attr: Attribute) -> str:
+def _description(attr: Attribute, *, takes_a_curve: bool = False) -> str:
     """Compose the property description from description, unit, and type notes."""
     desc = attr.description.strip()
     unit = attr.unit.strip()
     if unit and unit != "n/a":
         desc = f"{desc} [{unit}]" if desc else f"[{unit}]"
-    if attr.type is FieldType.STATIC_OR_SERIES:
+    if attr.type in SERIES_CAPABLE_TYPES:
         desc += " A static scalar in the component body; a per-timestep series is set separately."
+    if takes_a_curve:
+        desc += (
+            " May also be a piecewise linear curve, written in the component body as "
+            "an object of breakpoint to value."
+        )
     if attr.type is FieldType.GEOMETRY:
         desc += " WKT geometry string."
     return desc.strip()
 
 
-def prop_schema(attr: Attribute) -> dict[str, Any]:
+def prop_schema(attr: Attribute, *, takes_a_curve: bool = False) -> dict[str, Any]:
     """Project one registry attribute onto an OpenAPI property schema."""
     default = interpret_default(attr.default)
-    schema = _base_schema(attr.type, default)
+    schema = _base_schema(attr.type, default, takes_a_curve=takes_a_curve)
     if default is not UNSET and default != "":
         schema["default"] = default
-    description = _description(attr)
+    description = _description(attr, takes_a_curve=takes_a_curve)
     if description:
         schema["description"] = description
     return schema
@@ -167,7 +213,7 @@ def _discriminator(stem: str) -> dict[str, str]:
 
 
 def component_properties(
-    stem: str, attributes: list[Attribute]
+    stem: str, attributes: list[Attribute], curves: frozenset[str] = frozenset()
 ) -> tuple[dict[str, Any], list[str]]:
     """Return (properties, required) for one component's input fields."""
     properties: dict[str, Any] = {}
@@ -175,7 +221,7 @@ def component_properties(
     for attr in attributes:
         if not attr.is_input:
             continue
-        properties[attr.name] = prop_schema(attr)
+        properties[attr.name] = prop_schema(attr, takes_a_curve=attr.name in curves)
         if attr.name == "name":  # discriminator sits right after name
             properties["component_type"] = _discriminator(stem)
         if attr.is_required_input:
@@ -211,9 +257,12 @@ def _port_properties(
     # One entry per family, each carrying its own base's schema. Sharing a single
     # entry across the families would type bus2 as a number and delay2 as a
     # string, and any value fitting more than one of them would be refused.
+    # Deep-copied for the same reason `component_schemas` deep-copies: a spread
+    # shares the base's nested objects, and a shared object is dumped once and
+    # aliased everywhere else.
     patterns = {
         f"^{family['name']}{expansion['port_pattern']}$": {
-            **properties[family["base"]],
+            **deepcopy(properties[family["base"]]),
             "description": (
                 f"An additional {family['name']} port attribute, expanded from "
                 f"{family['base']}. PyPSA creates these per network instance."
@@ -240,9 +289,10 @@ def component_schemas(
     stem: str,
     attributes: list[Attribute],
     expansion: dict[str, Any] | None = None,
+    curves: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Build the read, Input and Update schemas for one component type."""
-    properties, required = component_properties(stem, attributes)
+    properties, required = component_properties(stem, attributes, curves)
     ports = _port_properties(expansion, properties)
     closed = {"additionalProperties": False}
     # Deep-copied, so the read schema shares no nested object with the write ones.
@@ -370,7 +420,14 @@ def build(registry: dict[str, Any]) -> dict[str, Any]:
                 "the ComponentTypeUrlSegment enum."
             )
         list_names[stem] = list_name
-        spec.update(component_schemas(stem, attributes, component.get("port_expansion")))
+        spec.update(
+            component_schemas(
+                stem,
+                attributes,
+                component.get("port_expansion"),
+                curve_capable_fields(component, attributes),
+            )
+        )
     spec.update(generic_schemas(list_names))
     spec["x-content-hash"] = content_hash(spec)
     return spec

@@ -140,6 +140,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The narrowing check reads the previous registry artefact out of git, and a
+      # default checkout has no origin/main to read it from - so the check would
+      # skip on every run. Only main's tip is fetched: a shallow commit still
+      # carries its whole tree, and the cost does not grow with the history.
+      - name: Fetch the tip of main to compare against
+        run: git fetch --depth=1 origin main:refs/remotes/origin/main
+
       - name: Install uv
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
@@ -154,6 +161,21 @@ jobs:
       # `registry` dependency-group installed.
       - name: Check the vendored PyPSA registry matches its pinned source
         run: make registry-check
+
+      # The narrowing check reads the registry vocabulary to tell a required
+      # attribute with no default from one with, so unlike the drift check above
+      # it needs the workspace member installed. The `registry` group stays out:
+      # that is the generator's download dependencies, which neither check imports.
+      - name: Sync the workspace the narrowing check reads
+        run: uv sync --locked --all-packages --no-group registry
+
+      # A registry bump that makes an attribute accept less than before leaves
+      # stored networks unreadable, so it stops here rather than being reviewed
+      # as a regenerated diff.
+      - name: Check no registry attribute narrowed
+        # --require-baseline so an unreachable base ref fails the step rather than
+        # skipping: a gate that switches itself off reads as a pass.
+        run: make registry-narrowing-check NARROWING_ARGS=--require-baseline
 
   maintainability:
     needs: versions

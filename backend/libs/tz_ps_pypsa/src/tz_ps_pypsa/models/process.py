@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.2.4
-# Registry hash: sha256:4963ba2754dc88013c08d145cae3a9767e804fc80a0a3d9ff18f344251f7ba9c
+# Registry source: PyPSA/PyPSA v1.3.0
+# Registry hash: sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Process component model (input fields only)."""
@@ -35,6 +35,18 @@ class Process(ComponentModel):
         }
     )
 
+    curve_fields: ClassVar[frozenset[str]] = frozenset(
+        {"capital_cost", "marginal_cost", "rate0", "rate1"}
+    )
+
+    curve_scaled_by: ClassVar[Mapping[str, str]] = {
+        "marginal_cost": "p_nom",
+        "rate0": "p_nom",
+        "rate1": "p_nom",
+    }
+
+    curve_one_sign: ClassVar[frozenset[str]] = frozenset({"rate0", "rate1"})
+
     name: str = Field(
         description="Unique name",
     )
@@ -59,7 +71,7 @@ class Process(ComponentModel):
             "electrolyser, HVDC process)."
         ),
     )
-    rate0: float | Sequence[ExtendedFloat] | None = Field(
+    rate0: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Rate of energy transfer at `bus0` relative to internal power `p`. Can be "
@@ -70,7 +82,7 @@ class Process(ComponentModel):
         ),
         json_schema_extra={"registry_default": -1},
     )
-    rate1: float | Sequence[ExtendedFloat] | None = Field(
+    rate1: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Rate of energy transfer at `bus1` relative to internal power `p`. Can be "
@@ -163,7 +175,7 @@ class Process(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1.0},
     )
-    capital_cost: float | None = Field(
+    capital_cost: float | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Fixed period costs of extending `p_nom` by 1 MW (unit of internal power "
@@ -198,7 +210,7 @@ class Process(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost: float | Sequence[ExtendedFloat] | None = Field(
+    marginal_cost: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Marginal cost of 1 MWh of internal power `p` (e.g. including variable "
@@ -324,6 +336,36 @@ class Process(ComponentModel):
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
+    maintainable: bool | None = Field(
+        default=None,
+        description="Apply maintenance scheduling constraints.",
+        json_schema_extra={"registry_default": False},
+    )
+    maintenance_duration: float | None = Field(
+        default=None,
+        description=(
+            "Elapsed time per maintenance event. Each event covers consecutive "
+            "snapshots whose weightings sum to at least this value. Only if "
+            "`maintainable=True`. [hours]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    maintenance_pu: float | None = Field(
+        default=None,
+        description=(
+            "Fraction of capacity unavailable during maintenance (0-1). Only if "
+            "`maintainable=True`. [per unit]"
+        ),
+        json_schema_extra={"registry_default": 1.0},
+    )
+    maintenance_events: int | None = Field(
+        default=None,
+        description=(
+            "Number of required maintenance events per optimization horizon. Only if "
+            "`maintainable=True`."
+        ),
+        json_schema_extra={"registry_default": 1},
+    )
     delay0: int | None = Field(
         default=None,
         description=(
@@ -399,6 +441,17 @@ class Process(ComponentModel):
             return True
         match = cls._PORT_ATTRIBUTE.match(name)
         return match is not None and super().can_hold_series(cls._PORT_BASE[match.group("family")])
+
+    @classmethod
+    def _curve_base(cls, name: str) -> str:
+        """PyPSA folds a suffixed name onto the attribute it expands from to find
+        that curve's rules, so efficiency2 is governed by efficiency wherever
+        efficiency is. The family is unbounded, so no fixed set can name it.
+        """
+        match = cls._PORT_ATTRIBUTE.match(name)
+        if match is None:
+            return name
+        return cls._PORT_BASE[match.group("family")]
 
     def _refuse(self, errors: list[InitErrorDetails]) -> NoReturn:
         """Raise with one error per attribute, each carrying its own location.

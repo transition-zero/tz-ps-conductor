@@ -258,3 +258,35 @@ class TestAgainstWhatANetworkActuallySerialises:
         restored = restore_long_series(split.document, _written(dataset, split.rows))
 
         assert restored["parameters"][0]["values"] == list(_long())
+
+
+class TestACurveIsNotASeries:
+    """The parquet table is indexed by timestep. A curve is indexed by
+    breakpoint, so its values must never be written there: the rows would be
+    indistinguishable from a per-timestep series of the same attribute.
+    """
+
+    def _long_curve(self, breakpoints: int) -> dict[str, object]:
+        return {
+            "parameters": [
+                {
+                    "component_type": "Generator",
+                    "component_name": "g",
+                    "attribute": "capital_cost",
+                    "value_kind": "curve",
+                    "x_values": [float(i) for i in range(breakpoints)],
+                    "values": [float(i) for i in range(breakpoints)],
+                }
+            ]
+        }
+
+    def test_a_long_curve_stays_in_the_document(self) -> None:
+        split = split_long_series(self._long_curve(600), 512)
+
+        parameter = split.document["parameters"][0]
+        assert parameter["form"] == "inline"
+        assert len(parameter["values"]) == 600
+        assert len(parameter["x_values"]) == 600
+
+    def test_a_long_curve_writes_no_series_rows(self) -> None:
+        assert split_long_series(self._long_curve(600), 512).rows == []

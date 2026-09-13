@@ -1,12 +1,12 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.2.4
-# Registry hash: sha256:4963ba2754dc88013c08d145cae3a9767e804fc80a0a3d9ff18f344251f7ba9c
+# Registry source: PyPSA/PyPSA v1.3.0
+# Registry hash: sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Line component model (input fields only)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -19,6 +19,8 @@ class Line(ComponentModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     series_fields: ClassVar[frozenset[str]] = frozenset({"s_max_pu"})
+
+    curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost"})
 
     name: str = Field(
         description="Unique name",
@@ -36,7 +38,7 @@ class Line(ComponentModel):
             'Name of line standard type. If this is not an empty string "", the line '
             "standard type impedance parameters are multiplied with the `length` and "
             "divided/multiplied by `num_parallel` to compute `x`, `r`, etc. This will "
-            "override any values set in `r`, `x, and `b`. If the string is empty, "
+            "override any values set in `r`, `x`, and `b`. If the string is empty, "
             "values manually provided for `r`, `x`, etc. are taken."
         ),
     )
@@ -122,7 +124,7 @@ class Line(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    capital_cost: float | None = Field(
+    capital_cost: float | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized "

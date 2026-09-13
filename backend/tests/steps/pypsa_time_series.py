@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import pandas as pd
 import pypsa
 import pytest
-from pytest_bdd import given, then, when
+from pytest_bdd import given, parsers, then, when
 from tz_ps_pypsa import FRAMEWORK_NAME
 
 from tz_ps_composer.network import Network
@@ -19,6 +19,12 @@ class SeriesContext:
     network: Network | None = None
     dumped: dict[str, Any] | None = None
     restored: Network | None = None
+    # What a Given attached, keyed by (component name, attribute), so a Then can
+    # assert the series that was set rather than a literal repeated per attribute.
+    attached: dict[tuple[str, str], list[float]] = field(default_factory=dict)
+    # The component type each Given added, by name, so a Then can look a component
+    # up without the wording naming its type.
+    component_types: dict[str, str] = field(default_factory=dict)
 
 
 @pytest.fixture
@@ -48,17 +54,32 @@ def _series_base(name: str = "PyPSA Series") -> pypsa.Network:
     return n
 
 
-def _add_solar_series(ctx: SeriesContext, p_max_pu: list[float] | None = None) -> None:
+# The series a Given attaches, per attribute. Distinct per attribute so a Then
+# asserting the wrong one fails rather than coincidentally matching.
+_SERIES_BY_ATTRIBUTE = {
+    "p_max_pu": [0.1, 0.5, 0.9],
+    "marginal_cost": [10.0, 20.0, 30.0],
+    "phase_shift": [1.0, 2.0, 3.0],
+}
+
+
+def _add_series(
+    ctx: SeriesContext,
+    name: str = "solar",
+    attribute: str = "p_max_pu",
+    values: list[float] | None = None,
+) -> None:
     # Never build the network here: a scenario must declare it in its own Given,
     # or the .feature file would not state the setup its assertions depend on.
     assert ctx.pypsa_network is not None
-    ctx.pypsa_network.add(
-        "Generator",
-        "solar",
-        bus="zone_1",
-        p_nom=100,
-        p_max_pu=[0.1, 0.5, 0.9] if p_max_pu is None else p_max_pu,
-    )
+    series = _SERIES_BY_ATTRIBUTE[attribute] if values is None else values
+    # The attribute is chosen by the scenario, so it cannot be a named argument.
+    # `add` is typed with one parameter per attribute, and a str-keyed mapping
+    # cannot be splatted into that, so the call is made through an untyped alias.
+    add: Any = ctx.pypsa_network.add
+    add("Generator", name, bus="zone_1", p_nom=100, **{attribute: series})
+    ctx.attached[(name, attribute)] = series
+    ctx.component_types[name] = "Generator"
 
 
 @given("a pypsa.Network with 3 hourly timesteps")
@@ -66,16 +87,34 @@ def given_three_hourly_timesteps(series_context: SeriesContext) -> None:
     series_context.pypsa_network = _series_base()
 
 
-@given('generator "solar" has a populated p_max_pu series')
-@given('generator "solar" has a populated input series p_max_pu')
-def given_solar_series(series_context: SeriesContext) -> None:
-    _add_solar_series(series_context)
+@given(parsers.parse('generator "{name}" has a populated {attribute} series'))
+@given(parsers.parse('generator "{name}" has a populated input series {attribute}'))
+def given_a_series(series_context: SeriesContext, name: str, attribute: str) -> None:
+    _add_series(series_context, name=name, attribute=attribute)
 
 
-@given('generator "wind" has only a static p_max_pu scalar of 0.8')
-def given_wind_static_scalar(series_context: SeriesContext) -> None:
+@given(parsers.parse('generator "{name}" has only a static {attribute} scalar of {value:g}'))
+def given_a_static_scalar(
+    series_context: SeriesContext, name: str, attribute: str, value: float
+) -> None:
     assert series_context.pypsa_network is not None
-    series_context.pypsa_network.add("Generator", "wind", bus="zone_1", p_nom=50, p_max_pu=0.8)
+    # The attribute is chosen by the scenario, so it cannot be a named argument.
+    add: Any = series_context.pypsa_network.add
+    add("Generator", name, bus="zone_1", p_nom=50, **{attribute: value})
+    series_context.component_types[name] = "Generator"
+
+
+@given(parsers.parse('transformer "{name}" has a populated {attribute} series'))
+def given_a_transformer_series(series_context: SeriesContext, name: str, attribute: str) -> None:
+    network = series_context.pypsa_network
+    assert network is not None
+    network.add("Bus", "zone_2")
+    series = _SERIES_BY_ATTRIBUTE[attribute]
+    # A transformer needs an impedance or a standard type before PyPSA will take it.
+    add: Any = network.add
+    add("Transformer", name, bus0="zone_1", bus1="zone_2", x=0.1, **{attribute: series})
+    series_context.attached[(name, attribute)] = series
+    series_context.component_types[name] = "Transformer"
 
 
 @given("a populated output series p")
@@ -93,7 +132,7 @@ def given_default_static_network(series_context: SeriesContext) -> None:
 @given("an imported network whose p_max_pu series contains NaN, +inf and -inf")
 def given_imported_non_finite(series_context: SeriesContext) -> None:
     series_context.pypsa_network = _series_base(name="PyPSA Non-finite Series")
-    _add_solar_series(series_context, p_max_pu=[float("nan"), float("inf"), float("-inf")])
+    _add_series(series_context, values=[float("nan"), float("inf"), float("-inf")])
     series_context.network = Network.import_network(FRAMEWORK_NAME, series_context.pypsa_network)
 
 
@@ -134,21 +173,26 @@ def then_no_generator_components(series_context: SeriesContext) -> None:
     assert series_context.network.of_type("Generator") == []
 
 
-@then('"solar" carries the p_max_pu series')
-def then_solar_carries_series(series_context: SeriesContext) -> None:
+@then(parsers.parse('"{name}" carries the {attribute} series'))
+def then_carries_the_series(series_context: SeriesContext, name: str, attribute: str) -> None:
     assert series_context.network is not None
-    assert _series(series_context.network, "solar", "Generator", "p_max_pu") == (0.1, 0.5, 0.9)
+    component_type = series_context.component_types[name]
+    expected = tuple(series_context.attached[(name, attribute)])
+    assert _series(series_context.network, name, component_type, attribute) == expected
 
 
-@then('"wind" carries no series and keeps its static p_max_pu of 0.8')
-def then_wind_keeps_scalar(series_context: SeriesContext) -> None:
+@then(parsers.parse('"{name}" carries no series and keeps its static {attribute} of {value:g}'))
+def then_keeps_its_scalar(
+    series_context: SeriesContext, name: str, attribute: str, value: float
+) -> None:
     network = series_context.network
     assert network is not None
-    assert _series(network, "wind", "Generator", "p_max_pu") is None
-    assert _series_for(network, "wind", "Generator") == []
-    wind = network.get("Generator", "wind")
-    assert wind is not None
-    assert wind.metadata["p_max_pu"] == 0.8
+    component_type = series_context.component_types[name]
+    assert _series(network, name, component_type, attribute) is None
+    assert _series_for(network, name, component_type) == []
+    component = network.get(component_type, name)
+    assert component is not None
+    assert component.metadata[attribute] == value
 
 
 @then("a series exists for p_max_pu and none exists for p")

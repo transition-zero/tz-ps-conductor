@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.errors import AttributeCollisionError
+from tz_ps_models.errors import AttributeCollisionError, BreakpointOrderError
 from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
@@ -25,6 +25,9 @@ from tz_ps_models.parameter import (
 from tz_ps_models.types import ExtendedFloat, NamedModel
 from tz_ps_models.values import (
     MetadataValue,
+    coerce_curve,
+    is_breakpoint,
+    is_curve_value,
     is_metadata_value,
     is_series_value,
     normalise_series,
@@ -36,6 +39,30 @@ if TYPE_CHECKING:
 # Declared fields that are not component attributes: two identify the component,
 # and `unmapped` holds a mapping rather than one attribute's value.
 _NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
+
+
+def _check_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
+    """Read a written curve's keys as written, before pydantic coerces them.
+
+    A declared curve field is typed ``Mapping[float, float]``, and pydantic gets
+    to it first: it collapses two keys naming one breakpoint, and its own
+    string-to-float coercion is looser than the grammar the contract publishes.
+    Both are invisible downstream once that has happened.
+    """
+    unreadable = [key for key in curve if not is_breakpoint(key)]
+    if unreadable:
+        raise ValueError(
+            f"{attribute!r} is a curve whose x coordinates are not all numbers: {unreadable}."
+        )
+    seen: dict[float, Any] = {}
+    for key in curve:
+        x = float(key)
+        if x in seen:
+            raise BreakpointOrderError(
+                f"{attribute!r} is a curve whose x coordinate {x} is written twice, "
+                f"as {seen[x]!r} and {key!r}."
+            )
+        seen[x] = key
 
 
 _EXTENDED_FLOAT_SENTINELS = ("Infinity", "-Infinity", "NaN")
@@ -112,11 +139,47 @@ class ComponentModel(NamedModel):
     scalar). Empty on the framework-neutral base; a framework's generated models
     override it with the capable attributes for their type."""
 
+    curve_fields: ClassVar[frozenset[str]] = frozenset()
+    """Attributes that may carry a piecewise linear curve. Empty on the
+    framework-neutral base; a framework's generated models override it."""
+
+    curve_scaled_by: ClassVar[Mapping[str, str]] = {}
+    """For a curve on a per-unit axis, the capacity attribute it is scaled by.
+    Empty on the framework-neutral base; a framework's generated models
+    override it."""
+
+    curve_one_sign: ClassVar[frozenset[str]] = frozenset()
+    """Attributes whose curve may not cross zero. Empty on the framework-neutral
+    base; a framework's generated models override it."""
+
+    @classmethod
+    def _curve_base(cls, name: str) -> str:
+        """The attribute whose curve rules govern ``name``.
+
+        A multi-port model overrides this to fold a suffixed name onto the
+        attribute it expands from: ``efficiency2`` shares ``efficiency``'s x
+        axis, its scaling capacity and its sign rule, and no fixed set can name
+        it because the family grows per network instance. One fold rather than
+        one per rule, so a rule added later cannot reach the declared names and
+        quietly miss the expanded ones.
+        """
+        return name
+
+    @classmethod
+    def scaling_capacity_for(cls, name: str) -> str | None:
+        return cls.curve_scaled_by.get(cls._curve_base(name))
+
+    @classmethod
+    def curve_keeps_one_sign(cls, name: str) -> bool:
+        return cls._curve_base(name) in cls.curve_one_sign
+
+    @classmethod
+    def accepts_curve(cls, name: str) -> bool:
+        return cls._curve_base(name) in cls.curve_fields
+
     @classmethod
     def can_hold_series(cls, name: str) -> bool:
-        """Whether ``name`` may hold a per-timestep series on this component.
-
-        A subclass whose capable attributes cannot be enumerated overrides this -
+        """A subclass whose capable attributes cannot be enumerated overrides this -
         PyPSA expands a multi-port coefficient per network instance, so
         ``efficiency2`` is capable exactly when ``efficiency`` is, and no fixed
         set can list it.
@@ -193,6 +256,28 @@ class ComponentModel(NamedModel):
         # Everything else here is bookkeeping, and all of it happens *after* the
         # write: pydantic validates during the write, so doing it first would let
         # a rejected assignment take the attribute's previous value with it.
+        if (
+            is_curve_value(value)
+            and self._names_an_attribute(name)
+            and type(self).accepts_curve(name)
+        ):
+            # Kept off the field, so the generic path below never runs and never
+            # releases the slot this fills. A mapping the attribute cannot hold
+            # falls through instead, and pydantic refuses it by name.
+            x_values, values = coerce_curve(value, name)
+            self.set_parameter(
+                Parameter(
+                    attribute=name,
+                    value_kind=ValueKind.CURVE,
+                    x_values=x_values,
+                    values=values,
+                )
+            )
+            return
+
+        if self._names_an_attribute(name):
+            self._refuse_to_displace_a_curve(name, value)
+
         if is_series_value(value):
             self._validate_attribute_spelling(name)
             if not type(self).can_hold_series(name):
@@ -218,6 +303,68 @@ class ComponentModel(NamedModel):
             # this value is the field's static one, so a later remove_series must
             # revert to it rather than to something written before it.
             self._static_behind_series.pop(name, None)
+
+    def _refuse_to_displace_a_curve(self, name: str, value: Any) -> None:
+        """Every write below the curve branch releases the explicit slot, which
+        is where a curve lives, so each would drop one without saying so.
+
+        ``set_parameter`` refuses the same replacement. Assignment and
+        ``model_copy(update=...)`` reach the slot through here instead, so the
+        guard has to sit on both paths or the two disagree.
+        """
+        held = self.find_parameter(name)
+        if held is None or held.value_kind is not ValueKind.CURVE:
+            return
+        written = "series" if is_series_value(value) else "constant"
+        raise ValueError(
+            f"attribute {name!r} already holds a curve; remove it before writing a {written}"
+        )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_written_curves(cls, data: Any) -> Any:
+        """Runs before field validation, which is the only moment a written
+        curve's keys are still exactly what the caller sent."""
+        if not isinstance(data, Mapping):
+            return data
+        for attribute, value in data.items():
+            if (
+                isinstance(attribute, str)
+                and is_curve_value(value)
+                and cls.accepts_curve(attribute)
+            ):
+                _check_written_breakpoints(attribute, value)
+        return data
+
+    @model_validator(mode="after")
+    def _lift_written_curves_into_parameters(self) -> ComponentModel:
+        """A curve is two arrays and a field holds one, so it cannot stay there.
+
+        The mapping is an input form. It becomes a curve ``Parameter``, which is
+        the slot a constant uses, and the field is cleared.
+        """
+        for attribute, value in list(self._written_curves()):
+            x_values, values = coerce_curve(value, attribute)
+            self._clear_field(attribute)
+            self.set_parameter(
+                Parameter(
+                    attribute=attribute,
+                    value_kind=ValueKind.CURVE,
+                    x_values=x_values,
+                    values=values,
+                )
+            )
+        return self
+
+    def _written_curves(self) -> list[tuple[str, Mapping[Any, Any]]]:
+        # Only these names can hold one. `_validate_metadata` has already refused
+        # a mapping anywhere else, and this runs on every validated assignment,
+        # so scanning all the fields would walk fifty names to find nothing.
+        # `unmapped` is a mapping and is not an attribute, hence the exclusion.
+        extra = self.__pydantic_extra__ or {}
+        held = [(name, getattr(self, name, None)) for name in type(self).curve_fields]
+        candidates = [*held, *((k, v) for k, v in extra.items() if k not in _NOT_ATTRIBUTES)]
+        return [(name, v) for name, v in candidates if is_curve_value(v)]
 
     @model_validator(mode="after")
     def _coerce_series_to_tuples(self) -> ComponentModel:
@@ -271,6 +418,7 @@ class ComponentModel(NamedModel):
         """
         dumped: dict[str, Any] = self.model_dump(exclude_unset=True, exclude_none=True)
         data = {k: v for k, v in dumped.items() if not is_series_value(v)}
+        data.update(self._curves_on_the_wire())
         data["name"] = self.name
         data["component_type"] = self.component_type
         # An empty `unmapped` is left out: the write path refuses this field, so
@@ -328,6 +476,10 @@ class ComponentModel(NamedModel):
                 )
         for k, v in items:
             if k in _NOT_ATTRIBUTES or v is None:
+                continue
+            if is_curve_value(v):
+                if not cls.accepts_curve(k):
+                    raise ValueError(f"attribute {k!r} is not curve-capable for this component")
                 continue
             if is_series_value(v):
                 # A series is only valid on a series-capable attribute.
@@ -388,15 +540,34 @@ class ComponentModel(NamedModel):
             raise ValueError(
                 f"attribute {parameter.attribute!r} is not series-capable for this component"
             )
+        # Only the component answers this. ``capable`` carries series capability,
+        # resolved from the framework, and a series-capable attribute is not
+        # thereby curve-capable.
+        if (
+            check_capability
+            and parameter.value_kind is ValueKind.CURVE
+            and not type(self).accepts_curve(parameter.attribute)
+        ):
+            raise ValueError(
+                f"attribute {parameter.attribute!r} is not curve-capable for this component"
+            )
         displaced = self.find_parameter(parameter.attribute)
+        if (
+            displaced is not None
+            and displaced.value_kind is ValueKind.CURVE
+            and parameter.value_kind is not ValueKind.CURVE
+        ):
+            # One slot holds one of them, so this would drop the curve.
+            raise ValueError(
+                f"attribute {parameter.attribute!r} already holds a curve; remove it "
+                f"before writing a {parameter.value_kind.value}"
+            )
         if holds_a_series:
             self._release_explicit_slot(parameter.attribute)
             self._store_series(parameter.attribute, parameter.values)
-        elif parameter.value_kind is ValueKind.CONSTANT:
-            # A constant cannot live in the component field, which carries values
-            # alone with nowhere to record that they are not a series. Its `values`
-            # is non-empty because `Parameter` validates a constant as holding
-            # exactly one value.
+        elif parameter.value_kind is ValueKind.CONSTANT or parameter.value_kind is ValueKind.CURVE:
+            # The field carries values alone, with nowhere to say they are not a
+            # series and no second array for a curve's x coordinates.
             self._explicit_parameters[parameter.attribute] = parameter
             # The component field is the other half of this slot: empty it,
             # remembering the scalar it held so removal can revert to it.
@@ -451,15 +622,33 @@ class ComponentModel(NamedModel):
         value stays ``None``.
 
         A constant is consulted, and reads as its single value.
+
+        A curve reads as ``None``. It has no value in force: which value applies
+        depends on a quantity the solver chooses. Returning its y values here
+        would hand back a tuple no different in shape from a series. Read it
+        with ``find_parameter`` instead.
         """
         parameter = self.find_parameter(attribute)
         if parameter is not None:
+            if parameter.value_kind is ValueKind.CURVE:
+                return None
             if parameter.value_kind is ValueKind.CONSTANT:
                 # A constant is one value, so it reads as that value rather than
                 # as a tuple holding it - otherwise every caller has to unwrap.
                 return parameter.values[0] if parameter.values else None
             return parameter.values
         return _as_extended_float(getattr(self, attribute, None))
+
+    def _curves_on_the_wire(self) -> dict[str, dict[float, ExtendedFloat]]:
+        """A curve is written in the component body and has no other wire home, so
+        it has to come back in one: a body read back must be a body that can be
+        sent again.
+        """
+        return {
+            attribute: dict(zip(parameter.x_values, parameter.values, strict=True))
+            for attribute, parameter in self._explicit_parameters.items()
+            if parameter.value_kind is ValueKind.CURVE
+        }
 
     def list_attribute_names(self) -> list[str]:
         """A column kept in ``unmapped`` is not one of these."""
@@ -592,6 +781,12 @@ class ComponentModel(NamedModel):
         self._static_behind_series.pop(attribute, None)
         self._write_field(attribute, None)
 
+    @staticmethod
+    def _names_an_attribute(name: str) -> bool:
+        """A private attribute and the identity fields are not component
+        attributes, and a private one holds a mapping of its own."""
+        return not name.startswith("_") and name not in _NOT_ATTRIBUTES
+
     def _write_field(self, attribute: str, value: Any) -> None:
         # Write straight into storage, bypassing the __setattr__ capability guard
         # and validation: the caller has already decided the value is legitimate,
@@ -608,6 +803,7 @@ class ComponentModel(NamedModel):
         elif value is None:
             if self.__pydantic_extra__ is not None:
                 self.__pydantic_extra__.pop(attribute, None)
+            self.__pydantic_fields_set__.discard(attribute)
         else:
             extra = self.__pydantic_extra__
             if extra is None:

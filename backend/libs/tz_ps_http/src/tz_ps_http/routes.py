@@ -5,6 +5,7 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
+from tz_ps_datawarehouse import Warehouse
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -21,7 +22,7 @@ from tz_ps_models import (
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import results_of
 
-from tz_ps_composer import ComposerWarehouse, Network, Project, get_runner, get_warehouse
+from tz_ps_composer import Network, Project, get_runner, get_warehouse
 from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
 from tz_ps_http.errors import ComponentTypeMismatchError, NetworkNotSolvedError
@@ -33,7 +34,7 @@ def runner_dependency() -> Runner:
     return get_runner()
 
 
-def warehouse_dependency() -> ComposerWarehouse:
+def warehouse_dependency() -> Warehouse:
     return get_warehouse()
 
 
@@ -42,7 +43,7 @@ def version_asked_for(version: str | None = Query(default=None)) -> VersionId | 
 
 
 RunnerDep = Annotated[Runner, Depends(runner_dependency)]
-WarehouseDep = Annotated[ComposerWarehouse, Depends(warehouse_dependency)]
+WarehouseDep = Annotated[Warehouse, Depends(warehouse_dependency)]
 VersionQuery = Annotated[VersionId | None, Depends(version_asked_for)]
 
 # A header rather than a field in the request body to follow convention - other REST
@@ -444,7 +445,7 @@ def _reason_of(outcome: Outcome) -> str:
 
 
 def _network_in(
-    project: str, name: str, warehouse: ComposerWarehouse, version_id: VersionId | None = None
+    project: str, name: str, warehouse: Warehouse, version_id: VersionId | None = None
 ) -> Network:
     return Project.using(warehouse).get(project).load_network(name, version_id=version_id)
 

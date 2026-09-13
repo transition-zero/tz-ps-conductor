@@ -9,6 +9,7 @@ import pypsa
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel
+from tz_ps_models.parameter import ValueKind
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP, NetworkLoadError
 
 from tz_ps_composer.dependencies import get_warehouse
@@ -271,3 +272,39 @@ def _only_bus(context: NetcdfImportContext) -> ComponentModel:
     buses = context.network.model.list_components_of_type("Bus")
     assert len(buses) == 1
     return buses[0]
+
+
+@given("a NetCDF file whose generator carries a marginal_cost curve")
+def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
+    network = pypsa.Network(name="curve-net")
+    network.add("Bus", "b0")
+    network.add(
+        "Generator",
+        "g0",
+        bus="b0",
+        p_nom=400,
+        marginal_cost={0.0: 0.0, 0.5: 30.0, 1.0: 75.0},
+    )
+    assert network.components["Generator"].has_piecewise("marginal_cost")
+    netcdf_import_context.path = _write(network, tmp_path / "curve.nc")
+
+
+@then("the generator keeps its p_nom of 400")
+def _(netcdf_import_context: NetcdfImportContext) -> None:
+    network = netcdf_import_context.network
+    assert network is not None
+    generator = network.get("Generator", "g0")
+    assert generator is not None
+    assert getattr(generator, "p_nom", None) == 400
+
+
+@then("the generator holds the marginal_cost curve")
+def _(netcdf_import_context: NetcdfImportContext) -> None:
+    network = netcdf_import_context.network
+    assert network is not None
+    generator = network.get("Generator", "g0")
+    assert generator is not None
+    curve = next(p for p in generator.parameters if p.attribute == "marginal_cost")
+    assert curve.value_kind is ValueKind.CURVE
+    assert curve.x_values == (0.0, 0.5, 1.0)
+    assert curve.values == (0.0, 30.0, 75.0)

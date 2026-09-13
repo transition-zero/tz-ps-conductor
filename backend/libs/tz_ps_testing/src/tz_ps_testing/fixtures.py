@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+    from tz_ps_datawarehouse import (
+        DurableRunStore,
+        NetworkWarehouse,
+        ProjectWarehouse,
+        Warehouse,
+    )
     from tz_ps_runner import Runner, SolverRegistry
 
 BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
@@ -32,12 +37,31 @@ def database_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def run_store(database_url: str) -> SqliteRunStore:
+def run_store(tmp_path: Path) -> DurableRunStore:
     # Imported here rather than at module level: this plugin loads into every member's
     # suite, including those that do not install the sqlite extra.
-    from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+    from tz_ps_datawarehouse import StorageConfig, build_run_store
 
-    return SqliteRunStore(database_url)
+    return build_run_store(StorageConfig(root_path=str(tmp_path)))
+
+
+@pytest.fixture
+def _tmp_warehouse(tmp_path: Path) -> Warehouse:
+    from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_warehouse
+
+    return build_warehouse(
+        StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.NON_VERSIONED)
+    )
+
+
+@pytest.fixture
+def networks(_tmp_warehouse: Warehouse) -> NetworkWarehouse:
+    return _tmp_warehouse.networks
+
+
+@pytest.fixture
+def projects(_tmp_warehouse: Warehouse) -> ProjectWarehouse:
+    return _tmp_warehouse.projects
 
 
 @pytest.fixture
@@ -53,8 +77,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
     # Imported inside the body, not at module scope: this module is a pytest11 plugin
     # and so loads for every suite in the workspace, including ones with no durable
     # dependency at all.
-    from tz_ps_datawarehouse import StorageConfig
-    from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+    from tz_ps_datawarehouse import StorageConfig, build_run_store
     from tz_ps_durable_runner import (
         DbosExecutor,
         DurableConfig,
@@ -69,7 +92,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
 
     def _build(solvers: SolverRegistry) -> Runner:
         storage = StorageConfig(root_path=str(durable_state_path))
-        runs = SqliteRunStore(storage.jobs_url())
+        runs = build_run_store(storage)
         config = DurableConfig(
             backoff_seconds=0.01,
             backoff_rate=1.0,

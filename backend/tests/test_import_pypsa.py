@@ -16,7 +16,7 @@ from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
 from tz_ps_composer.network import Network
 
-# Real PyPSA v1.2.4 standard type names, named once so a version rename is a
+# Real PyPSA v1.3.0 standard type names, named once so a version rename is a
 # single-line change rather than a hunt across every assertion.
 STD_LINE = "NAYY 4x50 SE"
 STD_TRAFO = "0.25 MVA 10/0.4 kV"

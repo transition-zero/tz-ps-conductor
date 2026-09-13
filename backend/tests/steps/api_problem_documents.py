@@ -14,13 +14,18 @@ from filelock import FileLock
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
-    GitJSONNetworkWarehouse,
-    GitJSONProjectWarehouse,
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
     NetworkWarehouse,
     VersionConflictError,
+    Warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+    GitJSONNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+    GitJSONProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_http.routes import warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
@@ -48,7 +53,7 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
-from tz_ps_composer import ComposerWarehouse, get_runner, get_warehouse
+from tz_ps_composer import get_runner, get_warehouse
 
 _UNMAPPED = "an unmapped failure"
 
@@ -113,9 +118,9 @@ class _SupersededNetworks:
         )
 
 
-def _superseding_warehouse() -> ComposerWarehouse:
+def _superseding_warehouse() -> Warehouse:
     real = get_warehouse()
-    return ComposerWarehouse(
+    return Warehouse(
         networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)),
         projects=real.projects,
     )
@@ -165,6 +170,14 @@ def _an_attribute_of_the_wrong_type(client: TestClient) -> Response:
 
 def _a_missing_required_attribute(client: TestClient) -> Response:
     return _add_generator(client)
+
+
+def _a_curve_the_framework_cannot_build(client: TestClient) -> Response:
+    # The body itself is well formed, so the refusal comes from saving the
+    # network rather than from reading the component: a curve along a fraction
+    # of p_nom has to reach 1, and one ending at 0.5 caps the generator at half
+    # its capacity without saying so.
+    return _add_generator(client, bus="zone_1", p_nom=100, marginal_cost={"0": 0.0, "0.5": 50.0})
 
 
 def _a_component_write(client: TestClient) -> Response:
@@ -329,6 +342,7 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "an attribute nothing declares": _an_attribute_nothing_declares,
     "an attribute of the wrong type": _an_attribute_of_the_wrong_type,
     "a component missing a required attribute": _a_missing_required_attribute,
+    "a curve the framework cannot build": _a_curve_the_framework_cannot_build,
     "two undeclared port attributes": _two_undeclared_port_attributes,
     "a body naming the import-only field": _a_body_naming_the_import_only_field,
     "a component already in the network": _duplicate_component,
@@ -361,9 +375,7 @@ def _(problem_context: ProblemContext) -> None:
     and it is the one whose duplicate creates answered with the wrong problem type."""
     root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
     networks = GitJSONNetworkWarehouse(root)
-    warehouse = ComposerWarehouse(
-        networks=networks, projects=GitJSONProjectWarehouse(root, networks)
-    )
+    warehouse = Warehouse(networks=networks, projects=GitJSONProjectWarehouse(root, networks))
     problem_context.client = build_client(
         problem_context.stack, {warehouse_dependency: lambda: warehouse}
     )
@@ -373,7 +385,7 @@ def _(problem_context: ProblemContext) -> None:
 def _(problem_context: ProblemContext) -> None:
     root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
     networks = JsonNetworkWarehouse(root)
-    warehouse = ComposerWarehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+    warehouse = Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
     problem_context.client = build_client(
         problem_context.stack, {warehouse_dependency: lambda: warehouse}
     )

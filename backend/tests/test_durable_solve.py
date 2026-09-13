@@ -23,6 +23,7 @@ from tz_ps_models import (
 )
 from tz_ps_runner import Runner
 
+from tests.support.solved_values import values_of
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     build_runner,
@@ -105,7 +106,7 @@ def test_a_durable_solve_succeeds(
     result = durable_runner.result(run_id)
     assert isinstance(result, RunResult)
     dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
-    assert [float(value) for value in dispatch[0].values] == pytest.approx([500.0])
+    assert values_of(dispatch, "p") == pytest.approx([500.0])
 
 
 def test_the_run_record_outlives_the_runner(
@@ -144,8 +145,7 @@ def test_a_time_resolved_solve_reads_back_one_value_per_snapshot(
     assert durable_runner.status(run_id) is JobStatus.SUCCEEDED, durable_runner.outcome(run_id)
     result = durable_runner.result(run_id)
     dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
-    by_attribute = {each.attribute: each.values for each in dispatch}
-    assert [float(value) for value in by_attribute["p"]] == pytest.approx([100.0, 200.0, 150.0])
+    assert values_of(dispatch, "p") == pytest.approx([100.0, 200.0, 150.0])
     assert result.timesteps == ("2024-01-01", "2024-01-02", "2024-01-03")
 
 

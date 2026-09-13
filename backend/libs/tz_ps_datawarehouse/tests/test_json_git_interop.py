@@ -18,13 +18,6 @@ from shutil import rmtree
 from typing import NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import (
-    GitCommandError,
-    GitJSONNetworkWarehouse,
-    GitJSONProjectWarehouse,
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
-)
 from tz_ps_datawarehouse.adapters.outbound import (
     _git,
     json_network_warehouse,
@@ -37,8 +30,17 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_segment,
     series_directories,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+    GitJSONNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+    GitJSONProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,

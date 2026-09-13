@@ -1,12 +1,12 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.2.4
-# Registry hash: sha256:4963ba2754dc88013c08d145cae3a9767e804fc80a0a3d9ff18f344251f7ba9c
+# Registry source: PyPSA/PyPSA v1.3.0
+# Registry hash: sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generator component model (input fields only)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
@@ -32,6 +32,14 @@ class Generator(ComponentModel):
             "stand_by_cost",
         }
     )
+
+    curve_fields: ClassVar[frozenset[str]] = frozenset(
+        {"capital_cost", "efficiency", "marginal_cost"}
+    )
+
+    curve_scaled_by: ClassVar[Mapping[str, str]] = {"efficiency": "p_nom", "marginal_cost": "p_nom"}
+
+    curve_one_sign: ClassVar[frozenset[str]] = frozenset({"efficiency"})
 
     name: str = Field(
         description="Unique name",
@@ -163,7 +171,7 @@ class Generator(ComponentModel):
             "global constraints on primary energy in optimisation"
         ),
     )
-    marginal_cost: float | Sequence[ExtendedFloat] | None = Field(
+    marginal_cost: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Marginal cost of production of 1 MWh. [currency/MWh] A static scalar, or "
@@ -194,7 +202,7 @@ class Generator(ComponentModel):
         description="Lifetime of the generator. [years]",
         json_schema_extra={"registry_default": "Infinity"},
     )
-    capital_cost: float | None = Field(
+    capital_cost: float | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized "
@@ -228,7 +236,7 @@ class Generator(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    efficiency: float | Sequence[ExtendedFloat] | None = Field(
+    efficiency: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
         default=None,
         description=(
             "Ratio output and primary energy carrier input (e.g. 0.4 "
@@ -242,6 +250,36 @@ class Generator(ComponentModel):
         default=None,
         description="Apply unit commitment constraints.",
         json_schema_extra={"registry_default": False},
+    )
+    maintainable: bool | None = Field(
+        default=None,
+        description="Apply maintenance scheduling constraints.",
+        json_schema_extra={"registry_default": False},
+    )
+    maintenance_duration: float | None = Field(
+        default=None,
+        description=(
+            "Elapsed time per maintenance event. Each event covers consecutive "
+            "snapshots whose weightings sum to at least this value. Only if "
+            "`maintainable=True`. [hours]"
+        ),
+        json_schema_extra={"registry_default": 0},
+    )
+    maintenance_pu: float | None = Field(
+        default=None,
+        description=(
+            "Fraction of capacity unavailable during maintenance (0-1). Only if "
+            "`maintainable=True`. [per unit]"
+        ),
+        json_schema_extra={"registry_default": 1.0},
+    )
+    maintenance_events: int | None = Field(
+        default=None,
+        description=(
+            "Number of required maintenance events per optimization horizon. Only if "
+            "`maintainable=True`."
+        ),
+        json_schema_extra={"registry_default": 1},
     )
     start_up_cost: float | None = Field(
         default=None,

@@ -6,12 +6,12 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
     NetworkWarehouse,
+    ProjectWarehouse,
     RunRequest,
     RunStore,
 )
+from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_models import (
     OBJECTIVE,
     NetworkKey,
@@ -202,7 +202,11 @@ def test_a_warehouse_that_cannot_write_the_version_is_not_a_solver_error(
 
 @pytest.fixture
 def run_against_an_unwritable_warehouse(
-    networks: JsonNetworkWarehouse, run_store: RunStore, runner_executor: Executor, tmp_path: Path
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    run_store: RunStore,
+    runner_executor: Executor,
+    tmp_path: Path,
 ) -> tuple[Runner, str, NetworkRef]:
     """A runner reading a stored network it can never write back, the id of a run
     against the version it read, and the reference that names it."""
@@ -211,7 +215,6 @@ def run_against_an_unwritable_warehouse(
         def update(self, *args: object, **kwargs: object) -> VersionInfo:
             raise OSError("no space left on device")
 
-    projects = JsonProjectWarehouse(tmp_path / "warehouse", networks)
     projects.create(ProjectModel(name="acme"))
     version = networks.add(
         NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
@@ -219,7 +222,7 @@ def run_against_an_unwritable_warehouse(
     )
     runner = Runner(
         run_store=run_store,
-        networks=_UnwritableWarehouse(tmp_path / "warehouse"),
+        networks=_UnwritableWarehouse(tmp_path),
         executor=runner_executor,
         handover=HandoverSpace.under(tmp_path / "handover"),
     )
@@ -328,8 +331,9 @@ class _InlineExecutor:
 
 
 class TestTheRunAuthorsAVersion:
-    def _stored_network(self, networks: JsonNetworkWarehouse, root: Path) -> VersionInfo:
-        projects = JsonProjectWarehouse(root, networks)
+    def _stored_network(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> VersionInfo:
         projects.create(ProjectModel(name="acme"))
         return networks.add(
             NetworkModel(project_name="acme", name="baseline", framework_name="pypsa"),
@@ -337,9 +341,13 @@ class TestTheRunAuthorsAVersion:
         )
 
     def test_a_successful_run_records_the_version_it_authored(
-        self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
+        self,
+        run_store: DurableRunStore,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        tmp_path: Path,
     ) -> None:
-        first = self._stored_network(networks, tmp_path / "warehouse")
+        first = self._stored_network(networks, projects)
         runner = _solving_runner(run_store, networks, tmp_path)
         reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
 
@@ -350,9 +358,13 @@ class TestTheRunAuthorsAVersion:
         assert networks.get_version(_KEY, version_id=authored).version.version_id == authored
 
     def test_the_authored_version_reports_that_it_succeeded(
-        self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
+        self,
+        run_store: DurableRunStore,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        tmp_path: Path,
     ) -> None:
-        first = self._stored_network(networks, tmp_path / "warehouse")
+        first = self._stored_network(networks, projects)
         runner = _solving_runner(run_store, networks, tmp_path)
         reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
 
@@ -364,7 +376,7 @@ class TestTheRunAuthorsAVersion:
         assert solved.status is NetworkStatus.SUCCEEDED
 
     def test_a_run_whose_network_went_missing_authors_nothing(
-        self, run_store: DurableRunStore, networks: JsonNetworkWarehouse, tmp_path: Path
+        self, run_store: DurableRunStore, networks: NetworkWarehouse, tmp_path: Path
     ) -> None:
         runner = _solving_runner(run_store, networks, tmp_path)
         reference = NetworkRef(project="acme", name="ghost", version_id=VersionId("v1"))

@@ -8,9 +8,8 @@ against a concurrent project delete, even though a project is not otherwise its
 concern. ProjectWarehouse persists the projects networks are filed under, kept as
 plain metadata with no version history of its own.
 
-Adapters: a JSON-file backend with no version history of its own (see
-JsonNetworkWarehouse/JsonProjectWarehouse), and a git-backed one that keeps
-a version per commit (see GitJSONNetworkWarehouse/GitJSONProjectWarehouse).
+Backends implement this, chosen by ``StorageConfig.warehouse_kind``: one keeps
+every version, one keeps only the current one — build one with ``build_warehouse``.
 
 Names: an adapter accepts every name a NamedModel can serialize, stores it
 verbatim, and returns it unchanged — never normalised, case-folded, or
@@ -22,6 +21,7 @@ stored body, which is where listing reads it from.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
 from tz_ps_models import (
@@ -37,6 +37,12 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
+
+
+@dataclass(frozen=True)
+class Warehouse:
+    networks: NetworkWarehouse
+    projects: ProjectWarehouse
 
 
 def validate_run_facts(
@@ -156,7 +162,7 @@ class NetworkWarehouse(Protocol):
         "append to the tip" behaviour holds unless a caller names a parent. A save that
         names an older parent still becomes the current version.
 
-        For an adapter that keeps version genealogy, the write is guarded on what the
+        For a backend that keeps version genealogy, the write is guarded on what the
         record held when this call read it, so a caller never overwrites a version
         another writer committed in between. An implementer must make the guard and the
         write one step: checking the version and then writing it is last-write-wins

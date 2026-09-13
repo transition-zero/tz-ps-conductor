@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check openapi openapi-check models models-check serve
+.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check openapi openapi-check models models-check serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -42,6 +42,15 @@ registry:
 
 registry-check:
 	uv run python ci_scripts/generate_registry.py --check
+
+# Refuse a registry bump that makes an attribute accept less than it did. Reads
+# the previous artefact out of git, so CI needs the base ref fetched.
+# NARROWING_ARGS lets CI add --require-baseline without a second copy of the
+# command: a local run should say it has nothing to compare and stop being
+# useful, and CI should fail instead.
+NARROWING_ARGS ?=
+registry-narrowing-check:
+	uv run python ci_scripts/check_registry_narrowing.py $(NARROWING_ARGS)
 
 openapi:
 	uv run --group codegen python ci_scripts/generate_openapi_components.py

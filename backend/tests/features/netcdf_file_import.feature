@@ -64,3 +64,13 @@ Feature: Importing a network from a NetCDF file
     Then a composer Network is returned
     And the named carriers are imported
     And no component has an empty name
+
+  # PyPSA 1.3.0 writes a curve as its own dimensions, named after the component and
+  # the attribute. Those are not a component type and must not read as one.
+  Scenario: A network carrying a marginal_cost curve keeps it
+    Given a NetCDF file whose generator carries a marginal_cost curve
+    And the composer Network produced by loading that file and calling import_network
+    When the file is passed to the file-import entrypoint
+    Then the generator keeps its p_nom of 400
+    And the returned Network's model equals the separately-produced one's model
+    And the generator holds the marginal_cost curve

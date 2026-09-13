@@ -9,6 +9,10 @@ from tz_ps_pypsa.registry import UNSET, interpret_default, standard_type_table
 
 _SNAPSHOTS = "snapshots"
 _SNAPSHOT_LABELS = ("snapshot", "period", "timestep")
+# How pypsa spells the two extra containers in a NetCDF file: `<list_name>_t_<attr>`
+# for a per-timestep frame, `<list_name>_pw_<attr>` for a piecewise curve.
+_TIME_INFIX = "_t_"
+_CURVE_INFIX = "_pw_"
 
 
 # The field names below are the contract with the importer, which reaches for each
@@ -24,6 +28,7 @@ class Group:
     defaults: pd.DataFrame
     static: pd.DataFrame
     dynamic: dict[str, pd.DataFrame]
+    piecewise: dict[str, pd.DataFrame]
 
 
 @dataclass(frozen=True)
@@ -92,6 +97,7 @@ def _group(
         defaults=defaults,
         static=static,
         dynamic=_dynamic(dataset, owned.dynamic, snapshots),
+        piecewise=_piecewise(dataset, owned.piecewise),
     )
 
 
@@ -118,9 +124,10 @@ def _unregistered_groups(dataset: xr.Dataset, known: dict[str, str]) -> list[str
         if not name.endswith("_i"):
             continue
         list_name = name[:-2]
-        # A per-timestep frame indexes its columns the same way, so without the `_t_`
-        # test `generators_t_p_max_pu_i` reads as a component type.
-        if list_name in known or "_t_" in list_name:
+        # A per-timestep frame and a piecewise curve index their columns the same way,
+        # so without these tests `generators_t_p_max_pu_i` and
+        # `generators_pw_marginal_cost_i` each read as a component type.
+        if list_name in known or _TIME_INFIX in list_name or _CURVE_INFIX in list_name:
             continue
         found.append(list_name)
     return found
@@ -136,20 +143,37 @@ def _component_names(dataset: xr.Dataset, list_name: str) -> pd.Index:
 class _Owned(NamedTuple):
     static: dict[str, str]
     dynamic: dict[str, str]
+    piecewise: dict[str, str]
 
 
 def _owned_variables(dataset: xr.Dataset, ordered: list[str]) -> dict[str, _Owned]:
-    owned = {list_name: _Owned({}, {}) for list_name in ordered}
+    owned = {list_name: _Owned({}, {}, {}) for list_name in ordered}
     for variable in dataset.data_vars:
         name = str(variable)
         for list_name in ordered:
-            if name.startswith(f"{list_name}_t_"):
-                owned[list_name].dynamic[name[len(list_name) + 3 :]] = name
-                break
-            if name.startswith(f"{list_name}_"):
-                owned[list_name].static[name[len(list_name) + 1 :]] = name
-                break
+            bucket = _bucket_for(owned[list_name], name, list_name)
+            if bucket is None:
+                continue
+            container, attribute = bucket
+            container[attribute] = name
+            break
     return owned
+
+
+def _bucket_for(owned: _Owned, variable: str, list_name: str) -> tuple[dict[str, str], str] | None:
+    """Which of the three containers a variable belongs in, and under what attribute.
+
+    The infix tests come first: a curve is named `generators_pw_marginal_cost`, so the
+    plain prefix matches it too and would file it as a static column named
+    `pw_marginal_cost`.
+    """
+    for infix, container in ((_TIME_INFIX, owned.dynamic), (_CURVE_INFIX, owned.piecewise)):
+        prefix = f"{list_name}{infix}"
+        if variable.startswith(prefix):
+            return container, variable[len(prefix) :]
+    if variable.startswith(f"{list_name}_"):
+        return owned.static, variable[len(list_name) + 1 :]
+    return None
 
 
 def _static(dataset: xr.Dataset, owned: dict[str, str], names: pd.Index) -> pd.DataFrame:
@@ -176,6 +200,36 @@ def _dynamic(
         held = [_text(v) for v in dataset[columns[0]].values]
         frames[attribute] = pd.DataFrame(array.values, index=snapshots, columns=held)
     return frames
+
+
+def _piecewise(dataset: xr.Dataset, owned: dict[str, str]) -> dict[str, pd.DataFrame]:
+    """The curves, shaped as pypsa shapes them in memory: a breakpoint per row, and a
+    (component name, attribute) pair per column. The importer reads that shape from
+    a pypsa object too, so the file path and the in-process path share one reader."""
+    frames: dict[str, pd.DataFrame] = {}
+    for attribute, variable in owned.items():
+        array = dataset[variable]
+        names_dim, attributes_dim = _curve_dims(array)
+        if names_dim is None or attributes_dim is None:
+            continue
+        breakpoints = [dim for dim in array.dims if dim not in (names_dim, attributes_dim)]
+        ordered = array.transpose(*breakpoints, names_dim, attributes_dim)
+        columns = pd.MultiIndex.from_product(
+            [
+                [_text(v) for v in dataset[names_dim].values],
+                [_text(v) for v in dataset[attributes_dim].values],
+            ],
+            names=["name", "attribute"],
+        )
+        frames[attribute] = pd.DataFrame(ordered.values.reshape(-1, len(columns)), columns=columns)
+    return frames
+
+
+def _curve_dims(array: xr.DataArray) -> tuple[Any, Any]:
+    """A curve's component-name dimension and its attribute dimension, by suffix."""
+    attributes = next((dim for dim in array.dims if str(dim).endswith("_attr_i")), None)
+    names = next((dim for dim in array.dims if str(dim).endswith("_i") and dim != attributes), None)
+    return names, attributes
 
 
 def _defaults(registry: dict[str, Any], component_type: str) -> pd.DataFrame:

@@ -12,6 +12,8 @@ from tz_ps_models.errors import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnpinnedNetworkError,
+    ValueCountError,
+    ValueKindError,
 )
 from tz_ps_models.framework import Framework, get_series_fields
 from tz_ps_models.job import (
@@ -68,6 +70,8 @@ __all__ = [
     "UnknownComponentTypeError",
     "UnknownFrameworkError",
     "UnpinnedNetworkError",
+    "ValueCountError",
+    "ValueKindError",
     "Parameter",
     "ParameterType",
     "SeriesSupport",

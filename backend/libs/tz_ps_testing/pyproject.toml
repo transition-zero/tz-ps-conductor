@@ -6,7 +6,9 @@ requires-python = ">=3.11,<3.14"
 # a consumer puts it in its dev group.
 dependencies = [
     "pytest>=8",
-    "tz-ps-datawarehouse[sqlite]",
+    # Both extras: the fixtures build a run store (sqlite) and a warehouse, which
+    # reaches duckdb once a series outgrows max_inline_series_length.
+    "tz-ps-datawarehouse[sqlite,parquet]",
     "tz-ps-durable-runner",
     "tz-ps-runner",
 ]

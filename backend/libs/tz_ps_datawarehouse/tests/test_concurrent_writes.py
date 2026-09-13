@@ -21,11 +21,6 @@ from typing import Any, NamedTuple
 import pytest
 from filelock import FileLock, Timeout
 from tz_ps_datawarehouse import (
-    GitCommandError,
-    GitJSONNetworkWarehouse,
-    GitJSONProjectWarehouse,
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     NetworkWarehouse,
@@ -37,6 +32,15 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import encode_segment, project_segment
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+    GitJSONNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+    GitJSONProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
+from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,

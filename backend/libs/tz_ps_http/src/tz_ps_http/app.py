@@ -23,7 +23,12 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionConflictError,
 )
-from tz_ps_models import UnknownComponentTypeError, UnknownFrameworkError
+from tz_ps_models import (
+    UnknownComponentTypeError,
+    UnknownFrameworkError,
+    ValueCountError,
+    ValueKindError,
+)
 from tz_ps_runner import RunNotFinishedError
 
 from tz_ps_composer import (
@@ -204,6 +209,11 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         members=_failing_attributes,
     ),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
+    # The body was well formed and the network it would make is not: a value whose
+    # kind or length the framework refuses, or a curve it cannot build a model from.
+    # Reported per value, so both share one problem type.
+    ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
+    ValueCountError: Problem(422, "invalid-network-values", "Invalid network values"),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
     # 500 rather than a client error: the deployment registered two frameworks that
     # disagree, and nothing the caller sent is wrong. Mapped rather than left to the
@@ -270,16 +280,15 @@ async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
 @asynccontextmanager
 async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     """Built at startup rather than on the first request: building the runner is what
-    recovers jobs the previous process left mid-flight, and a storage root the git
-    backend cannot open stops the process instead of failing a run already begun.
+    recovers jobs the previous process left mid-flight, and a storage root the
+    warehouse cannot open stops the process instead of failing a run already begun.
 
     The runner is built in a worker thread, not inline: the build calls DBOS's
     synchronous API, which raises where an event loop is running, and blocks on
     database work besides.
     """
-    # First: the git backend opens its repository here, so an unusable storage
-    # root stops startup before the runner recovers jobs against it. The default
-    # backend touches no file until a request, so for it this only builds.
+    # First: a versioned backend opens its storage here, so an unusable root stops
+    # startup before the runner recovers jobs against it.
     get_warehouse()
     # Also what registers the frameworks: discovering a solver imports its framework
     # package, so a create-component request cannot arrive before the vocabulary exists.

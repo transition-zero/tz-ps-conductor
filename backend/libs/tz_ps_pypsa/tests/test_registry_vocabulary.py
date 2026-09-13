@@ -4,7 +4,7 @@ Moved from the OpenAPI projection's tests when the vocabulary was promoted
 into the package; these lock the row-parsing behaviours every projection
 depends on:
 
-  - PyPSA 1.2.4's transformers.csv carries ``' Input (required)'`` with a
+  - PyPSA 1.3.0's transformers.csv carries ``' Input (required)'`` with a
     leading space on ``model``; parsing must normalise it
   - unknown registry vocabulary must fail loudly with component/field
     context instead of silently mis-projecting
@@ -19,6 +19,7 @@ import pytest
 from tz_ps_pypsa.registry import (
     UNSET,
     Attribute,
+    FieldType,
     Status,
     document,
     interpret_default,
@@ -43,6 +44,10 @@ class TestAttributeFromRow:
     def test_unknown_type_raises(self, registry_row: Row) -> None:
         with pytest.raises(ValueError):
             Attribute.from_row(registry_row(type="complex"))
+
+    def test_piecewise_token_parses(self, registry_row: Row) -> None:
+        attr = Attribute.from_row(registry_row(type="static or piecewise or series"))
+        assert attr.type is FieldType.STATIC_OR_PIECEWISE_OR_SERIES
 
 
 class TestIsRequiredInput:

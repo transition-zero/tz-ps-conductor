@@ -16,10 +16,14 @@ import pandas as pd
 
 from tz_ps_pypsa.registry.vocabulary import (
     NON_FINITE,
+    SERIES_CAPABLE_TYPES,
     UNSET,
     Attribute,
     FieldType,
     Status,
+    curve_capable_fields,
+    curve_scaling_capacities,
+    curve_sign_constrained,
     interpret_default,
     parse_attributes,
 )
@@ -81,7 +85,7 @@ def _declared_defaults(component_type: str) -> dict[str, str]:
 
 @lru_cache(maxsize=1)
 def registry_version() -> str:
-    """The upstream version the shipped artefact was generated from, e.g. ``1.2.4``.
+    """The upstream version the shipped artefact was generated from, e.g. ``1.3.0``.
 
     Read from the artefact rather than recorded a second time in Python, so there is
     nothing to keep in step with it. Read lazily and cached: the only caller is the
@@ -93,11 +97,15 @@ def registry_version() -> str:
 
 __all__ = [
     "NON_FINITE",
+    "SERIES_CAPABLE_TYPES",
     "UNSET",
     "Attribute",
     "FieldType",
     "Status",
     "interpret_default",
+    "curve_capable_fields",
+    "curve_scaling_capacities",
+    "curve_sign_constrained",
     "parse_attributes",
     "document",
     "registry_version",

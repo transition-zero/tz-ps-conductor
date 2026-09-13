@@ -9,10 +9,6 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
-    GitJSONNetworkWarehouse,
-    GitJSONProjectWarehouse,
-    JsonNetworkWarehouse,
-    JsonProjectWarehouse,
     RunRequest,
     StorageConfig,
     WarehouseKind,
@@ -307,36 +303,6 @@ class TestGetWarehouse:
         )
 
         assert get_warehouse().projects.list() == []
-
-    def test_selects_the_git_backed_adapters_when_kind_is_git(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
-    ) -> None:
-        _use_config(
-            monkeypatch,
-            write_config,
-            tmp_path,
-            {"storage": {"warehouse_kind": "GIT", "root_path": str(tmp_path / "data")}},
-        )
-
-        warehouse = get_warehouse()
-
-        assert isinstance(warehouse.networks, GitJSONNetworkWarehouse)
-        assert isinstance(warehouse.projects, GitJSONProjectWarehouse)
-
-    def test_selects_the_json_backed_adapters_when_kind_is_non_versioned(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
-    ) -> None:
-        _use_config(
-            monkeypatch,
-            write_config,
-            tmp_path,
-            {"storage": {"warehouse_kind": "NON_VERSIONED", "root_path": str(tmp_path / "data")}},
-        )
-
-        warehouse = get_warehouse()
-
-        assert isinstance(warehouse.networks, JsonNetworkWarehouse)
-        assert isinstance(warehouse.projects, JsonProjectWarehouse)
 
 
 class TestStorageConfig:

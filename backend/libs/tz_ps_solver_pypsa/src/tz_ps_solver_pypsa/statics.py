@@ -49,11 +49,29 @@ def export_pypsa_network(model: NetworkModel) -> pypsa.Network:
 def _inputs_of(component: ComponentModel) -> dict[str, Any]:
     inputs: dict[str, Any] = dict(component.metadata)
     for parameter in component.parameters:
-        if parameter.value_kind is ValueKind.CONSTANT:
-            inputs[parameter.attribute] = parameter.values[0]
-        else:
-            inputs[parameter.attribute] = list(parameter.values)
+        inputs[parameter.attribute] = _exported(parameter)
     return inputs
+
+
+def _exported(parameter: Parameter) -> Any:
+    """One parameter in the form `pypsa.Network.add` reads it back as.
+
+    A curve must go as a mapping. Sent as a list of its y values, pypsa reads it
+    as a per-timestep series on a curve-capable attribute: it stores the numbers
+    in the dynamic frame, `has_piecewise` stays False, and the solve answers on
+    numbers that meant breakpoints.
+    """
+    match parameter.value_kind:
+        case ValueKind.CONSTANT:
+            return parameter.values[0]
+        case ValueKind.SERIES:
+            return list(parameter.values)
+        case ValueKind.CURVE:
+            return dict(zip(parameter.x_values, parameter.values, strict=True))
+        case _:
+            # Matched on the kind rather than defaulting to a series, so a kind
+            # added later fails here instead of being silently mis-read.
+            raise ValueError(f"no export for value kind {parameter.value_kind!r}")
 
 
 def extract_results(

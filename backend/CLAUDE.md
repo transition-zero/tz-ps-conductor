@@ -42,6 +42,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
+| `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
 | `make openapi` | Project the PyPSA registry into the OpenAPI component schemas. |
 | `make openapi-check` | Verify the committed schemas match the registry (CI drift check). |
 | `make models` | Project the same registry into the generated `tz_ps_pypsa` models. |
@@ -150,12 +151,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   must sit above `def list`. A lifecycle transition is the exception: `mark_running`,
   `record_outcome` report a `RecordResult` disposition instead of raising, because a
   redelivered event is normal on those paths rather than a fault.
-- **Contracts at the package root, driver-backed adapters at their module path:** the
-  root `tz_ps_datawarehouse` re-exports contracts, errors, and the stdlib-only JSON
-  warehouses; anything behind an optional extra is reached at its full path
-  (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`). Importing a contract must
-  not pull sqlalchemy in, and the import path is what says so — there is no lazy
-  attribute machinery. A composition root naming an adapter by its full path is normal.
+- **Contracts at the package root, adapters behind a factory:** the root
+  `tz_ps_datawarehouse` re-exports contracts, config, errors a caller can act on, and
+  `build_warehouse`/`build_run_store`; it exports no adapter. A composition root asks
+  the library to build a backend and never names one — the `WarehouseKind` branch
+  lives in `tz_ps_datawarehouse.factories`, next to the enum it reads. The factories
+  import their adapters inside the function bodies, because importing a contract must
+  not pull sqlalchemy in; that is the one place a deferred import is
+  correct, and there is still no lazy attribute machinery. The
+  `only the warehouse library names a storage adapter` import contract holds this.
+  A test whose subject *is* a backend still reaches it at its full path
+  (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`); shipped code does not.
 - **A run is the solve; a job is one attempt to execute it.** A run records which
   network and version it solved and what it was asked to do; a job keeps the DBOS
   workflow id and the outcome. A retry is a second job against the same run, so asking
@@ -595,6 +601,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `ValueError` itself: `ComposerError`, `ModelsError` and pydantic's `ValidationError`
   all descend from it.
 
+  **A body the models accept whose network the framework cannot build is 422
+  `invalid-network-values`.** `validate_values` runs at save, so a well-formed component
+  can still be refused after the body has been read: a value whose kind or length the
+  framework contradicts (`ValueKindError`, `ValueCountError`), or a piecewise curve it
+  cannot build a model from. Both errors map to the one problem type, because the cause
+  is named per value in `detail` and a client has nothing to branch on. Left unmapped
+  they reached the client as a 500 that said the server had failed, with the real reason
+  in the log alone.
+
   A route documents its error responses with `problem_responses(...)`, which emits a
   `$ref` into `components/schemas`. FastAPI only files a schema there when a route names
   it as `model`, and that would file it under the route's own media type rather than
@@ -615,7 +630,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   stores the creation time in the record document and carries it forward on update
   rather than restamping it; the git adapter reads it off the first commit reachable from
   the current one. Reading it back off version history instead would report the last save
-  on the default (`NON_VERSIONED`) backend, which keeps one version and overwrites it, and
+  on a `NON_VERSIONED` backend, which keeps one version and overwrites it, and
   the network listing's documented newest-first order would follow whatever was edited
   last. `created_at` is a required field of the stored JSON document (`stored_network.py`):
   there is no version block left to fall back to for a record written before this field
@@ -733,6 +748,34 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional
   `capable` set so a caller that has already resolved capability can hand it in.
+- **A new registry `type` or `status` token gets its own `FieldType` or `Status`
+  member, never mapped onto an existing one:** `vocabulary.py` is the single place a
+  raw row becomes typed, and where two tokens do mean the same thing to a consumer,
+  `SERIES_CAPABLE_TYPES` says so once rather than at each call site.
+- **A piecewise linear curve is a third `ValueKind`, written as a mapping.** A
+  caller sets `efficiency={0.0: 0.0, 1.0: 0.6}`; `ComponentModel` lifts that into a
+  `Parameter` with `ValueKind.CURVE`, `x_values` for the coordinates and `values`
+  for the y values, then clears the field, because a field holds one sequence and
+  a curve is two. It shares the explicit-parameter slot with a constant, so a curve
+  and a scalar exclude each other with no new rule. `find_value` answers `None`
+  for one: a curve has no value in force until a solve chooses the x. Which
+  attributes accept a curve comes from the registry's `curves` block, never from
+  the type token - every `capital_cost` takes a curve while typed `float` - and is
+  read through `curve_fields` / `accepts_curve`, which a multi-port model overrides
+  exactly as it overrides `can_hold_series`. `validate_values` skips a curve: both of
+  its checks are about time, and `SeriesSupport.NONE` resolves to `CONSTANT`, which
+  would refuse every curve on a statically typed attribute.
+- **A registry bump may loosen what an attribute accepts, never narrow it:**
+  `make registry-narrowing-check` refuses an attribute that loses a shape it used to
+  accept, an input that is removed, one that becomes required with no default, a dropped
+  port-expansion family or standard type, and a type token it does not recognise. Each
+  makes data already stored unreadable: a series on an attribute that no longer accepts
+  one is dropped at import with no warning, and the rest stop a stored network
+  validating at all.
+- **When a registry description changes, check whether the code changed too:** type,
+  status and default are what the drift and narrowing checks compare, so a change that
+  lives only in the prose is invisible to both. Read the changelog prefix first - PyPSA's
+  `fix(docs):` usually means the old description was wrong rather than the behaviour new.
 - **Multi-port components:** PyPSA grows a Link or Process extra ports per network
   instance - `bus2`, `efficiency2`, `p2` - from a rule in its Python, not a row in
   `component_attrs`. The registry therefore carries the *rule*: each multi-port
@@ -792,12 +835,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   restates the rule so the failure arrives as a 422 with a field entry rather than as an
   exception from inside a model the route has already called, and `routes._path_of`
   percent-encodes every `Location` header, because the rule still admits a space.
-- **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to
-  `NON_VERSIONED`. `GIT` is what a solve needs, because it puts a version that is
-  deliberately not the latest and `NON_VERSIONED` has nowhere to put one; the default
-  flips once the runner authors a version. It is never inferred from the machine:
-  without git installed, construction fails with `GitNotInstalledError` rather than
-  quietly keeping one version per network, and that error names both ways out.
+- **Choosing a warehouse backend:** `StorageConfig.warehouse_kind` defaults to `GIT`,
+  because it puts a version that is deliberately not the latest and `NON_VERSIONED` has
+  nowhere to put one — that is what a solve needs. It is never inferred from the
+  machine: without git installed, construction fails with `GitNotInstalledError` rather
+  than quietly keeping one version per network, and that error names both ways out.
 
   **Switching back is a setting, not a conversion.** `GIT` keeps a live mirror of every
   network's and project's *current* version in the layout `NON_VERSIONED` reads

@@ -45,9 +45,13 @@ from typing import Any
 
 from tz_ps_pypsa.registry.vocabulary import (
     NON_FINITE,
+    SERIES_CAPABLE_TYPES,
     UNSET,
     Attribute,
     FieldType,
+    curve_capable_fields,
+    curve_scaling_capacities,
+    curve_sign_constrained,
     interpret_default,
     parse_attributes,
 )
@@ -81,7 +85,7 @@ def _python_type(attr: Attribute, default: object) -> str:
     match attr.type:
         case FieldType.FLOAT | FieldType.STATIC:
             return "ExtendedFloat" if default in NON_FINITE else "float"
-        case FieldType.STATIC_OR_SERIES:
+        case FieldType.STATIC_OR_SERIES | FieldType.STATIC_OR_PIECEWISE_OR_SERIES:
             # A static-or-series field holds a scalar or a per-timestep sequence,
             # so the annotation admits both; the network stores an assigned
             # sequence and projects it as a Parameter.
@@ -105,7 +109,7 @@ def _description(attr: Attribute) -> str:
     unit = attr.unit.strip()
     if unit and unit != "n/a":
         desc = f"{desc} [{unit}]" if desc else f"[{unit}]"
-    if attr.type is FieldType.STATIC_OR_SERIES:
+    if attr.type in SERIES_CAPABLE_TYPES:
         desc += " A static scalar, or a per-timestep series with one value per timestep."
     if attr.type is FieldType.GEOMETRY:
         desc += " WKT geometry string."
@@ -139,10 +143,15 @@ def _description_lines(text: str) -> list[str]:
     return lines
 
 
-def _field_lines(attr: Attribute) -> list[str]:
+def _field_lines(attr: Attribute, *, takes_a_curve: bool = False) -> list[str]:
     """Emit one model field: annotation plus Field(...) metadata."""
     default = interpret_default(attr.default)
     annotation = _python_type(attr, default)
+    if takes_a_curve:
+        # A mapping of x to y is how a caller writes a curve. It is an input
+        # form only: ``ComponentModel`` lifts it into a curve ``Parameter`` and
+        # clears the field, because a field holds one sequence and a curve is two.
+        annotation += " | Mapping[float, float]"
     required = attr.is_required_input
     if not required:
         annotation += " | None"
@@ -166,7 +175,7 @@ def _series_fields(inputs: list[Attribute]) -> list[str]:
     Sorted so the emitted frozenset literal is deterministic (frozenset
     iteration order is not).
     """
-    return sorted(a.name for a in inputs if a.type is FieldType.STATIC_OR_SERIES)
+    return sorted(a.name for a in inputs if a.type in SERIES_CAPABLE_TYPES)
 
 
 def _frozenset_literal(names: list[str]) -> str:
@@ -182,7 +191,13 @@ def _value_type(attr: Attribute) -> str:
             return "BOOL"
         case FieldType.STRING | FieldType.GEOMETRY:
             return "STRING"
-        case FieldType.FLOAT | FieldType.STATIC | FieldType.STATIC_OR_SERIES | FieldType.SERIES:
+        case (
+            FieldType.FLOAT
+            | FieldType.STATIC
+            | FieldType.STATIC_OR_SERIES
+            | FieldType.STATIC_OR_PIECEWISE_OR_SERIES
+            | FieldType.SERIES
+        ):
             return "FLOAT"
 
 
@@ -192,7 +207,7 @@ _IDENTITY_FIELDS = ("name", "component_type")
 def _series_support(attr: Attribute) -> str:
     """The SeriesSupport member for a field. Exhaustive over FieldType, no catch-all."""
     match attr.type:
-        case FieldType.STATIC_OR_SERIES:
+        case FieldType.STATIC_OR_SERIES | FieldType.STATIC_OR_PIECEWISE_OR_SERIES:
             return "OPTIONAL"
         case FieldType.SERIES:
             return "REQUIRED"
@@ -205,17 +220,6 @@ def _series_support(attr: Attribute) -> str:
             | FieldType.GEOMETRY
         ):
             return "NONE"
-
-
-def _parameter_type_spec(attr: Attribute) -> tuple[str, str]:
-    """The framework-level identity of a parameter type: (scalar type, series capability).
-
-    Deliberately excludes input/output status: a name can be an input on one
-    component and an output on another (e.g. PyPSA ``control`` — an input control
-    strategy on Generator, a solved control type on Bus). Its data type and
-    series capability, however, must be consistent across the framework.
-    """
-    return (_value_type(attr), _series_support(attr))
 
 
 def _display_name(name: str) -> str:
@@ -307,6 +311,17 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
             return True
         match = cls._PORT_ATTRIBUTE.match(name)
         return match is not None and super().can_hold_series(cls._PORT_BASE[match.group("family")])
+
+    @classmethod
+    def _curve_base(cls, name: str) -> str:
+        """PyPSA folds a suffixed name onto the attribute it expands from to find
+        that curve's rules, so efficiency2 is governed by efficiency wherever
+        efficiency is. The family is unbounded, so no fixed set can name it.
+        """
+        match = cls._PORT_ATTRIBUTE.match(name)
+        if match is None:
+            return name
+        return cls._PORT_BASE[match.group("family")]
 
     def _refuse(self, errors: list[InitErrorDetails]) -> NoReturn:
         """Raise with one error per attribute, each carrying its own location.
@@ -431,6 +446,9 @@ def _model_module(
     attributes: list[Attribute],
     header: str,
     expansion: dict[str, Any] | None = None,
+    curves: list[str] | None = None,
+    scaled_by: dict[str, str] | None = None,
+    one_sign: frozenset[str] | None = None,
 ) -> str:
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
@@ -438,6 +456,7 @@ def _model_module(
         _python_type(a, interpret_default(a.default)) == "ExtendedFloat" for a in inputs
     )
     series = _series_fields(inputs)
+    curve_fields = sorted(curves or ())
     # A static-or-series field is annotated ``... | Sequence[ExtendedFloat]``, so a
     # module with any series field imports both Sequence and ExtendedFloat.
     needs_extended = uses_extended or bool(series)
@@ -445,7 +464,9 @@ def _model_module(
         ", ExtendedFloat" if needs_extended else ""
     )
     typing_import = (
-        "from typing import ClassVar, Literal" if series else "from typing import Literal"
+        "from typing import ClassVar, Literal"
+        if series or curve_fields
+        else "from typing import Literal"
     )
     lines = [
         header,
@@ -459,7 +480,10 @@ def _model_module(
     # then no longer matches what the generator produces.
     abstract = [
         name
-        for name, needed in (("Mapping", expansion is not None), ("Sequence", bool(series)))
+        for name, needed in (
+            ("Mapping", expansion is not None or bool(curve_fields) or bool(scaled_by)),
+            ("Sequence", bool(series)),
+        )
         if needed
     ]
     if abstract:
@@ -489,10 +513,24 @@ def _model_module(
     if series:
         lines.append(f"    series_fields: ClassVar[frozenset[str]] = {_frozenset_literal(series)}")
         lines.append("")
+    if curve_fields:
+        lines.append(
+            f"    curve_fields: ClassVar[frozenset[str]] = {_frozenset_literal(curve_fields)}"
+        )
+        lines.append("")
+    if scaled_by:
+        literal = repr(dict(sorted(scaled_by.items())))
+        lines.append(f"    curve_scaled_by: ClassVar[Mapping[str, str]] = {literal}")
+        lines.append("")
+    if one_sign:
+        lines.append(
+            f"    curve_one_sign: ClassVar[frozenset[str]] = {_frozenset_literal(sorted(one_sign))}"
+        )
+        lines.append("")
     discriminator = f'    component_type: Literal["{stem}"] = "{stem}"'
     emitted_discriminator = False
     for attr in inputs:
-        lines += _field_lines(attr)
+        lines += _field_lines(attr, takes_a_curve=attr.name in curve_fields)
         if attr.name == "name":  # discriminator sits right after name
             lines.append(discriminator)
             emitted_discriminator = True
@@ -626,7 +664,7 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
     descriptions: dict[str, str] = {}
     parameter_types_by_stem: dict[str, list[str]] = {}
     expansions: dict[str, dict[str, Any] | None] = {}
-    parameter_specs: dict[str, tuple[str, str]] = {}
+    parameter_specs: dict[str, str] = {}
     for stem, component in registry["components"].items():
         if stem in stems:
             raise ValueError(
@@ -648,16 +686,26 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
         stems[stem] = list_name
         expansions[stem] = component.get("port_expansion")
         files[f"{_snake(stem)}.py"] = _model_module(
-            stem, list_name, attributes, header, expansions[stem]
+            stem,
+            list_name,
+            attributes,
+            header,
+            expansions[stem],
+            sorted(curve_capable_fields(component, attributes)),
+            curve_scaling_capacities(component, curve_capable_fields(component, attributes)),
+            curve_sign_constrained(component, curve_capable_fields(component, attributes)),
         )
         descriptions[stem] = component["description"]
         parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]
         for attr in parameter_attributes:
-            spec = _parameter_type_spec(attr)
+            # The value type is all that must mean the same thing on every component
+            # type. Status and series capability legitimately differ between them,
+            # and each ComponentType carries its own.
+            spec = _value_type(attr)
             existing = parameter_specs.setdefault(attr.name, spec)
             if existing != spec:
                 raise ValueError(
-                    f"conflicting ParameterType definition for {attr.name!r} across component "
+                    f"conflicting value type for {attr.name!r} across component "
                     f"types: {existing} != {spec}"
                 )
         parameter_types_by_stem[stem] = [_parameter_type_literal(a) for a in parameter_attributes]
