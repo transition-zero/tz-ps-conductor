@@ -11,7 +11,7 @@ from tz_ps_ports.errors import (
 )
 from tz_ps_ports.executor import Executor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
-from tz_ps_ports.network_handover import NetworkHandoverKeys, NetworkHandoverStores
+from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
 from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
@@ -27,8 +27,8 @@ __all__ = [
     "ObjectStore",
     "SeekableBinaryStream",
     "WritableBinaryStream",
-    "NetworkHandoverKeys",
-    "NetworkHandoverStores",
+    "NetworkHandover",
+    "NetworkHandoverRecord",
     "Solver",
     "SolverFactory",
     "SolverDependencies",
