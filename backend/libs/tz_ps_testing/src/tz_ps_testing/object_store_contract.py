@@ -6,6 +6,7 @@ adapter's suite subclasses it and overrides the ``object_store`` fixture.
 
 from __future__ import annotations
 
+import duckdb
 import pytest
 from tz_ps_models import ObjectKey
 from tz_ps_ports import ObjectNotFoundError, ObjectStore, ObjectStoreFileSystem
@@ -151,7 +152,6 @@ class ObjectStoreContract:
     ) -> None:
         """DuckDB reads through the stream and never through a path, so an adapter
         whose stream does not seek fails here rather than inside a solve."""
-        duckdb = pytest.importorskip("duckdb")
         connection = duckdb.connect()
         connection.register_filesystem(ObjectStoreFileSystem(object_store))
         connection.execute("CREATE TABLE t AS SELECT i AS timestep_index FROM range(200000) tbl(i)")
@@ -163,3 +163,20 @@ class ObjectStoreContract:
 
         assert found is not None
         assert found[0] == 200_000
+
+    def test_duckdb_globs_parquet_objects_through_the_store(
+        self, object_store: ObjectStore
+    ) -> None:
+        """A glob resolves through ``ls``, which fsspec leaves unimplemented."""
+        connection = duckdb.connect()
+        connection.register_filesystem(ObjectStoreFileSystem(object_store))
+        connection.execute("CREATE TABLE t AS SELECT i AS timestep_index FROM range(3) tbl(i)")
+        for key in ("run/1/series.parquet", "run/2/series.parquet"):
+            connection.execute(f"COPY t TO 'objectstore://{key}' (FORMAT parquet)")
+
+        found = connection.execute(
+            "SELECT count(*) FROM read_parquet('objectstore://run/*/series.parquet')"
+        ).fetchone()
+
+        assert found is not None
+        assert found[0] == 6
