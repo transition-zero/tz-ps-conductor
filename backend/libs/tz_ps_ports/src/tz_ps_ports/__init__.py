@@ -21,10 +21,12 @@ from tz_ps_ports.solver import (
     SolveRequest,
     SolverFactory,
 )
+from tz_ps_ports.streams import SeekableBinaryStream
 
 __all__ = [
     "ObjectStore",
     "ObjectStoreFactory",
+    "SeekableBinaryStream",
     "NetworkHandoverKeys",
     "NetworkHandoverStores",
     "Solver",
