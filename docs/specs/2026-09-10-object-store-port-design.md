@@ -43,7 +43,8 @@ of `backend/CLAUDE.md` with this work.
 2. **A stream is a `SeekableBinaryStream`, not a `BinaryIO`.** The port's central promise
    becomes a type a checker reads, rather than a sentence a reader reads.
 3. **A handover is one `NetworkHandover` object that holds its keys privately.** It wraps
-   an `ObjectStore`. No caller names a key.
+   an `ObjectStore`. No caller names a key. It crosses a checkpoint as an opaque
+   `NetworkHandoverRecord`, which only the handover creates and only the handover reads.
 4. **A handover is always a JSON topology document and a parquet series table.** The
    format is fixed, so the handover hides no choice.
 5. **DuckDB reads and writes through the store, and nothing is staged on disk.** One
@@ -207,35 +208,86 @@ git. Do not read "always parquet" as deleting that rule.
 build their own handover from the `ObjectStore` the composition root injected, and each
 reads or writes through it.
 
-### Decision to confirm: how both sides name the same handover
+### Crossing a checkpoint: the handover record
 
-`SolveAttempt.handover` crosses a checkpoint, and an adapter writes a checkpoint down and
-reads it back. A live `NetworkHandover` holds an open store, so it cannot be written down.
-Something recorded must let a later replay reach the same two objects.
+A live `NetworkHandover` holds an `ObjectStore`, and a durable step's return value is
+written into a database and read back in a later process. So the handover itself cannot be
+the thing that is stored, and something recorded must let a replay reach the same two
+objects.
 
-**Recommended: derive both keys from `solve_id`.**
+**A handover hands out an opaque record, and takes one back.**
 
 ```python
+@dataclass(frozen=True)
+class NetworkHandoverRecord:
+    topology: ObjectKey
+    series: ObjectKey
+
+
 class NetworkHandover:
+    def as_record(self) -> NetworkHandoverRecord: ...
     @classmethod
-    def build_for_solve(cls, solve_id: str, objects: ObjectStore, part: HandoverPart) -> NetworkHandover: ...
+    def from_record(cls, record: NetworkHandoverRecord, object_store: ObjectStore) -> NetworkHandover: ...
 ```
 
-`SolveRequest.solve_id` already exists and already carries the rule this needs: the caller
-owns it, it stays the same across every retry of one solve, and it differs between any two
-solves that may write different results. A checkpoint then records a `solve_id` and never
-a key. The warehouse and the solver each build their own handover from that id and their
-own injected store, which is what "instantiated by the DWH and the solver" asks for.
-`HandoverPart` names the input half or the output half, because a solve reads one and
-writes the other.
+These two are the only code anywhere that reads a key or builds one. The runner receives a
+record, carries it from the solve step to the publish step, and hands it back without
+opening it. It never reads a field, never joins a prefix and never constructs a key. That
+is what "opaque" means here, and it is how the rule that no caller names a key survives a
+checkpoint.
 
-**The alternative: the runner carries the handover object.** The warehouse builds one, the
-runner passes it to the solver, and the solver uses it. No id derives anything. This fails
-the checkpoint: a replay after a crash has nothing written down to rebuild from, so
-`SolveAttempt` would have to hold keys again, and keys would stop being private.
+**What is stored.** DBOS records the return value of each step in `operation_outputs`,
+keyed by workflow and step position. `_attempt_solve` returns a `SolveAttempt`, so that is
+what the column holds. With the pickle serialiser this backend uses, the stored value
+decodes to:
 
-This is the one decision in this document that was made without an explicit answer. It
-needs confirming before implementation.
+```
+SolveAttempt(outcome='SUCCEEDED',
+             handover=NetworkHandoverRecord(topology='handover/run-91f3/output/topology.json',
+                                            series='handover/run-91f3/output/series.parquet'))
+```
+
+Two strings and an outcome, in 296 bytes. No storage root, no bucket name, and no object
+built from configuration.
+
+**How a replay rebuilds it.** The keys and the store come from two different places, and
+that is the point.
+
+1. A new process replays the workflow. DBOS finds a recorded output for the solve step, so
+   it does not solve again. It reads the row back and answers the `SolveAttempt`.
+2. `LocalSolveWorker.publish` calls
+   `NetworkHandover.from_record(attempt.handover, self._object_store)`.
+3. `self._object_store` was given to the worker at construction, by the composition root of
+   **this** process, from **this** process's configuration. It never went near the
+   database.
+
+The keys come from the checkpoint, because they are facts about what the solve wrote. The
+store comes from the composition root, because it is a fact about how this process is
+configured.
+
+**Why not pickle the whole handover.** It works: an `ObjectStore` holds configuration and
+opens a stream only on demand, so it pickles, and DBOS would accept it. It is rejected for
+two reasons. The stored value would then contain the storage root, so a replay would
+inherit the dead process's storage rather than reading through its own, and a configuration
+change would never reach a workflow already in flight. A pickle also records the class's
+import path and attribute names, so renaming or moving the store class breaks every
+workflow still running across that deploy.
+
+**Why not derive the keys from `solve_id`.** It keeps keys out of the database, but it
+fixes the key layout for the life of the format: change how a handover lays out its
+objects, and every checkpoint written beforehand names objects the new code cannot find. A
+record carries the answer rather than a recipe for computing it, so an old checkpoint keeps
+resolving after a layout change.
+
+**`solve_id` still earns its place, for the other half of the problem.** It decides the
+keys a solver writes to, so a retried attempt writes the objects its predecessor wrote. The
+record decides what a later process reads. The first is about repeating a write inside one
+solve; the second is about finding that write after a crash.
+
+**What this does not fix.** If the object store is local disk and a replay happens on a
+second machine, that machine finds nothing. The record is correct and useless. Only
+storage both machines can reach fixes it, which is a deployment property and not a property
+of this port. Section 12 says why that is out of scope here.
 
 ## 8. The Solver contract
 
@@ -309,20 +361,21 @@ of the two rules.
 ```python
 class SolveAttempt(NamedTuple):
     outcome: Outcome
+    handover: NetworkHandoverRecord | None = None
 ```
 
 `solved: NetworkModel` goes, and `series: SolvedSeriesSet` goes. #208 §7.4 gives the
 reason: a checkpoint records a step's return value, so a year of hourly input values goes
-into the system database today.
+into the system database today. What replaces them is two strings, and section 7 shows the
+stored row.
 
-**It carries no id, and that follows from section 7 rather than contradicting it.** A
-replayed publish must rebuild the output handover, and with the recommended decision it
-rebuilds it from a `solve_id` and the injected store. `LocalSolveWorker.publish` already
-reads the run id, the parent version id and the network name from the run store rather than
-from the attempt. So a runner that sets `solve_id` to the run id needs no field here at
-all. A runner that chooses some other `solve_id` must record it, and then this type gains
-`solve_id: str`. Stack position 7 owns the publish path and is the position that makes that
-choice; the port does not force it.
+**It carries no id.** #212 asks for "an outcome, a small number of ids, and keys".
+`LocalSolveWorker.publish` reads the run id, the parent version id and the network name
+from the run store rather than from the attempt, so no id earns a place here. Stack
+position 7 owns the publish path and is the position that would find a missing one.
+
+**The record is `None` when a solve wrote nothing.** A solve that failed before it wrote
+its output has no objects to name, and a publish reads the outcome alone.
 
 ## 10. Import contracts
 
@@ -392,8 +445,11 @@ it crosses at creation rather than per call. `SolverFactory` cannot stand in for
 The last test puts a `NetworkModel` back and checks the walk finds it, so the other tests
 cannot pass by finding nothing.
 
-`test_network_handover.py` covers that a handover gives out no key, and that its four
-streams reach the two objects its keys name.
+`test_network_handover.py` covers that a handover gives out no key, that its four streams
+reach the two objects its keys name, and that `as_record` then `from_record` answers a
+handover reaching the same two objects. One case pickles a `NetworkHandoverRecord` and
+reads it back, because that is what a checkpoint does to it, and a record that stops
+surviving that round trip breaks recovery rather than any test near it.
 
 ### What fails after this change, and is meant to
 
@@ -440,5 +496,8 @@ has a single writer, so nothing here depends on solving it.
   fsspec route is the normal route, in both directions, and nothing is staged. The draft's
   wording is what produced a later argument for handing out a `Path` instead of a stream,
   and that argument was wrong.
+- **The handover crossed a checkpoint as two keys a caller held.** Section 7 replaces
+  that with an opaque `NetworkHandoverRecord` that only `NetworkHandover` creates and
+  reads, so the runner carries a token rather than an address.
 - **A stream was a `BinaryIO`.** Section 5 replaces it with `SeekableBinaryStream`,
   because `BinaryIO` promises nothing about seeking.
