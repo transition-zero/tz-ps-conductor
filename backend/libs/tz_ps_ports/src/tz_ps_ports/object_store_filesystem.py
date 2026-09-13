@@ -51,6 +51,14 @@ class _WriteThroughStream(io.RawIOBase):
 
 
 class ObjectStoreFileSystem(AbstractFileSystem):  # type: ignore[misc]
+    """A write through this filesystem commits when the stream closes, whether or not the
+    caller's work succeeded. It cannot hold ``ObjectStore.open_for_write``'s rule that a
+    block which raises leaves the object unchanged: fsspec gives ``close`` no exception
+    state, and DuckDB closes the handle from its own runtime with no Python exception in
+    flight, so nothing here can tell a finished write from an abandoned one. A caller
+    whose write raises must ``discard`` the key itself.
+    """
+
     # fsspec ships no py.typed marker, so AbstractFileSystem types as Any here.
     protocol = PROTOCOL
 

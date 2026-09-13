@@ -1253,6 +1253,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   so a crashed solve never leaves a half-written parquet object that reads as a whole
   one. A plain stream cannot hold that rule, because `with` closes a file object on the
   way out of an exception too. A read needs no such thing.
+- **A write through `ObjectStoreFileSystem` commits on close, and does not carry the
+  atomic-write rule.** fsspec gives `close` no exception state, and DuckDB closes the
+  handle from its own runtime with no Python exception in flight, so the bridge cannot
+  tell a finished write from an abandoned one: a `COPY` that raises part-way leaves an
+  object that `exists` reports as present. A caller that writes through DuckDB must
+  `discard` the key when its own write raises. The direct `open_for_write` path is
+  unaffected and still leaves the object untouched.
 - **`open_for_read_seekable` is named for its cost.** A parquet file puts its footer at
   the end, so a reader seeks to the end before it reads anything, and DuckDB opens a path
   or a URL rather than a Python file object. A sequential-only stream would close off the
