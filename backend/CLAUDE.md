@@ -1152,6 +1152,20 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   to the network's framework at type-check time: a bound naming one framework's classes
   would have to be declared in a class that imports both `Network` and that framework,
   and no package may do that.
+- **An object store key is a value type, `ObjectKey`.** It lives in `tz_ps_models`, and
+  `tz_ps_models` itself never uses it — the position `SERIES_COLUMNS` already holds, where
+  a package below records what two packages above it agree on. It subclasses `str`, so it
+  writes to JSON as a plain string and survives a DBOS checkpoint; a frozen dataclass with
+  one field would write `{"value": "a/b"}`. Its constructor refuses an empty key, a leading
+  or trailing `/`, a backslash, a `.` or `..` segment, and an empty segment, so one place
+  refuses a bad key before any adapter sees it. A str subclass needs
+  `__get_pydantic_core_schema__` or pydantic builds no schema for it at all. Never use a
+  `Path` and never use a plain `str` where a key belongs.
+- **Dropping a solve's outputs from a stored document is `tz_ps_models`' job.**
+  `document_without_results` sits beside `NetworkModel.clear_results` in `network.py` and
+  applies the same rule to a JSON document. The warehouse authors a run's version from the
+  parent document without ever building a `NetworkModel`, so the rule has to exist in both
+  forms; keeping them in one file is what stops them drifting.
 
 ## Naming
 

@@ -16,7 +16,6 @@ from tz_ps_models.errors import (
     ValueKindError,
 )
 from tz_ps_models.framework import Framework, get_series_fields
-from tz_ps_models.handover import HandoverNetworkLocation, ObjectKey
 from tz_ps_models.job import (
     FailureReason,
     Job,
@@ -34,6 +33,7 @@ from tz_ps_models.network import (
     NetworkVersion,
     document_without_results,
 )
+from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueType
 from tz_ps_models.project import ProjectModel
 from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunView
@@ -90,7 +90,6 @@ __all__ = [
     "RunResult",
     "SERIES_COLUMNS",
     "SeriesHandover",
-    "HandoverNetworkLocation",
     "ObjectKey",
     "Outcome",
     "Job",
