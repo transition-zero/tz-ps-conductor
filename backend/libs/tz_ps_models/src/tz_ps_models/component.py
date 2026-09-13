@@ -443,9 +443,7 @@ class ComponentModel(NamedModel):
             return None
         return Parameter(attribute=attribute, values=tuple(value))
 
-    def find_effective_value(
-        self, attribute: str
-    ) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
+    def find_value(self, attribute: str) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
         """The value in force for an attribute: series if present, else static.
 
         Returns the attached series when there is one, else the static scalar,

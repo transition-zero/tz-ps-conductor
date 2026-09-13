@@ -290,25 +290,23 @@ class TestEffectiveValue:
         network = _network(p_max_pu=0.5)
         key = _solar_key()
         # no series yet -> the static scalar
-        assert network.find_effective_value(key, "p_max_pu") == 0.5
+        assert network.find_value(key, "p_max_pu") == 0.5
         # a series overrides the static scalar
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
-        assert network.find_effective_value(key, "p_max_pu") == (0.1, 0.2)
+        assert network.find_value(key, "p_max_pu") == (0.1, 0.2)
         # neither series nor static -> None (registry default is not materialised)
-        assert network.find_effective_value(key, "marginal_cost") is None
+        assert network.find_value(key, "marginal_cost") is None
 
-    def test_find_effective_value_of_unknown_component_is_none(self) -> None:
-        assert (
-            _network().find_effective_value(ComponentKey("ghost", "Generator"), "p_max_pu") is None
-        )
+    def test_find_value_of_unknown_component_is_none(self) -> None:
+        assert _network().find_value(ComponentKey("ghost", "Generator"), "p_max_pu") is None
 
     def test_non_numeric_attribute_returns_none(self) -> None:
         # the static fallback must not return a non-numeric attribute value.
-        assert _network().find_effective_value(_solar_key(), "component_type") is None
+        assert _network().find_value(_solar_key(), "component_type") is None
 
     def test_extended_float_sentinel_static_is_returned(self) -> None:
         network = _network(p_max_pu="Infinity")
-        assert network.find_effective_value(_solar_key(), "p_max_pu") == "Infinity"
+        assert network.find_value(_solar_key(), "p_max_pu") == "Infinity"
 
 
 class TestEquality:
@@ -388,7 +386,7 @@ class TestComponentLifecycle:
         replacement = _Gen(name="solar", component_type="Generator")
         network.set_components([replacement])
         assert network.list_component_parameters(_solar_key()) == []
-        assert network.find_effective_value(_solar_key(), "p_max_pu") is None
+        assert network.find_value(_solar_key(), "p_max_pu") is None
 
     def test_set_components_replacement_brings_its_own_series(self) -> None:
         network = _network()
@@ -396,7 +394,7 @@ class TestComponentLifecycle:
         replacement = _Gen(name="solar", component_type="Generator")
         replacement.set_parameter(_param(values=(0.9, 0.8)))
         network.set_components([replacement])
-        assert network.find_effective_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
+        assert network.find_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
 
     def test_replacing_a_component_replaces_its_series(self) -> None:
         # A series rides on its component: a fresh replacement carrying no series
@@ -407,7 +405,7 @@ class TestComponentLifecycle:
         network.add_or_replace(replacement)
         assert replacement.parameters == ()
         assert network.list_component_parameters(_solar_key()) == []
-        assert network.find_effective_value(_solar_key(), "p_max_pu") is None
+        assert network.find_value(_solar_key(), "p_max_pu") is None
 
     def test_replacement_brings_its_own_series(self) -> None:
         network = _network()
@@ -415,7 +413,7 @@ class TestComponentLifecycle:
         replacement = _Gen(name="solar", component_type="Generator")
         replacement.set_parameter(_param(values=(0.9, 0.8)))
         network.add_or_replace(replacement)
-        assert network.find_effective_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
+        assert network.find_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
 
     def test_replacing_with_a_non_capable_component_is_allowed(self) -> None:
         # No capability revalidation on replace: the old series simply go.
@@ -577,7 +575,7 @@ class TestRoundTrip:
         }
         network = NetworkModel.model_validate(payload)  # must not raise
         key = ComponentKey("solar", "Generator")
-        assert network.find_effective_value(key, "p_max_pu") == (0.1, 0.2)
+        assert network.find_value(key, "p_max_pu") == (0.1, 0.2)
 
     def test_restore_rejects_a_non_list_parameters_field(self) -> None:
         payload = {
@@ -639,7 +637,7 @@ class TestRoundTrip:
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         restored = NetworkModel.model_validate(network.model_dump())  # must not raise
         assert restored.parameters == network.parameters
-        assert restored.find_effective_value(_solar_key(), "p_max_pu") == (0.1, 0.2)
+        assert restored.find_value(_solar_key(), "p_max_pu") == (0.1, 0.2)
 
 
 def test_changing_an_attributes_value_kind_replaces_it_and_says_so() -> None:
@@ -715,7 +713,7 @@ def test_a_constants_value_in_force_is_a_scalar_not_a_one_long_series() -> None:
 
     # A constant is one value; reading it should give that value, not a tuple
     # holding it, or every caller has to know to unwrap.
-    assert component.find_effective_value("operating_life") == 30.0
+    assert component.find_value("operating_life") == 30.0
 
 
 def test_a_constant_gives_back_the_scalar_it_replaced() -> None:
@@ -730,7 +728,7 @@ def test_a_constant_gives_back_the_scalar_it_replaced() -> None:
     # A constant shares the attribute's slot with any scalar there, exactly as a
     # series does, so removing it reverts to that scalar rather than losing it.
     component.remove_series("operating_life")
-    assert component.find_effective_value("operating_life") == 5.0
+    assert component.find_value("operating_life") == 5.0
 
 
 def test_removing_a_constant_can_clear_the_slot_instead() -> None:
@@ -744,7 +742,7 @@ def test_removing_a_constant_can_clear_the_slot_instead() -> None:
     )
 
     component.remove_series("operating_life", mode=SeriesRemovalMode.CLEAR)
-    assert component.find_effective_value("operating_life") is None
+    assert component.find_value("operating_life") is None
 
 
 def test_assigning_a_series_over_a_constant_replaces_it() -> None:
@@ -760,7 +758,7 @@ def test_assigning_a_series_over_a_constant_replaces_it() -> None:
     # honour the same one-slot rule set_parameter does - otherwise the attribute
     # holds two parameters with the same identity and the network cannot reload.
     assert len(generator.parameters) == 1
-    assert generator.find_effective_value("p_max_pu") == (1.0, 2.0, 3.0)
+    assert generator.find_value("p_max_pu") == (1.0, 2.0, 3.0)
 
 
 def test_assigning_a_scalar_over_a_constant_replaces_it() -> None:
@@ -774,7 +772,7 @@ def test_assigning_a_scalar_over_a_constant_replaces_it() -> None:
 
     # A scalar is static metadata, not a parameter, so the constant is gone and
     # nothing replaces it in the parameter list - the field alone holds the value.
-    assert component.find_effective_value("operating_life") == 40.0
+    assert component.find_value("operating_life") == 40.0
     assert component.parameters == ()
 
 
@@ -791,7 +789,7 @@ def test_a_rejected_assignment_leaves_the_stored_value_alone() -> None:
         component.operating_life = {"not": "a value"}
 
     # The write never happened, so nothing it would have displaced may be gone.
-    assert component.find_effective_value("operating_life") == 30.0
+    assert component.find_value("operating_life") == 30.0
 
 
 def test_a_scalar_written_over_a_constant_becomes_what_removal_reverts_to() -> None:
@@ -808,7 +806,7 @@ def test_a_scalar_written_over_a_constant_becomes_what_removal_reverts_to() -> N
     # 0.9 is what the field held when the series took the slot, so that is what
     # removing the series must bring back - not the 0.5 from two writes earlier.
     generator.remove_series("p_max_pu")
-    assert generator.find_effective_value("p_max_pu") == 0.9
+    assert generator.find_value("p_max_pu") == 0.9
 
 
 def test_a_copied_component_does_not_share_its_parameters() -> None:
@@ -873,9 +871,9 @@ def test_the_scalar_behind_a_series_is_a_session_memory() -> None:
     # The scalar a series displaced is not on the wire - there is nowhere to put
     # it - so a reloaded network reverts to nothing rather than to 0.5.
     assert solar.remove_series("p_max_pu", mode=SeriesRemovalMode.REVERT_TO_STATIC) is not None
-    assert solar.find_effective_value("p_max_pu") == 0.5
+    assert solar.find_value("p_max_pu") == 0.5
     assert restored.remove_series("p_max_pu", mode=SeriesRemovalMode.REVERT_TO_STATIC) is not None
-    assert restored.find_effective_value("p_max_pu") is None
+    assert restored.find_value("p_max_pu") is None
 
 
 def test_a_second_spelling_is_refused_on_assignment_too() -> None:

@@ -171,7 +171,7 @@ def test_a_rejected_series_does_not_change_what_removal_reverts_to() -> None:
     generator.p_max_pu = [1.0, 2.0, 3.0]
     generator.remove_series("p_max_pu")
 
-    assert generator.find_effective_value("p_max_pu") == 0.7
+    assert generator.find_value("p_max_pu") == 0.7
 
 
 def test_a_declared_field_counts_as_a_spelling_already_held() -> None:

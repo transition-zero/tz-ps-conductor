@@ -1263,7 +1263,7 @@ def test_an_attribute_the_framework_does_not_declare_is_left_alone(
 
 
 def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
-    # `NetworkModel.find_effective_value` reads under the spelling the component actually
+    # `NetworkModel.find_value` reads under the spelling the component actually
     # holds, so a caller asking in another case would otherwise find nothing held and
     # be answered None instead of the stated value.
     from tz_ps_models.component import ComponentType
@@ -1306,7 +1306,7 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
     network.add_or_replace(component)
 
     for spelling in ("AvailabilityFactor", "availabilityfactor", "AVAILABILITYFACTOR"):
-        assert network.find_effective_value(_key("b1"), spelling) == 0.85
+        assert network.find_value(_key("b1"), spelling) == 0.85
 
     # And an attribute it states nothing for reads as None.
-    assert network.find_effective_value(_key("b1"), "unstated") is None
+    assert network.find_value(_key("b1"), "unstated") is None

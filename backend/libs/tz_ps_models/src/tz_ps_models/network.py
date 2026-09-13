@@ -59,7 +59,7 @@ class NetworkModel(NamedModel):
     per-timestep series is owned by the component it belongs to and is set there
     (``component.set_parameter`` or ``component.attribute = [...]``); the network
     only projects those series into the wire ``parameters`` list and offers
-    read-only views (``list_component_parameters``, ``find_effective_value``). A series must have
+    read-only views (``list_component_parameters``, ``find_value``). A series must have
     one value per timestep. Because a series is set on a component that does not
     know the timesteps, that check runs at the network boundary - ``validate_values()``,
     called explicitly and by save and solve - rather than on assignment.
@@ -553,7 +553,7 @@ class NetworkModel(NamedModel):
             return []
         return list(component.parameters)
 
-    def find_effective_value(
+    def find_value(
         self,
         key: ComponentKey,
         attribute: str,
@@ -569,7 +569,7 @@ class NetworkModel(NamedModel):
         # Read under the spelling the component actually holds: a caller asking in
         # another case would otherwise find nothing held and be answered with None.
         held_as = self._find_held_spelling(attribute, component.list_attribute_names())
-        return None if held_as is None else component.find_effective_value(held_as)
+        return None if held_as is None else component.find_value(held_as)
 
     @staticmethod
     def _find_held_spelling(attribute: str, held: list[str]) -> str | None:
