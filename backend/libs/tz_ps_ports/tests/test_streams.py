@@ -40,3 +40,15 @@ def test_a_caller_may_close_a_stream_with_a_with_block() -> None:
 
 def test_a_bytes_buffer_is_also_a_writable_stream() -> None:
     assert isinstance(io.BytesIO(), WritableBinaryStream)
+
+
+def test_a_stream_missing_write_is_not_a_writable_one() -> None:
+    class ReadOnlySource:
+        def read(self, size: int = -1, /) -> bytes: ...  # type: ignore[empty-body]
+        def seek(self, offset: int, whence: int = 0, /) -> int: ...  # type: ignore[empty-body]
+        def tell(self) -> int: ...  # type: ignore[empty-body]
+        def close(self) -> None: ...
+        def __enter__(self) -> ReadOnlySource: ...  # type: ignore[empty-body]
+        def __exit__(self, *unused: object) -> None: ...
+
+    assert not isinstance(ReadOnlySource(), WritableBinaryStream)

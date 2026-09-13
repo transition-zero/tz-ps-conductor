@@ -1,4 +1,4 @@
-"""The stream type every object store read and write answers."""
+"""The stream types an object store read and write answer."""
 
 from __future__ import annotations
 

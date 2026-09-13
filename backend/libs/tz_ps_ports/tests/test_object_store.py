@@ -9,7 +9,7 @@ from contextlib import AbstractContextManager
 
 import pytest
 from tz_ps_models import ObjectKey
-from tz_ps_ports import ObjectNotFoundError, ObjectStore, SeekableBinaryStream
+from tz_ps_ports import ObjectNotFoundError, ObjectStore, SeekableBinaryStream, WritableBinaryStream
 
 KEY = ObjectKey("handover/job-7/1/series.parquet")
 
@@ -41,7 +41,7 @@ def test_the_store_is_structural_and_needs_no_base_class() -> None:
         def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream:
             return io.BytesIO(b"x")
 
-        def open_for_write(self, key: ObjectKey) -> AbstractContextManager[SeekableBinaryStream]:
+        def open_for_write(self, key: ObjectKey) -> AbstractContextManager[WritableBinaryStream]:
             raise NotImplementedError
 
         def exists(self, key: ObjectKey) -> bool:
