@@ -121,6 +121,12 @@ module = ["nbclient.*", "nbformat.*", "jsonschema.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
+# fsspec ships no py.typed marker, so its exports type as Any.
+[[tool.mypy.overrides]]
+module = ["fsspec.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
 # Architectural boundaries between the workspace packages, enforced by
 # import-linter (`uv run lint-imports`, run as a pre-commit hook via `make lint`).
 # All packages install into one shared venv, so nothing at the Python level

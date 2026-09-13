@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_models import ObjectKey
-from tz_ps_ports import ObjectNotFoundError, ObjectStore
+from tz_ps_ports import ObjectNotFoundError, ObjectStore, ObjectStoreFileSystem
 
 DOCUMENT = ObjectKey("handover/job-7/1/topology.json")
 
@@ -145,3 +145,21 @@ class ObjectStoreContract:
         found = object_store.iterate_keys_under(ObjectKey("nothing/here"))
 
         assert list(found) == []
+
+    def test_duckdb_writes_and_reads_a_parquet_object_through_the_store(
+        self, object_store: ObjectStore
+    ) -> None:
+        """DuckDB reads through the stream and never through a path, so an adapter
+        whose stream does not seek fails here rather than inside a solve."""
+        duckdb = pytest.importorskip("duckdb")
+        connection = duckdb.connect()
+        connection.register_filesystem(ObjectStoreFileSystem(object_store))
+        connection.execute("CREATE TABLE t AS SELECT i AS timestep_index FROM range(200000) tbl(i)")
+
+        connection.execute(f"COPY t TO 'objectstore://{SERIES}' (FORMAT parquet)")
+        found = connection.execute(
+            f"SELECT count(*) FROM read_parquet('objectstore://{SERIES}')"
+        ).fetchone()
+
+        assert found is not None
+        assert found[0] == 200_000

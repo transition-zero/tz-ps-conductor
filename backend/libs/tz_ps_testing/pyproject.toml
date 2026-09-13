@@ -5,6 +5,7 @@ requires-python = ">=3.11,<3.14"
 # Fixtures shared across the members' suites. Never a runtime dependency of anything:
 # a consumer puts it in its dev group.
 dependencies = [
+    "duckdb>=1.1",
     "pytest>=8",
     # Both extras: the fixtures build a run store (sqlite) and a warehouse, which
     # reaches duckdb once a series outgrows max_inline_series_length.

@@ -3229,11 +3229,15 @@ name = "tz-ps-ports"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_ports" }
 dependencies = [
+    { name = "fsspec" },
     { name = "tz-ps-models" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tz-ps-models", editable = "libs/tz_ps_models" }]
+requires-dist = [
+    { name = "fsspec", specifier = ">=2024.6" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+]
 
 [[package]]
 name = "tz-ps-pypsa"
@@ -3336,6 +3340,7 @@ name = "tz-ps-testing"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_testing" }
 dependencies = [
+    { name = "duckdb" },
     { name = "pytest" },
     { name = "tz-ps-datawarehouse", extra = ["parquet", "sqlite"] },
     { name = "tz-ps-durable-runner" },
@@ -3345,6 +3350,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "duckdb", specifier = ">=1.1" },
     { name = "pytest", specifier = ">=8" },
     { name = "tz-ps-datawarehouse", extras = ["sqlite", "parquet"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },

@@ -5,7 +5,10 @@ requires-python = ">=3.11,<3.14"
 # The plug-in contracts (Solver, Executor) + the failure vocabulary that
 # adapters implement/raise. Depends only on the domain models, so a solver can
 # depend on this and stay unaware of the runner.
-dependencies = ["tz-ps-models"]
+# fsspec is how DuckDB reaches an ObjectStore: it resolves a URL through a registered
+# filesystem. Every requirement fsspec declares sits behind an extra, so this pulls in
+# nothing else.
+dependencies = ["tz-ps-models", "fsspec>=2024.6"]
 
 [build-system]
 requires = ["hatchling"]
