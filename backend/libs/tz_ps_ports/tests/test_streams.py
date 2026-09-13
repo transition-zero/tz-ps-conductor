@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from tz_ps_ports import SeekableBinaryStream
+from tz_ps_ports import SeekableBinaryStream, WritableBinaryStream
 
 
 def test_a_bytes_buffer_is_one() -> None:
@@ -36,3 +36,7 @@ def test_a_caller_may_close_a_stream_with_a_with_block() -> None:
     rejects it on a Protocol declaring no `__enter__`."""
     with io.BytesIO(b"parquet") as stream:
         assert stream.read() == b"parquet"
+
+
+def test_a_bytes_buffer_is_also_a_writable_stream() -> None:
+    assert isinstance(io.BytesIO(), WritableBinaryStream)

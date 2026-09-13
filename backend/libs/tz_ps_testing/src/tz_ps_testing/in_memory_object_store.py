@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from tz_ps_models import ObjectKey
-from tz_ps_ports import ObjectNotFoundError, SeekableBinaryStream
+from tz_ps_ports import ObjectNotFoundError, SeekableBinaryStream, WritableBinaryStream
 
 _SEPARATOR = "/"
 
@@ -28,7 +28,7 @@ class InMemoryObjectStore:
             raise ObjectNotFoundError(key) from None
 
     @contextmanager
-    def open_for_write(self, key: ObjectKey) -> Iterator[SeekableBinaryStream]:
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
         stream = io.BytesIO()
         yield stream
         self._objects[key] = stream.getvalue()

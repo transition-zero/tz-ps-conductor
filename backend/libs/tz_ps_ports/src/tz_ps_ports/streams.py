@@ -27,3 +27,25 @@ class SeekableBinaryStream(Protocol):
         value: BaseException | None,
         trace: TracebackType | None,
     ) -> None: ...
+
+
+@runtime_checkable
+class WritableBinaryStream(Protocol):
+    """Bytes a caller writes through, and closes with ``with``.
+
+    Separate from ``SeekableBinaryStream`` because a stream opened for reading declares
+    ``write`` and raises when it is called, so one Protocol covering both would promise
+    at the call site what it cannot deliver.
+    """
+
+    def write(self, data: bytes, /) -> int: ...
+    def seek(self, offset: int, whence: int = 0, /) -> int: ...
+    def tell(self) -> int: ...
+    def close(self) -> None: ...
+    def __enter__(self) -> WritableBinaryStream: ...
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        value: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None: ...

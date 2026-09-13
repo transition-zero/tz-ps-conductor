@@ -8,7 +8,7 @@ from typing import Protocol
 
 from tz_ps_models import ObjectKey
 
-from tz_ps_ports.streams import SeekableBinaryStream
+from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
 
 
 class ObjectStore(Protocol):
@@ -24,7 +24,7 @@ class ObjectStore(Protocol):
         """
         ...
 
-    def open_for_write(self, key: ObjectKey) -> AbstractContextManager[SeekableBinaryStream]:
+    def open_for_write(self, key: ObjectKey) -> AbstractContextManager[WritableBinaryStream]:
         """A stream to write the object through.
 
         The object changes only when the block exits without an exception. A block that
