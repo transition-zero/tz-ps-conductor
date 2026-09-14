@@ -266,3 +266,4 @@ export const getCreateComponentResponseTransformerTypeMock = (overrideResponse: 
       }, undefined])}, ...overrideResponse});
 
 export const getCreateComponentResponseMock = (): Component => (faker.helpers.arrayElement([{...getCreateComponentResponseBusMock()},{...getCreateComponentResponseCarrierMock()},{...getCreateComponentResponseGeneratorMock()},{...getCreateComponentResponseGlobalConstraintMock()},{...getCreateComponentResponseLineMock()},{...getCreateComponentResponseLineTypeMock()},{...getCreateComponentResponseLinkMock()},{...getCreateComponentResponseLoadMock()},{...getCreateComponentResponseProcessMock()},{...getCreateComponentResponseShapeMock()},{...getCreateComponentResponseShuntImpedanceMock()},{...getCreateComponentResponseStorageUnitMock()},{...getCreateComponentResponseStoreMock()},{...getCreateComponentResponseTransformerMock()},{...getCreateComponentResponseTransformerTypeMock()},]))
+

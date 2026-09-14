@@ -59,3 +59,4 @@ import type {
 
 
 export const getListComponentTypesResponseMock = (overrideResponse: Partial<Extract<ComponentTypesResponse, object>> = {}): ComponentTypesResponse => ({registry_revision: faker.string.alpha({length: {min: 10, max: 20}}), component_types: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({url_token: faker.string.alpha({length: {min: 10, max: 20}}), component_type: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
+
