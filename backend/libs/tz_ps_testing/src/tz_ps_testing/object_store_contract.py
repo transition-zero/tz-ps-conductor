@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import duckdb
 import pytest
+from tz_ps_duckdb_filesystem import ObjectStoreFileSystem
 from tz_ps_models import ObjectKey
-from tz_ps_ports import ObjectNotFoundError, ObjectStore, ObjectStoreFileSystem
+from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 DOCUMENT = ObjectKey("handover/job-7/1/topology.json")
 

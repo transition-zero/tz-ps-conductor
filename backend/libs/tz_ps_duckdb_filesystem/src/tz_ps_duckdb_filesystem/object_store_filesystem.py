@@ -14,10 +14,7 @@ from typing import Any, cast
 
 from fsspec import AbstractFileSystem
 from tz_ps_models import ObjectKey
-
-from tz_ps_ports.errors import ObjectNotFoundError
-from tz_ps_ports.object_store import ObjectStore
-from tz_ps_ports.streams import WritableBinaryStream
+from tz_ps_ports import ObjectNotFoundError, ObjectStore, WritableBinaryStream
 
 PROTOCOL = "objectstore"
 

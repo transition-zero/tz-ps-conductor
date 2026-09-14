@@ -206,10 +206,13 @@ backend/
 - `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
 - `tz_ps_datawarehouse` — persistence for networks, projects, runs and jobs: the `NetworkWarehouse`, `ProjectWarehouse` and `RunStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
-- `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to a solver via the registry, and records outcomes; ships the in-process executor.
+- `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to an `Executor`, and records the outcome. It ships no `Executor`; `tz_ps_durable_runner` holds the only one.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
 - `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
+- `tz_ps_reader_pypsa` — the PyPSA file reader: `load_pypsa_network`, which satisfies the `FileLoader` contract.
+- `tz_ps_duckdb_filesystem` — the fsspec filesystem DuckDB resolves an `objectstore://` URL through; fsspec lives only here.
+- `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
 
 ## Durable jobs
 

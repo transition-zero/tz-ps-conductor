@@ -104,6 +104,7 @@ mypy_path = [
     "libs/tz_ps_datawarehouse/src",
     "libs/tz_ps_models/src",
     "libs/tz_ps_ports/src",
+    "libs/tz_ps_duckdb_filesystem/src",
     "libs/tz_ps_runner/src",
     "libs/tz_ps_solver_pypsa/src",
     "libs/tz_ps_reader_pypsa/src",
@@ -138,6 +139,7 @@ root_packages = [
     "tz_ps_datawarehouse",
     "tz_ps_models",
     "tz_ps_ports",
+    "tz_ps_duckdb_filesystem",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
@@ -157,6 +159,7 @@ source_modules = [
     "tz_ps_datawarehouse",
     "tz_ps_models",
     "tz_ps_ports",
+    "tz_ps_duckdb_filesystem",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
@@ -199,6 +202,7 @@ layers = [
     "tz_ps_composer",
     "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_runner | tz_ps_durable_runner",
     "tz_ps_pypsa | tz_ps_datawarehouse",
+    "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
     "tz_ps_models",
 ]
@@ -268,6 +272,7 @@ source = [
     "tz_ps_pypsa",
     "tz_ps_models",
     "tz_ps_ports",
+    "tz_ps_duckdb_filesystem",
     "tz_ps_datawarehouse",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
@@ -286,6 +291,7 @@ members = ["libs/*"]
 
 [tool.uv.sources]
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-http = { workspace = true }
 tz-ps-durable-runner = { workspace = true }
 tz-ps-ports = { workspace = true }

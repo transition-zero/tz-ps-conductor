@@ -10,6 +10,7 @@ dependencies = [
     # Both extras: the fixtures build a run store (sqlite) and a warehouse, which
     # reaches duckdb once a series outgrows max_inline_series_length.
     "tz-ps-datawarehouse[sqlite,parquet]",
+    "tz-ps-duckdb-filesystem",
     "tz-ps-durable-runner",
     "tz-ps-ports",
     "tz-ps-runner",
@@ -23,6 +24,7 @@ tz_ps_testing = "tz_ps_testing.fixtures"
 
 [tool.uv.sources]
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-durable-runner = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-runner = { workspace = true }

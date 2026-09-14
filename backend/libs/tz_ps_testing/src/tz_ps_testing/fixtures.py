@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+    from tz_ps_datawarehouse import (
+        DurableRunStore,
+        NetworkWarehouse,
+        ProjectWarehouse,
+        Warehouse,
+    )
     from tz_ps_ports import ObjectStore
     from tz_ps_runner import Runner, SolverRegistry
 

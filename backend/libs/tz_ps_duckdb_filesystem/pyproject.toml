@@ -1,0 +1,25 @@
+[project]
+name = "tz-ps-duckdb-filesystem"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+# The fsspec filesystem DuckDB resolves an `objectstore://` URL through. It is written
+# against the ObjectStore port and names no adapter, so one copy serves every backend.
+# It holds no contract, which is why it sits here and not in tz-ps-ports: a consumer that
+# only needs a Protocol installs no fsspec. It declares no duckdb either, because the
+# caller owns the connection it registers this on.
+dependencies = ["tz-ps-models", "tz-ps-ports", "fsspec>=2024.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_duckdb_filesystem"]
+
+[tool.uv.sources]
+tz-ps-models = { workspace = true }
+tz-ps-ports = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]

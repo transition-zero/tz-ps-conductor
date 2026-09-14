@@ -48,7 +48,7 @@ of `backend/CLAUDE.md` with this work.
 4. **A handover is always a JSON topology document and a parquet series table.** The
    format is fixed, so the handover hides no choice.
 5. **DuckDB reads and writes through the store, and nothing is staged on disk.** One
-   `fsspec` filesystem over the port serves every adapter.
+   `fsspec` filesystem over the port serves every adapter, in its own distribution.
 6. **The composition root creates a solver through `SolverFactory`.** Nothing about the
    machine travels with a solve call.
 
@@ -227,11 +227,13 @@ the size and one for the bytes. A remote adapter pays every one of them. The fix
 `size` method on `ObjectStore`, and this design does not add one.
 
 **Where the shim lives.** It needs `fsspec`, and both the warehouse and the solver need
-it. The layers contract puts `tz_ps_datawarehouse` below `tz_ps_solver_pypsa`, so a shared
-module has to sit in `tz_ps_ports` or lower. It goes in `tz_ps_ports`. Every requirement `fsspec`
-declares sits behind an extra, so the base package pulls in nothing, and the rule in
-section 2 that this package gains no cloud SDK still holds. `fsspec` reaches the backend
-today only as a transitive dependency of DuckDB, so `tz_ps_ports` must declare it.
+it. The layers contract makes `tz_ps_datawarehouse` and `tz_ps_solver_pypsa` siblings
+that may not import each other, so a shared module has to sit below both. It goes in its
+own distribution, `tz_ps_duckdb_filesystem`, with a layers row directly above
+`tz_ps_ports`. It does not go in `tz_ps_ports`: it implements no Protocol, so putting it
+there would make `fsspec` a runtime dependency of every library that wants a contract
+alone. `fsspec` reaches the backend today only as a transitive dependency of DuckDB, so
+the new distribution must declare it.
 
 ## 7. The network handover
 

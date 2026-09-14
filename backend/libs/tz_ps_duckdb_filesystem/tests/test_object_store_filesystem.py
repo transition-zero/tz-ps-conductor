@@ -8,9 +8,9 @@ from contextlib import AbstractContextManager, contextmanager
 from types import TracebackType
 
 import pytest
+from tz_ps_duckdb_filesystem import ObjectStoreFileSystem
 from tz_ps_models import ObjectKey
 from tz_ps_ports import ObjectStore, SeekableBinaryStream, WritableBinaryStream
-from tz_ps_ports.object_store_filesystem import ObjectStoreFileSystem
 
 KEY = ObjectKey("run/1/series.parquet")
 
@@ -23,7 +23,7 @@ def _writing(objects: dict[ObjectKey, bytes], key: ObjectKey) -> Iterator[Writab
 
 
 class _Store:
-    """A stub, because tz_ps_ports declares no dev dependency on tz_ps_testing."""
+    """A stub, because this package declares no dev dependency on tz_ps_testing."""
 
     def __init__(self) -> None:
         self._objects: dict[ObjectKey, bytes] = {}

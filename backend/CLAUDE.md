@@ -1276,9 +1276,16 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `discard` the key when its own write raises. The direct `open_for_write` path is
   unaffected and still leaves the object untouched. `ObjectStoreFileSystem` is one
   `fsspec` filesystem written against the port, so it serves every adapter and names
-  none. Register it on a connection and name an object `objectstore://<key>`; this is
-  why `fsspec` is a real dependency of `tz_ps_ports` and not a dev-only tool: the port
-  ships `ObjectStoreFileSystem`, which subclasses fsspec's own filesystem base class.
+  none. Register it on a connection and name an object `objectstore://<key>`.
+- **The fsspec bridge is its own distribution, `tz_ps_duckdb_filesystem`, and not part
+  of the port.** It implements no Protocol: it subclasses fsspec's `AbstractFileSystem`
+  so DuckDB can resolve an `objectstore://` URL, which makes it a consumer-side adapter
+  and not a contract. Keeping it in `tz_ps_ports` would make `fsspec` a runtime
+  dependency of every library that wants a Protocol alone. It takes a layers row of its
+  own, directly above `tz_ps_ports`, because the warehouse and the solver both reach it
+  and the layers contract forbids a sibling import. Do not fold it into an object store
+  distribution: it names no adapter, so an S3 adapter would then have to depend on the
+  local one.
 - **`ObjectStore.discard` removes and never raises.** The vocabulary reserves `delete_`
   for a removal that raises when the object is absent. An object store repeats a delete
   after a crash, so absence is not a fault here.

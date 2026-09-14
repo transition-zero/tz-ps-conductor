@@ -16,6 +16,7 @@ resolution-markers = [
 members = [
     "tz-ps-composer-backend",
     "tz-ps-datawarehouse",
+    "tz-ps-duckdb-filesystem",
     "tz-ps-durable-runner",
     "tz-ps-http",
     "tz-ps-models",
@@ -3143,6 +3144,23 @@ dev = [
 ]
 
 [[package]]
+name = "tz-ps-duckdb-filesystem"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_duckdb_filesystem" }
+dependencies = [
+    { name = "fsspec" },
+    { name = "tz-ps-models" },
+    { name = "tz-ps-ports" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fsspec", specifier = ">=2024.6" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+]
+
+[[package]]
 name = "tz-ps-durable-runner"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_durable_runner" }
@@ -3229,15 +3247,11 @@ name = "tz-ps-ports"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_ports" }
 dependencies = [
-    { name = "fsspec" },
     { name = "tz-ps-models" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "fsspec", specifier = ">=2024.6" },
-    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
-]
+requires-dist = [{ name = "tz-ps-models", editable = "libs/tz_ps_models" }]
 
 [[package]]
 name = "tz-ps-pypsa"
@@ -3343,6 +3357,7 @@ dependencies = [
     { name = "duckdb" },
     { name = "pytest" },
     { name = "tz-ps-datawarehouse", extra = ["parquet", "sqlite"] },
+    { name = "tz-ps-duckdb-filesystem" },
     { name = "tz-ps-durable-runner" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-runner" },
@@ -3353,6 +3368,7 @@ requires-dist = [
     { name = "duckdb", specifier = ">=1.1" },
     { name = "pytest", specifier = ">=8" },
     { name = "tz-ps-datawarehouse", extras = ["sqlite", "parquet"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
