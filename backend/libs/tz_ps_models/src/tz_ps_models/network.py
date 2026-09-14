@@ -362,7 +362,7 @@ class NetworkModel(NamedModel):
         """All components, ordered by key.
 
         Not insertion order: two networks holding the same components have to
-        serialize to the same bytes, or git cannot compress a version history.
+        serialize to the same bytes, whatever order they were assembled in.
         """
         return tuple(component for _, component in self._components_by_key())
 

@@ -840,8 +840,8 @@ class TestStatus:
 
 
 class TestDeterministicSerialisation:
-    """Git can only compress a version history if the same content gives the same
-    bytes, whatever order the network was assembled in."""
+    """The same content gives the same bytes, whatever order the network was
+    assembled in."""
 
     def test_component_order_does_not_change_the_json(self, framework: Framework) -> None:
         first, second = _network(), _network()

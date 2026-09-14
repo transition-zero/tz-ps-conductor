@@ -56,9 +56,7 @@ class TestVersionInfo:
 
 
 class TestVersionIdLatest:
-    def test_latest_is_not_a_plausible_stored_id(self) -> None:
-        # A git sha is hex and the JSON adapter's id is an integer mtime, so a
-        # leading "@" cannot collide with either.
+    def test_latest_uses_the_reserved_prefix(self) -> None:
         assert VersionId.LATEST.startswith("@")
 
     def test_latest_survives_a_round_trip_by_equality_not_identity(self) -> None:

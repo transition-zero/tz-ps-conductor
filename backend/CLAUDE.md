@@ -350,11 +350,22 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   could reach it; `NetworkModel.metadata` — the network-level values a solve produces,
   such as the objective — goes through the same door, and refuses a series for the reason
   a component does.
-- **The JSON document is written deterministically, because git compresses a version
-  history only if a small change makes a small textual change.** A network's components
-  serialize in key order and a component's extra fields in name order; neither followed
-  insertion order, so two identical models used to differ. `indent=2` and a trailing
-  newline were already there, which is what makes one changed number a one-line diff.
+- **A model serializes deterministically: equal content gives equal bytes.** A network's
+  components serialize in key order and a component's extra fields in name order; neither
+  followed insertion order, so two identical models used to differ. `indent=2` and a
+  trailing newline are what make one changed number a one-line diff.
+
+  **The sort stays in `tz_ps_models`, and the storage library owns the reason.** Only the
+  git warehouse needs the rule — it compresses a version history only if a small change
+  makes a small textual change — but `tz_ps_models` must not know a git warehouse exists,
+  and moving the sort into each writer would duplicate it across adapters that share
+  `_diffing.py`. So `NetworkModel.components` keeps key order and states the rule in
+  storage-neutral terms; `_git.write_network_tree` documents why git needs it, and
+  `TestAVersionIsStoredDeterministically` in `tz_ps_datawarehouse` is the test that fails
+  if the order goes away. Moving the sort to the writer was rejected: `components` is a
+  `computed_field`, so it would change the component and `parameters` order in every HTTP
+  response.
+
   **Two things must never be sorted:** `timesteps`, which is the model's time axis, and a
   series' values, which are positional against it. Sorting either silently re-indexes
   every series, and both are what someone tidying up the ordering would reach for.

@@ -10,9 +10,8 @@ from tz_ps_models.types import NetworkStatus
 
 
 class VersionId(str):
-    """A stored version's id. Values beginning with "@" are reserved sentinels and
-    can never name a stored version: a git sha is hex, and the JSON adapter's id is
-    an integer mtime.
+    """A stored version's id. Values beginning with "@" are reserved sentinels, so a
+    warehouse adapter must never mint an id that starts with one.
     """
 
     __slots__ = ()
