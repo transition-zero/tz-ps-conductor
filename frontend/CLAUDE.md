@@ -144,10 +144,10 @@ re-staging. It needs `pnpm install` to have been run — `pnpm exec` resolves Bi
 
 ## Not yet set up
 
-No CI workflow — `.github/workflows/` has `backend.yml`, `lint-actions.yml` and
-`secret-scan.yml` only. A `frontend.yml` needs the same `paths: frontend/**` and
+`lint.yml` runs Biome over this side on every PR, but nothing runs `typecheck`,
+`test`, or the generator. A `frontend.yml` needs the same `paths: frontend/**` and
 `defaults.run.working-directory` treatment the backend workflow uses, and must run
-`pnpm generate-api` and fail on a diff to hold the SDK to the contract.
+`pnpm generate-api` and fail on a diff to hold the committed SDK to the contract.
 
 `src/features/` does not exist yet.
 

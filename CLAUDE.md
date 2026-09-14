@@ -41,6 +41,12 @@ Caveat: because of the `paths:` filter, do not mark these jobs as *required*
 status checks as-is — a PR touching only the other subproject would leave the
 required check pending forever.
 
+`lint.yml` is the exception, and deliberately so. It runs the root pre-commit
+config, which covers the whole repo — repo-wide hooks, backend ruff/mypy, and
+frontend biome — so it carries no `paths:` filter, needs both toolchains, and is
+the one job that can be marked required. Adding a filter to it would leave a
+subproject unlinted on any PR that misses it.
+
 Every workflow action must be pinned to a full commit SHA (with a `# vX` comment)
 — never a tag or `@main`. This is enforced by `ci_scripts/check_action_pins.sh`,
 which runs as a pre-commit hook and in the `Lint Actions` workflow. Dependabot
