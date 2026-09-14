@@ -53,7 +53,8 @@ frontend/
 
 ## Commands
 
-Run from `frontend/`:
+`Makefile` mirrors the backend's and wraps the pnpm scripts — `make check` is
+lint + typecheck + test. Run either, from `frontend/`:
 
 ```
 pnpm dev              # dev server on :3000

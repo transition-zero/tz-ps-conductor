@@ -7,8 +7,9 @@ Monorepo containing the frontend and backend for the TZ Power System Composer.
 ```
 tz-ps-composer/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md.
-  frontend/      # Web frontend (JS/TS). Tooling TBD — a README only, so far.
-  contracts/     # the published OpenAPI contract; backend CI checks itself against it
+  frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md.
+  contracts/     # the published OpenAPI contract; backend CI checks itself against it,
+                 # and the frontend generates its client from it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
   ci_scripts/    # repo-wide hook scripts (check_action_pins.sh, trufflehog.sh)
   .github/
@@ -16,9 +17,8 @@ tz-ps-composer/
   .gitignore     # single shared ignore file for the whole repo
 ```
 
-A subproject with its own stack gets its own `CLAUDE.md` for stack-specific
-guidance; `backend/` has one and `frontend/` will when it has tooling to describe.
-This file covers only what spans both.
+A subproject with its own stack gets its own `CLAUDE.md` and `Makefile`; both
+`backend/` and `frontend/` have them. This file covers only what spans both.
 
 ## CI
 

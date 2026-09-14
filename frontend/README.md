@@ -3,29 +3,77 @@
 Frontend for the TZ Power System Composer — a React SPA built with Vite and
 TanStack Router.
 
-## Running it
+| Piece | Choice |
+| --- | --- |
+| Framework | React 19 on Vite |
+| Routing | TanStack Router, file-based |
+| Server state | TanStack Query |
+| Forms | TanStack Form |
+| API client | Orval, generated from `contracts/openapi` |
+| Components | shadcn/ui on Base UI |
+| Styling | Tailwind |
+| Tests | Vitest + Testing Library + MSW |
+| Toolchain | Biome (lint + format + import sorting) |
+
+## Getting started
 
 ```bash
-pnpm install
-pnpm dev        # http://localhost:3000
+make install    # pnpm install, then generate the API client
+make dev        # http://localhost:3000
 ```
 
-```bash
-pnpm build      # static assets in dist/
-pnpm preview    # serve that build locally
-```
+`src/api/generated/` is gitignored, so `make install` generates it — without it
+nothing that imports an API hook will typecheck.
 
-## Checks
+## Commands
 
-```bash
-pnpm check              # biome: lint, format, import order
-pnpm exec tsc --noEmit  # typecheck
-```
+Every target is a thin wrapper over a `pnpm` script, so use whichever you prefer.
+
+| Command | Description |
+| --- | --- |
+| `make dev` | Dev server on http://localhost:3000. |
+| `make build` | Production build to `dist/`. |
+| `make preview` | Serve that build locally. |
+| `make check` | `lint`, `typecheck` and `test` in one go. |
+| `make lint` | Biome: lint, format and import order. |
+| `make lint-fix` | Apply the fixable ones. |
+| `make typecheck` | `tsc --noEmit`. |
+| `make test` | Vitest, once. |
+| `make test-watch` | Vitest, watching. |
+| `make coverage` | Vitest with v8 coverage. |
+| `make api` | Regenerate the API client from `contracts/openapi`. |
+| `make routes` | Regenerate `src/routeTree.gen.ts` by hand. |
 
 ## Routes
 
 Routing is file-based: a file under `src/routes/` becomes a URL, and
 `src/routeTree.gen.ts` is generated from that tree by `tsr`. Don't edit the
-generated file — `vite dev` and `vite build` rewrite it.
+generated file — `vite dev` and `vite build` rewrite it, so `make routes` is only
+for when neither has run.
+
+## Talking to the API
+
+Requests are not hand-written. Orval reads `contracts/openapi` and emits a typed
+client, TanStack Query hooks, and MSW handlers into `src/api/generated/`. Every
+generated call goes through the `customFetch` mutator in `src/api/client.ts`,
+which is the one place the base URL, headers, and error shape are decided; a
+non-2xx response throws `ApiError`.
+
+To add an endpoint, change the contract and run `make api` — don't write a fetch
+call or restate a response type by hand.
+
+Point the client at a running backend with `VITE_API_BASE_URL`; it defaults to
+the empty string, i.e. same-origin.
+
+## Tests
+
+Tests sit next to the code they cover as `*.test.tsx`, and run in jsdom. Render
+through `renderWithQuery` from `src/test/render.tsx` rather than Testing
+Library's bare `render` — it supplies a per-test `QueryClient` with retries off.
+
+HTTP is mocked at the network boundary by MSW, using the handlers Orval generates
+from the same contract, so the mocks cannot drift from the API. Override a single
+endpoint for one test with `server.use(...)`. An unhandled request fails the test
+rather than warning.
 
 See `CLAUDE.md` for the stack decisions and conventions.
