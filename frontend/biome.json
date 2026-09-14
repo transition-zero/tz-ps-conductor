@@ -12,7 +12,9 @@
 			"**/.vscode/**/*",
 			"**/index.html",
 			"**/vite.config.ts",
+			"**/orval.config.ts",
 			"!**/src/routeTree.gen.ts",
+			"!**/src/api/generated",
 			"!**/src/styles.css"
 		]
 	},
