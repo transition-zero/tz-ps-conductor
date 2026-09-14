@@ -20,6 +20,11 @@ tz-ps-composer/
 A subproject with its own stack gets its own `CLAUDE.md` and `Makefile`; both
 `backend/` and `frontend/` have them. This file covers only what spans both.
 
+The root `Makefile` holds only targets that span both sides — `install`, `dev`,
+`lint`, `test`, `check` — and delegates to the subprojects rather than
+reimplementing them. A target that concerns one stack belongs in that stack's
+`Makefile`.
+
 ## CI
 
 GitHub Actions requires all workflows to live in `.github/workflows/` at the repo

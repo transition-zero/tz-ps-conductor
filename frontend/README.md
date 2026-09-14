@@ -25,6 +25,9 @@ make dev        # http://localhost:3000
 `src/api/generated/` is gitignored, so `make install` generates it — without it
 nothing that imports an API hook will typecheck.
 
+`make dev` starts this side only, and the API calls it proxies will fail until a
+backend is listening. To run both, use `make dev` at the repo root.
+
 ## Commands
 
 Every target is a thin wrapper over a `pnpm` script, so use whichever you prefer.
@@ -62,8 +65,12 @@ non-2xx response throws `ApiError`.
 To add an endpoint, change the contract and run `make api` — don't write a fetch
 call or restate a response type by hand.
 
-Point the client at a running backend with `VITE_API_BASE_URL`; it defaults to
-the empty string, i.e. same-origin.
+Calls go to the app's own origin. In dev the Vite server proxies the API's path
+roots — `/projects`, `/component-types`, `/runs` — through to the backend on
+:8080; `vite.config.ts` reads those roots from the contract, so an endpoint under
+a new root is proxied without touching the config. `VITE_API_PROXY_TARGET` points
+the proxy at a different backend, and `VITE_API_BASE_URL` overrides the origin
+the client calls in the first place.
 
 ## Tests
 

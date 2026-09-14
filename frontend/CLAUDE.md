@@ -95,6 +95,10 @@ before either step.
 - **Every call goes through `customFetch` in `src/api/client.ts`.** Orval is
   configured with it as the mutator, so that is the one place base URL, headers
   and error shape are decided. A non-2xx response throws `ApiError`.
+- **Calls are same-origin; the dev server proxies them.** `vite.config.ts` derives
+  the proxy prefixes from the contract's path roots via `apiPathRoots`, so adding
+  an endpoint under a new root needs no config change. Hardcoding the list back in
+  would reintroduce the drift that reads as a 404 in dev and nowhere else.
 - **Never hand-write a request or a type the contract already describes.** Add
   the endpoint to `contracts/openapi/`, run `pnpm generate-api`, use the hook.
 - **`src/api/bundle-spec.ts` exists because Orval's own external-`$ref` support

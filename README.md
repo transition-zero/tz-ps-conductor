@@ -50,33 +50,40 @@ notebooks) and `contracts/` (the generated OpenAPI schemas — see
 git clone https://github.com/transition-zero/tz-ps-composer.git
 cd tz-ps-composer
 
-# Backend: install dependencies and wire the git pre-commit hook.
-make -C backend install
-
-# Frontend: install dependencies and generate the API client.
-make -C frontend install
+make install    # set up both sides
+make dev        # both dev servers; open http://localhost:3000
 ```
 
-`make -C backend install` runs `uv sync` (creating `backend/.venv/` with the backend
-and its dev tools) and installs the repo-wide pre-commit hook — ruff, mypy, biome,
-secret scanning, and the GitHub Actions pin check. The hook then runs on every commit;
-the first commit also fetches the TruffleHog binary (see
-[Secret scanning](#secret-scanning)). Install the backend even if you only intend to
-work on the frontend — it is what wires up the git hook.
+`make install` runs each subproject's install. The backend half runs `uv sync`
+(creating `backend/.venv/` with the backend and its dev tools) and installs the
+repo-wide pre-commit hook — ruff, mypy, biome, secret scanning, and the GitHub Actions
+pin check. The hook then runs on every commit; the first commit also fetches the
+TruffleHog binary (see [Secret scanning](#secret-scanning)). The frontend half installs
+its packages and generates the API client. Run the whole thing even if you only intend
+to work on one side — the backend is what wires up the shared git hook.
 
-Common tasks on both sides are exposed as make targets — run them from the subproject
-or with `make -C <subproject> <target>`:
+`make dev` starts the API on :8080 and the frontend on :3000, and Ctrl-C stops both.
+**Use http://localhost:3000** — the frontend proxies the API's paths through to the
+backend, so the app and its data share an origin. Port 8080 serves the API alone.
+Point the proxy elsewhere with `VITE_API_PROXY_TARGET`.
+
+Common tasks are exposed as make targets. The root ones span both sides; the rest run
+from a subproject or with `make -C <subproject> <target>`:
 
 | Command | Description |
 | --- | --- |
-| `make -C backend lint` | Run all pre-commit hooks over the repo, both sides included. |
+| `make install` | Set up both subprojects, hook included. |
+| `make dev` | Run both dev servers. |
+| `make lint` | Run all pre-commit hooks over the repo. |
+| `make test` | Run both test suites. |
+| `make check` | `lint` and `test` together. |
 | `make -C backend test` | Run the test suite with pytest. |
 | `make -C backend coverage` | Run the tests with coverage reporting. |
 | `make -C backend maintainability` | Score each source file's maintainability index. |
 | `make -C backend registry` | Regenerate the PyPSA component registry. |
 | `make -C backend openapi` | Regenerate the OpenAPI component schemas from the registry. |
-| `make -C backend serve` | Start the HTTP API outside Docker. |
-| `make -C frontend dev` | Start the dev server on http://localhost:3000. |
+| `make -C backend serve` | Start the HTTP API alone, outside Docker. |
+| `make -C frontend dev` | Start the frontend dev server alone. |
 | `make -C frontend check` | Lint, typecheck and test the frontend. |
 | `make -C frontend lint` | Biome: lint, format and import order (`lint-fix` applies them). |
 | `make -C frontend typecheck` | Typecheck with `tsc`. |
