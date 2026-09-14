@@ -4,24 +4,32 @@ import { devtools } from "@tanstack/devtools-vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 
 import viteReact from "@vitejs/plugin-react";
+// loadEnv comes from vite: vitest/config re-exports its type but not the value.
+import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 import { apiPathRoots } from "./src/sdk/spec";
 
-const BACKEND_URL =
-	process.env.VITE_API_PROXY_TARGET ?? "http://localhost:8080";
-
+// `.env*` files are not in process.env while the config itself is evaluated, so
+// they are read explicitly — otherwise VITE_API_PROXY_TARGET would work from the
+// shell and be silently ignored from a file.
+//
 // The API is served from the same origin as the app, so in dev the backend's
 // paths are proxied rather than called cross-origin — no CORS either side.
-const proxy = Object.fromEntries(
-	apiPathRoots("../contracts/openapi/core-api.yaml").map((root) => [
-		root,
-		{ target: BACKEND_URL, changeOrigin: true },
-	]),
-);
+function apiProxy(mode: string) {
+	const env = { ...loadEnv(mode, process.cwd(), "VITE_"), ...process.env };
+	const target = env.VITE_API_PROXY_TARGET ?? "http://localhost:8080";
 
-const config = defineConfig({
+	return Object.fromEntries(
+		apiPathRoots("../contracts/openapi/core-api.yaml").map((root) => [
+			root,
+			{ target, changeOrigin: true },
+		]),
+	);
+}
+
+const config = defineConfig(({ mode }) => ({
 	resolve: { tsconfigPaths: true },
-	server: { port: 3000, proxy },
+	server: { port: 3000, proxy: apiProxy(mode) },
 	plugins: [
 		devtools(),
 		tailwindcss(),
@@ -39,6 +47,6 @@ const config = defineConfig({
 			exclude: ["src/sdk/generated/**", "src/routeTree.gen.ts", "src/test/**"],
 		},
 	},
-});
+}));
 
 export default config;
