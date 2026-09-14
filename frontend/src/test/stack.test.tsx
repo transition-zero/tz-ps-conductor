@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { useListComponentTypes } from "#/api/generated/registry/registry";
-import { Button } from "#/components/ui/button";
+import { useListComponentTypes } from "#/sdk/generated/registry/registry";
+import { Button } from "#/ui/components/button";
 import { renderWithQuery, screen } from "./render";
 
 test("renders a shadcn component", async () => {

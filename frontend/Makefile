@@ -1,7 +1,6 @@
 .PHONY: install dev build preview lint lint-fix typecheck test test-watch coverage api routes check
 
-# `api` runs here too: src/api/generated/ is gitignored, so typecheck and test
-# have nothing to resolve against in a fresh clone until it has been generated.
+# `api` runs here too, so a contract that moved under you is picked up on install.
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
 install:
 	pnpm install

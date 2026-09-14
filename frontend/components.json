@@ -5,21 +5,20 @@
   "tsx": true,
   "tailwind": {
     "config": "",
-    "css": "src/styles.css",
+    "css": "src/ui/styles.css",
     "baseColor": "neutral",
     "cssVariables": true,
     "prefix": ""
   },
-  "aliases": {
-    "components": "#/components",
-    "utils": "#/lib/utils",
-    "ui": "#/components/ui",
-    "lib": "#/lib",
-    "hooks": "#/hooks"
-  },
-  "iconLibrary": "lucide",
-  "rtl": false,
+  "iconLibrary": "phosphor",
+  "rtl": true,
   "menuColor": "default",
   "menuAccent": "subtle",
-  "registries": {}
+  "aliases": {
+    "components": "@/ui/components",
+    "ui": "@/ui/components",
+    "utils": "@/ui/lib/utils",
+    "lib": "@/ui/lib",
+    "hooks": "@/ui/hooks"
+  }
 }

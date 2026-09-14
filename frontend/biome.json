@@ -14,8 +14,8 @@
 			"**/vite.config.ts",
 			"**/orval.config.ts",
 			"!**/src/routeTree.gen.ts",
-			"!**/src/api/generated",
-			"!**/src/styles.css"
+			"!**/src/sdk/generated",
+			"!**/src/ui/styles.css"
 		]
 	},
 	"formatter": {

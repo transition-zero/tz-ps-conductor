@@ -5,7 +5,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
-import { apiPathRoots } from "./src/api/spec";
+import { apiPathRoots } from "./src/sdk/spec";
 
 const BACKEND_URL =
 	process.env.VITE_API_PROXY_TARGET ?? "http://localhost:8080";
@@ -36,7 +36,7 @@ const config = defineConfig({
 		coverage: {
 			provider: "v8",
 			include: ["src/**"],
-			exclude: ["src/api/generated/**", "src/routeTree.gen.ts", "src/test/**"],
+			exclude: ["src/sdk/generated/**", "src/routeTree.gen.ts", "src/test/**"],
 		},
 	},
 });

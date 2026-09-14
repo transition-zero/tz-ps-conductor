@@ -1,5 +1,5 @@
 import { defineConfig } from "orval";
-import { bundleSpec } from "./src/api/bundle-spec";
+import { bundleSpec } from "./src/sdk/bundle-spec";
 
 export default defineConfig({
 	core: {
@@ -10,8 +10,8 @@ export default defineConfig({
 			),
 		},
 		output: {
-			target: "./src/api/generated",
-			schemas: "./src/api/generated/model",
+			target: "./src/sdk/generated",
+			schemas: "./src/sdk/generated/model",
 			mode: "tags-split",
 			client: "react-query",
 			httpClient: "fetch",
@@ -19,7 +19,7 @@ export default defineConfig({
 			formatter: "biome",
 			override: {
 				mutator: {
-					path: "./src/api/client.ts",
+					path: "./src/sdk/client.ts",
 					name: "customFetch",
 				},
 				fetch: {

@@ -22,8 +22,8 @@ make install    # pnpm install, then generate the API client
 make dev        # http://localhost:3000
 ```
 
-`src/api/generated/` is gitignored, so `make install` generates it — without it
-nothing that imports an API hook will typecheck.
+`src/sdk/generated/` is committed, so it is there on clone; `make install` regenerates
+it anyway, which keeps it honest if the contract moved under you.
 
 `make dev` starts this side only, and the API calls it proxies will fail until a
 backend is listening. To run both, use `make dev` at the repo root.
@@ -57,8 +57,8 @@ for when neither has run.
 ## Talking to the API
 
 Requests are not hand-written. Orval reads `contracts/openapi` and emits a typed
-client, TanStack Query hooks, and MSW handlers into `src/api/generated/`. Every
-generated call goes through the `customFetch` mutator in `src/api/client.ts`,
+client, TanStack Query hooks, and MSW handlers into `src/sdk/generated/`. Every
+generated call goes through the `customFetch` mutator in `src/sdk/client.ts`,
 which is the one place the base URL, headers, and error shape are decided; a
 non-2xx response throws `ApiError`.
 
