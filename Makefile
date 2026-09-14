@@ -1,4 +1,4 @@
-.PHONY: install dev lint typecheck test check
+.PHONY: install dev lint typecheck test build check
 
 # Set the whole repo up. The backend half also installs the shared git hook, so
 # run this rather than either subproject's install on a fresh clone.
@@ -28,4 +28,9 @@ test:
 	$(MAKE) -C backend test
 	$(MAKE) -C frontend test
 
-check: lint typecheck test
+# Only the frontend has a build step, and it is a gate rather than a by-product:
+# an import can resolve for tsc and vitest and still fail the bundler.
+build:
+	$(MAKE) -C frontend build
+
+check: lint typecheck test build
