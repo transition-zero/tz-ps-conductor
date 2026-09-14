@@ -1,4 +1,4 @@
-.PHONY: install dev lint test check
+.PHONY: install dev lint typecheck test check
 
 # Set the whole repo up. The backend half also installs the shared git hook, so
 # run this rather than either subproject's install on a fresh clone.
@@ -19,8 +19,13 @@ dev:
 lint:
 	$(MAKE) -C backend lint
 
+# Only the frontend has a separate typecheck step; the backend's mypy runs as a
+# pre-commit hook, so `lint` already covers it.
+typecheck:
+	$(MAKE) -C frontend typecheck
+
 test:
 	$(MAKE) -C backend test
 	$(MAKE) -C frontend test
 
-check: lint test
+check: lint typecheck test

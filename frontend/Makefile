@@ -43,4 +43,6 @@ api:
 routes:
 	pnpm generate-routes
 
-check: lint typecheck test
+# `build` earns its place here: an import that resolves for tsc and vitest but not
+# for the bundler — a moved stylesheet, say — fails nothing else.
+check: lint typecheck test build

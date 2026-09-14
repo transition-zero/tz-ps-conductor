@@ -14,13 +14,29 @@ export async function customFetch<T>(
 	url: string,
 	init?: RequestInit,
 ): Promise<T> {
+	// `new Headers` rather than a spread: a caller may pass a Headers instance or
+	// an entry array, neither of which survives object spread. The generated calls
+	// set their own Content-Type, so adding one here would only override the
+	// boundary fetch picks for FormData.
 	const response = await fetch(`${BASE_URL}${url}`, {
 		...init,
-		headers: { "Content-Type": "application/json", ...init?.headers },
+		headers: new Headers(init?.headers),
 	});
 
 	const text = await response.text();
-	const body = text ? JSON.parse(text) : undefined;
+	let body: unknown = text || undefined;
+
+	if (text && response.headers.get("content-type")?.includes("json")) {
+		try {
+			body = JSON.parse(text);
+		} catch (error) {
+			// An unparseable success body is the caller's problem; on a failure it is
+			// a proxy's HTML error page, and ApiError carries more than a SyntaxError.
+			if (response.ok) {
+				throw error;
+			}
+		}
+	}
 
 	if (!response.ok) {
 		throw new ApiError(response.status, body);
