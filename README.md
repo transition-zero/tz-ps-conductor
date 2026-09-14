@@ -1,6 +1,8 @@
 ## Transition Zero Power System Composer
 
 [![Backend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml?query=branch%3Amain)
+[![Frontend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml?query=branch%3Amain)
+[![Lint](https://github.com/transition-zero/tz-ps-composer/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/lint.yml?query=branch%3Amain)
 
 A data warehouse and orchestration platform for energy-modelling. It allows creating and editing
 networks as well as running the model optimisation and analysing the results. Networks and results
@@ -119,7 +121,8 @@ A third is generated and committed on the same terms:
 
 - **`frontend/src/sdk/generated/`** — the typed HTTP client, TanStack Query hooks, MSW
   handlers and faker factories that Orval projects from `contracts/openapi`. Generated
-  by `make -C frontend api`.
+  by `make -C frontend api`. The `Frontend` workflow regenerates it and fails on any
+  difference, so it cannot drift from the contract.
 
 Because the contract is the single source for both sides, a backend change that alters
 it flows to the frontend by regenerating rather than by hand-editing a client.
