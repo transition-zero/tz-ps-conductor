@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from tz_ps_duckdb_filesystem.handover_filesystem import (
+    PARQUET_COPY_OPTIONS,
     PROTOCOL,
     SERIES,
     TOPOLOGY,
@@ -14,4 +15,5 @@ __all__ = [
     "HandoverFileSystem",
     "TOPOLOGY",
     "SERIES",
+    "PARQUET_COPY_OPTIONS",
 ]

@@ -9,7 +9,12 @@ from typing import Any
 
 import duckdb
 import pytest
-from tz_ps_duckdb_filesystem import SERIES, TOPOLOGY, HandoverFileSystem
+from tz_ps_duckdb_filesystem import (
+    PARQUET_COPY_OPTIONS,
+    SERIES,
+    TOPOLOGY,
+    HandoverFileSystem,
+)
 from tz_ps_models import ObjectKey
 from tz_ps_ports import (
     NetworkHandover,
@@ -91,6 +96,22 @@ def test_the_series_it_writes_is_the_handover_s_own_object(
         connection.execute(f"COPY (SELECT 1 AS value) TO '{SERIES}' (FORMAT PARQUET)")
 
     assert list(store.objects) == [ObjectKey("handover/run-91f3/input/series.parquet")]
+
+
+def test_a_second_write_replaces_the_object_the_first_one_left(
+    handover: NetworkHandover,
+) -> None:
+    """A retried attempt writes the keys its predecessor wrote, so a refusal here would
+    fail every retry."""
+    with _connected(handover) as connection:
+        connection.execute(f"COPY (SELECT 1 AS value) TO '{SERIES}' ({PARQUET_COPY_OPTIONS})")
+        connection.execute(f"COPY (SELECT 2 AS value) TO '{SERIES}' ({PARQUET_COPY_OPTIONS})")
+
+    with _connected(handover) as connection:
+        found = connection.execute(f"SELECT value FROM read_parquet('{SERIES}')").fetchone()
+
+    assert found is not None
+    assert found[0] == 2
 
 
 def test_the_topology_is_a_second_object(handover: NetworkHandover, store: _Store) -> None:

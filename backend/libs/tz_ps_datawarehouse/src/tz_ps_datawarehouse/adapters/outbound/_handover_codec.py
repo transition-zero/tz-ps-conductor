@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from tz_ps_duckdb_filesystem import SERIES
+from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES
 from tz_ps_models import SERIES_COLUMNS
 from tz_ps_ports import NetworkHandover
 
@@ -73,7 +73,7 @@ def _write_series(
                 f"INSERT INTO series VALUES ({', '.join('?' * len(SERIES_COLUMNS))})", rows
             )
         connection.execute(
-            f"COPY ({_every_series_in(stored)}) TO {_sql_literal(SERIES)} (FORMAT PARQUET)"
+            f"COPY ({_every_series_in(stored)}) TO {_sql_literal(SERIES)} ({PARQUET_COPY_OPTIONS})"
         )
 
 

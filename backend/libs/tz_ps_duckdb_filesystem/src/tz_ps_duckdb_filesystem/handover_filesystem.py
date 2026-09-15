@@ -31,6 +31,14 @@ TOPOLOGY = f"{PROTOCOL}://topology"
 
 SERIES = f"{PROTOCOL}://series"
 
+PARQUET_COPY_OPTIONS = "FORMAT PARQUET, USE_TMP_FILE FALSE"
+"""The options every ``COPY ... TO`` through either filesystem here must carry.
+
+Left out, DuckDB writes ``tmp_<name>`` beside a target that already exists and renames
+it after. Neither filesystem here serves that name, so a retried attempt writing the
+key its predecessor wrote fails with an IO error instead of replacing the object.
+"""
+
 _TOPOLOGY_PATH = "topology"
 
 _SERIES_PATH = "series"
