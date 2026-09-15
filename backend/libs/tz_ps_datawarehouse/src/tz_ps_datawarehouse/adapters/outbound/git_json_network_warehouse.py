@@ -306,13 +306,19 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                     self.delete(key)
 
     def _publish_the_current_version(self, key: NetworkKey, project: str, name: str) -> None:
-        version = self.get_version(key)
-        commit_sha = str(version.version.version_id)
-        mtime_ns = self._mirror.put(
-            key,
-            version.network.model_dump(mode="json"),
-            created_at=_git.root_commit_date(self._root, commit_sha),
-        )
+        """The commit's own document and its own parquet, copied across. Reading the
+        version instead would put every stored number into Python to write a document
+        the commit already holds."""
+        commit_sha = self._commit_for(key, None)
+        with TemporaryDirectory() as scratch:
+            mtime_ns = self._mirror.put(
+                key,
+                self._document_at(name, commit_sha),
+                created_at=_git.root_commit_date(self._root, commit_sha),
+                carried_from=_git.series_extracted_to(
+                    self._root, commit_sha, Path(scratch), self._limits
+                ),
+            )
         _git.record_mirror_publish(
             self._root, _git.network_mirror_ref(project, name), mtime_ns, commit_sha
         )

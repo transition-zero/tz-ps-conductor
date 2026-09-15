@@ -13,7 +13,7 @@ missing is reconciled the same way an edited one is
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from shutil import rmtree
 from typing import Any, NamedTuple
@@ -31,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_segment,
     series_directories,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_codec import Row, SeriesDataset
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJSONNetworkWarehouse,
 )
@@ -712,16 +713,7 @@ class TestAMirrorRecordThatWentMissing:
         assert json_projects.get("acme").description == "second"
 
     def test_a_long_series_survives_the_backfill(self, tmp_path: Path) -> None:
-        values = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
-        network = _network()
-        network.timesteps = tuple(f"t{index}" for index in range(len(values)))
-        generator = ComponentModel(name="gas", component_type="Generator")
-        network.add_or_replace(generator)
-        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
-        git = _git_pair(tmp_path)
-        git.projects.create(ProjectModel(name="acme"))
-        git.networks.add(network, "v1")
-        _strip_the_mirror(tmp_path, KEY)
+        values = _seed_a_long_series(tmp_path)
 
         _git_pair(tmp_path)
 
@@ -729,3 +721,39 @@ class TestAMirrorRecordThatWentMissing:
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         assert {each.attribute: each.values for each in held.parameters}["p"] == values
+
+    def test_the_backfill_decodes_no_partition(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`SeriesDataset.read` is the only route a stored number takes into Python, so
+        refusing it is what proves the backfill copies parquet to parquet. Reading the
+        version instead built a whole `NetworkModel`, which is 31 MB of floats for ten
+        generators over a year of hours."""
+        values = _seed_a_long_series(tmp_path)
+
+        def _refuse(dataset: SeriesDataset) -> Iterator[Row]:
+            raise AssertionError("a backfill must decode no partition")
+
+        monkeypatch.setattr(SeriesDataset, "read", _refuse)
+        _git_pair(tmp_path)
+        monkeypatch.undo()
+
+        stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        assert {each.attribute: each.values for each in held.parameters}["p"] == values
+
+
+def _seed_a_long_series(root: Path) -> tuple[float, ...]:
+    """A git record holding one series too long for its document, and no mirror."""
+    values = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(len(values)))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+    git = _git_pair(root)
+    git.projects.create(ProjectModel(name="acme"))
+    git.networks.add(network, "v1")
+    _strip_the_mirror(root, KEY)
+    return values

@@ -28,10 +28,11 @@ git adapter, the git plumbing module it calls, and the mirror it publishes throu
 The runner, the solver and the composer still use the old shapes. Their tests fail, and
 #215 says that this is correct. Stack positions 6 to 8 correct them.
 
-**Out of scope, on purpose.** `_publish_the_current_version` calls `self.get_version(key)`
-and so builds a whole `NetworkModel`. That is the read path, which #208 §10 leaves alone.
-This part does not make it worse: a run's version leaves the current version where it was
-and therefore publishes no mirror. A correction is its own issue.
+**One thing #215 put out of scope, and the author put back.** #215 says to leave
+`_publish_the_current_version` alone and make its correction a separate issue. It called the
+method "the read path"; it is a write that reached for a read method. It built a whole
+`NetworkModel` to produce a document the commit already held, which decision 2 makes
+unnecessary. Section 4 gives the measurement and the correction.
 
 ## 3. What this part is given
 
@@ -116,9 +117,34 @@ document one call later, in `StoredNetwork.dump`, so the dump happens exactly as
 before. The three trailing parameters match `dump_document`, which the mirror now calls
 through `JsonNetworkWarehouse._write_document`.
 
-`_publish_the_current_version` is the one caller that still holds a model. It passes
-`version.network.model_dump(mode="json")`. Its `get_version` call stays as it is, because
-§2 leaves the read path alone.
+**The mirror repair stops building a model too.** `_publish_the_current_version` called
+`get_version`, which restores every parquet row into a Python float and validates the whole
+model, only for the next line to dump it back to a document. Measured on one network of ten
+generators over 8,760 hours, that peaked at 31.0 MB of Python objects. It runs from
+`_reconcile_a_missing_mirror`, once per record needing repair, at construction: zero records
+when the mirror is in step, and every record in a root written before the mirror existed.
+
+It needs neither the model nor `get_version`. The commit sha comes from `_commit_for`, the
+document from `_document_at`, and the numbers from `series_extracted_to` into
+`carried_from`:
+
+```python
+commit_sha = self._commit_for(key, None)
+with TemporaryDirectory() as scratch:
+    mtime_ns = self._mirror.put(
+        key,
+        self._document_at(name, commit_sha),
+        created_at=_git.root_commit_date(self._root, commit_sha),
+        carried_from=_git.series_extracted_to(
+            self._root, commit_sha, Path(scratch), self._limits
+        ),
+    )
+```
+
+The two inline limits cannot disagree in a way that loses a number. `GitJSONNetworkWarehouse`
+gives the mirror its own `max_inline_length`, so the markers git wrote and the rule the mirror
+applies are the same value. A root written under a different setting stores a short series as
+parquet, or a long one inline, and reads back whole either way.
 
 **Rejected: a second method beside `put`.** Two methods that write one thing from two
 shapes is the duplication the naming rules forbid, and the person path would be the only
@@ -226,7 +252,7 @@ Three sources meet in `SeriesDataset.write`, and the git adapter reaches all thr
 
 | File | Change |
 | --- | --- |
-| `adapters/outbound/git_json_network_warehouse.py` | `_Save` carries a document and the parent's parquet; the two handover methods; `_AWAITS_THE_GIT_HANDOVER` goes |
+| `adapters/outbound/git_json_network_warehouse.py` | `_Save` carries a document and the parent's parquet; the two handover methods; the mirror repair stops building a model; `_AWAITS_THE_GIT_HANDOVER` goes |
 | `adapters/outbound/_git.py` | `write_network_tree` takes the parent's parquet |
 | `adapters/outbound/_json_mirror.py` | `NetworkMirror.put` takes a document |
 | `adapters/outbound/_series_codec.py` | `CarriedSelection.of` |
@@ -245,6 +271,7 @@ Three sources meet in `SeriesDataset.write`, and the git adapter reaches all thr
   the current version's do not.
 - `write_handover` discards both objects when the write raises.
 - A version authored from a handover keeps the parent version's input series.
+- The mirror repair decodes no partition, asserted by refusing `SeriesDataset.read`.
 - A handover write that names no run becomes the current version and publishes the mirror.
 - A handover write that names a run publishes no mirror, which
   `test_json_git_interop.py` already asserts and which this keeps.

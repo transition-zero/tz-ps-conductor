@@ -1534,9 +1534,16 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   mirror, and it holds a document and no model. The document form costs the path that did
   hold a model nothing, because `StoredNetwork.dump` made the same document one call later.
   `handover` and `carried_from` travel with it, because the mirror writes the same three
-  sources the version's own parquet is written from. `_publish_the_current_version` is the
-  one caller that still holds a model and dumps it at the call site; its `get_version` is
-  the read path, which #208 §10 leaves alone.
+  sources the version's own parquet is written from.
+
+  **No caller builds a `NetworkModel` for the mirror, the repair path included.**
+  `_publish_the_current_version` read the whole version, which put every stored number into
+  Python as a float and then dumped it straight back to a document the commit already held:
+  31 MB for ten generators over a year of hours, and it runs once per record needing repair
+  at construction. It now copies the commit's own document and unpacks the commit's own
+  parquet, in the shape a handover write already uses.
+  `test_the_backfill_decodes_no_partition` refuses `SeriesDataset.read`, which is the only
+  route a stored number takes into Python.
 
 - **The git adapter's `_Save` carries a document and never a `NetworkModel`.** Both readers
   wanted a document: `_tree_for` dumped the model to JSON, and `_commit_network` read
