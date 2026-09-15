@@ -116,7 +116,21 @@ Only `tz_ps_runner/worker.py:123` and the test doubles build one, and none of th
 below this branch. Positions 3, 4 and 5 name the type in no source file. A rebase of them
 would therefore change nothing.
 
-### 4.5 `solve_id` stays
+### 4.5 The PyPSA solver uses no object store
+
+Decision 1 has one further consequence. A `NetworkHandover` already holds its own store,
+and the runner now gives the solver both handovers. This solver therefore needs no
+`ObjectStore` of its own, and it reads only `limits` from its `SolverDependencies`.
+
+`SolverDependencies.object_store` stays on the port. The field is part of the factory
+contract that every solver shares, and a solver that stages an object outside a handover
+needs it. `PyPSASolver` takes the whole `SolverDependencies`, because `SolverFactory`
+declares that argument, and it keeps the limits alone.
+
+This is evidence for decision 1 rather than a cost of it. Under the other option the
+solver would hold a store, join a key and open an object itself.
+
+### 4.6 `solve_id` stays
 
 `solve_id` loses the job that the docstring gave it. It keeps its other job, which the
 field's own docstring already states: it names this piece of work, and the caller owns it.
