@@ -54,8 +54,17 @@ jobs:
       - name: Regenerate the API client
         run: make api
 
+      # git diff cannot see a file Orval has only just created, so a new contract
+      # path would otherwise slip through as an uncommitted, untracked client.
       - name: Check the committed client matches the contract
-        run: git diff --exit-code -- src/sdk/generated
+        run: |
+          git diff --exit-code -- src/sdk/generated
+          untracked=$(git ls-files --others --exclude-standard -- src/sdk/generated)
+          if [ -n "$untracked" ]; then
+            echo "Generated but not committed:" >&2
+            echo "$untracked" >&2
+            exit 1
+          fi
 
       - name: Typecheck
         run: make typecheck
