@@ -6,18 +6,20 @@ import importlib.util
 import time
 from typing import TYPE_CHECKING
 
-from tz_ps_models import (
-    OBJECTIVE,
-    SOLVE_TIME,
-    FailureReason,
-    RunAttribute,
-    RunResult,
+from tz_ps_models import FailureReason
+from tz_ps_ports import (
+    NetworkHandover,
+    SolveFailure,
+    Solver,
+    SolverDependencies,
+    SolveRequest,
 )
-from tz_ps_ports import SolveFailure, Solver, SolveRequest
 from tz_ps_pypsa import FRAMEWORK_NAME
 
 if TYPE_CHECKING:
     import pypsa
+
+    from tz_ps_solver_pypsa.statics import SolvedNetwork
 
 _OPTIMAL_STATUS = "ok"
 
@@ -37,26 +39,34 @@ def _failure_reason(condition: str) -> FailureReason:
 class PyPSASolver(Solver):
     framework = FRAMEWORK_NAME
 
+    def __init__(self, dependencies: SolverDependencies) -> None:
+        # The runner gives this solver both handovers and a handover holds its own store,
+        # so `dependencies.object_store` has nothing to do here.
+        self._limits = dependencies.limits
+
     def is_provisioned(self) -> bool:
         return _pypsa_is_importable()
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        from tz_ps_solver_pypsa.statics import export_pypsa_network, extract_results
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        from tz_ps_solver_pypsa._input_handover import read_input_handover
+        from tz_ps_solver_pypsa.statics import SolveOutcome, extract_results
 
-        model = request.model
-        pypsa_network = export_pypsa_network(model)
-        seconds = self._optimize(pypsa_network)
-        solved = extract_results(model, pypsa_network, request.destination)
-        return RunResult(
-            framework_name=model.framework_name,
-            timesteps=solved.timesteps,
-            attributes=(
-                RunAttribute(name=OBJECTIVE, value=self._objective_of(pypsa_network)),
-                RunAttribute(name=SOLVE_TIME, value=seconds),
-            ),
-            result_parameters=solved.parameters,
-            series=solved.series,
-        )
+        read = read_input_handover(request.input_handover, self._limits)
+        seconds = self._optimize(read.network)
+        outcome = SolveOutcome(self._objective_of(read.network), seconds)
+        return self._written(request, extract_results(read.model, read.network, outcome))
+
+    def _written(self, request: SolveRequest, solved: SolvedNetwork) -> NetworkHandover:
+        from tz_ps_solver_pypsa._output_handover import write_output_handover
+
+        try:
+            write_output_handover(request.output_handover, solved, self._limits)
+        except Exception:
+            # A write through a handover commits when its stream closes, so a half
+            # written object outlives the failure unless this takes it back out.
+            request.output_handover.discard()
+            raise
+        return request.output_handover
 
     def _objective_of(self, pypsa_network: pypsa.Network) -> float:
         """pypsa types the objective optional, so an absent one is a fault."""

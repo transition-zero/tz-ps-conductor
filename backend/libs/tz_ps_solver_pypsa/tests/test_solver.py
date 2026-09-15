@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
@@ -13,15 +16,28 @@ from tz_ps_models import (
     FailureReason,
     Framework,
     NetworkModel,
-    Parameter,
+    ObjectKey,
 )
 from tz_ps_models.parameter import ValueKind
-from tz_ps_ports import SeriesDestination, SolveFailure, SolveRequest
+from tz_ps_ports import (
+    NetworkHandover,
+    ObjectNotFoundError,
+    SolveFailure,
+    SolverDependencies,
+    SolveRequest,
+    WritableBinaryStream,
+)
 from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_solver_pypsa._duckdb import connected
 from tz_ps_solver_pypsa.solver import PyPSASolver, _failure_reason
-from tz_ps_solver_pypsa.statics import export_pypsa_network, extract_results
+from tz_ps_solver_pypsa.statics import SolveOutcome, export_pypsa_network, extract_results
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 _GENERATOR = ComponentKey(name="gen_1", component_type="Generator")
+
+_NO_OUTCOME = SolveOutcome(objective=0.0, seconds=0.0)
+"""extract_results takes the two numbers it puts in the document; a test that reads a
+static back does not care what they are."""
 
 
 def _pypsa_installed() -> bool:
@@ -63,7 +79,7 @@ def _expandable_network() -> NetworkModel:
 
 
 def test_is_provisioned_reflects_pypsa_availability() -> None:
-    assert PyPSASolver().is_provisioned() == _pypsa_installed()
+    assert _solver().is_provisioned() == _pypsa_installed()
 
 
 @requires_pypsa
@@ -101,166 +117,277 @@ def test_export_carries_a_per_timestep_series_over() -> None:
     assert [float(value) for value in varying] == pytest.approx([100.0, 200.0, 150.0])
 
 
-def _destination(root: Path) -> SeriesDestination:
-    return SeriesDestination(root / "handover", 1_073_741_824, root / "duckdb-temp")
+def _solver() -> PyPSASolver:
+    return PyPSASolver(SolverDependencies(object_store=InMemoryObjectStore()))
 
 
-def _solved_generator(model: NetworkModel, root: Path) -> tuple[Parameter, ...]:
+def _request_for(model: NetworkModel) -> SolveRequest:
+    """One store, an input handover written from ``model``, and an output handover."""
+    store = InMemoryObjectStore()
+    source = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    _write_input(source, model)
+    return SolveRequest(
+        "run-1",
+        {},
+        source,
+        NetworkHandover(
+            store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
+        ),
+    )
+
+
+def _write_input(handover: NetworkHandover, model: NetworkModel) -> None:
+    """The warehouse's side of the handover, spelt out here because a solver may not
+    import the warehouse (#208 Part 1). Every series leaves the document."""
+    document = model.model_dump(mode="json")
+    series = [
+        parameter for parameter in document["parameters"] if parameter.get("value_kind") is None
+    ]
+    document["parameters"] = [
+        parameter for parameter in document["parameters"] if parameter.get("value_kind") is not None
+    ]
+    with handover.open_topology_for_write() as stream:
+        stream.write(json.dumps(document).encode("utf-8"))
+    _write_rows(handover, series)
+
+
+def _write_rows(handover: NetworkHandover, series: list[dict[str, Any]]) -> None:
+    rows = [
+        (
+            parameter["component_type"],
+            parameter["component_name"],
+            parameter["attribute"],
+            index,
+            float(value),
+        )
+        for parameter in series
+        for index, value in enumerate(parameter["values"])
+    ]
+    with connected(handover, None) as connection:
+        connection.execute(
+            "CREATE TABLE series (component_type VARCHAR, component_name VARCHAR, "
+            "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
+        )
+        if rows:
+            connection.executemany("INSERT INTO series VALUES (?, ?, ?, ?, ?)", rows)
+        connection.execute("COPY (SELECT * FROM series) TO 'handover://series' (FORMAT PARQUET)")
+
+
+def _solved_generator(model: NetworkModel) -> list[dict[str, Any]]:
+    """The generator's statics, as the output document carries them."""
     solved = export_pypsa_network(model)
     solved.optimize(include_objective_constant=False)
-    return extract_results(model, solved, _destination(root)).parameters[_GENERATOR]
+    document = extract_results(model, solved, _NO_OUTCOME).document
+    return [
+        parameter
+        for parameter in document["parameters"]
+        if parameter["component_name"] == _GENERATOR.name
+        and parameter["component_type"] == _GENERATOR.component_type
+    ]
 
 
-def _handed_over(root: Path, component_type: str, attribute: str, name: str) -> list[float]:
+def _written_by(model: NetworkModel) -> NetworkHandover:
+    """Solve ``model`` and answer the handover the solve wrote."""
+    return _solver().solve(_request_for(model))
+
+
+def _series_of(
+    handover: NetworkHandover, component_type: str, attribute: str, name: str
+) -> list[float]:
     """What the solve wrote to parquet, read back the way a warehouse would."""
-    import duckdb
-
-    with duckdb.connect() as connection:
+    with connected(handover, None) as connection:
         found = connection.execute(
-            "SELECT value FROM read_parquet(?) WHERE component_type = ? AND attribute = ? "
-            "AND component_name = ? ORDER BY timestep_index",
-            [f"{(root / 'handover').as_posix()}/*.parquet", component_type, attribute, name],
+            "SELECT value FROM read_parquet('handover://series') WHERE component_type = ? "
+            "AND attribute = ? AND component_name = ? ORDER BY timestep_index",
+            [component_type, attribute, name],
         ).fetchall()
     return [float(value) for (value,) in found]
 
 
-@requires_pypsa
-def test_a_solved_series_goes_to_parquet_rather_than_to_values(tmp_path: Path) -> None:
-    solved = export_pypsa_network(_single_bus_network(generator_capacity=2000))
-    solved.optimize(include_objective_constant=False)
-
-    extract_results(_single_bus_network(generator_capacity=2000), solved, _destination(tmp_path))
-
-    assert _handed_over(tmp_path, "Generator", "p", "gen_1") == pytest.approx([500.0])
+def _topology_of(handover: NetworkHandover) -> dict[str, Any]:
+    with handover.open_topology_for_read() as stream:
+        loaded: dict[str, Any] = json.loads(stream.read().decode("utf-8"))
+    return loaded
 
 
 @requires_pypsa
-def test_a_time_resolved_solve_reports_one_value_per_snapshot(tmp_path: Path) -> None:
-    model = _time_resolved_network()
-    solved = export_pypsa_network(model)
-    solved.optimize(include_objective_constant=False)
+def test_a_solved_series_goes_to_parquet_rather_than_to_values() -> None:
+    written = _written_by(_single_bus_network(generator_capacity=2000))
 
-    extract_results(model, solved, _destination(tmp_path))
+    assert _series_of(written, "Generator", "p", "gen_1") == pytest.approx([500.0])
 
-    dispatch = _handed_over(tmp_path, "Generator", "p", "gen_1")
+
+@requires_pypsa
+def test_a_time_resolved_solve_reports_one_value_per_snapshot() -> None:
+    written = _written_by(_time_resolved_network())
+
+    dispatch = _series_of(written, "Generator", "p", "gen_1")
     assert dispatch == pytest.approx([100.0, 200.0, 150.0])
 
 
 @requires_pypsa
-def test_a_solved_series_is_not_a_result_parameter(tmp_path: Path) -> None:
-    parameters = _solved_generator(_single_bus_network(generator_capacity=2000), tmp_path)
+def test_a_solved_series_is_not_a_result_parameter() -> None:
+    parameters = _solved_generator(_single_bus_network(generator_capacity=2000))
 
-    assert "p" not in {each.attribute for each in parameters}
+    assert "p" not in {each["attribute"] for each in parameters}
 
 
 @requires_pypsa
-def test_a_solved_network_carries_the_1_3_0_outputs(tmp_path: Path) -> None:
+def test_a_solved_network_carries_the_1_3_0_outputs() -> None:
     """1.3.0's new outputs arrive because the regenerated models declare them, and
-    they arrive by two routes: a float lands as a constant parameter, a series is
-    handed to the destination instead of becoming one."""
-    parameters = _solved_generator(_expandable_network(), tmp_path)
+    they arrive by two routes: a float lands as a constant parameter, a series goes to
+    the handover's parquet instead of becoming one."""
+    parameters = _solved_generator(_expandable_network())
 
-    by_attribute = {each.attribute: each for each in parameters}
+    by_attribute = {each["attribute"]: each for each in parameters}
     capital_cost = by_attribute["capital_cost_piecewise_opt"]
-    assert capital_cost.value_kind is ValueKind.CONSTANT
+    assert capital_cost["value_kind"] == ValueKind.CONSTANT
     # Zero, not a solved cost: this network sets no capital-cost curve. Asserting
     # the value is what stops the line above reading as proof that a solved curve
     # cost came back.
-    assert [float(value) for value in capital_cost.values] == pytest.approx([0.0])
+    assert [float(value) for value in capital_cost["values"]] == pytest.approx([0.0])
     assert "marginal_cost_piecewise_opt" not in by_attribute
 
 
 @requires_pypsa
-def test_extract_results_reports_a_whole_horizon_output(tmp_path: Path) -> None:
+def test_extract_results_reports_a_whole_horizon_output() -> None:
     """The capacity an expansion chose is one number covering every snapshot, so it is a
     constant rather than a series."""
-    parameters = _solved_generator(_expandable_network(), tmp_path)
+    parameters = _solved_generator(_expandable_network())
 
-    capacity = next(each for each in parameters if each.attribute == "p_nom_opt")
-    assert capacity.value_kind is ValueKind.CONSTANT
-    assert [float(value) for value in capacity.values] == pytest.approx([500.0])
+    capacity = next(each for each in parameters if each["attribute"] == "p_nom_opt")
+    assert capacity["value_kind"] == ValueKind.CONSTANT
+    assert [float(value) for value in capacity["values"]] == pytest.approx([500.0])
 
 
 @requires_pypsa
-def test_extract_results_copies_no_input_field(tmp_path: Path) -> None:
+def test_extract_results_copies_no_input_field() -> None:
     """An input and an output have to stay distinguishable once stored, which copying
     the component's own metadata would end. pypsa's static frame carries both."""
-    parameters = _solved_generator(_expandable_network(), tmp_path)
+    parameters = _solved_generator(_expandable_network())
 
-    reported = {each.attribute for each in parameters}
+    reported = {each["attribute"] for each in parameters}
     assert reported.isdisjoint({"bus", "p_nom", "marginal_cost", "capital_cost"})
 
 
 @requires_pypsa
-def test_extract_results_reports_only_fields_the_framework_calls_outputs(tmp_path: Path) -> None:
-    parameters = _solved_generator(_single_bus_network(generator_capacity=2000), tmp_path)
+def test_extract_results_reports_only_fields_the_framework_calls_outputs() -> None:
+    parameters = _solved_generator(_single_bus_network(generator_capacity=2000))
 
     framework = Framework.get(FRAMEWORK_NAME)
     outputs = {
         each.name for each in framework.list_parameter_types("Generator") if each.is_output_field
     }
-    assert {each.attribute for each in parameters} <= outputs
+    assert {each["attribute"] for each in parameters} <= outputs
 
 
 @requires_pypsa
-def test_solve_reports_the_dispatch_and_the_objective(tmp_path: Path) -> None:
-    result = PyPSASolver().solve(
-        SolveRequest(_single_bus_network(generator_capacity=2000), {}, _destination(tmp_path))
-    )
+def test_solve_reports_the_dispatch_and_the_objective() -> None:
+    written = _written_by(_single_bus_network(generator_capacity=2000))
 
-    assert _handed_over(tmp_path, "Generator", "p", "gen_1") == pytest.approx([500.0])
+    assert _series_of(written, "Generator", "p", "gen_1") == pytest.approx([500.0])
     # 500 MW at a marginal cost of 10.
-    assert result.attribute(OBJECTIVE) == pytest.approx(5000.0)
+    assert _topology_of(written)["metadata"][OBJECTIVE] == pytest.approx(5000.0)
 
 
 @requires_pypsa
-def test_solve_names_where_it_wrote_its_series(tmp_path: Path) -> None:
-    result = PyPSASolver().solve(
-        SolveRequest(_single_bus_network(generator_capacity=2000), {}, _destination(tmp_path))
-    )
+def test_solve_reports_how_long_it_took() -> None:
+    written = _written_by(_single_bus_network(generator_capacity=2000))
 
-    assert result.series is not None
-    assert result.series.location == _destination(tmp_path).location
+    assert float(_topology_of(written)["metadata"][SOLVE_TIME]) >= 0.0
 
 
 @requires_pypsa
-def test_solve_reports_how_long_it_took(tmp_path: Path) -> None:
-    result = PyPSASolver().solve(
-        SolveRequest(_single_bus_network(generator_capacity=2000), {}, _destination(tmp_path))
-    )
-
-    assert float(result.attribute(SOLVE_TIME)) >= 0.0
-
-
-@requires_pypsa
-def test_solve_names_the_framework_its_component_types_belong_to(tmp_path: Path) -> None:
-    result = PyPSASolver().solve(
-        SolveRequest(_single_bus_network(generator_capacity=2000), {}, _destination(tmp_path))
-    )
+def test_solve_names_the_framework_its_component_types_belong_to() -> None:
+    written = _written_by(_single_bus_network(generator_capacity=2000))
 
     # Compared through the registry, which tidies a name, rather than by spelling.
-    assert Framework.get(result.framework_name) is Framework.get(FRAMEWORK_NAME)
+    assert Framework.get(_topology_of(written)["framework_name"]) is Framework.get(FRAMEWORK_NAME)
 
 
 @requires_pypsa
-def test_solve_indexes_its_values_by_the_snapshot_pypsa_invented(tmp_path: Path) -> None:
+def test_solve_indexes_its_values_by_the_snapshot_pypsa_invented() -> None:
     """The input network declares no timesteps, so without this the values would have
     no axis to align to."""
-    result = PyPSASolver().solve(
-        SolveRequest(_single_bus_network(generator_capacity=2000), {}, _destination(tmp_path))
-    )
+    written = _written_by(_single_bus_network(generator_capacity=2000))
 
-    assert len(result.timesteps) == 1
+    assert len(_topology_of(written)["timesteps"]) == 1
 
 
 @requires_pypsa
-def test_solve_maps_an_infeasible_model_to_a_solve_failure(tmp_path: Path) -> None:
+def test_solve_reports_the_status_of_the_network_it_wrote() -> None:
+    """The warehouse reads the status off this document and never off an outcome."""
+    written = _written_by(_single_bus_network(generator_capacity=2000))
+
+    assert _topology_of(written)["status"] == "succeeded"
+
+
+@requires_pypsa
+def test_solve_maps_an_infeasible_model_to_a_solve_failure() -> None:
     with pytest.raises(SolveFailure) as raised:
-        PyPSASolver().solve(
-            SolveRequest(_single_bus_network(generator_capacity=100), {}, _destination(tmp_path))
-        )
+        _solver().solve(_request_for(_single_bus_network(generator_capacity=100)))
 
     assert raised.value.reason is FailureReason.INFEASIBLE
+
+
+@requires_pypsa
+def test_an_infeasible_solve_writes_nothing() -> None:
+    """It raises before the write, so this is the cheap half of the discard rule."""
+    request = _request_for(_single_bus_network(generator_capacity=100))
+
+    with pytest.raises(SolveFailure):
+        _solver().solve(request)
+
+    with pytest.raises(ObjectNotFoundError):
+        request.output_handover.open_topology_for_read()
+
+
+class _RefusingOneKey(InMemoryObjectStore):
+    """Writes every object but one, so a solve fails after it has committed the first
+    half of its handover."""
+
+    def __init__(self, refused: ObjectKey) -> None:
+        super().__init__()
+        self._refused = refused
+
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        if key == self._refused:
+            raise RuntimeError("the disk is full")
+        with super().open_for_write(key) as stream:
+            yield stream
+
+
+@requires_pypsa
+def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
+    """The topology object is already written and committed when the series write
+    raises, so solve has to take it back out itself.
+
+    Without the guard this finds a topology object and no series object, which is a
+    handover the warehouse would read as whole.
+    """
+    series = ObjectKey("out/series.parquet")
+    store = _RefusingOneKey(series)
+    source = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    _write_input(source, _single_bus_network(generator_capacity=2000))
+    request = SolveRequest(
+        "run-1",
+        {},
+        source,
+        NetworkHandover(store, topology=ObjectKey("out/topology.json"), series=series),
+    )
+
+    # DuckDB wraps a failure raised inside the filesystem, so the store's own
+    # RuntimeError never reaches this frame.
+    with pytest.raises(Exception, match="the disk is full"):
+        _solver().solve(request)
+
+    with pytest.raises(ObjectNotFoundError):
+        request.output_handover.open_topology_for_read()
 
 
 def test_ambiguous_infeasibility_maps_to_infeasible() -> None:
