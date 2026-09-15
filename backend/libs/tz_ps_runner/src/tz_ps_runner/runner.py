@@ -30,7 +30,7 @@ from tz_ps_models import (
     RunView,
     VersionId,
 )
-from tz_ps_ports import Executor
+from tz_ps_ports import Executor, SolverDependencies
 
 from tz_ps_runner.errors import RunNotFinishedError
 from tz_ps_runner.fold import results_of
@@ -60,7 +60,9 @@ class Runner:
     ) -> None:
         self.runs = run_store
         self.networks = networks
-        self.solvers: SolverRegistry = solvers or SolverRegistry()
+        self.solvers: SolverRegistry = solvers or SolverRegistry(
+            SolverDependencies(object_store=handover.object_store)
+        )
         self._waiters: dict[str, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
         # Public because the durable runtime takes it as the workflow's SolveSteps.
