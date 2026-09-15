@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pickle
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -14,11 +15,13 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_models import (
     OBJECTIVE,
+    ComponentModel,
     NetworkKey,
     NetworkModel,
     NetworkRef,
     NetworkStatus,
     ObjectKey,
+    Parameter,
     ProjectModel,
     Run,
     VersionId,
@@ -28,6 +31,7 @@ from tz_ps_ports import (
     Executor,
     NetworkHandover,
     ObjectStore,
+    SolveAttempt,
     SolverDependencies,
     SolveRequest,
     SolveTask,
@@ -384,3 +388,59 @@ class TestTheRunAuthorsAVersion:
         run_id = runner.solve(reference, {})
 
         assert runner.get_run(run_id).output_version_id is None
+
+
+class TestARecordedAttemptDoesNotGrowWithTheNetwork:
+    """A DBOS step's return value is written into the system database, so a year of
+    hourly input values must not travel with it."""
+
+    _SMALL = 8
+
+    _LARGE = 8_000
+
+    def _pinned(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, name: str, timesteps: int
+    ) -> NetworkRef:
+        if not projects.exists("acme"):
+            projects.create(ProjectModel(name="acme"))
+        version = networks.add(self._network_of(name, timesteps), "create network")
+        return NetworkRef(project="acme", name=name, version_id=version.version_id)
+
+    def _network_of(self, name: str, timesteps: int) -> NetworkModel:
+        network = NetworkModel(
+            project_name="acme",
+            name=name,
+            framework_name="faux",
+            timesteps=tuple(f"t{index}" for index in range(timesteps)),
+        )
+        generator = ComponentModel(name="gas", component_type="Generator")
+        network.add_or_replace(generator)
+        generator.set_parameter(
+            Parameter(attribute="p_max_pu", values=tuple(0.5 for _ in range(timesteps))),
+            capable=frozenset({"p_max_pu"}),
+        )
+        return network
+
+    def _attempt_at(self, runner: Runner, network: NetworkRef) -> SolveAttempt:
+        run_id = runner.runs.submit(RunRequest(network=network)).run_id
+        job_id = runner.runs.create_job(run_id)
+        return runner.worker.compute(SolveTask(job_id, network, {}, 1))
+
+    def test_a_thousandfold_larger_input_records_the_same_size(
+        self, runner: Runner, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        runner.solvers.register(_Solver("ok"))
+
+        small = self._attempt_at(runner, self._pinned(networks, projects, "small", self._SMALL))
+        large = self._attempt_at(runner, self._pinned(networks, projects, "large", self._LARGE))
+
+        # Without this a failure at both sizes would record two equally small values.
+        assert (small.outcome.is_success, large.outcome.is_success) == (True, True)
+        assert len(pickle.dumps(small)) == len(pickle.dumps(large))
+
+    def test_the_two_networks_really_differ_by_three_orders_of_magnitude(self) -> None:
+        """Guards the test above, which two empty networks would also satisfy."""
+        small = len(pickle.dumps(self._network_of("small", self._SMALL)))
+        large = len(pickle.dumps(self._network_of("large", self._LARGE)))
+
+        assert large > 100 * small
