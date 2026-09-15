@@ -306,6 +306,11 @@ def write_network_tree(
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
+
+    The document has to serialize the same way every time: git only compresses a
+    version history when equal content gives equal bytes, and only reports a small
+    change as a small diff when the text moves as little as the content did. That is
+    why `NetworkModel` orders its components and `indent=2` stays.
     """
     content = json.dumps(split.document, indent=2) + "\n"
     entries = {f"{name_segment}.json": hash_object(root, content.encode("utf-8"))}

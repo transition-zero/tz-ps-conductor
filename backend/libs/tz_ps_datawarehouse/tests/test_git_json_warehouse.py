@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -26,6 +27,7 @@ from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import network_record, project_record
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJSONNetworkWarehouse,
+    _segments_for,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
     GitJSONProjectWarehouse,
@@ -34,6 +36,7 @@ from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNet
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 from tz_ps_models import (
+    ComponentModel,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -45,6 +48,13 @@ from tz_ps_models import (
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
     return NetworkModel(project_name=project, name=name, framework_name="pypsa")
+
+
+def _component(name: str, component_type: str = "Bus", **metadata: Any) -> ComponentModel:
+    # `metadata` is Any rather than the scalar union because ComponentModel declares
+    # `unmapped` as a dict, and mypy matches **kwargs against every field: a narrower
+    # union collides with that field's invariant dict type.
+    return ComponentModel(name=name, component_type=component_type, **metadata)
 
 
 def _solved() -> NetworkModel:
@@ -762,3 +772,47 @@ class TestTheAttemptRefGoesWithTheVersion:
         warehouse.delete_version(key, results.version_id)
 
         assert self._attempt_refs(tmp_path) == []
+
+
+class TestAVersionIsStoredDeterministically:
+    """Git compresses a version history only when equal content gives equal bytes, so
+    the same network assembled in two different orders has to store identically.
+
+    `NetworkModel` is what holds that order. This test is what fails if it stops.
+    """
+
+    @staticmethod
+    def _stored_record(root: Path, network: NetworkModel) -> bytes:
+        warehouse = GitJSONNetworkWarehouse(root)
+        GitJSONProjectWarehouse(root, warehouse).create(ProjectModel(name=network.project_name))
+        warehouse.add(network, title="first")
+
+        project_segment, name_segment = _segments_for(network.network_key)
+        ref = GitJSONNetworkWarehouse.network_current_ref(project_segment, name_segment)
+        commit = _git.resolve_ref(root, ref)
+        assert commit is not None
+        return _git.read_blob_at_path(root, commit, f"{name_segment}.json")
+
+    @staticmethod
+    def _assembled(*components: ComponentModel) -> NetworkModel:
+        network = _network()
+        network.set_components(list(components))
+        return network
+
+    def test_component_order_does_not_change_the_stored_bytes(self, tmp_path: Path) -> None:
+        bus, generator = _component("bus_1"), _component("gas", "Generator")
+
+        first = self._stored_record(tmp_path / "first", self._assembled(bus, generator))
+        second = self._stored_record(tmp_path / "second", self._assembled(generator, bus))
+
+        assert first == second
+
+    def test_metadata_order_does_not_change_the_stored_bytes(self, tmp_path: Path) -> None:
+        first = self._stored_record(
+            tmp_path / "first", self._assembled(_component("bus_1", v_nom=110.0, x=1.0))
+        )
+        second = self._stored_record(
+            tmp_path / "second", self._assembled(_component("bus_1", x=1.0, v_nom=110.0))
+        )
+
+        assert first == second
