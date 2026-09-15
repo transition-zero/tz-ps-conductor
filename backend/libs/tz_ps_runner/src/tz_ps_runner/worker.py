@@ -7,6 +7,7 @@ and receives a reply event via that seam; it never invokes this worker.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Protocol
 
 from tz_ps_datawarehouse import (
@@ -46,6 +47,33 @@ logger = logging.getLogger(__name__)
 
 def _key_of(network: NetworkRef) -> NetworkKey:
     return NetworkKey(project=network.project, name=network.name)
+
+
+def _storage_failure(exc: Exception) -> Outcome:
+    return Outcome.build_failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}")
+
+
+@dataclass(frozen=True)
+class _AuthoredVersion:
+    """Which stored network a publish writes to, off which parent, for which attempt.
+
+    ``network`` is the run's and never the solve's: the run says which stored network
+    it answers for, and that is authoritative.
+    """
+
+    key: NetworkKey
+    parent_version_id: VersionId
+    author: RunAttempt
+    title: str
+
+    @classmethod
+    def of(cls, job_id: str, run: Run, network: NetworkRef) -> _AuthoredVersion:
+        return cls(
+            key=_key_of(network),
+            parent_version_id=network.version_id or VersionId.LATEST,
+            author=RunAttempt(run_id=run.run_id, attempt_id=job_id),
+            title=f"results of run {run.run_id}",
+        )
 
 
 def _no_network_outcome(task: SolveTask) -> Outcome:
@@ -139,59 +167,50 @@ class LocalSolveWorker:
             # Escaping here would strand the job in RUNNING: the workflow never
             # reaches its record step.
             logger.exception("could not read the run of job %r", job_id)
-            return Published(
-                Outcome.build_failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
-                None,
-            )
+            return Published(_storage_failure(exc), None)
         if run.network is None or run.network.version_id is None:
             return Published(attempt.outcome, None)
+        return self._published(_AuthoredVersion.of(job_id, run, run.network), attempt)
+
+    def _published(self, asked: _AuthoredVersion, attempt: SolveAttempt) -> Published:
         try:
-            info = self._authored(job_id, run.run_id, run.network, attempt)
+            info = self._authored(asked, attempt)
         except (NetworkNotFoundError, VersionNotFoundError):
             logger.warning(
-                "job %r solved a network that is no longer stored; no version written", job_id
+                "job %r solved a network that is no longer stored; no version written",
+                asked.author.attempt_id,
             )
             return Published(attempt.outcome, None)
         except Exception as exc:
-            logger.exception("could not write a version for job %r", job_id)
+            logger.exception("could not write a version for job %r", asked.author.attempt_id)
             if not attempt.outcome.is_success:
                 # The solve already failed; the failed write is not what to report.
                 return Published(attempt.outcome, None)
-            return Published(
-                Outcome.build_failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}"),
-                None,
-            )
+            return Published(_storage_failure(exc), None)
         return Published(attempt.outcome, info.version_id)
 
-    def _authored(
-        self, job_id: str, run_id: str, network: NetworkRef, attempt: SolveAttempt
-    ) -> VersionInfo:
-        """``network`` is the run's and never the solve's: the run says which stored
-        network it answers for, and that is authoritative."""
-        parent = network.version_id or VersionId.LATEST
-        title = f"results of run {run_id}"
-        author = RunAttempt(run_id=run_id, attempt_id=job_id)
+    def _authored(self, asked: _AuthoredVersion, attempt: SolveAttempt) -> VersionInfo:
         if attempt.handover is None:
             # A solver writes the status succeeded and no other, so an attempt that
             # failed left no objects to author from. Its version is the parent with the
             # outputs dropped, reporting the outcome.
             return self._networks.update(
-                _key_of(network),
+                asked.key,
                 None,
-                title,
+                asked.title,
                 status=status_of(attempt.outcome),
-                parent_version_id=parent,
-                authored_by=author,
+                parent_version_id=asked.parent_version_id,
+                authored_by=asked.author,
             )
-        # No status: the solver wrote one into the handover's topology document, and
-        # the warehouse copies it. The runner names a status only where there is no
-        # handover to read one from.
+        # No status: the solver wrote one into the handover's topology document, and the
+        # warehouse copies it. The runner names a status only where there is no handover
+        # to read one from.
         return self._networks.update(
-            _key_of(network),
+            asked.key,
             self._handover.live_handover_for(attempt.handover),
-            title,
-            parent_version_id=parent,
-            authored_by=author,
+            asked.title,
+            parent_version_id=asked.parent_version_id,
+            authored_by=asked.author,
         )
 
     def record(self, job_id: str, published: Published) -> None:
