@@ -32,7 +32,7 @@ Three things did demand it, and are not up for casual removal: `src/sdk/client.t
 ## Commands
 
 `Makefile` wraps the pnpm scripts and mirrors the backend's target names — `make check`
-is lint + typecheck + test. Run either, from `frontend/`:
+is lint + typecheck + test + build. Run either, from `frontend/`:
 
 ```
 pnpm dev              # dev server on :3000

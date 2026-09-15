@@ -78,7 +78,7 @@ from a subproject or with `make -C <subproject> <target>`:
 | `make dev` | Run both dev servers. |
 | `make lint` | Run all pre-commit hooks over the repo. |
 | `make test` | Run both test suites. |
-| `make check` | `lint` and `test` together. |
+| `make check` | `lint`, `test`, and the frontend's `typecheck` and `build`. |
 | `make -C backend test` | Run the test suite with pytest. |
 | `make -C backend coverage` | Run the tests with coverage reporting. |
 | `make -C backend maintainability` | Score each source file's maintainability index. |
@@ -86,7 +86,7 @@ from a subproject or with `make -C <subproject> <target>`:
 | `make -C backend openapi` | Regenerate the OpenAPI component schemas from the registry. |
 | `make -C backend serve` | Start the HTTP API alone, outside Docker. |
 | `make -C frontend dev` | Start the frontend dev server alone. |
-| `make -C frontend check` | Lint, typecheck and test the frontend. |
+| `make -C frontend check` | Lint, typecheck, test and build the frontend. |
 | `make -C frontend lint` | Biome: lint, format and import order (`lint-fix` applies them). |
 | `make -C frontend typecheck` | Typecheck with `tsc`. |
 | `make -C frontend test` | Run the test suite with Vitest (`test-watch`, `coverage`). |

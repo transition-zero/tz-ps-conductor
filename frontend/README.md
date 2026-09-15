@@ -37,7 +37,7 @@ Every target is a thin wrapper over a `pnpm` script, so use whichever you prefer
 | `make dev` | Dev server on http://localhost:3000. |
 | `make build` | Production build to `dist/`. |
 | `make preview` | Serve that build locally. |
-| `make check` | `lint`, `typecheck` and `test` in one go. |
+| `make check` | `lint`, `typecheck`, `test` and `build` in one go. |
 | `make lint` | Biome: lint, format and import order. |
 | `make lint-fix` | Apply the fixable ones. |
 | `make typecheck` | `tsc --noEmit`. |

@@ -1,4 +1,4 @@
-.PHONY: install dev lint typecheck test build check
+.PHONY: install dev lint test check
 
 # Set the whole repo up. The backend half also installs the shared git hook, so
 # run this rather than either subproject's install on a fresh clone.
@@ -19,18 +19,14 @@ dev:
 lint:
 	$(MAKE) -C backend lint
 
-# Only the frontend has a separate typecheck step; the backend's mypy runs as a
-# pre-commit hook, so `lint` already covers it.
-typecheck:
-	$(MAKE) -C frontend typecheck
-
 test:
 	$(MAKE) -C backend test
 	$(MAKE) -C frontend test
 
-# Only the frontend has a build step, and it is a gate rather than a by-product:
-# an import can resolve for tsc and vitest and still fail the bundler.
-build:
+# Neither of these has a backend counterpart: mypy runs as a pre-commit hook, so
+# `lint` covers it, and the backend has nothing to bundle. The build is a gate
+# rather than a by-product - an import can resolve for tsc and vitest and still
+# fail the bundler.
+check: lint test
+	$(MAKE) -C frontend typecheck
 	$(MAKE) -C frontend build
-
-check: lint typecheck test build
