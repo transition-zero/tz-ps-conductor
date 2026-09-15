@@ -1,6 +1,8 @@
 ## Transition Zero Power System Composer
 
 [![Backend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml?query=branch%3Amain)
+[![Frontend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml?query=branch%3Amain)
+[![Lint](https://github.com/transition-zero/tz-ps-composer/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/lint.yml?query=branch%3Amain)
 
 A data warehouse and orchestration platform for energy-modelling. It allows creating and editing
 networks as well as running the model optimisation and analysing the results. Networks and results
@@ -28,7 +30,7 @@ options for executing models.
 
 ## Local development
 
-This is a monorepo: a Python `backend/` and a (forthcoming) `frontend/`. Cross-cutting
+This is a monorepo: a Python `backend/` and a React `frontend/`. Cross-cutting
 config (CI, pre-commit, this README) lives at the repo root; stack-specific tooling
 lives in each subproject. Two further root directories are shared by both sides:
 `examples/` (input CSVs for sample PyPSA networks, extracted from the PyPSA docs
@@ -40,6 +42,8 @@ notebooks) and `contracts/` (the generated OpenAPI schemas — see
 - [uv](https://docs.astral.sh/uv/) — manages the backend's Python version, virtual
   environment, and dependencies. Install it via uv's
   [installation instructions](https://docs.astral.sh/uv/getting-started/installation/).
+- [pnpm](https://pnpm.io/) — manages the frontend's dependencies. Only needed if you
+  are working on the frontend.
 - Git.
 
 ### Getting started
@@ -48,28 +52,49 @@ notebooks) and `contracts/` (the generated OpenAPI schemas — see
 git clone https://github.com/transition-zero/tz-ps-composer.git
 cd tz-ps-composer
 
-# Backend: install dependencies and wire the git pre-commit hook.
-make -C backend install
+make install    # set up both sides
+make dev        # both dev servers; open http://localhost:3000
 ```
 
-`make -C backend install` runs `uv sync` (creating `backend/.venv/` with the backend
-and its dev tools) and installs the repo-wide pre-commit hook — ruff, mypy, secret
-scanning, and the GitHub Actions pin check. The hook then runs on every commit; the
-first commit also fetches the TruffleHog binary (see [Secret scanning](#secret-scanning)).
+`make install` runs each subproject's install. The backend half runs `uv sync`
+(creating `backend/.venv/` with the backend and its dev tools) and installs the
+repo-wide pre-commit hook — ruff, mypy, biome, secret scanning, and the GitHub Actions
+pin check. The hook then runs on every commit; the first commit also fetches the
+TruffleHog binary (see [Secret scanning](#secret-scanning)). The frontend half installs
+its packages and generates the API client. Run the whole thing even if you only intend
+to work on one side — the backend is what wires up the shared git hook.
 
-Common backend tasks are exposed as make targets — run them from `backend/` or with
-`make -C backend <target>`:
+`make dev` starts the API on :8080 and the frontend on :3000, and Ctrl-C stops both.
+**Use http://localhost:3000** — the frontend proxies the API's paths through to the
+backend, so the app and its data share an origin. Port 8080 serves the API alone.
+Point the proxy elsewhere with `VITE_API_PROXY_TARGET`.
+
+Common tasks are exposed as make targets. The root ones span both sides; the rest run
+from a subproject or with `make -C <subproject> <target>`:
 
 | Command | Description |
 | --- | --- |
-| `make -C backend lint` | Run all pre-commit hooks over the repo. |
+| `make install` | Set up both subprojects, hook included. |
+| `make dev` | Run both dev servers. |
+| `make lint` | Run all pre-commit hooks over the repo. |
+| `make test` | Run both test suites. |
+| `make check` | `lint`, `test`, and the frontend's `typecheck` and `build`. |
 | `make -C backend test` | Run the test suite with pytest. |
 | `make -C backend coverage` | Run the tests with coverage reporting. |
 | `make -C backend maintainability` | Score each source file's maintainability index. |
 | `make -C backend registry` | Regenerate the PyPSA component registry. |
 | `make -C backend openapi` | Regenerate the OpenAPI component schemas from the registry. |
+| `make -C backend serve` | Start the HTTP API alone, outside Docker. |
+| `make -C frontend dev` | Start the frontend dev server alone. |
+| `make -C frontend check` | Lint, typecheck, test and build the frontend. |
+| `make -C frontend lint` | Biome: lint, format and import order (`lint-fix` applies them). |
+| `make -C frontend typecheck` | Typecheck with `tsc`. |
+| `make -C frontend test` | Run the test suite with Vitest (`test-watch`, `coverage`). |
+| `make -C frontend api` | Regenerate the API client from `contracts/openapi`. |
+| `make -C frontend build` | Production build to `frontend/dist/`. |
 
-See [`backend/README.md`](backend/README.md) for the full backend layout and details.
+See [`backend/README.md`](backend/README.md) and [`frontend/README.md`](frontend/README.md)
+for each side's layout and details.
 
 ## Generated artefacts
 
@@ -92,8 +117,15 @@ reviewable diff: bump the pin, run the two make targets, and commit the changes.
 matching `registry-check` / `openapi-check` targets regenerate and fail on any
 difference, so drift is caught rather than trusted.
 
-**Frontend** — tooling is not set up yet; setup instructions will be added when the
-frontend stack lands.
+A third is generated and committed on the same terms:
+
+- **`frontend/src/sdk/generated/`** — the typed HTTP client, TanStack Query hooks, MSW
+  handlers and faker factories that Orval projects from `contracts/openapi`. Generated
+  by `make -C frontend api`. The `Frontend` workflow regenerates it and fails on any
+  difference, so it cannot drift from the contract.
+
+Because the contract is the single source for both sides, a backend change that alters
+it flows to the frontend by regenerating rather than by hand-editing a client.
 
 ## Secret scanning
 

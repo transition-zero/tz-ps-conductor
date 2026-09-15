@@ -7,8 +7,9 @@ Monorepo containing the frontend and backend for the TZ Power System Composer.
 ```
 tz-ps-composer/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md.
-  frontend/      # Web frontend (JS/TS). Tooling TBD — a README only, so far.
-  contracts/     # the published OpenAPI contract; backend CI checks itself against it
+  frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md.
+  contracts/     # the published OpenAPI contract; backend CI checks itself against it,
+                 # and the frontend generates its client from it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
   ci_scripts/    # repo-wide hook scripts (check_action_pins.sh, trufflehog.sh)
   .github/
@@ -16,9 +17,13 @@ tz-ps-composer/
   .gitignore     # single shared ignore file for the whole repo
 ```
 
-A subproject with its own stack gets its own `CLAUDE.md` for stack-specific
-guidance; `backend/` has one and `frontend/` will when it has tooling to describe.
-This file covers only what spans both.
+A subproject with its own stack gets its own `CLAUDE.md` and `Makefile`; both
+`backend/` and `frontend/` have them. This file covers only what spans both.
+
+The root `Makefile` holds only targets that span both sides — `install`, `dev`,
+`lint`, `test`, `check` — and delegates to the subprojects rather than
+reimplementing them. A target that concerns one stack belongs in that stack's
+`Makefile`.
 
 ## CI
 
@@ -36,6 +41,12 @@ Caveat: because of the `paths:` filter, do not mark these jobs as *required*
 status checks as-is — a PR touching only the other subproject would leave the
 required check pending forever.
 
+`lint.yml` is the exception, and deliberately so. It runs the root `make lint`,
+which covers the whole repo — repo-wide hooks, backend ruff/mypy, and frontend
+biome — so it carries no `paths:` filter, needs both toolchains, and is the one
+job that can be marked required. Adding a filter to it would leave a subproject
+unlinted on any PR that misses it.
+
 Every workflow action must be pinned to a full commit SHA (with a `# vX` comment)
 — never a tag or `@main`. This is enforced by `ci_scripts/check_action_pins.sh`,
 which runs as a pre-commit hook and in the `Lint Actions` workflow. Dependabot
@@ -50,7 +61,8 @@ are scoped with `files: ^backend/…` and `cd` into their subproject so `uv run`
 resolves the right project. A hook that takes the filenames pre-commit passes gets
 them repo-relative, so it stays at the root and uses `uv run --project backend`
 instead of `cd`. `make -C backend lint` points pre-commit at this root config via
-`--config`.
+`--config`, and skips the frontend's Biome hook so that target needs no Node
+toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
 
 ## Secrets
 

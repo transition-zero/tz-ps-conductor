@@ -4,15 +4,20 @@
 # once after cloning to wire the hook.
 #
 # Language-specific hooks are scoped per subproject: they only trigger on files
-# under that subproject (`files:`) and cd into it so `uv run` finds the right
-# project. Frontend hooks can be added the same way once it has tooling.
+# under that subproject (`files:`) and cd into it so `uv run` / `pnpm exec` finds
+# the right project.
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
+      # Generated trees are excluded from the whitespace fixers: rewriting them
+      # makes the committed output differ from what the generator emits, and the
+      # frontend workflow's drift check compares the two byte for byte.
       - id: trailing-whitespace
+        exclude: ^frontend/src/sdk/generated/
       - id: end-of-file-fixer
+        exclude: ^frontend/src/sdk/generated/
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
@@ -95,4 +100,14 @@ repos:
         entry: bash -c 'cd backend && exec uv run lint-imports'
         language: system
         files: ^backend/(.*\.py|pyproject\.toml)$
+        pass_filenames: false
+
+  # --- Frontend (TS/React) ------------------------------------------------
+  - repo: local
+    hooks:
+      - id: frontend-biome
+        name: frontend biome (lint + format)
+        entry: bash -c 'cd frontend && exec pnpm exec biome check --write'
+        language: system
+        files: ^frontend/(.*\.(ts|tsx|js|jsx|json|css|html)|biome\.json)$
         pass_filenames: false

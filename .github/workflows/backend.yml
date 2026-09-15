@@ -6,25 +6,11 @@ on:
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
-      # The lint job runs the root pre-commit config, which shells out to
-      # ci_scripts/. Without these, a change to a hook script cannot trigger the
-      # job it changes, so a regression there stays invisible until some
-      # unrelated backend/** change happens to re-run it.
-      - ".pre-commit-config.yaml"
-      - ".trufflehogignore"
-      - "ci_scripts/**"
   pull_request:
     branches: [main]
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
-      # The lint job runs the root pre-commit config, which shells out to
-      # ci_scripts/. Without these, a change to a hook script cannot trigger the
-      # job it changes, so a regression there stays invisible until some
-      # unrelated backend/** change happens to re-run it.
-      - ".pre-commit-config.yaml"
-      - ".trufflehogignore"
-      - "ci_scripts/**"
 
 # Every `run` step executes inside backend/. Note this does NOT affect `uses:`
 # actions (e.g. the sticky-comment step below), whose paths stay repo-relative.
@@ -38,7 +24,7 @@ defaults:
 
 jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
-  # Python version: bumping it moves the lint job and the test matrix together.
+  # Python version: bumping it moves the whole test matrix together.
   versions:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -56,33 +42,6 @@ jobs:
       - name: Resolve supported Python versions
         id: resolve
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
-
-  # Lint results don't vary by interpreter, so this runs once on the newest
-  # supported Python. It stays on Linux because `make lint` drives pre-commit,
-  # whose hooks are all bash.
-  lint:
-    needs: versions
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Set up Python ${{ needs.versions.outputs.latest }}
-        run: uv python install ${{ needs.versions.outputs.latest }}
-
-      - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
-
-      - name: Lint
-        run: make lint
 
   test:
     needs: versions

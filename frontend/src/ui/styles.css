@@ -1,0 +1,322 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/dm-sans";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.339 0.0425 267.66);
+  --primary-foreground: oklch(0.97 0.014 254.604);
+  --secondary: oklch(92.3% 0.003 48.717);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.4877 0.2191 267.97);
+  --accent-foreground: oklch(1 0 0);
+  --success: oklch(0.5234 0.1347 144.17);
+  --warning: oklch(0.666 0.179 58.318);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.809 0.105 251.813);
+  --chart-2: oklch(0.623 0.214 259.815);
+  --chart-3: oklch(0.546 0.245 262.881);
+  --chart-4: oklch(0.488 0.243 264.376);
+  --chart-5: oklch(0.424 0.199 265.638);
+  --radius: 0.45rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.546 0.245 262.881);
+  --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
+  --sidebar-accent: oklch(0% 0 0 / 0.05);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+
+  --tz-orange: #fe8348;
+  --tz-yellow: #ffb405;
+
+  /* Technology colors */
+  --technology-advanced-boiling-water: #E0E0E0;
+  --technology-allum-fetvedt-cycle: #C0C0C0;
+  --technology-ammonia: #FE8348;
+  --technology-battery: #c3e0fb;
+  --technology-battery-energy-storage-system: #c3e0fb;
+  --technology-battery-unspecified: #c3e0fb;
+  --technology-bio-cogeneration: #ffe19b;
+  --technology-bioenergy: #e25329;
+  --technology-bioenergy-unspecified: #e25329;
+  --technology-biogas: #e25329;
+  --technology-biomass: #e25329;
+  --technology-boiling-water-reactor: #FFD700;
+  --technology-carbon-capture-and-storage: #b18873;
+  --technology-ccs-unspecified: #b18873;
+  --technology-circulating-fluidized-bed: #4682B4;
+  --technology-coal: #202020;
+  --technology-coal-bio-cofiring: #A52A2A;
+  --technology-coal-ccs: #b18873;
+  --technology-coal-circulating-fluidized-bed: #202020;
+  --technology-coal-cogeneration: #A52A2A;
+  --technology-coal-subcritical: #3a3538;
+  --technology-coal-supercritical: #4f4444;
+  --technology-coal-ultrasupercritical: #5d4e4c;
+  --technology-coal-unspecified: #202020;
+  --technology-coal_supply: #202020;
+  --technology-cofiring: #0D1B2A;
+  --technology-cofiring-unspecified: #0D1B2A;
+  --technology-cogeneration: #4F6272;
+  --technology-cogeneration-unspecified: #4F6272;
+  --technology-concentrated-photovaltaic: #ffe19b;
+  --technology-concentrated-solar-thermal: #ffe19b;
+  --technology-domestic-scale: #fff0cd;
+  --technology-enhanced-geothermal-system: #f75726;
+  --technology-export: #BA63DA;
+  --technology-fast-breeder-reactor: #EE9DDA;
+  --technology-fast-neutron-reactor: #EE9DDA;
+  --technology-gas: #bababa;
+  --technology-gas-ammonia-cofiring: #d9a88b;
+  --technology-gas-bio-cofiring: #bababa;
+  --technology-gas-ccs: #d9d9d9;
+  --technology-gas-coal-cofiring: #bababa;
+  --technology-gas-cogeneration: #bababa;
+  --technology-gas-combined-cycle: #999999;
+  --technology-gas-cooled-reactor: #bababa;
+  --technology-gas-oil-cofiring: #bababa;
+  --technology-gas-open-cycle-gas-turbine: #777777;
+  --technology-gas-turbine: #bababa;
+  --technology-gas-unspecified: #bababa;
+  --technology-geothermal: #f75726;
+  --technology-geothermal-binary-cycle: #f75726;
+  --technology-geothermal-dry-steam: #f75726;
+  --technology-geothermal-flash-steam: #f75726;
+  --technology-geothermal-flash-steam-double: #f75726;
+  --technology-geothermal-flash-steam-single: #f75726;
+  --technology-geothermal-flash-steam-triple: #f75726;
+  --technology-geothermal-flash-steam-unspecified: #f75726;
+  --technology-geothermal-unspecified: #f75726;
+  --technology-heavy-water-gas-cooled-reactor: #EE9DDA;
+  --technology-heavy-water-light-water-reactor: #EE9DDA;
+  --technology-high-temperature-gas-reactor: #EE9DDA;
+  --technology-hydro: #2E4AD9;
+  --technology-hydro-pumped-storage: #A5D1F9;
+  --technology-hydro-pumped-storage-unspecified: #A5D1F9;
+  --technology-hydro-reservoir: #8292E8;
+  --technology-hydro-reservoir-and-pumped-storage: #A5D1F9;
+  --technology-hydro-reservoir-and-run-of-river: #8292E8;
+  --technology-hydro-run-of-river: #8292E8;
+  --technology-hydro-unspecified: #2E4AD9;
+  --technology-import: #8A2DB1;
+  --technology-integrated-gasification-combined-cycle: #6b5853;
+  --technology-integrated-solar-combined-cycle: #FFD700;
+  --technology-interconnection: #ba63da;
+  --technology-internal-combustion-combined-cycle: #999999;
+  --technology-light-water-graphite-reactor: #EE9DDA;
+  --technology-liquid-metal-cooled-fast-reactor: #EE9DDA;
+  --technology-lithium-ion: #c3e0fb;
+  --technology-low-carbon: #98FB98;
+  --technology-marine: #2E4AD9;
+  --technology-marine-unspecified: #2E4AD9;
+  --technology-molten-salt-reactor: #EE9DDA;
+  --technology-nuclear: #EE9DDA;
+  --technology-nuclear-unspecified: #EE9DDA;
+  --technology-oil: #5d407c;
+  --technology-oil-unspecified: #5d407c;
+  --technology-petroleum-products-internal-combustion-engine: #5d407c;
+  --technology-photovoltaic: #ffb405;
+  --technology-photovoltaic-unspecified: #ffb405;
+  --technology-pressurized-heavy-water-reactor: #EE9DDA;
+  --technology-pressurized-water-reactor: #EE9DDA;
+  --technology-renewables: #00c0b0;
+  --technology-small-modular-reactor: #EE9DDA;
+  --technology-solar: #ffb405;
+  --technology-solar-thermal: #fff0cd;
+  --technology-solar-thermal-unspecified: #fff0cd;
+  --technology-solar-unspecified: #fff0cd;
+  --technology-steam-generating-heavy-water-reactor: #EE9DDA;
+  --technology-steam-turbine: #bababa;
+  --technology-storage: #69b2f5;
+  --technology-thermal: #202020;
+  --technology-thermal-unspecified: #202020;
+  --technology-tidal: #25367B;
+  --technology-transmission: #ba63da;
+  --technology-utility-scale: #ffe19b;
+  --technology-vanadium: #c3e0fb;
+  --technology-waste: #B6C0C6;
+  --technology-wave: #2E4AD9;
+  --technology-wind: #00c0b0;
+  --technology-wind-nearshore-intertidal: #66dad0;
+  --technology-wind-offshore: #66dad0;
+  --technology-wind-offshore-floating: #66dad0;
+  --technology-wind-offshore-hard-mount: #66dad0;
+  --technology-wind-offshore-unspecified: #66dad0;
+  --technology-wind-onshore: #99e6df;
+  --technology-wind-unspecified: #00c0b0;
+
+  /* Measure colors */
+  --measure-capacity: #00c0b0;
+  --measure-generation: #00c0b0;
+  --measure-emissions: #00c0b0;
+  --measure-total-cost: #00c0b0;
+  --measure-capex_discounted: #2e374e;
+  --measure-opex_fixed_discounted: #ffb405;
+  --measure-opex_variable_discounted: #fe8348;
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.424 0.199 265.638);
+  --primary-foreground: oklch(0.97 0.014 254.604);
+  --secondary: oklch(37.4% 0.01 67.558);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.4877 0.2191 267.97);
+  --accent-foreground: oklch(0.985 0 0);
+  --warning: oklch(0.962 0.059 95.617);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.809 0.105 251.813);
+  --chart-2: oklch(0.623 0.214 259.815);
+  --chart-3: oklch(0.546 0.245 262.881);
+  --chart-4: oklch(0.488 0.243 264.376);
+  --chart-5: oklch(0.424 0.199 265.638);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.623 0.214 259.815);
+  --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: 'DM Sans Variable', 'DM Sans', sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --color-tz-orange: var(--tz-orange);
+  --color-tz-yellow: var(--tz-yellow);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply overscroll-none;
+  }
+
+  body {
+    @apply bg-stone-50 tracking-normal text-foreground font-sans antialiased dark:bg-stone-950;
+  }
+}
+
+@utility bg-content {
+  @apply bg-stone-100 dark:bg-stone-900;
+}
+
+@keyframes amp-progress-glow {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+.amp-progress-glow {
+  /* Point-source emission from the fill tip: a radial falloff centred on the
+     tip plus a whisper of turbulence noise, both tapering out rightwards. */
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='16' height='16' filter='url(%23n)' opacity='0.3'/%3E%3C/svg%3E"),
+    radial-gradient(circle at left center, var(--accent) 0%, transparent 72%);
+  mask-image: linear-gradient(to right, black 0%, transparent 92%);
+  animation: amp-progress-glow 1.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .amp-progress-glow {
+    animation: none;
+    opacity: 0.35;
+  }
+}
+
+@keyframes technology-swatch-wave {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(-3px);
+  }
+}
+@utility technology-swatch-wave {
+  animation: technology-swatch-wave 700ms ease-in-out;
+}
+
+/* NOTE: flattened rather than `animation: none` so the utility survives whatever
+   variant Tailwind generates it under. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes technology-swatch-wave {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+  }
+}
