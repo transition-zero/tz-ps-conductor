@@ -1,0 +1,133 @@
+"""Where one solve attempt puts its four objects, and what deletes them."""
+
+from __future__ import annotations
+
+import pytest
+from tz_ps_models import ObjectKey
+from tz_ps_ports import NetworkHandoverRecord, ObjectStore
+from tz_ps_runner import HandoverSpace
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+
+HANDOVER = ObjectKey("handover")
+
+
+@pytest.fixture
+def object_store() -> ObjectStore:
+    return InMemoryObjectStore()
+
+
+@pytest.fixture
+def space(object_store: ObjectStore) -> HandoverSpace:
+    return HandoverSpace(object_store)
+
+
+def _write(space: HandoverSpace, job_id: str, attempt: int) -> None:
+    for handover in (
+        space.input_handover_for(job_id, attempt),
+        space.output_handover_for(job_id, attempt),
+    ):
+        with handover.open_topology_for_write() as stream:
+            stream.write(b"{}")
+        with handover.open_series_for_write() as stream:
+            stream.write(b"parquet")
+
+
+class TestWhereTheObjectsSit:
+    def test_the_input_holds_a_document_and_a_table_of_its_own(self, space: HandoverSpace) -> None:
+        record = space.input_handover_for("job-7", 1).as_record()
+
+        assert record == NetworkHandoverRecord(
+            topology=ObjectKey("handover/job-7/1/input/topology.json"),
+            series=ObjectKey("handover/job-7/1/input/series.parquet"),
+        )
+
+    def test_the_output_sits_under_its_own_segment(self, space: HandoverSpace) -> None:
+        record = space.output_handover_for("job-7", 1).as_record()
+
+        assert record == NetworkHandoverRecord(
+            topology=ObjectKey("handover/job-7/1/output/topology.json"),
+            series=ObjectKey("handover/job-7/1/output/series.parquet"),
+        )
+
+    def test_two_attempts_of_one_job_do_not_share_a_key(self, space: HandoverSpace) -> None:
+        assert (
+            space.output_handover_for("job-7", 1).as_record()
+            != space.output_handover_for("job-7", 2).as_record()
+        )
+
+    def test_the_same_attempt_answers_the_same_keys_twice(self, space: HandoverSpace) -> None:
+        """A publish replays in a later process and must read what the solve wrote."""
+        assert (
+            space.output_handover_for("job-7", 1).as_record()
+            == space.output_handover_for("job-7", 1).as_record()
+        )
+
+
+class TestLiveHandoverFor:
+    def test_a_record_reads_the_object_its_key_names(self, space: HandoverSpace) -> None:
+        written = space.output_handover_for("job-7", 1)
+        with written.open_topology_for_write() as stream:
+            stream.write(b'{"status": "succeeded"}')
+
+        live = space.live_handover_for(written.as_record())
+
+        with live.open_topology_for_read() as stream:
+            assert stream.read() == b'{"status": "succeeded"}'
+
+
+class TestDiscard:
+    def test_it_removes_every_object_of_the_job(
+        self, space: HandoverSpace, object_store: ObjectStore
+    ) -> None:
+        _write(space, "job-7", 1)
+
+        space.discard("job-7")
+
+        assert list(object_store.iterate_keys_under(HANDOVER)) == []
+
+    def test_it_removes_every_attempt_of_the_job(
+        self, space: HandoverSpace, object_store: ObjectStore
+    ) -> None:
+        _write(space, "job-7", 1)
+        _write(space, "job-7", 2)
+
+        space.discard("job-7")
+
+        assert list(object_store.iterate_keys_under(HANDOVER)) == []
+
+    def test_it_leaves_another_job_alone(self, space: HandoverSpace) -> None:
+        _write(space, "job-7", 1)
+        _write(space, "job-8", 1)
+
+        space.discard("job-7")
+
+        assert space.job_ids() == ["job-8"]
+
+    def test_a_job_that_wrote_nothing_is_not_a_fault(self, space: HandoverSpace) -> None:
+        space.discard("job-7")  # must not raise
+
+    def test_a_job_id_that_prefixes_another_leaves_it_alone(self, space: HandoverSpace) -> None:
+        """iterate_keys_under matches a whole segment: job-21 is not under job-2."""
+        _write(space, "job-2", 1)
+        _write(space, "job-21", 1)
+
+        space.discard("job-2")
+
+        assert space.job_ids() == ["job-21"]
+
+
+class TestJobIds:
+    def test_an_empty_store_holds_no_job(self, space: HandoverSpace) -> None:
+        assert space.job_ids() == []
+
+    def test_each_job_is_named_once(self, space: HandoverSpace) -> None:
+        _write(space, "job-7", 1)
+        _write(space, "job-7", 2)
+
+        assert space.job_ids() == ["job-7"]
+
+    def test_they_come_back_sorted(self, space: HandoverSpace) -> None:
+        _write(space, "job-8", 1)
+        _write(space, "job-7", 1)
+
+        assert space.job_ids() == ["job-7", "job-8"]
