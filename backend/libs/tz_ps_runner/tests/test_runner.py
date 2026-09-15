@@ -5,8 +5,6 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
-from tempfile import mkdtemp
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -19,6 +17,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import Job, NetworkRef, RecordResult, VersionId
 from tz_ps_runner import Executor, FailureReason, HandoverSpace, JobStatus, Outcome, Runner
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 
@@ -72,7 +71,7 @@ def _runner_dispatching_to(
         networks=networks,
         executor=executor,
         # Nothing here solves, so no handover is ever written into it.
-        handover=HandoverSpace.under(Path(mkdtemp())),
+        handover=HandoverSpace(InMemoryObjectStore()),
     )
 
 

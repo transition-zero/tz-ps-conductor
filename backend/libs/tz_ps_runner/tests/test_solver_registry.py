@@ -6,7 +6,7 @@ import importlib.metadata
 from collections.abc import Callable
 
 import pytest
-from tz_ps_ports import NetworkHandover, SolveRequest, SolverDependencies
+from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry, UnknownSolverError
 from tz_ps_runner.registry import ENTRY_POINT_GROUP
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore

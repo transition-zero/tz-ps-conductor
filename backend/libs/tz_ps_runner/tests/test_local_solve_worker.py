@@ -18,14 +18,21 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRef,
     NetworkStatus,
+    ObjectKey,
     ProjectModel,
     Run,
-    RunAttribute,
-    RunResult,
     VersionId,
     VersionInfo,
 )
-from tz_ps_ports import Executor, SolveRequest, SolveTask, TransientSolveError
+from tz_ps_ports import (
+    Executor,
+    NetworkHandover,
+    ObjectStore,
+    SolverDependencies,
+    SolveRequest,
+    SolveTask,
+    TransientSolveError,
+)
 from tz_ps_runner import (
     FailureReason,
     HandoverSpace,
@@ -36,6 +43,7 @@ from tz_ps_runner import (
     SolveFailure,
     SolverRegistry,
 )
+from tz_ps_testing.solved_handover import write_solved_handover
 
 
 class _Solver:
@@ -47,29 +55,18 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return self._behaviour != "unprovisioned"
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        model = request.model
+    def solve(self, request: SolveRequest) -> NetworkHandover:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "boom":
             raise RuntimeError("solver crashed")
         if self._behaviour == "transient":
             raise TransientSolveError("licence server refused the connection")
-        return RunResult(
-            framework_name=model.framework_name,
-            attributes=(RunAttribute(name=OBJECTIVE, value=1.0),),
-        )
+        return write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1.0})
 
 
-class _WritingSolver(_Solver):
-    def solve(self, request: SolveRequest) -> RunResult:
-        request.destination.location.mkdir(parents=True, exist_ok=True)
-        (request.destination.location / "solved.parquet").write_bytes(b"")
-        return super().solve(request)
-
-
-def _handover_of(root: Path, job_id: str, attempt: int = 1) -> Path:
-    return HandoverSpace.under(root / "handover").destination_for(job_id, attempt).location
+def _handover_keys_of(store: ObjectStore, job_id: str) -> list[ObjectKey]:
+    return list(store.iterate_keys_under(ObjectKey(f"handover/{job_id}")))
 
 
 def _drive(runner: Runner, job_id: str, network: NetworkRef) -> None:
@@ -173,7 +170,7 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
         def is_provisioned(self) -> bool:
             return True
 
-        def solve(self, request: SolveRequest) -> RunResult:
+        def solve(self, request: SolveRequest) -> NetworkHandover:
             raise malformed
 
     runner.solvers.register(_Malformed())
@@ -206,13 +203,17 @@ def run_against_an_unwritable_warehouse(
     projects: ProjectWarehouse,
     run_store: RunStore,
     runner_executor: Executor,
+    handover_store: ObjectStore,
     tmp_path: Path,
 ) -> tuple[Runner, str, NetworkRef]:
     """A runner reading a stored network it can never write back, the id of a run
     against the version it read, and the reference that names it."""
 
     class _UnwritableWarehouse(JsonNetworkWarehouse):
-        def update(self, *args: object, **kwargs: object) -> VersionInfo:
+        def update_from_handover(self, *args: object, **kwargs: object) -> VersionInfo:
+            raise OSError("no space left on device")
+
+        def update_with_status(self, *args: object, **kwargs: object) -> VersionInfo:
             raise OSError("no space left on device")
 
     projects.create(ProjectModel(name="acme"))
@@ -224,22 +225,23 @@ def run_against_an_unwritable_warehouse(
         run_store=run_store,
         networks=_UnwritableWarehouse(tmp_path),
         executor=runner_executor,
-        handover=HandoverSpace.under(tmp_path / "handover"),
+        handover=HandoverSpace(handover_store),
     )
     reference = NetworkRef(project="acme", name="baseline", version_id=version.version_id)
     return runner, run_store.submit(RunRequest(network=reference)).run_id, reference
 
 
 def test_a_handover_the_warehouse_refused_is_deleted_with_the_rest(
-    run_against_an_unwritable_warehouse: tuple[Runner, str, NetworkRef], tmp_path: Path
+    run_against_an_unwritable_warehouse: tuple[Runner, str, NetworkRef],
+    handover_store: ObjectStore,
 ) -> None:
     runner, run_id, reference = run_against_an_unwritable_warehouse
-    runner.solvers.register(_WritingSolver("ok"))
+    runner.solvers.register(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
 
     _drive(runner, job_id, reference)
 
-    assert not _handover_of(tmp_path, job_id).exists()
+    assert _handover_keys_of(handover_store, job_id) == []
 
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(
@@ -247,13 +249,13 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
     unreachable_run_store: RunStore,
     runner_executor: Executor,
     stored_network: NetworkRef,
-    tmp_path: Path,
+    handover_store: ObjectStore,
 ) -> None:
     runner = Runner(
         run_store=unreachable_run_store,
         networks=networks,
         executor=runner_executor,
-        handover=HandoverSpace.under(tmp_path / "handover"),
+        handover=HandoverSpace(handover_store),
     )
     run_id = unreachable_run_store.submit(RunRequest(network=stored_network)).run_id
     runner.solvers.register(_Solver("ok"))
@@ -283,26 +285,21 @@ _KEY = NetworkKey(project="acme", name="baseline")
 
 
 class _EmptySolver:
-    """Reports nothing but an objective, which is all the fold needs to be visible."""
+    """Reports nothing but an objective, which is all a version needs to be visible."""
 
     framework = "pypsa"
 
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        model = request.model
-        return RunResult(
-            framework_name="pypsa",
-            timesteps=model.timesteps,
-            attributes=(RunAttribute(name=OBJECTIVE, value=1234.5),),
-        )
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        return write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1234.5})
 
 
 def _solving_runner(
-    run_store: DurableRunStore, networks: NetworkWarehouse, tmp_path: Path
+    run_store: DurableRunStore, networks: NetworkWarehouse, handover_store: ObjectStore
 ) -> Runner:
-    solvers = SolverRegistry()
+    solvers = SolverRegistry(SolverDependencies(object_store=handover_store))
     solvers.register(_EmptySolver())
     executor = _InlineExecutor()
     runner = Runner(
@@ -310,7 +307,7 @@ def _solving_runner(
         networks=networks,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace.under(tmp_path / "handover"),
+        handover=HandoverSpace(handover_store),
     )
     executor.bind(runner.worker)
     return runner
@@ -345,10 +342,10 @@ class TestTheRunAuthorsAVersion:
         run_store: DurableRunStore,
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
-        tmp_path: Path,
+        handover_store: ObjectStore,
     ) -> None:
         first = self._stored_network(networks, projects)
-        runner = _solving_runner(run_store, networks, tmp_path)
+        runner = _solving_runner(run_store, networks, handover_store)
         reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
 
         run_id = runner.solve(reference, {})
@@ -362,10 +359,10 @@ class TestTheRunAuthorsAVersion:
         run_store: DurableRunStore,
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
-        tmp_path: Path,
+        handover_store: ObjectStore,
     ) -> None:
         first = self._stored_network(networks, projects)
-        runner = _solving_runner(run_store, networks, tmp_path)
+        runner = _solving_runner(run_store, networks, handover_store)
         reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
 
         run_id = runner.solve(reference, {})
@@ -376,9 +373,12 @@ class TestTheRunAuthorsAVersion:
         assert solved.status is NetworkStatus.SUCCEEDED
 
     def test_a_run_whose_network_went_missing_authors_nothing(
-        self, run_store: DurableRunStore, networks: NetworkWarehouse, tmp_path: Path
+        self,
+        run_store: DurableRunStore,
+        networks: NetworkWarehouse,
+        handover_store: ObjectStore,
     ) -> None:
-        runner = _solving_runner(run_store, networks, tmp_path)
+        runner = _solving_runner(run_store, networks, handover_store)
         reference = NetworkRef(project="acme", name="ghost", version_id=VersionId("v1"))
 
         run_id = runner.solve(reference, {})
