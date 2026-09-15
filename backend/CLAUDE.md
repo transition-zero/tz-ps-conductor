@@ -1646,6 +1646,73 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   a stored version keeps inline. `split_long_series(document, 0)` does all of that split:
   `_is_a_series` answers `False` for a constant and for a curve, so both stay in the
   document. **Write no new code that splits a series** (#208 §6).
+- **`tz_ps_ports` is a layer of its own, below `tz_ps_datawarehouse`** (#208 §9 decision
+  2). It depends on `tz_ps_models` alone. Before #208 it sat in the warehouse's layer, so
+  the warehouse could not import a port from it, and the object store port has to reach
+  both the warehouse and the solver. Keep its one dependency: no DuckDB and no cloud SDK
+  in this package, whatever a port needs to describe.
+- **A handover is a copy, and never a reference to where the numbers already sit**
+  (#208 §9 decision 5). The warehouse copies a version's parquet into the handover object
+  and copies the solved parquet back out, parquet to parquet. Referencing in place cannot
+  serve: the git adapter keeps a version's series as blobs in a commit, so there is no
+  file to point at, and a solve that ran on another machine cannot reach the warehouse's
+  disk at all.
+- **No `.nc` file passes between packages** (#208 §9 decision 7). `tz_ps_reader_pypsa`
+  opens one at the edge with xarray, projects it and discards it. Nothing writes one and
+  nothing stores one. To pass one would need a netcdf writer that does not exist, and it
+  would put the pypsa runtime on a host that avoids that runtime by design. The parquet
+  handover gives the same result.
+- **Git storage does not change with the object store** (#208 §9 decision 8). The object
+  store port could fit the git object database later, and nothing depends on that.
+- **The composition root creates the object store, and it is the only package that may.**
+  `tz_ps_composer.dependencies.build_object_store(storage)` answers a `LocalObjectStore`
+  rooted at `StorageConfig.object_store_path`. Every other package holds the port. One
+  store serves the whole process: `build_runner` builds it once and gives it to
+  `build_solvers` and to `DurableRunnerRequest`, and `start_durable_runner` builds one
+  `HandoverSpace` over it for the `Runner` and for `discard_orphan_handovers`.
+- **The object store root is `<root_path>/objects`, and `StorageConfig` owns it.**
+  `handover_path()` is gone. `handover` is a key prefix that `tz_ps_runner` owns and that
+  nobody configures, so a configured directory of the same name would give one word two
+  owners and put the segment in the path twice. The root is not `<root_path>` either: a
+  key would then address `state/jobs.sqlite` and a bad one would write over the database
+  of the jobs. A deployment that ran before this holds a `<root_path>/handover` directory
+  that nothing reads; a handover is the wire of one solve and not stored data, so an
+  operator deletes it and no migration runs.
+- **The compute limits of the solve side are a `compute` config section, and
+  `tz_ps_composer` owns it.** `ComputeConfig` sits beside `LoggingConfig` and holds
+  `memory_limit_bytes` alone; `build_limits(root)` puts the spill directory under the
+  storage root. There are two settings and not one: `StorageConfig.duckdb_memory_limit_bytes`
+  stays the warehouse's, because a solve on another machine is a second process with a
+  second limit. `DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES` repeats the warehouse's figure rather
+  than importing its constant, so that a deployment can move one and not the other.
+  `tz_ps_runner` was the other candidate and reads no config at all; the composition root
+  is what reads config and what builds the value.
+- **The composition root always gives a solver a `ComputeLimits`, never `None`.** DuckDB
+  left alone takes about 80% of the machine, so a large query grows until the operating
+  system stops the process. `None` stays on the port for the two cases that mean it:
+  `Runner`'s default registry, and a solver that submits its work to a service.
+- **A handover series naming a component the network does not hold is left out.**
+  `add_handover_series` keeps the series of the components the document holds and no
+  others. Kept, the version names a component it has not got, and every later read of that
+  network answers a refusal that no edit takes back out. #208 §8 Part 3 dropped the
+  runner's `apply_results` filter on purpose, so this is what stops a solver that breaks
+  the reporting contract from writing a version nobody can read. Not "only an output": the
+  same method serves a bulk series upload, where an input is what arrives.
+- **Every `COPY ... TO` through `tz_ps_duckdb_filesystem` carries `PARQUET_COPY_OPTIONS`.**
+  It is `FORMAT PARQUET, USE_TMP_FILE FALSE`. Left out, DuckDB writes `tmp_<name>` beside a
+  target that already exists and renames it after, and neither filesystem here serves that
+  name — so a retried attempt writing the key its predecessor wrote fails with an IO error
+  instead of replacing the object, which is the opposite of what `open_for_write` promises.
+  The constant sits beside `SERIES` because the reason is a fact about these two
+  filesystems and not about any one writer.
+- **The memory bound measures the publish path, not a PyPSA solve.**
+  `tests/test_solve_memory.py` solves 8,760 snapshots over twenty generators and reads the
+  peak of `tracemalloc`, which counts Python's own allocator and not a NumPy buffer — so it
+  measures the one thing #208 removes. Its solver writes the solved series inside DuckDB,
+  so the stub contributes nothing to the figure. The bound is a fixed number with its
+  measurement beside it, not a fraction of the values: the peak is the document and the
+  run's bookkeeping, and it does not grow with the network. **Add no memory bound for the
+  read path** (#208 §10): a read still makes a Python object for each number by design.
 - **Neither direction of a handover copy makes a Python object of a number.** The series a
   version already keeps as parquet go from its partitions to the handover object in one
   `COPY`, and the solved series come back the same way. Only a series the document held
