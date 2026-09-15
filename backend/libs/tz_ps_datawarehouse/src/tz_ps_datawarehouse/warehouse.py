@@ -269,7 +269,7 @@ class NetworkWarehouse(Protocol):
         ...
 
     def write_handover(
-        self, key: NetworkKey, handover: NetworkHandover, *, version_id: VersionId
+        self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
         """Put one stored version into ``handover``, as the input a solve reads.
 
@@ -280,6 +280,9 @@ class NetworkWarehouse(Protocol):
         The caller owns where the handover sits, so an implementer must never build a
         key. A write through a handover commits when its stream closes, so an
         implementer whose own work then raises discards both objects itself.
+
+        Every parameter is required, and no string sits ahead of ``version_id``, so this
+        needs no keyword-only marker. ``update`` explains when one is earned.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.

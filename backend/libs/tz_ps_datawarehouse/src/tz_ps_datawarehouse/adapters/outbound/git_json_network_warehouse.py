@@ -476,7 +476,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
 
     def write_handover(
-        self, key: NetworkKey, handover: NetworkHandover, *, version_id: VersionId
+        self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
         raise NotImplementedError(_AWAITS_THE_GIT_HANDOVER)
 

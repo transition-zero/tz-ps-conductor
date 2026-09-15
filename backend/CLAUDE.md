@@ -1415,7 +1415,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `RunAttempt` and `VersionInfo.authoring_run_id`, and that is deliberate: the run-to-version
   edge is held on both sides on purpose. `StoredSeries`, the other name that table gives and
   that no code applies, is still `SeriesDataset`.
-- **The warehouse writes an input handover with `write_handover(key, handover, version_id=)`,
+- **The warehouse writes an input handover with `write_handover(key, handover, version_id)`,
   and never builds a key.** The caller owns where a handover sits, because the location
   comes from the job id and the attempt number and from nothing else. The warehouse reads
   one stored version and writes that version's two objects; it answers nothing.

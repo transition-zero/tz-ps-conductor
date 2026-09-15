@@ -299,7 +299,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def write_handover(
-        self, key: NetworkKey, handover: NetworkHandover, *, version_id: VersionId
+        self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
         with self._existing(key) as path:
             self._validate_version(path, key, version_id)

@@ -137,7 +137,7 @@ the parent version and a warehouse binding.
 
 ```python
 def write_handover(
-    self, key: NetworkKey, handover: NetworkHandover, *, version_id: VersionId
+    self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
 ) -> None: ...
 ```
 
@@ -147,6 +147,9 @@ nothing, because a command answers nothing and the caller already holds the vers
 The caller gives the handover. The warehouse never builds a key, so the warehouse and the
 solver cannot disagree about where the objects sit. `key` and `version_id` name the
 version the same way `get_version` already names one.
+
+Every parameter is required and no string sits ahead of `version_id`, so this takes no
+keyword-only marker either. Decision 1 says when one is earned.
 
 **Rejected: the warehouse builds the handover from a key prefix.** The runner owns where
 a handover sits, because the location comes from the job id and the attempt number
