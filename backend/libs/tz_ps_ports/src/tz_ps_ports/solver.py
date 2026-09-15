@@ -50,6 +50,11 @@ class SolveRequest:
     params: Mapping[str, object]
     input_handover: NetworkHandover
 
+    output_handover: NetworkHandover
+    """Where this solve writes its work. The runner makes both keys, so a solver derives
+    none and never calls ``as_record``. A retried attempt is given the handover its
+    predecessor was given, which is what makes the write repeatable."""
+
 
 class Solver(Protocol):
     # The framework this solver handles; the registry keys on it at discovery.
@@ -62,16 +67,11 @@ class Solver(Protocol):
     def solve(self, request: SolveRequest) -> NetworkHandover:
         """Compute, write the output handover, and return it.
 
-        Read the input handover through the two streams it answers. Build the output
-        handover from the ``ObjectStore`` this solver was created with, write both
-        objects, and return it.
+        Read the input handover through the two streams it answers. Write the two streams
+        of ``request.output_handover`` and return it.
 
-        Derive each output key from ``request.solve_id`` and the input keys, and from
-        nothing else. A retried attempt then writes the objects its predecessor wrote,
-        and a replayed publish reads what the solve wrote. ``solve_id`` is what keeps two
-        solves apart when both read one input handover with different params, which the
-        input keys alone cannot do. A uuid or a timestamp made inside the solver breaks
-        all three.
+        A write through a handover commits when its stream closes, so a solve that then
+        raises must call ``discard()`` on the output handover itself.
 
         Write the network metadata, the status, the timesteps and the statics into the
         document object. Write every per-timestep series into the parquet object, one

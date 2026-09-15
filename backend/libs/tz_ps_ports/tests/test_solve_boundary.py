@@ -101,3 +101,10 @@ def test_the_walk_finds_a_bulk_type_behind_a_models_type() -> None:
         version: NetworkVersion
 
     assert _bulk_types_in(_Regressed) == {NetworkModel, Parameter}
+
+
+def test_a_request_carries_the_handover_the_solver_writes_to() -> None:
+    """#208 §4: the runner makes the keys, so a solver never derives one."""
+    fields = {field.name for field in dataclasses.fields(SolveRequest)}
+
+    assert fields == {"solve_id", "params", "input_handover", "output_handover"}
