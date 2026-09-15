@@ -1362,6 +1362,52 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A solver writes the status `succeeded` and no other.** A failed solve raises and
   writes no handover, which is what `SolveAttempt.handover = None` means. A failed
   attempt's version therefore cannot come from a handover, and the runner owns it.
+- **A failed attempt's version comes from `update_with_status`, not from a handover.**
+  The warehouse takes the status and reads the rest off the parent version, through
+  `build_status_document`, which is `document_without_results` plus one status. The other
+  two writes cannot serve. `update_from_handover` has no handover to read, and `update`
+  takes a whole `NetworkModel` the runner no longer holds and carries no `authored_by`, so
+  its version would become the current one. The runner must not write the failure handover
+  itself instead: that teaches it the warehouse's document format, which the
+  forbidden-import contract exists to prevent, and it needs a parquet writer, which is the
+  DuckDB dependency this work takes out of `tz_ps_runner`.
+- **Both authored writes name where their content comes from, through `_VersionContent`.**
+  The git adapter's commit path, its one-version-per-attempt guard and its carry of the
+  parent's parquet are the same for a handover and for a status, so a `_HandoverContent`
+  and a `_StatusContent` each answer `build_document` and `build_reader`, and
+  `_AuthoredWrite` holds one of them. Two optional fields on one value, where exactly one
+  is ever set, would put that rule in a branch instead.
+- **`HandoverSpace` answers one handover for each direction, through two methods.**
+  `input_handover_for(job_id, attempt)` and `output_handover_for(job_id, attempt)`. The
+  worker names each direction where it uses it, and the runner grows no type whose only
+  job is to hold two values that one call site takes apart again.
+  `live_handover_for(record)` is the way back from a checkpointed
+  `NetworkHandoverRecord`, so `HandoverSpace` stays the one holder of the object store in
+  this package. It holds no `DuckdbLimits`: a memory budget is a fact about the machine,
+  and it reaches a solver at creation, inside `SolverDependencies`.
+- **A direction is a key segment.** One attempt holds four objects, under
+  `handover/<job_id>/<attempt>/input/` and `handover/<job_id>/<attempt>/output/`, each as
+  `topology.json` and `series.parquet`. `handover` is a constant in `tz_ps_runner` and
+  nobody configures it. A direction is a segment rather than part of a filename, so a later
+  change that deletes the input once the solve has read it names one prefix and not two
+  keys. `discard` and `job_ids` scan a prefix, because an object store lists keys and never
+  directories, and `iterate_keys_under` matches a whole segment, so `handover/job-21` is
+  not under `handover/job-2`.
+- **`Runner` builds its default `SolverRegistry` from the store its `HandoverSpace`
+  holds.** `SolverDependencies.limits` then takes its default of `None`, which already
+  means "no budget, use what the machine has", so the default states the truth rather than
+  hiding a gap, and no existing `Runner(...)` call has to change. A deployment that wants a
+  budget passes a registry, and `tz_ps_composer` is the one caller that does.
+- **`SolveRequest.solve_id` is the run id, and the worker reads it.** A job is one attempt
+  at a run, so `task.job_id` would break the rule that the id stays the same across every
+  retry. The worker reads it through `JobLifecycle.run_for`, which costs one store read for
+  a piece of work that takes minutes to hours.
+- **The worker picks its solver from `get_summary`, never from `get_version`.**
+  `get_summary` reads the framework name off the stored document, and its contract forbids
+  an implementer from building a `NetworkModel`, extracting a series or decoding a
+  partition, so no input number becomes a Python object in this process. It raises the same
+  two errors the old `get_version` call caught, so the "this network is gone" outcome and
+  its detail do not change.
 - **A solver reads a handover's series from the parquet object, never from the document.**
   The warehouse writes the handover with the length limit at 0, so every series is in the
   parquet and a document entry holding no `values` is residue. When a solver rebuilds a

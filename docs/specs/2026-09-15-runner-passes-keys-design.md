@@ -439,8 +439,10 @@ code only:
 - `_handover_of(root, job_id, attempt)` answers keys in place of a path, and the test that
   uses it asserts that no object sits at those keys.
 
-`test_fold.py` loses its `apply_results` tests, because the function is gone. Its
-`results_of` and `status_of` tests stay unchanged.
+`test_fold.py` loses its `apply_results` tests, because the function is gone. It keeps
+the `status_of` rules alone: the framework scaffolding it held existed for
+`apply_results`, and `results_of` keeps its cover at the HTTP level, in
+`libs/tz_ps_http/tests/test_runs.py`.
 
 ### 10.5 The checks that are not tests
 
