@@ -22,12 +22,13 @@ from tz_ps_durable_runner import (
     shutdown,
     workflows_url,
 )
-from tz_ps_models import JobStatus, RunResult
-from tz_ps_ports import SolveRequest
+from tz_ps_models import JobStatus
+from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
+from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.support.durable_child import ATTEMPTS, FRAMEWORK, RUN_ID, SENTINEL
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.dependencies import build_object_store, get_warehouse
 
 _CHILD = Path(__file__).parent / "support" / "durable_child.py"
 _TIMEOUT_SECONDS = 60.0
@@ -46,11 +47,10 @@ class CompletingSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        model = request.model
+    def solve(self, request: SolveRequest) -> NetworkHandover:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("recovered\n")
-        return RunResult(framework_name=model.framework_name)
+        return write_solved_handover(request.output_handover)
 
 
 @pytest.fixture
@@ -58,9 +58,10 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
     """Build a second durable runtime over the same state the child left behind."""
 
     def _relaunch() -> Runner:
-        solvers = SolverRegistry()
-        solvers.register(CompletingSolver(tmp_path))
         storage = StorageConfig(root_path=str(tmp_path))
+        store = build_object_store(storage)
+        solvers = SolverRegistry(SolverDependencies(store))
+        solvers.register(CompletingSolver(tmp_path))
         runs = SqliteRunStore(storage.jobs_url())
         config = DurableConfig()
         runner = Runner(
@@ -68,7 +69,7 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
             networks=get_warehouse().networks,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy(), config.storage_retry_policy()),
-            handover=HandoverSpace(storage.handover_path(), storage.duckdb_limits()),
+            handover=HandoverSpace(store),
         )
         launch(
             DurableRuntime(

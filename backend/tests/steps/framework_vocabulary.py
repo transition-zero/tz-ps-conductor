@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
-from tempfile import mkdtemp
 from typing import Any
 
 import pytest
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse.duckdb_limits import DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES
 from tz_ps_models import (
     ComponentModel,
     Framework,
@@ -16,9 +13,9 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
-from tz_ps_ports import SeriesDestination
 from tz_ps_solver_pypsa.statics import (
-    SolvedValues,
+    SolvedNetwork,
+    SolveOutcome,
     export_pypsa_network,
     extract_results,
 )
@@ -40,7 +37,7 @@ _DISPATCH_COMPONENTS: tuple[dict[str, Any], ...] = (
 class VocabularyContext:
     framework: Framework | None = None
     network: NetworkModel | None = None
-    solved: SolvedValues | None = None
+    solved: SolvedNetwork | None = None
     refusal: Exception | None = None
 
 
@@ -83,19 +80,14 @@ def _(vocabulary_context: VocabularyContext, name: str) -> None:
     _capture(vocabulary_context, lambda: Framework.get(name))
 
 
-def _handover_destination() -> SeriesDestination:
-    """A throwaway directory: this scenario reads the statics, not the series."""
-    root = Path(mkdtemp())
-    return SeriesDestination(root / "handover", DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES, root / "temp")
-
-
 @when("it is solved through PyPSA")
 def _(vocabulary_context: VocabularyContext) -> None:
     network = vocabulary_context.network
     assert network is not None
     pypsa_network = export_pypsa_network(network)
     pypsa_network.optimize(include_objective_constant=False)
-    vocabulary_context.solved = extract_results(network, pypsa_network, _handover_destination())
+    outcome = SolveOutcome(objective=float(pypsa_network.objective or 0.0), seconds=0.0)
+    vocabulary_context.solved = extract_results(network, pypsa_network, outcome)
 
 
 @then("the refusal is an unknown component type")
@@ -123,4 +115,4 @@ def _(vocabulary_context: VocabularyContext, type_name: str, list_name: str) -> 
 @then(parsers.parse('the solved network is indexed by the snapshot "{snapshot}"'))
 def _(vocabulary_context: VocabularyContext, snapshot: str) -> None:
     assert vocabulary_context.solved is not None
-    assert vocabulary_context.solved.timesteps == (snapshot,)
+    assert vocabulary_context.solved.document["timesteps"] == [snapshot]

@@ -24,18 +24,22 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRef,
     Outcome,
-    Parameter,
     ParameterType,
     RecordResult,
-    RunAttribute,
-    RunResult,
     VersionId,
 )
 from tz_ps_models.parameter import SeriesSupport, ValueType
-from tz_ps_ports import SolveRequest, SolveTask
+from tz_ps_ports import (
+    NetworkHandover,
+    ObjectStore,
+    SolverDependencies,
+    SolveRequest,
+    SolveTask,
+)
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
+from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.dependencies import build_object_store, get_warehouse
 from tz_ps_composer.project import Project
 
 _FRAMEWORK = "faux"
@@ -93,12 +97,12 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        return RunResult(
-            framework_name=_FRAMEWORK,
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        return write_solved_handover(
+            request.output_handover,
+            metadata={OBJECTIVE: 1500.0},
             timesteps=("now", "later"),
-            attributes=(RunAttribute(name=OBJECTIVE, value=1500.0),),
-            result_parameters={_GAS: (Parameter(attribute="p", values=(30.0, 20.0)),)},
+            series={(_GAS.component_type, _GAS.name, "p"): (30.0, 20.0)},
         )
 
 
@@ -124,7 +128,8 @@ def _runner(root: Path) -> Runner:
 
 
 def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
-    solvers = SolverRegistry()
+    store = _object_store(root)
+    solvers = SolverRegistry(SolverDependencies(store))
     solvers.register(_Solver())
     executor = _InlineExecutor()
     runner = Runner(
@@ -132,13 +137,15 @@ def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
         networks=get_warehouse().networks,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(
-            StorageConfig(root_path=str(root)).handover_path(),
-            StorageConfig(root_path=str(root)).duckdb_limits(),
-        ),
+        handover=HandoverSpace(store),
     )
     executor.bind(runner.worker)
     return runner
+
+
+def _object_store(root: Path) -> ObjectStore:
+    """Rooted on disk, because each restart here opens the same storage root again."""
+    return build_object_store(StorageConfig(root_path=str(root)))
 
 
 class _RefusingTheFirstCompletion(SqliteRunStore):

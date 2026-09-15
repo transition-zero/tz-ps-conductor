@@ -192,7 +192,7 @@ class TestAFailedPublish:
             def __getattr__(self, name: str) -> object:
                 return getattr(real, name)
 
-            def update(self, *args: object, **kwargs: object) -> object:
+            def update_from_handover(self, *args: object, **kwargs: object) -> object:
                 raise OSError("no space left on device")
 
         runner.worker._networks = _Refusing()  # type: ignore[assignment]
@@ -220,4 +220,5 @@ class TestAFailedPublish:
         run_id = self._failed_run(durable_runner, stored_dispatch)
 
         job_id = durable_runner.latest_attempt(run_id).job_id
-        _wait_until(lambda: not (tmp_path / "handover" / job_id).exists())
+        handovers = StorageConfig(root_path=str(tmp_path)).object_store_path / "handover"
+        _wait_until(lambda: not (handovers / job_id).exists())

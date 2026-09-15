@@ -12,10 +12,8 @@ from tz_ps_models import (
     ComponentKey,
     NetworkKey,
     NetworkRef,
-    RunAttribute,
-    RunResult,
 )
-from tz_ps_ports import SolveRequest
+from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
 from tz_ps_runner import (
     FailureReason,
     HandoverSpace,
@@ -26,6 +24,8 @@ from tz_ps_runner import (
 )
 from tz_ps_runner.solve_run import SolveRun
 from tz_ps_testing.fixtures import BuildDurableRunner
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.solved_handover import write_solved_handover
 
 from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.network import UNFILED_PROJECT, Network
@@ -42,14 +42,10 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        model = request.model
+    def solve(self, request: SolveRequest) -> NetworkHandover:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
-        return RunResult(
-            framework_name=model.framework_name,
-            attributes=(RunAttribute(name=OBJECTIVE, value=1.23),),
-        )
+        return write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1.23})
 
 
 class _RaisingExecutor:
@@ -64,9 +60,19 @@ def _network() -> Network:
 def _durable_runner(build: BuildDurableRunner, behaviour: str = "ok") -> Runner:
     # Its own registry: SolverRegistry is first-registration-wins, so a stub added to
     # the shared runner would lose to the discovered PyPSA solver.
-    solvers = SolverRegistry()
+    solvers = SolverRegistry(_dependencies())
     solvers.register(_Solver(behaviour))
     return build(solvers)
+
+
+def _dependencies() -> SolverDependencies:
+    """The runner gives a solve its handovers, and each one holds the store the runner
+    built, so nothing here reads the store this names."""
+    return SolverDependencies(_unused_object_store())
+
+
+def _unused_object_store() -> ObjectStore:
+    return InMemoryObjectStore()
 
 
 def _settled(job: SolveRun) -> SolveRun:
@@ -79,7 +85,7 @@ def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception(
     build_durable_runner: BuildDurableRunner,
 ) -> None:
     # No solver is wired for osemosys, so this exercises resolution failure.
-    runner = build_durable_runner(SolverRegistry())
+    runner = build_durable_runner(SolverRegistry(_dependencies()))
 
     job = _settled(Network(name="n", framework="osemosys").solve(runner=runner))
 
@@ -116,7 +122,7 @@ def test_dispatch_failure_records_a_failed_job(run_store: DurableRunStore, tmp_p
         run_store=run_store,
         networks=get_warehouse().networks,
         executor=_RaisingExecutor(),
-        handover=HandoverSpace.under(tmp_path / "handover"),
+        handover=HandoverSpace(_unused_object_store()),
     )
 
     job = _network().solve(runner=runner)

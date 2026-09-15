@@ -17,11 +17,12 @@ from pathlib import Path
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
-from tz_ps_models import NetworkModel, NetworkRef, RunResult
-from tz_ps_ports import SolveRequest
+from tz_ps_models import NetworkModel, NetworkRef
+from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
+from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.dependencies import build_object_store, get_warehouse
 
 FRAMEWORK = "crash-test"
 SENTINEL = "solving.sentinel"
@@ -39,13 +40,12 @@ class BlockingSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        model = request.model
+    def solve(self, request: SolveRequest) -> NetworkHandover:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("child\n")
         (self._state_dir / SENTINEL).write_text("solving")
         time.sleep(_BLOCK_SECONDS)
-        return RunResult(framework_name=model.framework_name)
+        return write_solved_handover(request.output_handover)
 
 
 def _stored() -> NetworkRef:
@@ -60,9 +60,10 @@ def _stored() -> NetworkRef:
 
 
 def main(state_dir: Path) -> None:
-    solvers = SolverRegistry()
-    solvers.register(BlockingSolver(state_dir))
     storage = StorageConfig(root_path=str(state_dir))
+    store = build_object_store(storage)
+    solvers = SolverRegistry(SolverDependencies(store))
+    solvers.register(BlockingSolver(state_dir))
     runs = SqliteRunStore(storage.jobs_url())
     config = DurableConfig()
     runner = Runner(
@@ -70,7 +71,7 @@ def main(state_dir: Path) -> None:
         networks=get_warehouse().networks,
         solvers=solvers,
         executor=DbosExecutor(runs, config.retry_policy(), config.storage_retry_policy()),
-        handover=HandoverSpace(storage.handover_path(), storage.duckdb_limits()),
+        handover=HandoverSpace(store),
     )
     launch(
         DurableRuntime(
