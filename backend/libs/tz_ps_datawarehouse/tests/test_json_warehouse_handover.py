@@ -41,6 +41,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.solved_handover import SeriesKey, write_solved_handover
 
 FRAMEWORK = "solving_fw"
 
@@ -51,6 +52,15 @@ RUN = "run-1"
 ATTEMPT = "job-1"
 
 CAPABLE = frozenset({"p", "p_max_pu"})
+
+_GAS_P: SeriesKey = ("generator", "gas", "p")
+
+_GHOST: SeriesKey = ("widget", "thing", "p")
+
+
+def _solved_handover(series: dict[SeriesKey, tuple[float, ...]]) -> NetworkHandover:
+    prefix = "handover/job-1/0/output"
+    return write_solved_handover(_handover(InMemoryObjectStore(), prefix), series=series)
 
 
 def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
@@ -389,6 +399,31 @@ class TestAuthoringTheVersionASolveProduced:
             )
 
         info = _published(stored, solved.handover, parent)
+
+        read = stored.get_version(KEY, version_id=info.version_id).network
+        assert _series_of(read, "p") == (5.0, 6.0)
+
+    def test_a_series_for_a_component_the_network_does_not_hold_is_left_out(
+        self, stored: JsonNetworkWarehouse, framework: Framework
+    ) -> None:
+        """Kept, the version would name a component it does not hold, and every later
+        read of the network would refuse to build a model from it."""
+        solved = _solved_handover({_GHOST: (5.0, 6.0)})
+        parent = stored.get_version(KEY).version.version_id
+
+        info = _from_a_handover(stored, solved, parent)
+
+        read = stored.get_version(KEY, version_id=info.version_id).network
+        assert [component.name for component in read.components] == ["gas"]
+
+    def test_the_series_of_the_components_it_does_hold_still_arrive(
+        self, stored: JsonNetworkWarehouse, framework: Framework
+    ) -> None:
+        """Guards the test above, which a handover dropped whole would also satisfy."""
+        solved = _solved_handover({_GHOST: (9.0, 9.0), _GAS_P: (5.0, 6.0)})
+        parent = stored.get_version(KEY).version.version_id
+
+        info = _from_a_handover(stored, solved, parent)
 
         read = stored.get_version(KEY, version_id=info.version_id).network
         assert _series_of(read, "p") == (5.0, 6.0)

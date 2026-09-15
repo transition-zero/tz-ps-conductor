@@ -486,7 +486,7 @@ def add_handover_series(split: SplitDocument, handover: SeriesLengths | None) ->
         if handover.max_inline_length is None
         else handover.max_inline_length
     )
-    lengths = _only_for_components_the_parent_holds(split.document, handover.lengths())
+    lengths = _held_by_a_component(split.document, handover.lengths())
     document = _without_the_series(split.document, set(lengths))
     claimed = [identity for identity, length in lengths.items() if length > limit]
     inline = handover.values_of(sorted(set(lengths) - set(claimed)))
@@ -516,11 +516,16 @@ def _identity_of_row(row: Row) -> SeriesIdentity:
     return (component_type, component_name, attribute)
 
 
-def _only_for_components_the_parent_holds(
+def _held_by_a_component(
     document: dict[str, Any], lengths: dict[SeriesIdentity, int]
 ) -> dict[SeriesIdentity, int]:
-    """An edit can remove or rename a component while the solve runs. A parameter naming
-    a component the document no longer holds saves and then fails to load."""
+    """The series of the components this document holds, and no others.
+
+    A series naming a component the network has not got saves and then fails to load, so
+    every later read of that network answers a refusal. The solver contract already says
+    that a solver reports only what the framework declares, and this is what keeps a
+    solver that breaks it from writing a version nobody can read.
+    """
     held = list_component_keys(document)
     return {
         identity: length
