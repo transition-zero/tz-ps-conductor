@@ -97,6 +97,11 @@ def _contended_record_lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[threadin
     prelude when the block lifts sees the record already gone - a different and
     equally legitimate error from the one under test. Waiting for arrival pins the
     interleaving; a duration only assumes it.
+
+    Set on entry, not on acquisition: the holder does not release until the test
+    lets it, so a signal after acquisition could never arrive. Entry is enough -
+    every read whose result decides the error has already run by then, and the only
+    thing left between the two is the lock itself.
     """
     real_held = NetworkMirror.held
     inside: set[int] = set()
