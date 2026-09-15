@@ -86,6 +86,40 @@ def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> None:
     warehouses.networks.update(stored, f"add {name}", parent_version_id=held)
 
 
+@contextmanager
+def _contended_record_lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
+    """An event set once a second thread reaches the record lock while another is
+    inside it.
+
+    A test that blocks one operation there and then releases it has to know the
+    other operation is waiting on the lock and nothing else. Both of these reach it
+    through several unlocked git reads, and a runner slow enough to still be in that
+    prelude when the block lifts sees the record already gone - a different and
+    equally legitimate error from the one under test. Waiting for arrival pins the
+    interleaving; a duration only assumes it.
+    """
+    real_held = NetworkMirror.held
+    inside: set[int] = set()
+    guard = threading.Lock()
+    contended = threading.Event()
+
+    @contextmanager
+    def signalling_held(mirror: NetworkMirror, key: NetworkKey) -> Iterator[None]:
+        with guard:
+            inside.add(threading.get_ident())
+            if len(inside) > 1:
+                contended.set()
+        try:
+            with real_held(mirror, key):
+                yield
+        finally:
+            with guard:
+                inside.discard(threading.get_ident())
+
+    monkeypatch.setattr(NetworkMirror, "held", signalling_held)
+    yield contended
+
+
 class TestConcurrentWriters:
     """Git only: the JSON adapter no longer detects a stale parent at all, so
     threads racing it can silently discard each other's writes."""
@@ -200,13 +234,19 @@ class TestDeleteRacesAConcurrentWrite:
 
         monkeypatch.setattr(_git, "delete_refs", blocking_delete_refs)
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with (
+            _contended_record_lock(monkeypatch) as at_the_lock,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
             deleting = pool.submit(warehouses.networks.delete, KEY)
             assert entered.wait(timeout=_HELD_WRITE_SECONDS), (
                 "delete did not reach its ref transaction"
             )
 
             writing = pool.submit(_add_a_bus, warehouses, held, "zone_a")
+            assert at_the_lock.wait(timeout=_HELD_WRITE_SECONDS), (
+                "the write did not reach the record lock"
+            )
             assert not wait([writing], timeout=_BLOCKED_SECONDS).done, (
                 "the write proceeded while delete held the record lock"
             )
@@ -249,7 +289,10 @@ class TestARunVersionRacesADelete:
 
         monkeypatch.setattr(_git, "delete_refs", blocking_delete_refs)
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with (
+            _contended_record_lock(monkeypatch) as at_the_lock,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
             deleting = pool.submit(warehouses.networks.delete, KEY)
             assert entered.wait(timeout=_HELD_WRITE_SECONDS), (
                 "delete did not reach its ref transaction"
@@ -262,6 +305,9 @@ class TestARunVersionRacesADelete:
                 authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
                 parent_version_id=held,
             )
+            assert at_the_lock.wait(timeout=_HELD_WRITE_SECONDS), (
+                "the run version did not reach the record lock"
+            )
             assert not wait([publishing], timeout=_BLOCKED_SECONDS).done, (
                 "the run version proceeded while delete held the record lock"
             )
@@ -270,9 +316,7 @@ class TestARunVersionRacesADelete:
             deleting.result(timeout=_HELD_WRITE_SECONDS)
             # Blocked until the delete finished and then rechecked under the lock, so
             # the network being gone is what it reports rather than writing refs for
-            # a record that no longer exists. Deterministic only because the wait
-            # above pins the interleaving: reaching _version_sha_of first instead is
-            # a legitimate VersionNotFoundError, since that parent really is gone.
+            # a record that no longer exists.
             with pytest.raises(NetworkNotFoundError):
                 publishing.result(timeout=_HELD_WRITE_SECONDS)
 
