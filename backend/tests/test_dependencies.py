@@ -14,14 +14,16 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
 )
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
-from tz_ps_models import Config, NetworkKey, NetworkModel, ProjectModel
+from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectModel
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 from tz_ps_runner import Runner
 
 from tz_ps_composer import dependencies
 from tz_ps_composer.dependencies import (
     ENV_VAR,
+    build_object_store,
     build_runner,
+    build_solver_dependencies,
     get_config,
     get_runner,
     get_warehouse,
@@ -486,3 +488,64 @@ def test_a_file_loader_whose_runtime_is_missing_chains_the_cause(
 
     assert "pypsa" in str(raised.value)
     assert isinstance(raised.value.__cause__, ModuleNotFoundError)
+
+
+class TestTheObjectStore:
+    """The one store the warehouse, the runner and every solver read and write through.
+    This is the only package that may name an adapter for it (#208 §5)."""
+
+    def test_an_object_written_through_it_is_a_file_under_the_storage_root(
+        self, tmp_path: Path
+    ) -> None:
+        store = build_object_store(StorageConfig(root_path=str(tmp_path)))
+
+        with store.open_for_write(ObjectKey("handover/job-1/1/input/topology.json")) as stream:
+            stream.write(b"{}")
+
+        written = tmp_path / "objects" / "handover" / "job-1" / "1" / "input" / "topology.json"
+        assert written.read_bytes() == b"{}"
+
+    def test_it_cannot_reach_the_jobs_database(self, tmp_path: Path) -> None:
+        """The root is a directory of its own, so no key addresses the state beside it."""
+        storage = StorageConfig(root_path=str(tmp_path))
+        store = build_object_store(storage)
+
+        with store.open_for_write(ObjectKey("state/jobs.sqlite")) as stream:
+            stream.write(b"not the database")
+
+        assert not (storage.state_path() / "jobs.sqlite").exists()
+
+
+class TestTheSolverDependencies:
+    def test_a_solver_reads_and_writes_through_the_store_this_package_built(
+        self, tmp_path: Path
+    ) -> None:
+        storage = StorageConfig(root_path=str(tmp_path))
+        store = build_object_store(storage)
+
+        assert build_solver_dependencies(storage, store).object_store is store
+
+    def test_a_solver_is_given_the_configured_budget(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        _use_config(monkeypatch, write_config, tmp_path, {"compute": {"memory_limit_bytes": 4096}})
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        limits = build_solver_dependencies(storage, build_object_store(storage)).limits
+
+        assert limits is not None
+        assert limits.memory_limit_bytes == 4096
+
+    def test_a_solver_is_never_given_an_absent_budget(self, tmp_path: Path) -> None:
+        """``None`` means "use what the machine has", which DuckDB reads as most of it."""
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        assert build_solver_dependencies(storage, build_object_store(storage)).limits is not None
+
+    def test_a_solver_spills_under_the_storage_root(self, tmp_path: Path) -> None:
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        limits = build_solver_dependencies(storage, build_object_store(storage)).limits
+
+        assert limits is not None
+        assert limits.spill_directory.parent == tmp_path

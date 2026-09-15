@@ -18,11 +18,18 @@ import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig, Warehouse
 from tz_ps_durable_runner import DurableConfig
+from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
-from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
+from tz_ps_ports import (
+    FILE_LOADER_ENTRY_POINT_GROUP,
+    FileLoader,
+    ObjectStore,
+    SolverDependencies,
+)
 from tz_ps_runner import Runner, SolverRegistry
 
+from tz_ps_composer.compute_config import ComputeConfig
 from tz_ps_composer.durability import (
     DurableRunnerRequest,
     start_durable_runner,
@@ -183,21 +190,42 @@ def reset_dependencies() -> None:
 
 def build_runner() -> Runner:
     storage = get_config(StorageConfig)
-    return start_durable_runner(
-        DurableRunnerRequest(
-            storage=storage,
-            runs=datawarehouse.build_run_store(storage),
-            networks=get_warehouse().networks,
-            solvers=build_solvers(),
-            config=get_config(DurableConfig),
-        )
-    )
+    return start_durable_runner(_build_durable_runner_request(storage, build_object_store(storage)))
 
 
-def build_solvers() -> SolverRegistry:
-    solvers = SolverRegistry()
+def build_object_store(storage: StorageConfig) -> ObjectStore:
+    """The one store the warehouse, the runner and every solver read and write through.
+
+    This is the only package that may name an object store adapter (#208 §5).
+    """
+    return LocalObjectStore(storage.object_store_path)
+
+
+def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRegistry:
+    solvers = SolverRegistry(build_solver_dependencies(storage, object_store))
     solvers.discover()
     return solvers
+
+
+def build_solver_dependencies(
+    storage: StorageConfig, object_store: ObjectStore
+) -> SolverDependencies:
+    """A budget always, never ``None``: DuckDB left alone takes most of the machine."""
+    limits = get_config(ComputeConfig).build_limits(storage.resolved_root_path())
+    return SolverDependencies(object_store, limits)
+
+
+def _build_durable_runner_request(
+    storage: StorageConfig, object_store: ObjectStore
+) -> DurableRunnerRequest:
+    return DurableRunnerRequest(
+        storage=storage,
+        object_store=object_store,
+        runs=datawarehouse.build_run_store(storage),
+        networks=get_warehouse().networks,
+        solvers=build_solvers(storage, object_store),
+        config=get_config(DurableConfig),
+    )
 
 
 def build_warehouse() -> Warehouse:

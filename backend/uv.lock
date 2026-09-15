@@ -3012,6 +3012,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
     { name = "tz-ps-durable-runner" },
+    { name = "tz-ps-local-objectstore" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-runner" },
 ]
@@ -3064,6 +3065,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
+    { name = "tz-ps-local-objectstore", editable = "libs/tz_ps_local_objectstore" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-pypsa", marker = "extra == 'pypsa-import'", editable = "libs/tz_ps_pypsa" },

@@ -114,7 +114,7 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
             networks=get_warehouse().networks,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy(), config.storage_retry_policy()),
-            handover=HandoverSpace(LocalObjectStore(storage.handover_path())),
+            handover=HandoverSpace(LocalObjectStore(storage.object_store_path)),
         )
         launch(
             DurableRuntime(
