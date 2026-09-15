@@ -17,6 +17,9 @@ export default defineConfig({
 			httpClient: "fetch",
 			mock: true,
 			formatter: "biome",
+			// A name may contain `%` — the backend only refuses `/`, `?` and `#` — so
+			// interpolating one raw makes it decode server-side as a different name.
+			urlEncodeParameters: true,
 			override: {
 				mutator: {
 					path: "./src/sdk/client.ts",

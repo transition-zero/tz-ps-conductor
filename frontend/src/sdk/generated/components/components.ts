@@ -79,6 +79,7 @@ import type {
 } from '../model';
 
 import { customFetch } from '../../client.ts';
+import type { ErrorType } from '../../client.ts';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -114,7 +115,7 @@ export const getListAllComponentsUrl = (project: string,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/projects/${project}/networks/${name}/components?${stringifiedParams}` : `/projects/${project}/networks/${name}/components`
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components`
 }
 
 /**
@@ -146,7 +147,7 @@ export const getListAllComponentsQueryKey = (project: string,
     }
 
 
-export const getListAllComponentsQueryOptions = <TData = Awaited<ReturnType<typeof listAllComponents>>, TError = Error>(project: string,
+export const getListAllComponentsQueryOptions = <TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(project: string,
     name: string,
     params?: ListAllComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -167,10 +168,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListAllComponentsQueryResult = NonNullable<Awaited<ReturnType<typeof listAllComponents>>>
-export type ListAllComponentsQueryError = Error
+export type ListAllComponentsQueryError = ErrorType<Error>
 
 
-export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = Error>(
+export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  ListAllComponentsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>> & Pick<
@@ -182,7 +183,7 @@ export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllCo
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = Error>(
+export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: ListAllComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>> & Pick<
@@ -194,7 +195,7 @@ export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllCo
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = Error>(
+export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: ListAllComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -204,7 +205,7 @@ export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllCo
  * @summary Every component of the network, grouped by type.
  */
 
-export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = Error>(
+export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: ListAllComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -238,7 +239,7 @@ export const getListComponentsUrl = (project: string,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/projects/${project}/networks/${name}/components/${type}?${stringifiedParams}` : `/projects/${project}/networks/${name}/components/${type}`
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}`
 }
 
 /**
@@ -272,7 +273,7 @@ export const getListComponentsQueryKey = (project: string,
     }
 
 
-export const getListComponentsQueryOptions = <TData = Awaited<ReturnType<typeof listComponents>>, TError = Error>(project: string,
+export const getListComponentsQueryOptions = <TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(project: string,
     name: string,
     type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
     params?: ListComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -294,10 +295,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListComponentsQueryResult = NonNullable<Awaited<ReturnType<typeof listComponents>>>
-export type ListComponentsQueryError = Error
+export type ListComponentsQueryError = ErrorType<Error>
 
 
-export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = Error>(
+export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
@@ -310,7 +311,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = Error>(
+export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
@@ -323,7 +324,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = Error>(
+export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
@@ -334,7 +335,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
  * @summary List components of one type.
  */
 
-export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = Error>(
+export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
@@ -361,7 +362,7 @@ export const getCreateComponentUrl = (project: string,
 
 
 
-  return `/projects/${project}/networks/${name}/components/${type}`
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}`
 }
 
 /**
@@ -406,7 +407,7 @@ return customFetch<Component>(getCreateComponentUrl(project,name,type),
 
 export const getCreateComponentMutationKey = () => ['createComponent'] as const;
 
-export const getCreateComponentMutationOptions = <TError = Error,
+export const getCreateComponentMutationOptions = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createComponent>>, TError,CreateComponentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createComponent>>, TError,CreateComponentMutationVariables, TContext> => {
 
@@ -435,13 +436,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateComponentMutationResult = NonNullable<Awaited<ReturnType<typeof createComponent>>>
     export type CreateComponentMutationBody = ComponentInput
-    export type CreateComponentMutationError = Error
+    export type CreateComponentMutationError = ErrorType<Error>
     export type CreateComponentMutationVariables = {project: string;name: string;type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types';data: ComponentInput}
 
     /**
  * @summary Create a component.
  */
-export const useCreateComponent = <TError = Error,
+export const useCreateComponent = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createComponent>>, TError,CreateComponentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createComponent>>,

@@ -69,6 +69,7 @@ import type {
 } from '../model';
 
 import { customFetch } from '../../client.ts';
+import type { ErrorType } from '../../client.ts';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -127,7 +128,7 @@ export const getListComponentTypesQueryKey = () => {
     }
 
 
-export const getListComponentTypesQueryOptions = <TData = Awaited<ReturnType<typeof listComponentTypes>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponentTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getListComponentTypesQueryOptions = <TData = Awaited<ReturnType<typeof listComponentTypes>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponentTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -146,10 +147,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListComponentTypesQueryResult = NonNullable<Awaited<ReturnType<typeof listComponentTypes>>>
-export type ListComponentTypesQueryError = unknown
+export type ListComponentTypesQueryError = ErrorType<unknown>
 
 
-export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComponentTypes>>, TError = unknown>(
+export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComponentTypes>>, TError = ErrorType<unknown>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponentTypes>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listComponentTypes>>,
@@ -159,7 +160,7 @@ export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComp
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComponentTypes>>, TError = unknown>(
+export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComponentTypes>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponentTypes>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listComponentTypes>>,
@@ -169,7 +170,7 @@ export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComp
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComponentTypes>>, TError = unknown>(
+export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComponentTypes>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponentTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -177,7 +178,7 @@ export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComp
  * @summary List the component types this deployment accepts.
  */
 
-export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComponentTypes>>, TError = unknown>(
+export function useListComponentTypes<TData = Awaited<ReturnType<typeof listComponentTypes>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponentTypes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {

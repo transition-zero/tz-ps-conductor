@@ -80,6 +80,7 @@ import type {
 } from '../model';
 
 import { customFetch } from '../../client.ts';
+import type { ErrorType } from '../../client.ts';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -106,7 +107,7 @@ export const getListNetworksUrl = (project: string,) => {
 
 
 
-  return `/projects/${project}/networks`
+  return `/projects/${encodeURIComponent(String(project))}/networks`
 }
 
 /**
@@ -134,7 +135,7 @@ export const getListNetworksQueryKey = (project: string,) => {
     }
 
 
-export const getListNetworksQueryOptions = <TData = Awaited<ReturnType<typeof listNetworks>>, TError = Error>(project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getListNetworksQueryOptions = <TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -153,10 +154,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListNetworksQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworks>>>
-export type ListNetworksQueryError = Error
+export type ListNetworksQueryError = ErrorType<Error>
 
 
-export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = Error>(
+export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listNetworks>>,
@@ -166,7 +167,7 @@ export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = Error>(
+export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listNetworks>>,
@@ -176,7 +177,7 @@ export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = Error>(
+export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -184,7 +185,7 @@ export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>
  * @summary List the project's networks.
  */
 
-export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = Error>(
+export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -206,7 +207,7 @@ export const getCreateNetworkUrl = (project: string,) => {
 
 
 
-  return `/projects/${project}/networks`
+  return `/projects/${encodeURIComponent(String(project))}/networks`
 }
 
 /**
@@ -244,7 +245,7 @@ return customFetch<Network>(getCreateNetworkUrl(project),
 
 export const getCreateNetworkMutationKey = () => ['createNetwork'] as const;
 
-export const getCreateNetworkMutationOptions = <TError = Error,
+export const getCreateNetworkMutationOptions = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createNetwork>>, TError,CreateNetworkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createNetwork>>, TError,CreateNetworkMutationVariables, TContext> => {
 
@@ -273,13 +274,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateNetworkMutationResult = NonNullable<Awaited<ReturnType<typeof createNetwork>>>
     export type CreateNetworkMutationBody = NetworkCreate
-    export type CreateNetworkMutationError = Error
+    export type CreateNetworkMutationError = ErrorType<Error>
     export type CreateNetworkMutationVariables = {project: string;data: NetworkCreate}
 
     /**
  * @summary Create a network.
  */
-export const useCreateNetwork = <TError = Error,
+export const useCreateNetwork = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createNetwork>>, TError,CreateNetworkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createNetwork>>,
@@ -303,7 +304,7 @@ export const useCreateNetwork = <TError = Error,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/projects/${project}/networks/${name}?${stringifiedParams}` : `/projects/${project}/networks/${name}`
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}`
 }
 
 /**
@@ -335,7 +336,7 @@ export const getGetNetworkQueryKey = (project: string,
     }
 
 
-export const getGetNetworkQueryOptions = <TData = Awaited<ReturnType<typeof getNetwork>>, TError = Error>(project: string,
+export const getGetNetworkQueryOptions = <TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -356,10 +357,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkQueryResult = NonNullable<Awaited<ReturnType<typeof getNetwork>>>
-export type GetNetworkQueryError = Error
+export type GetNetworkQueryError = ErrorType<Error>
 
 
-export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = Error>(
+export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>> & Pick<
@@ -371,7 +372,7 @@ export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TE
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = Error>(
+export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>> & Pick<
@@ -383,7 +384,7 @@ export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TE
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = Error>(
+export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -393,7 +394,7 @@ export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TE
  * @summary Get one network.
  */
 
-export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = Error>(
+export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -418,7 +419,7 @@ export const getListNetworkVersionsUrl = (project: string,
 
 
 
-  return `/projects/${project}/networks/${name}/versions`
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/versions`
 }
 
 /**
@@ -448,7 +449,7 @@ export const getListNetworkVersionsQueryKey = (project: string,
     }
 
 
-export const getListNetworkVersionsQueryOptions = <TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = Error>(project: string,
+export const getListNetworkVersionsQueryOptions = <TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(project: string,
     name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -468,10 +469,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListNetworkVersionsQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworkVersions>>>
-export type ListNetworkVersionsQueryError = Error
+export type ListNetworkVersionsQueryError = ErrorType<Error>
 
 
-export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = Error>(
+export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -482,7 +483,7 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = Error>(
+export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -493,7 +494,7 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = Error>(
+export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -502,7 +503,7 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
  * @summary List the network's versions, oldest first.
  */
 
-export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = Error>(
+export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
  project: string,
     name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -534,7 +535,7 @@ export const getGetNetworkResultsUrl = (project: string,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/projects/${project}/networks/${name}/results?${stringifiedParams}` : `/projects/${project}/networks/${name}/results`
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/results?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/results`
 }
 
 /**
@@ -566,7 +567,7 @@ export const getGetNetworkResultsQueryKey = (project: string,
     }
 
 
-export const getGetNetworkResultsQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = Error>(project: string,
+export const getGetNetworkResultsQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -587,10 +588,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkResultsQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkResults>>>
-export type GetNetworkResultsQueryError = Error
+export type GetNetworkResultsQueryError = ErrorType<Error>
 
 
-export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = Error>(
+export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkResultsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>> & Pick<
@@ -602,7 +603,7 @@ export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetwor
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = Error>(
+export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>> & Pick<
@@ -614,7 +615,7 @@ export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetwor
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = Error>(
+export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -624,7 +625,7 @@ export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetwor
  * @summary What the solve that wrote this version produced.
  */
 
-export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = Error>(
+export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params?: GetNetworkResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}

@@ -1,7 +1,8 @@
 # Frontend
 
-A React SPA for Composer. Static build output, served by the Python API from the same
-origin. No authentication, no tenancy, no user concept.
+A React SPA for Composer. Static build output, meant to reach the browser from the
+same origin as the API — in dev through Vite's proxy; serving the built assets from
+the API itself is not wired up yet. No authentication, no tenancy, no user concept.
 
 See the root `CLAUDE.md` for what spans both subprojects — CI layout, pre-commit,
 secrets, specs, comments.
@@ -9,7 +10,7 @@ secrets, specs, comments.
 ## Stack
 
 - React 19 + Vite, static SPA. pnpm.
-- TanStack Router (file-based, `autoCodeSplitting`), TanStack Query v5, TanStack Form + Zod
+- TanStack Router (file-based, `autoCodeSplitting`), TanStack Query v5, TanStack Form
 - Tailwind v4, CSS-first. There is no `tailwind.config`.
 - Components from the shadcn CLI, `style: "base-nova"` -> Base UI. Never Radix.
 - Phosphor icons. TanStack Table for grids. shadcn `chart` (Recharts) for charts.
@@ -88,7 +89,8 @@ stripping the trailing blank lines orval emits would fail the drift check.
 - `client.ts` is the only hand-written file in `src/sdk` that ships at runtime. It
   exports `customFetch`, the Orval mutator every generated call goes through, so it is
   the one place base URL, headers and error shape are decided. A non-2xx response
-  throws `ApiError`.
+  throws `ApiError`; the `ErrorType` alias beside it is the name Orval reads to make
+  the generated hooks declare that rather than the response body.
 - **Calls are same-origin; the dev server proxies them.** `vite.config.ts` derives the
   proxy prefixes from the contract's path roots via `apiPathRoots` in `spec.ts`.
   Hardcoding that list back in reintroduces a drift that reads as a 404 in dev and

@@ -18,6 +18,7 @@ dev:
 # Every pre-commit hook, both sides included.
 lint:
 	$(MAKE) -C backend lint
+	$(MAKE) -C frontend lint
 
 test:
 	$(MAKE) -C backend test

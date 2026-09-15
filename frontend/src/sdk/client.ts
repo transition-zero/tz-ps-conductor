@@ -1,14 +1,19 @@
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
-export class ApiError extends Error {
+export class ApiError<TBody = unknown> extends Error {
 	constructor(
 		readonly status: number,
-		readonly body: unknown,
+		readonly body: TBody,
 	) {
 		super(`Request failed with status ${status}`);
 		this.name = "ApiError";
 	}
 }
+
+// Orval reads this name off the mutator and types every generated hook's TError
+// with it. Without it they declare the problem document itself, which is what a
+// rejection carries under `body` rather than what it is.
+export type ErrorType<TBody> = ApiError<TBody>;
 
 export async function customFetch<T>(
 	url: string,
