@@ -280,7 +280,52 @@ parent, so nothing here contradicts the contract.
 `test_json_warehouse.py::TestAddAuthoredVersionReplacesTheOneVersion` is where the
 assertion moved, from `== []` to `== ["bus_1"]`.
 
-### Decision 9: the status of a run's version comes from the handover
+### Decision 9: the split leaves an already split parameter alone, and reports it
+
+Both new methods run `split_long_series` over a document the warehouse had already split
+once. Such a document holds no values for a series it sent to parquet; it holds a
+`"form": "parquet"` tag and a `length`.
+
+So the split reads the `form` tag first. A parameter that already says `parquet` keeps
+that tag and its length, produces no row, and is named in `SplitDocument.carried`.
+Counting what the document holds would find nothing, retag the parameter `inline` and
+leave a document claiming a length it has no numbers for.
+
+**The `form` tag is the rule, not a `length` with no `values` beside it.** It is the field
+whose one job is to record where a series lives, and `restore_long_series` already treats
+it as authoritative on the way back in. Two fields jointly deciding one thing is how they
+drift apart.
+
+**The split reports the list, and no caller computes it.** A parameter that arrives saying
+`parquet` is exactly one the parent holds, so the split already knows the whole set. An
+adapter working it out instead would hold this same rule a second time.
+
+### Decision 10: a version authored from a stored document copies the parent's parquet
+
+`SplitDocument.carried` names series with no numbers anywhere in the new write. The parent
+holds them, and `_write_record` writes a fresh partition directory and then discards the
+parent's, so the write is the only moment they can cross.
+
+`SeriesDataset.write` therefore takes a third source, `CarriedSelection`: the parent's
+`SeriesDataset` and the names to take from it. It joins the same statement that already
+copies the handover's numbers, as one more `UNION ALL BY NAME` with a `SEMI JOIN`. Parquet
+to parquet, so no carried number becomes a Python object.
+
+**The caller supplies the parent's `SeriesDataset`, and the codec never derives one.**
+`JsonNetworkWarehouse` passes the directory the stored document names.
+`GitJSONNetworkWarehouse` will pass an extraction from a commit, at stack position 5,
+because git keeps its partitions as blobs rather than as a directory.
+
+**The copy selects by name, and never takes the directory whole.** The parent's parquet
+also holds the parent's own results, which the merge deliberately dropped. Taking
+everything would restore numbers the document no longer mentions.
+
+**A name the handover supplies is not carried.** `add_handover_series` drops it from the
+carried list, and drops the parent's parameter entry for it too. Kept from both sides the
+document would hold one identity twice, which saves and then fails to load, and the
+version would hold twice the numbers its document claims.
+
+### Decision 11: the status of a run's version comes from the handover
 
 #208 §6 says the output handover's document holds "network metadata, status, timesteps,
 statics". So the solver writes the status, and the warehouse copies it. The warehouse
@@ -293,7 +338,8 @@ never sees an `Outcome`, so it cannot compute one.
 ```
 write_handover(key, handover, version_id=...)
   read the stored document          payload_in(path), no NetworkModel built
-  split_long_series(document, 0)    every series leaves the document
+  split_long_series(document, 0)    every series the document still holds leaves it;
+                                    one already in parquet keeps its tag and its length
   write the topology                json, through open_topology_for_write()
   write the series                  COPY (inline rows UNION ALL version partitions)
                                     TO 'handover://series'
@@ -319,10 +365,13 @@ update(key, handover, title, parent_version_id=..., authored_by=...)
   document_without_results(parent)  the parent's outputs go
   read the handover topology        json, through open_topology_for_read()
   build_authored_document(...)      the merge in decision 6
-  split_long_series(merged, limit)  the adapter's own inline rule applies again
-  add_handover_series(split, ...)   each solved series tagged inline or parquet
-  SeriesDataset.write(...)          COPY (rows UNION ALL 'handover://series')
-  atomic_write(document)
+  split_long_series(merged, limit)  the adapter's own inline rule applies again, and
+                                    the parent's parquet series are named as carried
+  add_handover_series(split, ...)   each solved series tagged inline or parquet, and
+                                    a name it supplies is dropped from both sides
+  SeriesDataset.write(...)          COPY (rows UNION ALL 'handover://series'
+                                          UNION ALL the parent's partitions)
+  atomic_write(document)            the parent's partitions are discarded after this
 ```
 
 The adapter's `max_inline_length` governs the *stored* version, exactly as it does today.
@@ -338,7 +387,7 @@ the warehouse commits.
 | `tz_ps_ports/network_handover.py` | `NetworkHandover.discard` |
 | `tz_ps_models/network.py` | `list_output_parameters(document)` |
 | `tz_ps_datawarehouse/warehouse.py` | `write_handover`, `validate_run_facts`, `build_network_as_written`; `update` takes a key, a content in three forms and a status, and loses `series` |
-| `adapters/outbound/_series_codec.py` | `SolvedHandover` becomes `HandoverReader` and addresses an object, not a directory; `_connected` registers a filesystem |
+| `adapters/outbound/_series_codec.py` | `SolvedHandover` becomes `HandoverReader` and addresses an object, not a directory; `CarriedSelection`; `_connected` registers a filesystem |
 | `adapters/outbound/_handover_codec.py` | new: reads and writes a handover's two objects |
 | `adapters/outbound/_authored_document.py` | new: `build_authored_document` |
 | `adapters/outbound/json_network_warehouse.py` | `update` in all three content forms, and `write_handover` |
@@ -359,6 +408,11 @@ the warehouse commits.
 - A failed publish leaves the handover in the object store, and a fork publishes it with
   no second solve.
 - `write_handover` writes both objects, and a solve reads back every input series.
+- A version that keeps a series in parquet writes a handover document that says so, and
+  gives the stored length.
+- A version authored from such a parent reads back with every one of the parent's numbers.
+- A name the handover supplies is held once, not twice.
+- No carried number becomes a Python object: the split produces no row for one.
 - `write_handover` discards both keys when the write raises.
 - An input series that the stored version keeps as parquet reaches the handover.
 

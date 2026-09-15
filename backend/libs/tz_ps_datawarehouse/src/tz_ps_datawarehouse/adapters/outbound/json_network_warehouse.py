@@ -178,17 +178,19 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         document: dict[str, Any],
         created_at: datetime,
         handover: HandoverReader | None = None,
+        carried_from: SeriesDataset | None = None,
     ) -> None:
         """The same write, for a caller that holds the stored document and never builds
         a NetworkModel."""
         self._write_record(
-            path, dump_document(document, created_at, self._max_inline_length, handover)
+            path,
+            dump_document(document, created_at, self._max_inline_length, handover, carried_from),
         )
 
     def _write_record(self, path: Path, record: SplitRecord) -> None:
         fresh = fresh_series_name()
         SeriesDataset(series_directory(path, fresh), self._limits).write(
-            record.rows, record.handover
+            record.rows, record.handover, record.carried
         )
         # The document names its partitions, so writing it is the only step that can
         # publish them: until it lands, the previous document still names the previous
@@ -253,24 +255,45 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _replace_the_version(self, path: Path, new: _NewVersion) -> VersionInfo:
         # The record's creation time is carried forward, not restamped.
         created_at = StoredNetwork.created_at_in(path)
-        document = self._document_for(path, new)
-        self._write_document(path, document, created_at, self._handover_reader_in(new))
+        payload = StoredNetwork.payload_in(path)
+        document = self._document_for(payload, path, new)
+        self._write_document(
+            path,
+            document,
+            created_at,
+            self._handover_reader_in(new),
+            self._carried_from(payload, path, new),
+        )
         return self._version_info(path, created_at, NetworkStatus(document["status"]))
 
-    def _document_for(self, path: Path, new: _NewVersion) -> dict[str, Any]:
-        document = self._content_document(path, new)
+    def _carried_from(
+        self, payload: dict[str, Any], path: Path, new: _NewVersion
+    ) -> SeriesDataset | None:
+        """The parent's parquet, for a version authored onto it. Read before the write,
+        which then discards the directory it names. A whole model holds every number it
+        names, so it carries nothing forward."""
+        if isinstance(new.content, NetworkModel):
+            return None
+        return self._series_in(payload, path)
+
+    def _document_for(
+        self, payload: dict[str, Any], path: Path, new: _NewVersion
+    ) -> dict[str, Any]:
+        document = self._content_document(payload, path, new)
         if new.status is not None:
             document["status"] = new.status.value
         return document
 
-    def _content_document(self, path: Path, new: _NewVersion) -> dict[str, Any]:
+    def _content_document(
+        self, payload: dict[str, Any], path: Path, new: _NewVersion
+    ) -> dict[str, Any]:
         """What the new version holds. Only a whole model builds a NetworkModel; the
         other two forms read the parent document and never make one."""
         if isinstance(new.content, NetworkModel):
             return dict(
                 build_network_as_written(new.key, new.content, new.status).model_dump(mode="json")
             )
-        parent = self._document_in(StoredNetwork.payload_in(path), path)
+        parent = self._document_in(payload, path)
         if new.content is None:
             return document_without_results(parent)
         return build_authored_document(parent, read_topology(new.content))

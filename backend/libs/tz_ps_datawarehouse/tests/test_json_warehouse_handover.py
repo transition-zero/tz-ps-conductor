@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from tz_ps_datawarehouse.adapters.outbound import json_network_warehouse
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
+from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesDataset
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
@@ -361,3 +362,85 @@ def _handover_values(handover: NetworkHandover) -> list[float]:
             f"SELECT value FROM read_parquet('{SERIES}') ORDER BY timestep_index"
         ).fetchall()
     return [float(row[0]) for row in found]
+
+
+class TestAParentThatKeepsItsNumbersInParquet:
+    """A stored document holds none of a long list's numbers. The version authored from
+    it must copy them across, because the write then discards the parent's parquet."""
+
+    LONG = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+
+    @pytest.fixture()
+    def parent(self, stored: JsonNetworkWarehouse, framework: Framework) -> JsonNetworkWarehouse:
+        stored.update(KEY, _input_network(self.LONG), "a long input")
+        return stored
+
+    def _current(self, stored: JsonNetworkWarehouse) -> VersionId:
+        return stored.get_record(KEY).current_version.version_id
+
+    def test_the_input_handover_says_the_series_is_in_parquet(
+        self, parent: JsonNetworkWarehouse
+    ) -> None:
+        handover = _handover(InMemoryObjectStore())
+
+        parent.write_handover(KEY, handover, version_id=VersionId.LATEST)
+
+        held = read_topology(handover)["parameters"][0]
+        assert held["form"] == "parquet"
+        assert held["length"] == len(self.LONG)
+
+    def test_the_version_a_run_writes_keeps_every_input_number(
+        self, parent: JsonNetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        solved = build_solved_handover(
+            {"p": (5.0, 6.0)}, component="gas", component_type="generator"
+        )
+
+        info = _published(parent, solved.handover, self._current(parent))
+
+        read = parent.get_version(KEY, version_id=info.version_id).network
+        assert _series_of(read, "p_max_pu") == self.LONG
+
+    def test_a_name_the_handover_also_supplies_is_held_once(
+        self, parent: JsonNetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        """Both the parent and the handover hold p_max_pu. Kept from both, the version
+        would hold twice the numbers its document claims."""
+        supplied = tuple(value * 2 for value in self.LONG)
+        solved = build_solved_handover(
+            {"p_max_pu": supplied}, component="gas", component_type="generator"
+        )
+
+        info = _published(parent, solved.handover, self._current(parent))
+
+        read = parent.get_version(KEY, version_id=info.version_id).network
+        assert _series_of(read, "p_max_pu") == supplied
+
+    def test_no_carried_number_becomes_a_python_object(
+        self,
+        parent: JsonNetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        written: dict[str, Any] = {}
+        original = SeriesDataset.write
+
+        def _capture(
+            dataset: SeriesDataset,
+            rows: Any,
+            handover: Any = None,
+            carried: Any = None,
+        ) -> None:
+            written["rows"] = list(rows)
+            written["carried"] = carried
+            original(dataset, rows, handover, carried)
+
+        monkeypatch.setattr(SeriesDataset, "write", _capture)
+        solved = build_solved_handover(
+            {"p": (5.0, 6.0)}, component="gas", component_type="generator"
+        )
+
+        _published(parent, solved.handover, self._current(parent))
+
+        assert written["rows"] == []
+        assert written["carried"].identities == [("generator", "gas", "p_max_pu")]

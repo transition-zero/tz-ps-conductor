@@ -1454,6 +1454,38 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   Path`. The object store is the wire between the warehouse and the solver, and it is not
   where a stored version lives: the git adapter stores its parquet as blobs in a commit,
   and the JSON adapter stores partitions under the warehouse root.
+- **The split reads the `form` tag before it counts anything.** A stored document holds no
+  values for a series it sent to parquet: it holds `"form": "parquet"` and a `length`. Both
+  handover methods run `split_long_series` over such a document, so a split that counted
+  first would find nothing, retag the parameter `inline`, and leave a document claiming a
+  length it has no numbers for. A parameter that already says `parquet` keeps its tag and
+  its length, produces no row, and is named in `SplitDocument.carried`. The tag is the rule
+  and not a `length` with no `values` beside it: it is the field whose one job is to say
+  where a series lives, and `restore_long_series` already treats it as authoritative.
+
+- **A version authored from a stored document copies the parent's parquet, by name.**
+  `SplitDocument.carried` names series with no numbers anywhere in the new write.
+  `_write_record` writes a fresh partition directory and then discards the parent's, so the
+  write is the only moment they can cross. `SeriesDataset.write` takes a third source,
+  `CarriedSelection`, which joins the statement that already copies the handover's numbers
+  as one more `UNION ALL BY NAME` with a `SEMI JOIN`. Parquet to parquet, so no carried
+  number becomes a Python object.
+
+  **The caller supplies the parent's `SeriesDataset`; the codec never derives one.** Git
+  keeps its partitions as blobs in a commit rather than as a directory, so only the adapter
+  knows how to reach them.
+
+  **Never take the parent's directory whole.** It also holds the parent's own results,
+  which the merge deliberately dropped, and taking everything would restore numbers the
+  document no longer mentions. `add_handover_series` also drops a name the handover
+  supplies from both the carried list and the document: kept from both sides, the document
+  would hold one identity twice, which saves and then fails to load.
+
+  Partitions are keyed by component type and attribute alone, so one file holds every
+  component's values for one attribute. There is no per-component file to leave in place,
+  which is why this copies rather than shares. Sharing a whole untouched partition is
+  possible and is not done here.
+
 - **A handover's format is fixed and a stored version's is not.**
   `_handover_codec.HANDOVER_INLINE_LIMIT` is 0, so every series leaves the handover's
   document whatever its length, while `DEFAULT_MAX_INLINE_SERIES_LENGTH` still governs what

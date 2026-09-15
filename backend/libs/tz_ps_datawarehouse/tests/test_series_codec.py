@@ -290,3 +290,68 @@ class TestACurveIsNotASeries:
 
     def test_a_long_curve_writes_no_series_rows(self) -> None:
         assert split_long_series(self._long_curve(600), 512).rows == []
+
+
+class TestADocumentThatWasAlreadySplit:
+    """A stored document holds no values for a series it sent to parquet. The split runs
+    over such a document twice: once when the version was written, and again when a later
+    version is authored from it."""
+
+    def _already_split(self) -> dict[str, Any]:
+        return {
+            "parameters": [
+                {
+                    "component_type": "Generator",
+                    "component_name": "gas",
+                    "attribute": "p_max_pu",
+                    "form": "parquet",
+                    "length": 600,
+                }
+            ]
+        }
+
+    def test_the_form_tag_survives(self) -> None:
+        split = split_long_series(self._already_split(), 512)
+
+        assert split.document["parameters"][0]["form"] == "parquet"
+
+    def test_the_stored_length_survives(self) -> None:
+        split = split_long_series(self._already_split(), 512)
+
+        assert split.document["parameters"][0]["length"] == 600
+
+    def test_it_produces_no_rows(self) -> None:
+        """The numbers are not in the document, so none of them can become a row."""
+        split = split_long_series(self._already_split(), 512)
+
+        assert split.rows == []
+
+    def test_it_is_reported_as_carried_forward(self) -> None:
+        split = split_long_series(self._already_split(), 512)
+
+        assert split.carried == [("Generator", "gas", "p_max_pu")]
+
+    def test_a_limit_of_zero_leaves_it_alone_too(self) -> None:
+        """The handover split runs at zero, and must not retag what it cannot count."""
+        split = split_long_series(self._already_split(), 0)
+
+        assert split.document["parameters"][0]["form"] == "parquet"
+        assert split.rows == []
+
+    def test_a_parameter_holding_its_values_still_splits(self) -> None:
+        document = {
+            "parameters": [
+                {
+                    "component_type": "Generator",
+                    "component_name": "gas",
+                    "attribute": "p_set",
+                    "values": [float(index) for index in range(600)],
+                }
+            ]
+        }
+
+        split = split_long_series(document, 512)
+
+        assert split.document["parameters"][0]["form"] == "parquet"
+        assert len(split.rows) == 600
+        assert split.carried == []
