@@ -34,52 +34,56 @@ class WideFrame:
     frame: DataFrame
 
 
+@dataclass(frozen=True)
+class _Pair:
+    """The component type and attribute that name one series group in the parquet."""
+
+    component_type: str
+    attribute: str
+
+
 def read_wide_frames(
     connection: duckdb.DuckDBPyConnection, timesteps: Sequence[str]
 ) -> Iterator[WideFrame]:
-    for component_type, attribute in _pairs_in(connection):
-        yield _one_frame(connection, component_type, attribute, timesteps)
+    for pair in _pairs_in(connection):
+        yield _one_frame(connection, pair, timesteps)
 
 
-def _pairs_in(connection: duckdb.DuckDBPyConnection) -> list[tuple[str, str]]:
+def _pairs_in(connection: duckdb.DuckDBPyConnection) -> list[_Pair]:
     found = connection.execute(
         f"SELECT DISTINCT component_type, attribute FROM read_parquet({sql_literal(SERIES)}) "
         "ORDER BY component_type, attribute"
     ).fetchall()
-    return [(str(component_type), str(attribute)) for component_type, attribute in found]
+    return [_Pair(str(component_type), str(attribute)) for component_type, attribute in found]
 
 
 def _one_frame(
-    connection: duckdb.DuckDBPyConnection,
-    component_type: str,
-    attribute: str,
-    timesteps: Sequence[str],
+    connection: duckdb.DuckDBPyConnection, pair: _Pair, timesteps: Sequence[str]
 ) -> WideFrame:
-    names = _names_of(connection, component_type, attribute)
-    values = _values_of(connection, component_type, attribute)
-    expected = len(names) * len(timesteps)
-    if len(values) != expected:
-        raise RaggedSeriesError(component_type, attribute, len(values), expected)
+    names = _names_of(connection, pair)
+    values = _values_of(connection, pair)
+    _refuse_a_ragged_series(pair, len(values), len(names) * len(timesteps))
     frame = DataFrame(
         values.reshape(len(timesteps), len(names)), index=list(timesteps), columns=names
     )
-    return WideFrame(component_type, attribute, frame)
+    return WideFrame(pair.component_type, pair.attribute, frame)
 
 
-def _names_of(
-    connection: duckdb.DuckDBPyConnection, component_type: str, attribute: str
-) -> list[str]:
+def _refuse_a_ragged_series(pair: _Pair, found: int, expected: int) -> None:
+    if found != expected:
+        raise RaggedSeriesError(pair.component_type, pair.attribute, found, expected)
+
+
+def _names_of(connection: duckdb.DuckDBPyConnection, pair: _Pair) -> list[str]:
     found = connection.execute(
         f"SELECT DISTINCT component_name FROM read_parquet({sql_literal(SERIES)}) "
         "WHERE component_type = ? AND attribute = ? ORDER BY component_name",
-        [component_type, attribute],
+        [pair.component_type, pair.attribute],
     ).fetchall()
     return [str(name) for (name,) in found]
 
 
-def _values_of(
-    connection: duckdb.DuckDBPyConnection, component_type: str, attribute: str
-) -> NDArray[np.float64]:
+def _values_of(connection: duckdb.DuckDBPyConnection, pair: _Pair) -> NDArray[np.float64]:
     """Warning: the ORDER BY is the whole correctness of the reshape.
 
     Dropped, the rows arrive in the parquet's insertion order while ``_names_of`` answers
@@ -91,7 +95,7 @@ def _values_of(
         f"SELECT value FROM read_parquet({sql_literal(SERIES)}) "
         "WHERE component_type = ? AND attribute = ? "
         "ORDER BY timestep_index, component_name",
-        [component_type, attribute],
+        [pair.component_type, pair.attribute],
     ).fetchnumpy()["value"]
     # The column is DOUBLE, so this is a no-op view rather than a copy of the numbers.
     return np.asarray(found, dtype=np.float64)
