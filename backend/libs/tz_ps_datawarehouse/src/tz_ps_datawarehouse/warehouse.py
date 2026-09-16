@@ -228,8 +228,10 @@ class NetworkWarehouse(Protocol):
 
         Raises NetworkNotFoundError if the network key does not exist, on every adapter.
         A versioned adapter also raises VersionNotFoundError when ``parent_version_id``
-        names no version of this network, and VersionConflictError when the record moved
-        on while the write was being prepared.
+        names no version of this network. A write with no ``authored_by`` raises
+        VersionConflictError when the record moved on while it was being prepared; an
+        authored write does not, for the reason above — it keeps its version and leaves
+        the current one where the other writer put it.
         """
         ...
 
