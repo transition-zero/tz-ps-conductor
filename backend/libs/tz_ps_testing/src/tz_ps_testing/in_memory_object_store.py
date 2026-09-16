@@ -1,6 +1,6 @@
 """An object store held in a dict, so a test never touches a disk or a bucket.
 
-Stack positions 4 to 7 test against this rather than against ``tz_ps_objectstore``,
+Stack positions 4 to 7 test against this rather than against ``tz_ps_local_objectstore``,
 which is what keeps the warehouse and the solver from an import of an adapter even in
 their own suites.
 """

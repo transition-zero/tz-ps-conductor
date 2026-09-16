@@ -164,3 +164,61 @@ def test_a_discard_removes_the_directories_it_emptied(store: LocalObjectStore, r
 
     assert not (root / "handover").exists()
     assert root.is_dir()
+
+
+class TestAKeyAWriteInFlightWouldHide:
+    def test_a_key_shaped_like_a_part_file_is_refused(self, store: LocalObjectStore) -> None:
+        # A write in flight is named `<object>.<32 hex>.part`, and the listing skips that
+        # shape. A key of the same shape would be written and read and never listed.
+        hidden = ObjectKey("handover/topology.json." + "0" * 32 + ".part")
+
+        with pytest.raises(ValueError, match="a write in flight"):
+            write(store, hidden, CONTENT)
+
+    def test_an_ordinary_key_ending_in_part_is_kept(self, store: LocalObjectStore) -> None:
+        ordinary = ObjectKey("handover/notes.part")
+
+        write(store, ordinary, CONTENT)
+
+        assert list(store.iterate_keys_under(ObjectKey("handover"))) == [ordinary]
+
+
+class TestTheRootIsFixedAtConstruction:
+    def test_a_relative_root_survives_a_change_of_directory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        store = LocalObjectStore(Path("store"))
+        write(store, DOCUMENT, CONTENT)
+        (tmp_path / "elsewhere").mkdir()
+
+        monkeypatch.chdir(tmp_path / "elsewhere")
+
+        assert read(store, DOCUMENT) == CONTENT
+
+
+class TestASymbolicLinkUnderTheRoot:
+    def test_a_link_to_an_object_in_the_root_is_listed(
+        self, store: LocalObjectStore, root: Path
+    ) -> None:
+        # A read of such a key succeeds, because it resolves under the root, so a
+        # listing that hides it disagrees with exists() and with the read.
+        write(store, DOCUMENT, CONTENT)
+        link = root / "handover" / "job-7" / "1" / "alias.json"
+        link.symlink_to(root / "handover" / "job-7" / "1" / "topology.json")
+        alias = ObjectKey("handover/job-7/1/alias.json")
+
+        assert store.exists(alias)
+        assert read(store, alias) == CONTENT
+        assert alias in list(store.iterate_keys_under(ObjectKey("handover")))
+
+    def test_a_link_out_of_the_root_is_not_listed(
+        self, store: LocalObjectStore, root: Path, tmp_path: Path
+    ) -> None:
+        # A read of such a key raises, so a listing must not advertise it.
+        write(store, DOCUMENT, CONTENT)
+        outside = tmp_path / "outside.json"
+        outside.write_bytes(CONTENT)
+        (root / "handover" / "escape.json").symlink_to(outside)
+
+        assert list(store.iterate_keys_under(ObjectKey("handover"))) == [DOCUMENT]

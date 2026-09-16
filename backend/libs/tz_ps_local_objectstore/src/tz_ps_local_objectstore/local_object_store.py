@@ -18,9 +18,23 @@ _PART_NAME = re.compile(r"\.[0-9a-f]{32}\.part\Z")
 
 
 class LocalObjectStore:
+    """An ObjectStore over a directory on local disk.
+
+    ``root`` must be a directory this process owns exclusively. A key is checked against
+    the root before the write, so a principal who can replace a directory under the root
+    between that check and the write can redirect it through a symbolic link. The
+    no-follow descriptor calls that would close this are not available on Windows, which
+    this backend supports, so the precondition carries it instead.
+
+    Two further constraints this cannot hold, and a caller on those platforms must know:
+    a case-insensitive filesystem maps two keys differing only in case onto one object,
+    and ``os.replace`` on Windows fails while another handle holds the destination open.
+    """
+
     def __init__(self, root: Path) -> None:
-        self._root = root
-        self._resolved_root = root.resolve()
+        # Resolved once: a relative root would address a different directory after the
+        # process changes its working directory.
+        self._root = root.resolve()
 
     def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream:
         try:
@@ -54,22 +68,30 @@ class LocalObjectStore:
         yield from sorted(self._iterate_keys_below(self._build_path_for(prefix)))
 
     def _build_path_for(self, key: ObjectKey) -> Path:
+        _refuse_a_key_shaped_like_a_part_file(key)
         path = self._root.joinpath(*key.split(_SEPARATOR))
         self._validate_key_resolves_under_the_root(key, path)
         return path
 
     def _validate_key_resolves_under_the_root(self, key: ObjectKey, path: Path) -> None:
-        if not path.resolve().is_relative_to(self._resolved_root):
+        if not path.resolve().is_relative_to(self._root):
             raise ValueError(f"object key {str(key)!r} resolves outside the store root")
 
     def _iterate_keys_below(self, path: Path) -> Iterator[ObjectKey]:
         if path.is_file():
-            if _is_a_listable_file(path):
+            if self._is_listable(path):
                 yield self._build_key_for(path)
             return
         for each in path.rglob("*"):
-            if each.is_file() and _is_a_listable_file(each):
+            if each.is_file() and self._is_listable(each):
                 yield self._build_key_for(each)
+
+    def _is_listable(self, path: Path) -> bool:
+        """A part file is a write in flight. A link out of the root names a key a read
+        would refuse, so a listing must not offer it; a link within the root reads."""
+        if _PART_NAME.search(path.name):
+            return False
+        return path.resolve().is_relative_to(self._root)
 
     def _build_key_for(self, path: Path) -> ObjectKey:
         return ObjectKey(path.relative_to(self._root).as_posix())
@@ -83,6 +105,8 @@ class LocalObjectStore:
                 return
 
 
-def _is_a_listable_file(path: Path) -> bool:
-    """A part file is a write in flight, and a symbolic link is a key a read would refuse."""
-    return not _PART_NAME.search(path.name) and not path.is_symlink()
+def _refuse_a_key_shaped_like_a_part_file(key: ObjectKey) -> None:
+    """``open_for_write`` names its temporary file after the object, so a key of that
+    shape would be written and read and never listed."""
+    if _PART_NAME.search(key):
+        raise ValueError(f"object key {str(key)!r} is shaped like a write in flight")
