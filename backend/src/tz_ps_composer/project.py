@@ -150,14 +150,13 @@ class Project:
         run_id: str | None = None,
         parent_version_id: VersionId | None = None,
     ) -> bool:
-        """Whether ``get_results`` would answer. Never raises, including for a network
-        that is not stored."""
+        """Whether ``get_results`` would answer. Never raises for a network or version
+        that is absent; still raises ValueError for a contradictory selection, the same
+        programming error ``get_results`` refuses."""
         _validate_one_selection(version_id, run_id, parent_version_id)
         try:
             if version_id is not None:
-                summary = self._warehouse.networks.get_summary(
-                    NetworkKey(project=self.name, name=name), version_id=version_id
-                )
+                summary = self.network_summary(name, version_id=version_id)
                 self._validate_solved(name, summary.version, status)
             else:
                 self._results_info(

@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 from tz_ps_models import NetworkStatus, VersionId
 
+from tests.conftest import TwiceSolvedNetwork
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -48,25 +49,26 @@ def test_get_results_answers_the_latest_successful_solve(solved_project: Project
     assert results.version_info.authoring_run_id is not None
 
 
-def test_get_results_finds_the_solve_of_a_named_input(solved_project: Project) -> None:
-    # Arrange
-    saved = solved_project.list_versions("baseline", solved=False)[-1]
-
+def test_get_results_finds_the_solve_of_a_named_input(
+    twice_solved_project: TwiceSolvedNetwork,
+) -> None:
     # Act
-    results = solved_project.get_results("baseline", parent_version_id=saved.version_id)
+    results = twice_solved_project.project.get_results(
+        "baseline", parent_version_id=twice_solved_project.v1.version_id
+    )
 
     # Assert
     assert results.version_info is not None
-    assert results.version_info.parent_version_id == saved.version_id
+    assert results.version_info.version_id == twice_solved_project.v2.version_id
 
 
-def test_get_results_finds_what_one_run_wrote(solved_project: Project) -> None:
+def test_get_results_finds_what_one_run_wrote(twice_solved_project: TwiceSolvedNetwork) -> None:
     # Act
-    results = solved_project.get_results("baseline", run_id="run-1")
+    results = twice_solved_project.project.get_results("baseline", run_id="run-1")
 
     # Assert
     assert results.version_info is not None
-    assert results.version_info.authoring_run_id == "run-1"
+    assert results.version_info.version_id == twice_solved_project.v2.version_id
 
 
 def test_get_results_raises_when_nothing_was_solved(solved_project: Project) -> None:
