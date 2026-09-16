@@ -39,10 +39,12 @@ assert history[-1].authoring_run_id is not None, 'the solve authored the latest 
 
 Two things are wrong here, and only one of them is the duplication.
 
-**`Project` cannot answer the question at all.** It has `network_history`, `network_version`
-and `load_network`, but nothing that says "the results". A programmatic caller working by
-network name must copy the history walk or reach into the warehouse, which is what the
-notebook does.
+**Neither object can answer the question.** `Project` has `network_history`,
+`network_version` and `load_network`, but nothing that says "the results", so a caller
+working by network name must copy the history walk or reach into the warehouse — which is
+what the notebook does. And `Network`, the object a person actually holds after solving,
+cannot answer it either, although it is the one that reads most naturally:
+`network.get_results()`.
 
 **The duplication is not the methods — it is the search.** `Runner.result` asks "which
 version did *this run* write"; `_last_solved` asks "which version did the last successful
@@ -135,7 +137,7 @@ non-versioned storage.
 The Protocol states this, and the contract suite asserts it against both backends. A
 guarantee nobody asserts is a guarantee that quietly stops holding.
 
-### `Project`'s surface
+### The results surface: `Project` by name, `Network` by self
 
 ```python
 def list_versions(                                              # was network_history
@@ -174,6 +176,56 @@ ends this change with one method fewer than the parent issue proposed, not two m
 `run_id` and `parent_version_id` narrow a search, so passing either alongside `version_id`
 is a contradiction rather than a narrowing, and raises `ValueError`.
 
+#### The same three calls on `Network`
+
+`Network` gains the same three, taking no name because it is the network:
+
+```python
+def list_versions(self, *, ...) -> list[VersionInfo]: ...
+def get_results(self, *, ...) -> Network: ...
+def has_results(self, *, ...) -> bool: ...
+```
+
+Each delegates to its project. That is not a second API: it is the split `Network` already
+holds to for every operation that touches storage.
+
+```python
+# network.py:117 — Network.save today
+def save(self, *, title: str, description: str = "") -> VersionInfo:
+    self._model.validate_values()
+    project = self.project
+    return project.save_network(self, title=title, description=description)
+```
+
+`_store_before_solving` does the same with `file_network`. `Project` owns the by-name
+method; `Network` offers the self-named call over it. Results were the one thing missing
+its second half.
+
+`Project` keeps the by-name form because the HTTP route works from a URL, not from a
+loaded object. Were results only on `Network`, `get_network_results` would have to
+`load_network(name)` first — a full read of the *current* version, the input a person last
+edited, carrying however many series it holds — purely to then read a different version.
+That is the cost `get_summary` exists to let a caller avoid.
+
+The two levels mean the same thing: `network.get_results()` is `project.get_results(name)`
+with the name filled in, the same defaults, and the same errors. `Network` knows which
+version it is and could have defaulted to `parent_version_id=self.version` — "what solving
+*this* version produced" — but one call answering differently depending on which object
+you happen to hold is the class of inconsistency this change exists to remove. That
+question stays sayable, and has to be said:
+
+```python
+network.get_results()                                        # the latest successful solve
+network.get_results(parent_version_id=network.version)       # what solving this produced
+```
+
+This is what the notebook flow becomes, with no `Project` in it:
+
+```python
+run = await network.solve()
+results = network.get_results()
+```
+
 ### `Network` carries the version it was read at
 
 The HTTP results body carries `authoring_run_id` (`tz_ps_http/schemas.py:144`), and
@@ -202,7 +254,8 @@ its id. `Network.version` keeps its signature and its answer, so no existing cal
 - `Runner._version_authored_by`. `Runner.result` keeps its `run.output_version_id or …`
   fallback, now spelled `self.networks.list_versions(key, run_id=run_id)`.
 - The notebook's `get_warehouse().networks.get_history(key)` reach-through, which becomes
-  `project.list_versions(name)`.
+  `network.list_versions()`. The point of the cell is that results are a version of the
+  network, and it should not have to name the warehouse to make it.
 
 `Runner.result`, `SolveRun.result()` and `GET /runs/{id}/results` are unchanged from the
 outside. They are keyed by run, which stays a real question with a real caller; what they
@@ -226,6 +279,9 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
 - **One `Project`-boundary test** covers `get_results` and `has_results` across the three
   selection modes — addressed, searched, and nothing matching — rather than a unit test
   per branch.
+- **One test that the two levels agree**: `network.get_results()` and
+  `project.get_results(name)` answer the same version. Delegation is the whole reason
+  `Network`'s copy is not a second implementation, so that is the property worth pinning.
 - **The existing HTTP scenarios** for `/results` stay green with no edit. That they do is
   the regression proof for the route rewrite.
 - `make -C backend lint`, `test`, `test-bdd` and `openapi-check` all pass.
@@ -251,7 +307,11 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
    guess.
 4. **`version_id` addresses, the other filters search.** Combining them raises
    `ValueError`.
-5. **A `Network` carries the `VersionInfo` it was read at**, so a caller that needs both
+5. **`Project` owns the by-name method; `Network` offers the self-named call over it.**
+   Already how `save`/`save_network` and `file_network` work, but written down nowhere, so
+   it holds by discipline alone. The two must mean the same thing — same defaults, same
+   errors — and `Network` must not quietly scope a call to its own version.
+6. **A `Network` carries the `VersionInfo` it was read at**, so a caller that needs both
    the model and its version metadata does not read twice.
-6. **`NetworkNotSolvedError` is a composer error**, mapped by the HTTP layer, because the
+7. **`NetworkNotSolvedError` is a composer error**, mapped by the HTTP layer, because the
    composer is where "this network has no results" is now decided.
