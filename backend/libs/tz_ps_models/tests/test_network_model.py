@@ -1490,6 +1490,19 @@ class TestDocumentWithoutResults:
         with pytest.raises(MalformedParameterError):
             document_without_results(document)
 
+    @pytest.mark.parametrize("missing", ["component_type", "component_name"])
+    def test_a_parameter_entry_missing_its_identity_is_refused(
+        self, missing: str, solving_framework: Framework
+    ) -> None:
+        # The two keys NetworkModel._restore_parameters requires, and no more: the
+        # component checks the rest when a model reads the document.
+        document = _solved_network().model_dump(mode="json")
+        entry = {key: value for key, value in document["parameters"][0].items() if key != missing}
+        document["parameters"] = [entry]
+
+        with pytest.raises(MalformedParameterError, match=missing):
+            document_without_results(document)
+
     def test_a_document_holding_no_parameters_field_is_read_as_empty(
         self, solving_framework: Framework
     ) -> None:

@@ -865,7 +865,16 @@ def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
             raise MalformedParameterError(
                 f"a parameter entry must be a mapping, and {entry!r} is a {type(entry).__name__}"
             )
+        _refuse_a_parameter_without_its_identity(entry)
     return list(entries)
+
+
+def _refuse_a_parameter_without_its_identity(entry: Mapping[str, Any]) -> None:
+    """The two keys ``NetworkModel._restore_parameters`` requires, and no more: the
+    component checks the rest when a model reads the document."""
+    for key in ("component_type", "component_name"):
+        if key not in entry:
+            raise MalformedParameterError(f"a parameter entry is missing {key!r}")
 
 
 def _drop_output_extras_of(component: ComponentModel, component_type: ComponentType) -> None:
