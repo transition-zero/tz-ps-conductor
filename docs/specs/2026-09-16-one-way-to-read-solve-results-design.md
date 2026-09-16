@@ -1,13 +1,18 @@
-# One way to read the results of a solve
+# One way to read the results of a solve, and a solve that moves the current version
 
 Date: 2026-09-16
 
 ## The problem
 
-A solve writes its output as a new version of a network. That version does not become
-the current one, because the current version is the input a person last edited. A caller
-who wants results must therefore find the version a solve authored — and there are three
+A solve writes its output as a new version of a network, and that version never becomes
+the current one — the current version stays the input a person last edited. A caller who
+wants results must therefore find the version a solve authored, and there are three
 different ways to do it.
+
+The blanket refusal is the second problem here. It exists to stop a solve overwriting an
+edit made while it ran, which is a real hazard, but it fires whether or not anyone edited
+anything. In the ordinary case — solve a network, nobody touches it, read it back — the
+person is left holding the input they started from and has to go looking for the result.
 
 **The runner, by run id.**
 
@@ -137,6 +142,49 @@ non-versioned storage.
 The Protocol states this, and the contract suite asserts it against both backends. A
 guarantee nobody asserts is a guarantee that quietly stops holding.
 
+### A successful solve advances the current version
+
+A run-authored version becomes the current version when the current version is still the
+one the run solved. When it is not — someone saved while the solve ran — the version is
+written off its parent as it is today and current stays where that person put it.
+
+This is a compare-and-set, and the adapter already has the machinery for it.
+`_appended_by_a_person` passes a `_TipGuard` naming the ref and the sha it must still
+hold; `_appended_by_a_run` passes `current=None` (`git_json_network_warehouse.py:472`).
+The run path passes a guard whose `expected` is the parent it solved.
+
+The two paths differ in what a lost race means, and that is the part that is new rather
+than a reuse. For a person's save a moved tip is a fault and raises `VersionConflictError`.
+For a run it is ordinary: the solve still succeeded and its version is still written, it
+simply does not advance. So the guard gains a disposition it does not have today —
+*advance if the ref still holds `expected`, otherwise leave it* — and it must be one step
+with the version write, for the reason `update` already gives: checking and then writing
+is last-write-wins however each half is locked.
+
+Three cases do not advance:
+
+- **A solve that did not succeed.** Only `SUCCEEDED` advances. A failed or infeasible
+  attempt authors a version carrying its status and no outputs, and making that current
+  would replace a person's model with an empty one. The cost is that after an infeasible
+  solve the current version still reads `NOT_RUN`, and the run or `list_versions` is where
+  you see what happened.
+- **A replayed publish.** `_appended_by_a_run` answers with the version the first call
+  wrote and writes nothing; it must not move current either, or a redelivery would drag
+  the current version back over an edit made since.
+- **A `NON_VERSIONED` backend**, where there is one version and a write already replaces
+  it. Nothing changes there, and the contract suite asserts the fixed answer rather than
+  skipping.
+
+`update`'s contract (`warehouse.py:176-180`) states the blanket rule today and is
+rewritten to the conditional one. The route docstring at `routes.py:286` and the
+`backend/CLAUDE.md` paragraph on run-authored versions say the same thing in their own
+words and move with it.
+
+The behaviour a person sees: solve a network nobody else is touching, and the network is
+the solved one. That is user-visible — `GET /projects/{p}/networks/{n}` with no `version`
+now answers the solved network, carrying outputs, where it used to answer the input. No
+schema moves, so `contracts/openapi` is unchanged.
+
 ### The results surface: `Project` by name, `Network` by self
 
 ```python
@@ -178,12 +226,14 @@ is a contradiction rather than a narrowing, and raises `ValueError`.
 
 #### The same three calls on `Network`
 
-`Network` gains the same three, taking no name because it is the network:
+`Network` gains the same three, taking no name because it is the network, plus
+`get_latest` below:
 
 ```python
 def list_versions(self, *, ...) -> list[VersionInfo]: ...
 def get_results(self, *, ...) -> Network: ...
 def has_results(self, *, ...) -> bool: ...
+def get_latest(self) -> Network: ...
 ```
 
 Each delegates to its project. That is not a second API: it is the split `Network` already
@@ -222,17 +272,21 @@ holds is the rule its neighbours already follow — and the alternative is worse
 merely inconsistent. Unscoped, `load_network(name).get_results()` would hand back the
 previous model's results as though they belonged to the network now in hand.
 
-That is not the common case, because a run-authored version never becomes the current
-one:
+Scoped means the solve of the held version, **or the held version itself when that is
+what a solve wrote**. The second half is what the fast-forward above makes necessary: once
+a successful solve advances the current version, `load_network(name)` hands back the
+results version, and a rule that only looked for children of it would answer nothing while
+holding the very thing it was asked for.
 
 | | current version | `network.get_results()` |
 | --- | --- | --- |
 | save v1 | v1 | raises: nothing has solved v1 |
-| solve, writing v2 off v1 | still v1 | v2 |
-| `load_network(name)` later | v1 | v2 |
-| edit and save v3 off v1 | v3 | **raises**: nothing has solved v3 |
+| solve, writing v2 off v1 | **v2** | v2 |
+| `load_network(name)` later, holding v2 | v2 | v2, itself |
+| edit and save v3 off v2 | v3 | **raises**: nothing has solved v3 |
+| solve races a person's save of v3 | v3 | holding v2: itself. holding v3: raises |
 
-The last row is the whole point. Results are for an input, and once the input has moved
+The fourth row is the whole point. Results are for an input, and once the input has moved
 the honest answer is that this version has none — not the previous version's numbers.
 `project.get_results(name)` still answers v2 there, for a caller who wants the network's
 last result rather than this version's.
@@ -252,6 +306,29 @@ results = network.get_results()
 `list_versions` does not scope. A network's history is the whole history, and there is no
 "my version's versions" to narrow it to; `get_results` scopes because results are produced
 *for* an input, which is a relationship a version has and a history does not.
+
+#### Fast-forwarding a held `Network`
+
+A `Network` is a version, and versions go stale — after a solve advances the current one,
+the object in hand is still the input. `get_latest` answers the current version as a fresh
+object:
+
+```python
+def get_latest(self) -> Network:
+    """This network at its current version."""
+    return self.project.load_network(self.name)
+```
+
+Delegation again, and no new read path: `load_network` with no `version_id` already means
+the current version. It returns rather than reloading in place, so unsaved edits on the
+object you were holding are not silently discarded — a rebind is honest about replacing
+one version with another, where a mutating refresh would not be.
+
+```python
+await network.solve()
+solved = network.get_latest()   # the results version, now current
+solved.get_results()            # itself
+```
 
 #### Naming the remedy when a version was saved, not solved
 
@@ -329,15 +406,25 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
   property worth pinning rather than leaving to be rediscovered as a bug.
 - **The existing HTTP scenarios** for `/results` stay green with no edit. That they do is
   the regression proof for the route rewrite.
+- **The contract suite covers the fast-forward** on both backends: a successful solve
+  advances current; one whose parent is no longer current does not; a failed and an
+  infeasible solve do not; a replayed publish moves nothing. The race — a person's save
+  landing between the solve reading and publishing — is the one worth a deliberate test,
+  because it is the case the old blanket rule made unreachable.
+- **One scenario end to end**: solve a network and read it back without naming a version,
+  which is the behaviour a person notices and the reason for the change.
 - `make -C backend lint`, `test`, `test-bdd` and `openapi-check` all pass.
 
 ## What this does not change
 
-- The HTTP surface. No `operation_id`, response field, status code or problem slug moves,
-  and `contracts/openapi` is unchanged.
+- The HTTP *schema*. No `operation_id`, response field, status code or problem slug moves,
+  and `contracts/openapi` is unchanged. What a network endpoint *answers* does change once
+  a solve advances the current version, which the section above says outright — that is
+  the point of the change, not a side effect of it.
 - `Runner.result`, `SolveRun.result()` and `RunResult`. A run-keyed read of results stays,
   and stays where the layers contract allows it to live.
-- Which version a solve writes, or that it does not become the current version.
+- Which version a solve writes, or that it is written off the version the run read. What
+  changes is only whether the current version follows it.
 - `Project.load_network`, which remains the way to read any version, solved or not.
 
 ## Decisions to record in `backend/CLAUDE.md`
@@ -364,3 +451,9 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
    the model and its version metadata does not read twice.
 8. **`NetworkNotSolvedError` is a composer error**, mapped by the HTTP layer, because the
    composer is where "this network has no results" is now decided.
+9. **A successful solve advances the current version when the current version is still the
+   one it solved.** Not a blanket refusal and not a blanket overwrite: a compare-and-set
+   whose failure is ordinary rather than a fault. Only `SUCCEEDED` advances, and a replay
+   advances nothing.
+10. **A stale `Network` is refreshed by rebinding, not by mutating.** `get_latest` answers
+    a new object, so unsaved edits are never silently dropped by a read.
