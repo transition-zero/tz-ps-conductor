@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from tz_ps_models import ObjectKey
 from tz_ps_models.errors import InvalidObjectKeyError
 
@@ -56,3 +56,9 @@ def test_a_key_is_written_as_a_plain_string() -> None:
     written = _Addressed(key=ObjectKey("handover/network.json")).model_dump(mode="json")
 
     assert written == {"key": "handover/network.json"}
+
+
+def test_a_model_refuses_bytes_where_a_key_belongs() -> None:
+    # Direct construction cannot accept bytes, so deserialization must not either.
+    with pytest.raises(ValidationError):
+        _Addressed.model_validate({"key": b"handover/network.json"})

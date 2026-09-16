@@ -298,6 +298,10 @@ class NetworkModel(NamedModel):
             raise TypeError("components must be a list or tuple")
 
         fw = get_framework_or_fallback(result.framework_name)
+        if result.status is NetworkStatus.NOT_RUN and not result.metadata:
+            # Before build_component, not after: a generated class forbids an extra, so
+            # an output in a raw body raises there rather than reaching the drop below.
+            raw_components = _raw_components_without_outputs(fw, raw_components)
         components: list[ComponentModel] = []
         for c in raw_components:
             if isinstance(c, ComponentModel):
@@ -823,6 +827,17 @@ def _parameters_without_outputs(
         parameter
         for parameter in _parameters_of(document)
         if not _names_an_output(framework, parameter)
+    ]
+
+
+def _raw_components_without_outputs(framework: Framework, raw: Any) -> Any:
+    """The entries are still the document's own mappings here, and one of them may be a
+    ``ComponentModel`` a caller passed in, which carries no output to strip."""
+    if not isinstance(raw, (list, tuple)):
+        return raw
+    return [
+        _component_without_outputs(framework, entry) if isinstance(entry, Mapping) else entry
+        for entry in raw
     ]
 
 

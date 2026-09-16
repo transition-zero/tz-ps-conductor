@@ -34,7 +34,10 @@ class ObjectKey(str):
     ) -> core_schema.CoreSchema:
         # Without this pydantic builds no schema for a str subclass at all, and every
         # model that holds one fails to define.
-        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
+        # strict, because a lax str schema decodes bytes and the constructor cannot.
+        return core_schema.no_info_after_validator_function(
+            cls, core_schema.str_schema(strict=True)
+        )
 
 
 def _refuse_an_unusable_key(key: str) -> None:

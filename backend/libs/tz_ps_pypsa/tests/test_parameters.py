@@ -293,3 +293,43 @@ class TestDeclaredValueKinds:
         )
 
         network.validate_values()
+
+
+class TestReadingAnOutputHeldInAComponentBody:
+    """A generic `ComponentModel` allows an extra and a generated class forbids one, so a
+    stored body can carry an output that the typed class refuses on the way back in."""
+
+    def _document(self) -> dict[str, object]:
+        return {
+            "name": "n",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ["t0", "t1"],
+            "status": "not_run",
+            "metadata": {},
+            "components": [
+                {"component_type": "Bus", "name": "zone_1"},
+                {"component_type": "Generator", "name": "gas", "bus": "zone_1", "p": 5.0},
+            ],
+            "parameters": [],
+        }
+
+    def test_a_never_run_document_reads_back_without_the_output(self) -> None:
+        from tz_ps_models import NetworkModel
+
+        read = NetworkModel.model_validate(self._document())
+
+        bodies = {c["name"]: c for c in read.model_dump(mode="json")["components"]}
+        assert "p" not in bodies["gas"]
+        assert bodies["gas"]["bus"] == "zone_1"
+
+    def test_a_solved_document_still_refuses_the_output(self) -> None:
+        # Only a document that claims it never ran loses data on a read. A solved one
+        # carrying an output the typed class forbids stays an error.
+        from pydantic import ValidationError
+        from tz_ps_models import NetworkModel
+
+        document = self._document()
+        document["status"] = "succeeded"
+
+        with pytest.raises(ValidationError, match="extra_forbidden"):
+            NetworkModel.model_validate(document)
