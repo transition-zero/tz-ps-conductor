@@ -16,7 +16,6 @@ from tz_ps_models.types import ExtendedFloat
 
 
 def results_of(network: NetworkModel) -> RunResult:
-    """What a version a run authored reports as that run's results."""
     return RunResult(
         framework_name=network.framework_name,
         timesteps=network.timesteps,

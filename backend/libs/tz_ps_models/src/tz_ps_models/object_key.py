@@ -1,5 +1,3 @@
-"""The name of one object in an object store."""
-
 from __future__ import annotations
 
 from typing import Any

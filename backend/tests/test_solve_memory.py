@@ -1,8 +1,8 @@
 """A year of hourly values crosses the object store without becoming Python objects.
 
-This is what #208 exists for. ``tracemalloc`` counts allocations through Python's own
-allocator and not the buffer of a NumPy array, so it measures exactly the thing this work
-removes: one Python object for each number.
+``tracemalloc`` counts allocations through Python's own allocator and not the buffer of a
+NumPy array, so it measures exactly the thing this work removes: one Python object for
+each number.
 
 The solver here writes its series inside DuckDB, so nothing it does is counted either.
 A real PyPSA solve of 8,760 snapshots takes minutes, and the bound would then move

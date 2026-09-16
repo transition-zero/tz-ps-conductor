@@ -1,5 +1,3 @@
-"""The ObjectStore contract: read and write access to any object, by key."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -39,11 +37,11 @@ class ObjectStore(Protocol):
         ...
 
     def exists(self, key: ObjectKey) -> bool:
-        """Whether an object sits at ``key``. Must be side-effect free."""
+        """Must be side-effect free."""
         ...
 
     def discard(self, key: ObjectKey) -> None:
-        """Remove the object. Raise nothing when there is none."""
+        """Raise nothing when there is no object at ``key``."""
         ...
 
     def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:

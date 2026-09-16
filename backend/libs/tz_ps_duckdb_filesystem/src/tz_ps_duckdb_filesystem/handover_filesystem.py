@@ -103,7 +103,7 @@ class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
         return name
 
     def info(self, path: str, **settings: Any) -> dict[str, Any]:
-        # No size on the port, so the seekable rule pays for itself a second time here.
+        # The port answers no size, so a seek to the end is what measures the object.
         name = self._strip_protocol(path)
         with self._opened_for_read(name) as stream:
             return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}

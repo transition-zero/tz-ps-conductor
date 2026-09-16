@@ -51,11 +51,8 @@ def _rows_out_of_lexical_order() -> list[Row]:
 
 
 def test_the_reshape_puts_each_component_in_its_own_column() -> None:
-    """The most important test in #216.
-
-    A reshape over the physical order puts gen_10's numbers in gen_2's column and reports
-    no error.
-    """
+    """A reshape over the physical order puts gen_10's numbers in gen_2's column and
+    reports no error."""
     handover = _written(_rows_out_of_lexical_order())
 
     with connected(handover, None) as connection:

@@ -1,5 +1,5 @@
-"""The fake four later stack positions test against, held to the same contract as a
-real adapter."""
+"""The in-memory store the warehouse and the solver test against, held to the same
+contract as a real adapter."""
 
 from __future__ import annotations
 

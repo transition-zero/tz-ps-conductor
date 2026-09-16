@@ -411,7 +411,7 @@ class TestAuthoringTheVersionASolveProduced:
         solved = _solved_handover({_GHOST: (5.0, 6.0)})
         parent = stored.get_version(KEY).version.version_id
 
-        info = _from_a_handover(stored, solved, parent)
+        info = _published(stored, solved, parent)
 
         read = stored.get_version(KEY, version_id=info.version_id).network
         assert [component.name for component in read.components] == ["gas"]
@@ -423,7 +423,7 @@ class TestAuthoringTheVersionASolveProduced:
         solved = _solved_handover({_GHOST: (9.0, 9.0), _GAS_P: (5.0, 6.0)})
         parent = stored.get_version(KEY).version.version_id
 
-        info = _from_a_handover(stored, solved, parent)
+        info = _published(stored, solved, parent)
 
         read = stored.get_version(KEY, version_id=info.version_id).network
         assert _series_of(read, "p") == (5.0, 6.0)

@@ -3,8 +3,7 @@
 ``discover`` loads the factory advertised in the ``tz_ps_runner.solvers``
 entry-point group, calls it with the one ``SolverDependencies`` this registry holds,
 and registers each solver under its declared ``framework`` — so installing a solver
-package is all it takes. Binding is by-installation only; a per-framework config layer
-would be an additive growth path leaving this unchanged.
+package is all it takes.
 """
 
 from __future__ import annotations

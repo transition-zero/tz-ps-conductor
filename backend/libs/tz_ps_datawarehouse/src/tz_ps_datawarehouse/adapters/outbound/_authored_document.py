@@ -1,10 +1,9 @@
 """How a version a run authored is built, from the parent version and what the solve
 wrote.
 
-The document form of ``tz_ps_runner.fold.apply_results``. The warehouse authors a run's
-version without ever building a ``NetworkModel``, so the rule has to exist in this form;
-``tz_ps_models`` keeps the two halves it owns, which are what counts as an output and what
-a document without results holds.
+Every rule here works on the stored document. The warehouse authors such a version
+without ever building a ``NetworkModel``, which would put every stored number into
+Python.
 """
 
 from __future__ import annotations

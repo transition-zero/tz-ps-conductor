@@ -356,8 +356,6 @@ def _every_source(
     handover: HandoverSelection | None,
     carried: CarriedSelection | None,
 ) -> str:
-    """The rows this split took out of the document, plus each parquet the new version
-    copies from."""
     parts = ["SELECT * FROM series"]
     if _identities_of(handover):
         assert handover is not None
@@ -478,7 +476,6 @@ def _checked_length(row: Sequence[Any]) -> tuple[SeriesIdentity, int]:
 
 
 def add_handover_series(split: SplitDocument, handover: SeriesLengths | None) -> SplitDocument:
-    """Append what a handover holds to the document, each series tagged with its form."""
     if handover is None:
         return split
     limit = (

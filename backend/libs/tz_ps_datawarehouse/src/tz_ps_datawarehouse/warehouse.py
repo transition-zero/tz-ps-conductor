@@ -291,9 +291,6 @@ class NetworkWarehouse(Protocol):
         key. A write through a handover commits when its stream closes, so an
         implementer whose own work then raises discards both objects itself.
 
-        Every parameter is required, and no string sits ahead of ``version_id``, so this
-        needs no keyword-only marker. ``update`` explains when one is earned.
-
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
         """

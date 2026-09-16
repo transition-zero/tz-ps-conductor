@@ -1540,13 +1540,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   codec: the adapter is what knows the whole operation failed, and a test that replaces
   the codec still has to see the objects taken back out.
 - **How a run's version is authored from a parent and a handover is the warehouse's rule.**
-  `adapters/outbound/_authored_document.build_authored_document` is the document form of
-  `tz_ps_runner.fold.apply_results`: the parent's parameters with its outputs dropped, plus
-  the solved document's output parameters, the solved metadata and status, and the parent's
-  timesteps or the solved ones when the parent declares none. `tz_ps_models` keeps the two
-  halves it owns — `document_without_results` and `list_output_parameters`, which are
-  complements of each other — because what counts as an output is a fact about a network
-  document. No package above the warehouse needs the merge.
+  `adapters/outbound/_authored_document.build_authored_document` builds it: the parent's
+  parameters with its outputs dropped, plus the solved document's output parameters, the
+  solved metadata and status, and the parent's timesteps or the solved ones when the
+  parent declares none. `tz_ps_models` keeps the two halves it owns —
+  `document_without_results` and `list_output_parameters`, which are complements of each
+  other — because what counts as an output is a fact about a network document. No package
+  above the warehouse needs the merge.
 - **The status of a run's version comes from the handover, never from an outcome.** #208 §6
   puts the network metadata, the status, the timesteps and the statics in the output
   handover's topology document, so the solver writes the status and the warehouse copies
@@ -1694,10 +1694,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A handover series naming a component the network does not hold is left out.**
   `add_handover_series` keeps the series of the components the document holds and no
   others. Kept, the version names a component it has not got, and every later read of that
-  network answers a refusal that no edit takes back out. #208 §8 Part 3 dropped the
-  runner's `apply_results` filter on purpose, so this is what stops a solver that breaks
-  the reporting contract from writing a version nobody can read. Not "only an output": the
-  same method serves a bulk series upload, where an input is what arrives.
+  network answers a refusal that no edit takes back out. Nothing above the warehouse
+  filters a solver's series, so this is what stops a solver that breaks the reporting
+  contract from writing a version nobody can read. Not "only an output": the same method
+  serves a bulk series upload, where an input is what arrives.
 - **Every `COPY ... TO` through `tz_ps_duckdb_filesystem` carries `PARQUET_COPY_OPTIONS`.**
   It is `FORMAT PARQUET, USE_TMP_FILE FALSE`. Left out, DuckDB writes `tmp_<name>` beside a
   target that already exists and renames it after, and neither filesystem here serves that
