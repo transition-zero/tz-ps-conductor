@@ -642,7 +642,7 @@ class TestExists:
         assert network_warehouse.exists(NetworkKey(project="", name="baseline"))
 
 
-class TestGetHistory:
+class TestListVersions:
     def test_returns_a_single_entry_for_the_current_version(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:

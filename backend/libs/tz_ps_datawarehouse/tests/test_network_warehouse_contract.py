@@ -558,3 +558,66 @@ class TestAdd:
 
         with pytest.raises(NetworkAlreadyExistsError):
             networks.add(_network(), "again")
+
+
+class TestListVersionsFilters:
+    @pytest.fixture()
+    def solved_once(self, stored: NetworkWarehouse) -> NetworkWarehouse:
+        """One person-saved version, then one a run authored off it."""
+        first = stored.list_versions(KEY)[-1]
+        solved = _network()
+        solved.status = NetworkStatus.SUCCEEDED
+        stored.update(
+            solved,
+            "results of run-1",
+            parent_version_id=first.version_id,
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+        )
+        return stored
+
+    def test_no_filter_answers_every_version(
+        self, solved_once: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        found = solved_once.list_versions(KEY)
+        assert len(found) == (2 if keeps_every_version else 1)
+
+    def test_solved_selects_on_authorship_not_status(
+        self, solved_once: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        authored = solved_once.list_versions(KEY, solved=True)
+        by_hand = solved_once.list_versions(KEY, solved=False)
+        if keeps_every_version:
+            assert [each.authoring_run_id for each in authored] == [RUN]
+            assert [each.authoring_run_id for each in by_hand] == [None]
+        else:
+            # NON_VERSIONED stores no authoring run, so authorship narrows to nothing
+            # and every stored version reads as saved by a person.
+            assert authored == []
+            assert len(by_hand) == 1
+
+    def test_status_narrows_on_both_backends(self, solved_once: NetworkWarehouse) -> None:
+        found = solved_once.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
+        assert [each.status for each in found] == [NetworkStatus.SUCCEEDED]
+
+    def test_run_id_selects_the_version_that_run_wrote(
+        self, solved_once: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        found = solved_once.list_versions(KEY, run_id=RUN)
+        assert len(found) == (1 if keeps_every_version else 0)
+
+    def test_parent_version_id_selects_what_solving_that_input_produced(
+        self, solved_once: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        versions = solved_once.list_versions(KEY)
+        found = solved_once.list_versions(KEY, parent_version_id=versions[0].version_id)
+        assert len(found) == (1 if keeps_every_version else 0)
+
+    def test_filters_and_together(
+        self, solved_once: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        found = solved_once.list_versions(KEY, solved=True, status=NetworkStatus.FAILED)
+        assert found == []
+
+    def test_an_unknown_network_still_raises(self, solved_once: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            solved_once.list_versions(NetworkKey(project="acme", name="nope"), solved=True)

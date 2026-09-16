@@ -78,7 +78,7 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse, validate_run_facts
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse, select_versions, validate_run_facts
 
 logger = logging.getLogger(__name__)
 
@@ -604,7 +604,15 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         document: dict[str, Any] = json.loads(content)
         return document
 
-    def list_versions(self, key: NetworkKey) -> list[VersionInfo]:
+    def list_versions(
+        self,
+        key: NetworkKey,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
         project, name = _segments_for(key)
         current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
         if _git.resolve_ref(self._root, current_ref) is None:
@@ -615,7 +623,13 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
         read = [(sha, _git.read_commit_metadata(self._root, sha)) for _, sha in refs]
         read.sort(key=lambda pair: (pair[1].written_at, pair[1].version_number, pair[0]))
-        infos = [_to_version_info(sha, meta) for sha, meta in read]
+        infos = select_versions(
+            [_to_version_info(sha, meta) for sha, meta in read],
+            solved=solved,
+            status=status,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
         logger.debug(
             "read history for network %r (project %r): %d version(s)",
             key.name,

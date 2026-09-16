@@ -320,7 +320,7 @@ class TestDiff:
         assert diff.changed_components == ()
 
 
-class TestGetHistory:
+class TestListVersions:
     def test_list_versions_lists_versions_oldest_first(
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:

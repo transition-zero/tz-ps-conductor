@@ -29,6 +29,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    NetworkStatus,
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
@@ -61,6 +62,32 @@ def validate_run_facts(
         return
     if parent_version_id == VersionId.LATEST:
         raise ValueError("an authored version must name the parent_version_id its run read")
+
+
+def select_versions(
+    versions: list[VersionInfo],
+    *,
+    solved: bool | None = None,
+    status: NetworkStatus | None = None,
+    run_id: str | None = None,
+    parent_version_id: VersionId | None = None,
+) -> list[VersionInfo]:
+    """The contract's own filter, so no two adapters narrow differently.
+
+    ``solved`` is authorship and ``status`` is content: an unedited copy of a solved
+    version keeps its status with no authoring run, and a failed attempt authors a
+    version with no outputs, so neither answers the other's question.
+    """
+    chosen = versions
+    if solved is not None:
+        chosen = [each for each in chosen if (each.authoring_run_id is not None) is solved]
+    if status is not None:
+        chosen = [each for each in chosen if each.status is status]
+    if run_id is not None:
+        chosen = [each for each in chosen if each.authoring_run_id == run_id]
+    if parent_version_id is not None:
+        chosen = [each for each in chosen if each.parent_version_id == parent_version_id]
+    return chosen
 
 
 class ProjectWarehouse(Protocol):
@@ -251,8 +278,25 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def list_versions(self, key: NetworkKey) -> list[VersionInfo]:
-        """All versions for a network, oldest first.
+    def list_versions(
+        self,
+        key: NetworkKey,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
+        """Versions of a network, oldest first, narrowed by whichever filters are given.
+
+        ``solved`` selects on authorship: True for the versions a run wrote, False for
+        the versions a person saved. It is not ``status``, which says whether a version
+        holds results and which an unedited copy of a solved version also carries.
+
+        Filters AND together. An adapter with no version genealogy (``NON_VERSIONED``)
+        stores no authoring run, so ``solved`` and ``run_id`` narrow to nothing there
+        while ``status`` still narrows — the same rule ``update`` follows for ``title``
+        and ``parent_version_id``.
 
         Raises NetworkNotFoundError if absent.
         """

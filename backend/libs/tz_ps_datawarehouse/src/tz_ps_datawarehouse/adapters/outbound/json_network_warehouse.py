@@ -70,7 +70,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse, validate_run_facts
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse, select_versions, validate_run_facts
 
 logger = logging.getLogger(__name__)
 
@@ -304,12 +304,29 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         logger.debug("read record for network %r (project %r)", key.name, key.project)
         return record
 
-    def list_versions(self, key: NetworkKey) -> list[VersionInfo]:
+    def list_versions(
+        self,
+        key: NetworkKey,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
         with self._existing(key) as path:
             stored = self._read(path)
             info = self._version_info(path, stored.created_at, stored.network.status)
-        logger.debug("read history for network %r (project %r): 1 version", key.name, key.project)
-        return [info]
+        found = select_versions(
+            [info],
+            solved=solved,
+            status=status,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
+        logger.debug(
+            "read %d version(s) for network %r (project %r)", len(found), key.name, key.project
+        )
+        return found
 
     def _files_in(self, name: str | None) -> list[Path]:
         return network_records(self._root, name)

@@ -141,7 +141,7 @@ class TestNetworkActivityLogging:
         with caplog.at_level(logging.DEBUG, logger=_NETWORK_LOGGER):
             network_warehouse.list_versions(_network().network_key)
         assert any(
-            record.levelno == logging.DEBUG and "read history" in record.message
+            record.levelno == logging.DEBUG and "version(s) for network" in record.message
             for record in caplog.records
         )
 
