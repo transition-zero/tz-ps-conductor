@@ -58,10 +58,13 @@ UNFILED_PROJECT = "unfiled"
 class Network:
     _model: NetworkModel
 
-    _version: VersionId | None
+    _version_info: VersionInfo | None
+    """The version this object was loaded from or last saved as, or None for one built
+    in memory. The whole VersionInfo, so a caller needing the authoring run or the
+    status does not follow a read with a history lookup."""
 
-    # The model as `_version` holds it, so a solve can tell an edited network from an
-    # untouched one without reading the version back.
+    # The model as `_version_info` holds it, so a solve can tell an edited network from
+    # an untouched one without reading the version back.
     _saved_document: str
 
     # None for a network built in memory, which falls back to the shared warehouse.
@@ -71,7 +74,7 @@ class Network:
         framework = framework if isinstance(framework, str) else framework.name
         new_self = super().__new__(cls)
         new_self._model = NetworkModel(name=name, framework_name=framework)
-        new_self._version = None
+        new_self._version_info = None
         new_self._saved_document = ""
         new_self._warehouse = None
         return new_self
@@ -131,14 +134,19 @@ class Network:
     @property
     def version(self) -> VersionId | None:
         """The current version id of this network."""
-        return self._version
+        return None if self._version_info is None else self._version_info.version_id
+
+    @property
+    def version_info(self) -> VersionInfo | None:
+        """The version this network was read at, with its authoring run and status."""
+        return self._version_info
 
     @property
     def model(self) -> NetworkModel:
         return self._model
 
-    def _record_saved_version(self, version_id: VersionId) -> None:
-        self._version = version_id
+    def _record_saved_version(self, info: VersionInfo) -> None:
+        self._version_info = info
         self._saved_document = self._model.model_dump_json()
 
     def _bind_warehouse(self, warehouse: Warehouse) -> None:
@@ -444,7 +452,7 @@ class Network:
         kind contradicts the framework raises ValueKindError and a wrong value
         count raises ValueCountError."""
         self._model.validate_values()
-        if self._version is None or self._model.model_dump_json() != self._saved_document:
+        if self.version is None or self._model.model_dump_json() != self._saved_document:
             self._store_before_solving()
         resolved = runner or get_runner()
         run_id = resolved.solve(self._network_ref(), params or {}, idempotency_key=idempotency_key)
@@ -469,5 +477,6 @@ class Network:
     def _network_ref(self) -> NetworkRef:
         """``_store_before_solving`` runs first, so a solve always has a version to
         name."""
-        assert self._version is not None
-        return NetworkRef(project=self.project_name, name=self.name, version_id=self._version)
+        version = self.version
+        assert version is not None
+        return NetworkRef(project=self.project_name, name=self.name, version_id=version)

@@ -92,10 +92,12 @@ class Project:
 
     def load_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
-        stored = self._warehouse.networks.get_version(key, version_id=version_id)
+        return self._network_from(self._warehouse.networks.get_version(key, version_id=version_id))
+
+    def _network_from(self, stored: NetworkVersion) -> Network:
         network = Network.load_model(stored.network)
         network.project_name = self.name
-        network._record_saved_version(stored.version.version_id)
+        network._record_saved_version(stored.version)
         # So network.save() writes back through the warehouse it was loaded from.
         network._bind_warehouse(self._warehouse)
         return network
@@ -143,7 +145,7 @@ class Project:
                 network.project_name = ""
             raise
 
-        network._record_saved_version(info.version_id)
+        network._record_saved_version(info)
         network._bind_warehouse(self._warehouse)
         return info
 
