@@ -800,17 +800,48 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     and never builds the model.
     """
     framework = _framework_of(document)
-    kept = [
+    cleared = {
+        **document,
+        "parameters": _parameters_without_outputs(framework, document),
+        "metadata": {},
+        "status": NetworkStatus.NOT_RUN.value,
+    }
+    if "components" in document:
+        cleared["components"] = _components_without_outputs(framework, document["components"])
+    return cleared
+
+
+def _parameters_without_outputs(
+    framework: Framework | None, document: Mapping[str, Any]
+) -> list[Mapping[str, Any]]:
+    """Each kept entry is the caller's own dict, not a copy of it."""
+    return [
         parameter
         for parameter in _parameters_of(document)
         if not _names_an_output(framework, parameter)
     ]
-    # Each kept entry is the caller's own dict, not a copy of it.
+
+
+def _components_without_outputs(
+    framework: Framework | None, components: Any
+) -> list[Mapping[str, Any]]:
+    """A generic component holds an output as a plain key in its own body, which the
+    document's parameters list does not name at all."""
+    if framework is None:
+        return list(components)
+    return [_component_without_outputs(framework, component) for component in components]
+
+
+def _component_without_outputs(
+    framework: Framework, component: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    component_type = framework.find_component_type(str(component.get("component_type", "")))
+    if component_type is None:
+        return component
     return {
-        **document,
-        "parameters": kept,
-        "metadata": {},
-        "status": NetworkStatus.NOT_RUN.value,
+        attribute: value
+        for attribute, value in component.items()
+        if not component_type.is_output_attribute(attribute)
     }
 
 
@@ -818,9 +849,9 @@ def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """This helper is the only boundary the field meets: the caller holds raw JSON, and
     no pydantic model has read it. ``NetworkModel._restore_parameters`` holds the same
     boundary for a document a model does read."""
-    entries = document.get("parameters")
-    if entries is None:
+    if "parameters" not in document:
         return []
+    entries = document["parameters"]
     if not isinstance(entries, (list, tuple)):
         raise MalformedParameterError(
             f"the parameters field must be a list or a tuple, and it is a {type(entries).__name__}"

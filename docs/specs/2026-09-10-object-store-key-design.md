@@ -166,9 +166,11 @@ The third is the only place where a document loses data on a read. The document
 contradicts itself, because it reports that no solve ran and carries a solve's numbers,
 and `document_without_results` drops those numbers as well.
 
-A component keeps a value in one of two places, and the drop covers both. A parameter
+A component keeps a value in one of two places, and both paths cover both. A parameter
 goes through `set_parameter`, and `remove_series` takes it out again. An extra goes
-through plain attribute assignment, and only `delattr` takes it out. `ComponentModel`
+through plain attribute assignment, and only `delattr` takes it out. In a stored document
+the two places are the top level `parameters` list and the component's own body inside
+`components`, so `document_without_results` filters both. `ComponentModel`
 sets `extra="allow"` and a generated class sets `extra="forbid"`, so a generic component
 standing in for a known type is the only one that can hold an output as an extra.
 `tz_ps_pypsa/statics.py` builds such a component when a row fails registry validation.
@@ -186,14 +188,19 @@ no pydantic model has seen. It therefore holds the boundary itself, and raises
 nor a tuple, and for an entry of that field that is not a mapping. An absent field reads
 as no parameters, because a network that never held one is ordinary.
 `NetworkModel._restore_parameters` holds the same boundary for a document a model does
-read, and the two must agree.
+read, and the two must agree. An absent field is not an explicit `null`: the first is a
+network that never held a parameter, and the second is a malformed document, so the check
+reads key presence rather than the value.
 
 Without those checks a scalar entry reaches `_names_an_output` and raises
 `AttributeError`, and a scalar field raises `TypeError` from the loop. Neither names the
 real problem.
 
-The copy is shallow. The function shares each kept parameter entry with the input
-document. A caller must not change one of those entries in place.
+The copy is shallow for a parameter and not for a component. The function shares each
+kept parameter entry with the input document, so a caller must not change one of those
+entries in place. It builds a new mapping for each component whose type the framework
+declares, because removing a key from the caller's own mapping would change the document
+it was given.
 
 A stored document tags each long series with the form `parquet`, and it holds no values
 for that series. The function drops such an entry in the same way as any other. The rows
@@ -220,6 +227,11 @@ second file would copy both:
 - The input document does not change.
 - The two paths agree for a document that says it never ran and carries an output.
 - A parameter entry that is not a mapping is refused.
+- An output the component body holds as a plain key goes.
+- The two paths agree for each of the three ways a component can carry a value: a series,
+  a constant and an extra. One test case per representation, rather than one per case a
+  reviewer happened to raise. Five rounds of review each found one more, so the test is
+  written to fail rather than to let the next one reach a reviewer.
 
 Three tests go into `TestClearResults`, because the rule they hold is the arrival's:
 

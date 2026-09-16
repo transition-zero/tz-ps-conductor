@@ -745,6 +745,33 @@ def _generator_carrying_an_output() -> ComponentModel:
     return generator
 
 
+def _network_holding(representation: str) -> NetworkModel:
+    """Never solved, and holding the output through an edit the model does not see.
+
+    Every route that attaches a component now drops its outputs, so the output has to
+    arrive after the component is attached.
+    """
+    network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+    network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
+    held = network.find_component(_key("gas", "generator"))
+    assert held is not None
+    capable = frozenset({"p", "p_max_pu"})
+    if representation == "extra":
+        held.p_max_pu = 0.1
+        held.p = 5.0
+        return network
+    kind = ValueKind.SERIES if representation == "series" else ValueKind.CONSTANT
+    values = (0.1, 0.2) if kind is ValueKind.SERIES else (0.1,)
+    held.set_parameter(
+        Parameter(attribute="p_max_pu", value_kind=kind, values=values), capable=capable
+    )
+    held.set_parameter(
+        Parameter(attribute="p", value_kind=kind, values=(5.0, 6.0) if values[1:] else (5.0,)),
+        capable=capable,
+    )
+    return network
+
+
 def _document_claiming_it_never_ran() -> dict[str, Any]:
     document = _solved_network().model_dump(mode="json")
     document["status"] = NetworkStatus.NOT_RUN.value
@@ -1432,7 +1459,7 @@ class TestDocumentWithoutResults:
 
         assert "p" not in _attributes_in(document)
 
-    @pytest.mark.parametrize("refused", [123, 0, "", False, {"a": 1}])
+    @pytest.mark.parametrize("refused", [123, 0, "", False, None, {"a": 1}])
     def test_a_parameters_field_that_is_not_a_list_is_refused(
         self, refused: object, solving_framework: Framework
     ) -> None:
@@ -1449,6 +1476,33 @@ class TestDocumentWithoutResults:
         del document["parameters"]
 
         assert document_without_results(document)["parameters"] == []
+
+    def test_an_output_a_component_holds_as_an_extra_goes(
+        self, solving_framework: Framework
+    ) -> None:
+        document = _network_holding("extra").model_dump(mode="json")
+        assert document["components"][0]["p"] == 5.0
+
+        cleared = document_without_results(document)
+
+        assert "p" not in cleared["components"][0]
+        assert cleared["components"][0]["p_max_pu"] == 0.1
+
+    @pytest.mark.parametrize("representation", ["series", "constant", "extra"])
+    def test_the_two_paths_agree_however_the_component_carries_the_output(
+        self, representation: str, solving_framework: Framework
+    ) -> None:
+        # One case per way a component can carry a value, rather than per way we
+        # happened to think of. Every round of review so far found one more.
+        cleared = _network_holding(representation)
+        cleared.status = NetworkStatus.SUCCEEDED
+        cleared.clear_results()
+
+        given = _network_holding(representation).model_dump(mode="json")
+
+        document = document_without_results(given)
+
+        assert document == cleared.model_dump(mode="json")
 
     def test_a_parameter_entry_that_is_not_a_mapping_is_refused(
         self, solving_framework: Framework
