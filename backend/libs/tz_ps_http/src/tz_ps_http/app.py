@@ -113,8 +113,8 @@ def _results_cannot_be_read(_exc: Exception) -> str:
 
 
 def _network_not_solved(exc: Exception) -> str:
-    # ``str(exc)`` also carries a remedy naming ``parent_version_id``, a composer-internal
-    # Python kwarg with no equivalent on this route: only the summary belongs on the wire.
+    # ``str(exc)`` may also carry a remedy written for a Python caller, which has no
+    # equivalent on this route: only the summary belongs on the wire.
     return cast(NetworkNotSolvedError, exc).summary
 
 
