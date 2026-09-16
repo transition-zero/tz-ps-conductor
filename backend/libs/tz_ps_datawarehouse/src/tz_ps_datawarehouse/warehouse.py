@@ -296,9 +296,11 @@ class NetworkWarehouse(Protocol):
         holds results and which an unedited copy of a solved version also carries.
 
         Filters AND together. An adapter with no version genealogy (``NON_VERSIONED``)
-        stores no authoring run, so ``solved`` and ``run_id`` narrow to nothing there
-        while ``status`` still narrows — the same rule ``update`` follows for ``title``
-        and ``parent_version_id``.
+        stores neither an authoring run nor a parent, so on it ``solved=True``,
+        ``run_id`` and ``parent_version_id`` all answer nothing — ``parent_version_id``
+        for every input, since the one version it reports names no parent — while
+        ``status`` still narrows and ``solved=False`` answers that version. The same
+        rule ``update`` follows for ``title`` and ``parent_version_id``.
 
         Raises NetworkNotFoundError if absent.
         """

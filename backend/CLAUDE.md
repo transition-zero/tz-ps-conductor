@@ -324,8 +324,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   given: a solve always knows the version it read, and defaulting to the tip would attach
   the results to whatever a person saved instead.
 
-  The git adapter writes the version ref and the run ref always, and the current ref only
-  when the write wins its race. The JSON adapter keeps one version, ignores
+  The git adapter writes the version ref and the attempt ref always, and the current
+  ref only when the write wins its race. The JSON adapter keeps one version, ignores
   `parent_version_id`, and replaces that version, so a solve that raced an edit overwrites
   the edit. Keeping the edit as a version of its own needs genealogy, which is what
   `NON_VERSIONED` does not have.
@@ -1190,6 +1190,21 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   it, so `get_results` answers for it too: the solve that ran against it, or the version
   itself when a solve wrote it. `list_versions` is the exception, because a history has
   no version to scope to. Unscoped is `Project`'s job.
+
+  **That scope cannot be answered on a `NON_VERSIONED` backend**, which keeps one
+  version and no genealogy: the version it reports names no parent and carries no
+  authoring run, so neither half of the question can match. `network.get_results()`
+  there always raises `NetworkNotSolvedError` and `network.has_results()` is always
+  False, even straight after a successful solve. Results are read by name on that
+  backend — `project.get_results(name)`, which narrows on `status` alone — which is why
+  `GET /results` answers where the `Network` call cannot. A fallback for a held version
+  carrying no genealogy was considered and rejected: on the git backend it would answer
+  with a solve of a *different* input, and telling the two apart needs the storage
+  contract to say whether a backend keeps genealogy.
+- **`NetworkNotSolvedError` is a composer error**, mapped by the HTTP layer to a 409
+  `network-not-solved`, because the composer is where "this network has no results" is
+  now decided. It carries the project, the network and the status that stands in place
+  of results; its `remedy` is Python-only, so the problem detail reads `summary`.
 - **A stale `Network` is refreshed by rebinding, not by mutating.** `get_latest` answers a
   new object, so a read never silently drops unsaved edits.
 - **A `Network` carries the `VersionInfo` it was read at**, so a caller needing both the

@@ -182,6 +182,12 @@ class Network:
         it, or this version itself when that is what a solve wrote.
 
         Naming any selector asks the project instead, unscoped.
+
+        **This cannot answer on a NON_VERSIONED backend.** That adapter keeps one
+        version and no genealogy: the version it reports names no parent and carries no
+        authoring run, so neither half of the scoped question can match and this raises
+        NetworkNotSolvedError however the solve went. Results are read by name there,
+        with ``Project.get_results(name)``, which narrows on status alone.
         """
         if version_id is None and run_id is None and parent_version_id is None:
             return _results_of_the_held_version(self.project, self.name, self._version_info, status)
@@ -201,7 +207,14 @@ class Network:
         run_id: str | None = None,
         parent_version_id: VersionId | None = None,
     ) -> bool:
-        """Whether ``get_results`` would answer. Never raises."""
+        """Whether ``get_results`` would answer, and so False on a NON_VERSIONED
+        backend even straight after a solve, for the reason ``get_results`` gives.
+
+        Never raises for a network or version that is absent; still raises ValueError
+        for a contradictory selection, the same programming error ``get_results``
+        refuses, and still raises ProjectNotFoundError for a network naming no created
+        project, as every call through ``self.project`` does.
+        """
         try:
             self.get_results(
                 version_id=version_id,
