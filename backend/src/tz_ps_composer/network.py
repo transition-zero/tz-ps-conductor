@@ -53,16 +53,10 @@ def _attribute_in(location: tuple[int | str, ...], component_type: str) -> str:
     return ".".join(parts)
 
 
-def _results_of_the_held_version(project: Project, name: str, info: VersionInfo | None) -> Network:
-    """The body of ``Network.get_results``, module-level so the method reads as one
-    statement beside the contract its docstring sets out."""
-    if info is None:
-        raise NetworkNotSolvedError(
-            project.name,
-            name,
-            "unsaved",
-            remedy="This network has never been saved, so nothing has solved it.",
-        )
+def _results_of_the_held_version(project: Project, name: str, info: VersionInfo) -> Network:
+    """The body of ``Network.get_results`` for a network that holds a version,
+    module-level so the method reads as one statement beside the contract its docstring
+    sets out."""
     if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
         # Held version is itself what a solve wrote. Reloaded rather than returned
         # as self, so every get_results answers a fresh object.
@@ -173,7 +167,9 @@ class Network:
         it, or this version itself when that is what a solve wrote.
 
         A network never saved holds no version, so nothing has solved it, and this
-        raises NetworkNotSolvedError naming that as the reason.
+        raises NetworkNotSolvedError naming that as the reason — before resolving the
+        project, so an unsaved network answers for itself rather than reporting a
+        project that does not exist.
 
         **This cannot answer on a NON_VERSIONED backend.** That adapter keeps one
         version and no genealogy: the version it reports names no parent and carries no
@@ -181,27 +177,37 @@ class Network:
         NetworkNotSolvedError however the solve went. Results are read by name there,
         with ``Project.get_results(name)``.
         """
-        return _results_of_the_held_version(self.project, self.name, self._version_info)
+        info = self._version_info
+        if info is None:
+            # Answered before `self.project` is resolved: a network that was never saved
+            # has no results whether or not its project exists, and resolving first would
+            # report the missing project instead.
+            raise NetworkNotSolvedError(
+                self.project_name,
+                self.name,
+                "unsaved",
+                remedy="This network has never been saved, so nothing has solved it.",
+            )
+        return _results_of_the_held_version(self.project, self.name, info)
 
     def has_results(self) -> bool:
         """Whether ``get_results`` would answer, and so False on a NON_VERSIONED
         backend even straight after a solve, for the reason ``get_results`` gives.
 
-        Never raises for a network that is absent; still raises ProjectNotFoundError
-        for a network naming no created project, as every call through ``self.project``
-        does.
+        Never raises for a network that is absent, nor for one never saved. A saved
+        network naming no created project still raises ProjectNotFoundError, as every
+        call through ``self.project`` does.
 
         Answered from version metadata alone, never by reading a model: a caller
         reporting status must not pay for the network's numbers, which is why
         ``Project.has_results`` does not go through ``get_results`` either.
         """
-        project = self.project
         info = self._version_info
         if info is None:
             return False
         if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
             return True
-        return project.has_results(self.name, parent_version_id=info.version_id)
+        return self.project.has_results(self.name, parent_version_id=info.version_id)
 
     def get_latest(self) -> Network:
         """This network at its current version, as a new object.

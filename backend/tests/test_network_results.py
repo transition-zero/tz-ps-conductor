@@ -79,3 +79,14 @@ def test_get_latest_follows_the_solve_forward(solved_project: Project) -> None:
     assert latest.version != held.version
     assert latest.version_info is not None
     assert latest.version_info.authoring_run_id is not None
+
+
+def test_an_unsaved_network_answers_before_its_project_is_resolved() -> None:
+    # Arrange
+    network = Network("baseline", "acme-fw")
+    network.project_name = "never-created"
+
+    # Act / Assert
+    assert not network.has_results()
+    with pytest.raises(NetworkNotSolvedError, match="never been saved"):
+        network.get_results()
