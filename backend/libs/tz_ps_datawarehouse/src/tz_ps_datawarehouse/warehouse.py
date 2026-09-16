@@ -293,6 +293,10 @@ class NetworkWarehouse(Protocol):
     ) -> list[VersionInfo]:
         """Versions of a network, oldest first, narrowed by whichever filters are given.
 
+        Metadata alone, on the same terms as ``get_summary``: an implementer must not
+        build a ``NetworkModel`` or decode a partition to answer, so a listing stays
+        cheap on a network holding a year of results.
+
         ``solved`` selects on authorship: True for the versions a run wrote, False for
         the versions a person saved. It is not ``status``, which says whether a version
         holds results and which an unedited copy of a solved version also carries.

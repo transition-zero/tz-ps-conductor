@@ -315,9 +315,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         run_id: str | None = None,
         parent_version_id: VersionId | None = None,
     ) -> list[VersionInfo]:
+        # Off the summary, not the model: a version listing reports metadata, and
+        # reading it must not decode the partitions of a network holding a year of
+        # results.
         with self._existing(key) as path:
-            stored = self._read(path)
-            info = self._version_info(path, stored.created_at, stored.network.status)
+            info = self._summary_in(path).version
         found = select_versions(
             [info],
             solved=solved,

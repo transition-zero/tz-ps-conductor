@@ -82,6 +82,21 @@ def _handover(directory: Path, series: dict[str, tuple[float, ...]]) -> SeriesHa
     return SeriesHandover(location=directory)
 
 
+def _with_a_long_series(length: int) -> NetworkModel:
+    """A solved network whose one series is long enough to leave for a partition."""
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(length))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(
+        Parameter(attribute="p", values=tuple(float(each) for each in range(length))),
+        check_capability=False,
+    )
+    network.status = NetworkStatus.SUCCEEDED
+    network.metadata = {"objective": 1234.5}
+    return network
+
+
 class TestASolveHandsItsSeriesOverAsAFile:
     """The numbers never cross the port: the warehouse is told where the solve wrote
     them and reads the parquet itself."""
@@ -568,19 +583,6 @@ class TestGetSummary:
     """The document facts alone, for a caller reporting what a network is rather than
     what it holds. Nothing here is in a series, so no partition may be decoded."""
 
-    def _with_a_long_series(self, length: int) -> NetworkModel:
-        network = _network()
-        network.timesteps = tuple(f"t{index}" for index in range(length))
-        generator = ComponentModel(name="gas", component_type="Generator")
-        network.add_or_replace(generator)
-        generator.set_parameter(
-            Parameter(attribute="p", values=tuple(float(each) for each in range(length))),
-            check_capability=False,
-        )
-        network.status = NetworkStatus.SUCCEEDED
-        network.metadata = {"objective": 1234.5}
-        return network
-
     def test_it_names_the_network(self, stored: NetworkWarehouse) -> None:
         summary = stored.get_summary(KEY)
 
@@ -607,7 +609,7 @@ class TestGetSummary:
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Refusing every DuckDB connection is what proves no partition is decoded."""
-        stored.update(self._with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
+        stored.update(_with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
 
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("a summary must decode no partition")
@@ -766,3 +768,19 @@ class TestListVersionsFilters:
     def test_an_unknown_network_still_raises(self, solved_once: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
             solved_once.list_versions(NetworkKey(project="acme", name="nope"), solved=True)
+
+
+class TestListVersionsDecodesNoPartition:
+    def test_a_network_holding_a_long_series_still_lists(
+        self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refusing every DuckDB connection is what proves no partition is decoded."""
+        stored.update(_with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
+
+        def _refuse(*args: object, **kwargs: object) -> None:
+            raise AssertionError("listing versions must decode no partition")
+
+        monkeypatch.setattr(_series_codec, "_connected", _refuse)
+        found = stored.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
+
+        assert [each.status for each in found] == [NetworkStatus.SUCCEEDED]
