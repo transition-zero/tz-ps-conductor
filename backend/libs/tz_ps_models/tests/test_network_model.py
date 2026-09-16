@@ -858,6 +858,32 @@ class TestClearResults:
 
         assert _attributes_of(read) == {"p_max_pu"}
 
+    def test_an_output_kept_as_an_extra_goes_when_the_edit_is_declared(
+        self, solving_framework: Framework
+    ) -> None:
+        # A generic ComponentModel allows an extra, and an extra is not a parameter,
+        # so remove_series never reaches it.
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+        network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
+        held = network.find_component(_key("gas", "generator"))
+        assert held is not None
+        held.p = 5.0
+
+        network.clear_results_including(held)
+
+        assert held.model_extra == {}
+
+    def test_an_input_kept_as_an_extra_stays(self, solving_framework: Framework) -> None:
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+        network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
+        held = network.find_component(_key("gas", "generator"))
+        assert held is not None
+        held.p_max_pu = 0.5
+
+        network.clear_results_including(held)
+
+        assert held.model_extra == {"p_max_pu": 0.5}
+
     def test_an_output_set_in_place_goes_when_the_edit_is_declared(
         self, solving_framework: Framework
     ) -> None:
@@ -1405,6 +1431,24 @@ class TestDocumentWithoutResults:
         document = document_without_results(_solved_network().model_dump(mode="json"))
 
         assert "p" not in _attributes_in(document)
+
+    @pytest.mark.parametrize("refused", [123, 0, "", False, {"a": 1}])
+    def test_a_parameters_field_that_is_not_a_list_is_refused(
+        self, refused: object, solving_framework: Framework
+    ) -> None:
+        document = _solved_network().model_dump(mode="json")
+        document["parameters"] = refused
+
+        with pytest.raises(MalformedParameterError):
+            document_without_results(document)
+
+    def test_a_document_holding_no_parameters_field_is_read_as_empty(
+        self, solving_framework: Framework
+    ) -> None:
+        document = _solved_network().model_dump(mode="json")
+        del document["parameters"]
+
+        assert document_without_results(document)["parameters"] == []
 
     def test_a_parameter_entry_that_is_not_a_mapping_is_refused(
         self, solving_framework: Framework

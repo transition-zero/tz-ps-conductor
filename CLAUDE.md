@@ -90,6 +90,11 @@ toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
 - Keep cross-cutting changes (shared `.gitignore`, root CI, repo docs) at the root;
   keep stack-specific changes inside `backend/` or `frontend/`.
 - Branch off `main`; open PRs against `main`.
+- **A fix for a layer the work does not reach is a note, not a change.** A review often
+  finds work in another package, such as an HTTP error mapping for an error type no
+  endpoint raises yet. Record it against the work that first reaches that package, and do
+  not make the change now. When no open part reaches that package, put the note in the
+  design document's section for what the part leaves to a later part.
 
 ## Comments
 

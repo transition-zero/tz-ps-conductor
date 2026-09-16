@@ -166,18 +166,31 @@ The third is the only place where a document loses data on a read. The document
 contradicts itself, because it reports that no solve ran and carries a solve's numbers,
 and `document_without_results` drops those numbers as well.
 
-The fourth exists because a series on an output is already refused and a constant on an
-output is not. `ComponentType.series_fields` holds the input attributes only, so a
+A component keeps a value in one of two places, and the drop covers both. A parameter
+goes through `set_parameter`, and `remove_series` takes it out again. An extra goes
+through plain attribute assignment, and only `delattr` takes it out. `ComponentModel`
+sets `extra="allow"` and a generated class sets `extra="forbid"`, so a generic component
+standing in for a known type is the only one that can hold an output as an extra.
+`tz_ps_pypsa/statics.py` builds such a component when a row fails registry validation.
+
+The fourth route exists because a series on an output is already refused and a constant
+on an output is not. `ComponentType.series_fields` holds the input attributes only, so a
 per-timestep series cannot reach an output. That check reads the value's shape, and a
 single number has the wrong shape to trigger it, so an output written as a constant
 reaches the component. `tz_ps_composer.Network.set_parameter` is the one caller that
 writes a parameter onto a component the network already holds.
 
 `tz_ps_models` exports `document_without_results`, and the function reads raw JSON that
-no pydantic model has seen. It therefore checks that each entry of `parameters` is a
-mapping, and raises `MalformedParameterError` for an entry that is not one. Without that
-check a scalar entry reaches `_names_an_output` and raises `AttributeError`, which names
-none of the real problem.
+no pydantic model has seen. It therefore holds the boundary itself, and raises
+`MalformedParameterError` twice: for a `parameters` field that is neither absent, a list
+nor a tuple, and for an entry of that field that is not a mapping. An absent field reads
+as no parameters, because a network that never held one is ordinary.
+`NetworkModel._restore_parameters` holds the same boundary for a document a model does
+read, and the two must agree.
+
+Without those checks a scalar entry reaches `_names_an_output` and raises
+`AttributeError`, and a scalar field raises `TypeError` from the loop. Neither names the
+real problem.
 
 The copy is shallow. The function shares each kept parameter entry with the input
 document. A caller must not change one of those entries in place.
@@ -214,6 +227,9 @@ Three tests go into `TestClearResults`, because the rule they hold is the arriva
 - `set_components` drops the outputs of the components it installs.
 - A read of a document that says it never ran drops the outputs the document carries.
 - `clear_results_including` drops an output that a caller set in place as a constant.
+- `clear_results_including` drops an output that a generic component holds as an extra.
+- An input that a generic component holds as an extra stays.
+- A `parameters` field that is not a list is refused, and an absent one reads as empty.
 
 One test goes into `backend/tests/test_network.py`, because the route it holds is the
 composer's: `Network.set_parameter` leaves no output on a network that never solved.
@@ -247,6 +263,13 @@ packages:
 
 The part that removes the last of these names deletes `SeriesHandover` and
 `RunResult.series` as well. `SERIES_COLUMNS` stays where it is, as section 2 says.
+
+`InvalidObjectKeyError` has no entry in the HTTP layer's error table, `_PROBLEM_BY_ERROR`
+in `tz_ps_http/app.py`. Without an entry a bad key reaches an API caller as a 500 rather
+than as a 422, because the catch-all handler takes every unmapped exception. No part of
+this stack puts a key in a request, in a response or in the published contract, so nothing
+exposes the gap yet. The part that first accepts or returns a key over HTTP adds the entry
+and its slug.
 
 The work is complete when both of these pass:
 

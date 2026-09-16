@@ -502,6 +502,7 @@ class NetworkModel(NamedModel):
         for parameter in component.parameters:
             if component_type.is_output_attribute(parameter.attribute):
                 component.remove_series(parameter.attribute)
+        _drop_output_extras_of(component, component_type)
 
     def find_component_type(self, name: str) -> ComponentType | None:
         """The component type this network's framework declares under ``name``, or None.
@@ -814,15 +815,34 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """This helper is the only boundary the entries meet: the caller holds raw JSON,
-    and no pydantic model has read it."""
-    entries = document.get("parameters") or []
+    """This helper is the only boundary the field meets: the caller holds raw JSON, and
+    no pydantic model has read it. ``NetworkModel._restore_parameters`` holds the same
+    boundary for a document a model does read."""
+    entries = document.get("parameters")
+    if entries is None:
+        return []
+    if not isinstance(entries, (list, tuple)):
+        raise MalformedParameterError(
+            f"the parameters field must be a list or a tuple, and it is a {type(entries).__name__}"
+        )
     for entry in entries:
         if not isinstance(entry, Mapping):
             raise MalformedParameterError(
                 f"a parameter entry must be a mapping, and {entry!r} is a {type(entry).__name__}"
             )
     return list(entries)
+
+
+def _drop_output_extras_of(component: ComponentModel, component_type: ComponentType) -> None:
+    """``ComponentModel`` allows an extra and a generated class forbids one, so only a
+    generic component reaches here holding an output that ``remove_series`` cannot see."""
+    named = [
+        attribute
+        for attribute in component.model_extra or {}
+        if component_type.is_output_attribute(attribute)
+    ]
+    for attribute in named:
+        delattr(component, attribute)
 
 
 def _framework_of(document: Mapping[str, Any]) -> Framework | None:
