@@ -23,9 +23,10 @@ from tz_ps_runner import Runner
 from tz_ps_runner.fold import results_of
 
 from tz_ps_composer import Network, Project, get_runner, get_warehouse
+from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
-from tz_ps_http.errors import ComponentTypeMismatchError, NetworkNotSolvedError
+from tz_ps_http.errors import ComponentTypeMismatchError
 from tz_ps_http.results import objective_of, outputs_of
 from tz_ps_http.vocabulary import Vocabulary, every_spelling
 

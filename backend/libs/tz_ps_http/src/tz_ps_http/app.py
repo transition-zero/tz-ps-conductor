@@ -43,11 +43,11 @@ from tz_ps_composer import (
     get_warehouse,
     stop_runner,
 )
+from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_http.correlation import CorrelationIdMiddleware, correlation_id_of
 from tz_ps_http.errors import (
     AmbiguousComponentTypeError,
     ComponentTypeMismatchError,
-    NetworkNotSolvedError,
     UnreportableObjectiveError,
 )
 from tz_ps_http.routes import router

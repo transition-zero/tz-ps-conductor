@@ -31,10 +31,3 @@ class UnreportableObjectiveError(HttpError):
 
     def __init__(self, subject: str, reason: str) -> None:
         super().__init__(f"{subject} reports an objective that {reason}")
-
-
-class NetworkNotSolvedError(HttpError):
-    def __init__(self, project: str, name: str, status: str) -> None:
-        super().__init__(
-            f"network {name!r} in project {project!r} has no results to report (status {status})"
-        )
