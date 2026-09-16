@@ -200,11 +200,13 @@ class NetworkWarehouse(Protocol):
         there is nothing stored to compare it against, so the write proceeds regardless
         and is last-write-wins for that backend.
 
-        ``authored_by`` marks a version a run produced. Such a version does not become
-        the current one: a solve reads one version and writes another, and a person
-        editing the network while it runs must keep the latest version. It is therefore
-        written off ``parent_version_id``, which must name a real version rather than
-        being left at ``VersionId.LATEST``.
+        ``authored_by`` marks a version a run produced. It is written off
+        ``parent_version_id``, which must name a real version rather than being left at
+        ``VersionId.LATEST``. It becomes the current version when the record's current
+        version is still that parent and the network's status is ``SUCCEEDED``; when a
+        person saved in between, or the solve did not succeed, the version is written and
+        the current version stays where it was. Losing that race is not a fault and does
+        not raise: a solve that finished while someone edited still produced results.
 
         One version is written per ``authored_by.attempt_id``: a replayed publish
         answers with the version the first call wrote rather than appending a second,

@@ -32,6 +32,7 @@ from tz_ps_models import (
     RunAttempt,
     SeriesHandover,
     VersionId,
+    VersionInfo,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -329,6 +330,79 @@ class TestAddAuthoredVersion:
                 authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
                 parent_version_id=parent,
             )
+
+
+class TestASolveAdvancingTheCurrentVersion:
+    def _authored(
+        self, stored: NetworkWarehouse, parent: VersionId, status: NetworkStatus, attempt: str
+    ) -> VersionInfo:
+        network = _network()
+        network.status = status
+        return stored.update(
+            network,
+            f"results of {RUN}",
+            parent_version_id=parent,
+            authored_by=RunAttempt(run_id=RUN, attempt_id=attempt),
+        )
+
+    def test_a_successful_solve_becomes_the_current_version(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        first = stored.list_versions(KEY)[-1]
+        written = self._authored(stored, first.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
+        assert stored.get_record(KEY).current_version.version_id == written.version_id
+        if keeps_every_version:
+            assert stored.get_record(KEY).current_version.authoring_run_id == RUN
+
+    def test_a_failed_solve_does_not(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        if not keeps_every_version:
+            pytest.skip("one version: a write always replaces it")
+        first = stored.list_versions(KEY)[-1]
+        self._authored(stored, first.version_id, NetworkStatus.FAILED, ATTEMPT)
+        assert stored.get_record(KEY).current_version.version_id == first.version_id
+
+    def test_an_infeasible_solve_does_not(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        if not keeps_every_version:
+            pytest.skip("one version: a write always replaces it")
+        first = stored.list_versions(KEY)[-1]
+        self._authored(stored, first.version_id, NetworkStatus.INFEASIBLE, ATTEMPT)
+        assert stored.get_record(KEY).current_version.version_id == first.version_id
+
+    def test_a_person_saving_while_the_solve_ran_keeps_the_current_version(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        if not keeps_every_version:
+            pytest.skip("one version: a write always replaces it")
+        solved_from = stored.list_versions(KEY)[-1]
+        edited = _network()
+        edited.timesteps = ("a", "b")
+        theirs = stored.update(edited, "an edit while the solve ran")
+
+        written = self._authored(stored, solved_from.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
+
+        # The results are still a version, they simply did not advance.
+        assert stored.get_record(KEY).current_version.version_id == theirs.version_id
+        assert stored.list_versions(KEY, run_id=RUN)[-1].version_id == written.version_id
+
+    def test_a_replayed_publish_advances_nothing(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        if not keeps_every_version:
+            pytest.skip("one version: a replay rewrites it")
+        first = stored.list_versions(KEY)[-1]
+        written = self._authored(stored, first.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
+        edited = _network()
+        edited.timesteps = ("a", "b")
+        theirs = stored.update(edited, "an edit after the solve")
+
+        replayed = self._authored(stored, first.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
+
+        assert replayed.version_id == written.version_id
+        assert stored.get_record(KEY).current_version.version_id == theirs.version_id
 
 
 class TestRunFactsMisuse:

@@ -6,10 +6,10 @@ where each segment is _paths' one-way encoding of the name).
 Git is the sole source of truth for content - every Protocol method reads
 via git plumbing. Every write that moves current also publishes it through
 ``_json_mirror.NetworkMirror`` into the same layout JsonNetworkWarehouse reads, so a
-network is readable there with no separate step; ``update()`` called with
-``authored_by`` does not, since it never moves current. Version metadata (title,
-description, parent) still lives only in the commit message and commit graph - the
-mirror carries none of it.
+network is readable there with no separate step; a write that does not move current -
+a run's version whose solve did not succeed, or one a person's save overtook - publishes
+nothing. Version metadata (title, description, parent) still lives only in the commit
+message and commit graph - the mirror carries none of it.
 
 Construction reconciles the mirror in both directions: ``_git.ensure_repo`` imports a
 record written under NON_VERSIONED, and ``_reconcile_a_missing_mirror`` below settles
@@ -92,6 +92,11 @@ class _TipGuard:
     """The sha the ref held when the save was prepared, or ``_git.UNBORN`` for a first
     version."""
 
+    required: bool = True
+    """Whether losing the race is a fault. True for a person's save, which raises
+    VersionConflictError. False for a run's, where someone saving while the solve ran is
+    ordinary: the version is still written, it simply does not advance."""
+
 
 @dataclass(frozen=True)
 class _Save:
@@ -101,9 +106,9 @@ class _Save:
     parent_sha: str | None
 
     current: _TipGuard | None
-    """The tip update this save makes, or None for a version a run authored: that one
-    is written off the version the run read, and the latest version stays whatever a
-    person last saved."""
+    """The tip update this save makes, or None for one that makes none: a run's version
+    whose solve did not succeed, which is written off the version the run read while the
+    latest version stays whatever a person last saved."""
 
     authoring_run_id: str | None = None
     """The run that produced this version, or None when a person saved it."""
@@ -283,24 +288,13 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
         project, name = _segments_for(key)
         commit_sha = self._commit_network(name, save)
-        if save.current is None:
-            # A run's version moves no current ref, so nothing the mirror holds
-            # moves - but the version and attempt refs it does write still have to
-            # be settled against a delete. Held for the recheck and the transaction
-            # together, or _appended_by_a_run's own existence check passes, a delete
-            # removes every ref it found, and these land afterwards: refs for a
-            # record with no current ref, which a later network of the same name
-            # would report as history it never had.
-            with self._mirror.held(key):
-                if not self.exists(key):
-                    log_and_raise(logger, NetworkNotFoundError(key))
-                self._point_refs_at(key, commit_sha, save)
-        else:
-            # Held across the ref transaction and the mirror write, so the two move
-            # together: a writer descheduled in between cannot publish a mirror older
-            # than one a faster writer already published for this record.
-            with self._mirror.held(key):
-                self._point_refs_at(key, commit_sha, save)
+        # Held across the ref transaction and the mirror write so the two move together,
+        # and so a run's refs cannot land after a delete removed every ref it found.
+        with self._mirror.held(key):
+            if save.authoring_run_id is not None and not self.exists(key):
+                log_and_raise(logger, NetworkNotFoundError(key))
+            advanced = self._point_refs_at(key, commit_sha, save)
+            if advanced:
                 mtime_ns = self._mirror.put(
                     save.network, created_at=_git.root_commit_date(self._root, commit_sha)
                 )
@@ -309,7 +303,27 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 )
         return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
 
-    def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> None:
+    def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> bool:
+        """Whether the current ref now points at this version."""
+        try:
+            _git.update_refs(self._root, self._ref_updates_for(key, commit_sha, save))
+        except GitCommandError:
+            guard = save.current
+            if guard is not None and not guard.required and self._tip_moved(guard):
+                # Someone saved while the solve ran. The results are still a version;
+                # they just do not become the current one.
+                _git.update_refs(
+                    self._root, self._ref_updates_for(key, commit_sha, save, advance=False)
+                )
+                return False
+            if guard is not None:
+                self._validate_unmoved_tip(key, guard)
+            raise
+        return save.current is not None
+
+    def _ref_updates_for(
+        self, key: NetworkKey, commit_sha: str, save: _Save, *, advance: bool = True
+    ) -> list[_git.RefUpdate]:
         project, name = _segments_for(key)
         updates = [
             _git.RefUpdate(
@@ -320,15 +334,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         ]
         if save.attempt_id is not None:
             updates.append(_git.RefUpdate(_attempt_ref(save.attempt_id), commit_sha, _git.UNBORN))
-        if save.current is not None:
-            guard = save.current
-            updates.append(_git.RefUpdate(guard.ref, commit_sha, guard.expected))
-        try:
-            _git.update_refs(self._root, updates)
-        except GitCommandError:
-            if save.current is not None:
-                self._validate_unmoved_tip(key, save.current)
-            raise
+        if save.current is not None and advance:
+            updates.append(_git.RefUpdate(save.current.ref, commit_sha, save.current.expected))
+        return updates
+
+    def _tip_moved(self, guard: _TipGuard) -> bool:
+        return (_git.resolve_ref(self._root, guard.ref) or _git.UNBORN) != guard.expected
 
     def _validate_unmoved_tip(self, key: NetworkKey, guard: _TipGuard) -> None:
         """Read the ref back rather than parse git's message: what it holds now says
@@ -463,25 +474,37 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 "attempt %s already authored a version; writing nothing", authored_by.attempt_id
             )
             return written
+        parent_sha = self._version_sha_of(key, parent_version_id)
+        project, name = _segments_for(key)
+        advance = (
+            _TipGuard(
+                GitJSONNetworkWarehouse.network_current_ref(project, name),
+                parent_sha,
+                required=False,
+            )
+            if network.status is NetworkStatus.SUCCEEDED
+            else None
+        )
         info = self._write_version(
             key,
             _Save(
                 network,
                 title,
                 description,
-                self._version_sha_of(key, parent_version_id),
-                current=None,
+                parent_sha,
+                current=advance,
                 authoring_run_id=authored_by.run_id,
                 attempt_id=authored_by.attempt_id,
                 handover=SolvedHandover.of(series, self._limits, self._max_inline_length),
             ),
         )
         logger.info(
-            "run %s authored version %d of network %r (project %r); current version unchanged",
+            "run %s authored version %d of network %r (project %r); current version %s",
             authored_by.run_id,
             info.version_number,
             key.name,
             key.project,
+            "advanced" if advance is not None else "unchanged",
         )
         return info
 
