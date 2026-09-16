@@ -317,8 +317,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   landed in between, or the solve did not succeed, the version is written off its parent
   and current stays exactly where it was. Losing that race is ordinary, not a fault, and
   does not raise: a solve that finished while someone edited still produced results, they
-  are just not the tip. The distinction between a run-authored write and a person's rides
-  on `authored_by: RunAttempt | None`, a value object, rather than a `becomes_current`
+  are just not the tip. Whether a write was authored by a run or by a person rests on
+  `authored_by: RunAttempt | None`, a value object, rather than on a `becomes_current`
   flag — a flag deciding whether the tip moves is the boolean flag argument the coding
   rules refuse. Its `parent_version_id` is required, not defaulted, when `authored_by` is
   given: a solve always knows the version it read, and defaulting to the tip would attach

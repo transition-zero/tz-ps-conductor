@@ -9,9 +9,11 @@ history and conflict detection land; this one lets a project be persisted
 today without waiting for that. The Protocol's version-history surface
 (``parent_version_id``, ``list_versions``, ``delete_version``) is honoured
 literally under that constraint: there is always at most one version, so
-``list_versions`` returns a single-element list and ``delete_version`` always
-raises - either the version given doesn't exist, or it does and it's the
-only one (``LastVersionError``). ``title``, ``description``,
+``list_versions`` returns at most one - none at all when a filter excludes it,
+which ``solved=True``, ``run_id=`` and ``parent_version_id=`` always do here,
+the stored version carrying no authoring run and no parent - and
+``delete_version`` always raises: either the version given doesn't exist, or it
+does and it's the only one (``LastVersionError``). ``title``, ``description``,
 ``parent_version_id`` and ``authored_by`` are accepted (the Protocol requires
 them) but never stored or echoed back - ``version_number`` is always 1,
 ``parent_version_id`` is always ``None``, and ``title``/``description`` are
