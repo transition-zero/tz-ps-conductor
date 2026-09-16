@@ -371,6 +371,8 @@ class NetworkModel(NamedModel):
 
     def set_components(self, components: list[ComponentModel]) -> None:
         self._install_components(components)
+        for component in components:
+            self._drop_outputs_of(component)
         self.clear_results()
 
     def _install_components(self, components: list[ComponentModel]) -> None:
@@ -453,6 +455,7 @@ class NetworkModel(NamedModel):
         """
         key = component.component_key
         result = self._components.get(key)
+        self._drop_outputs_of(component)
         self._components[key] = component
         self.clear_results()
         return result
@@ -466,9 +469,9 @@ class NetworkModel(NamedModel):
         claiming results for inputs it no longer has. What counts as an output is
         asked of the ``ComponentType``, which is the one place that rule lives.
 
-        A solve records itself in the status and the metadata, so those two answer
-        for the outputs. A network that holds an output while its status reads
-        NOT_RUN cannot be reached through this API.
+        The guard keeps the cost of an edit constant: without it each of N edits
+        walks N components. An edit that brings components in drops their outputs
+        itself, because the guard reads a status the arrival has already made stale.
         """
         if self.status is NetworkStatus.NOT_RUN and not self.metadata:
             return

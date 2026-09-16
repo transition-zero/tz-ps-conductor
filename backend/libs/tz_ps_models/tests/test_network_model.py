@@ -737,6 +737,20 @@ def _attributes_of(network: NetworkModel) -> set[str]:
     return {parameter.attribute for parameter in network.parameters}
 
 
+def _generator_carrying_an_output() -> ComponentModel:
+    generator = ComponentModel(name="gas", component_type="generator")
+    capable = frozenset({"p", "p_max_pu"})
+    generator.set_parameter(Parameter(attribute="p_max_pu", values=(0.1, 0.2)), capable=capable)
+    generator.set_parameter(Parameter(attribute="p", values=(5.0, 6.0)), capable=capable)
+    return generator
+
+
+def _network_handed_an_output() -> NetworkModel:
+    network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+    network.add_or_replace(_generator_carrying_an_output())
+    return network
+
+
 class TestClearResults:
     def test_an_output_parameter_is_dropped(self, solving_framework: Framework) -> None:
         network = _solved_network()
@@ -817,6 +831,24 @@ class TestClearResults:
 
         assert read.status is NetworkStatus.SUCCEEDED
         assert "p" in _attributes_of(read)
+
+    def test_an_arriving_component_leaves_its_outputs_behind(
+        self, solving_framework: Framework
+    ) -> None:
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+
+        network.add_or_replace(_generator_carrying_an_output())
+
+        assert _attributes_of(network) == {"p_max_pu"}
+
+    def test_components_set_at_once_leave_their_outputs_behind(
+        self, solving_framework: Framework
+    ) -> None:
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+
+        network.set_components([_generator_carrying_an_output()])
+
+        assert _attributes_of(network) == {"p_max_pu"}
 
 
 # ---------------------------------------------------------------------------
@@ -1331,6 +1363,16 @@ class TestDocumentWithoutResults:
         cleared.clear_results()
 
         document = document_without_results(solved.model_dump(mode="json"))
+
+        assert document == cleared.model_dump(mode="json")
+
+    def test_it_gives_what_clear_results_gives_for_a_network_that_never_ran(
+        self, solving_framework: Framework
+    ) -> None:
+        cleared = _network_handed_an_output()
+        cleared.clear_results()
+
+        document = document_without_results(_network_handed_an_output().model_dump(mode="json"))
 
         assert document == cleared.model_dump(mode="json")
 

@@ -140,6 +140,12 @@ The function asks `Framework` which attribute is an output. It uses the same pat
 keeps every parameter, and it still clears the metadata and the status.
 `NetworkModel.clear_results` behaves the same way.
 
+`NetworkModel.clear_results` returns early when the status reads `not_run` and the
+metadata is empty. That early return keeps the cost of an edit constant: without it each
+of N edits walks N components. A component that arrives carrying an output survives the
+early return, and the two paths then disagree. `NetworkModel.add_or_replace` and
+`NetworkModel.set_components` therefore drop the outputs of the components they install.
+
 The copy is shallow. The function shares each kept parameter entry with the input
 document. A caller must not change one of those entries in place.
 
@@ -166,6 +172,13 @@ second file would copy both:
 - The metadata becomes empty.
 - An unregistered framework keeps every parameter.
 - The input document does not change.
+- The two paths agree for a network that never ran and was handed a component carrying
+  an output.
+
+Two tests go into `TestClearResults`, because the rule they hold is the edit's:
+
+- `add_or_replace` drops the outputs of the component it attaches.
+- `set_components` drops the outputs of the components it installs.
 
 A new file, `tests/test_object_key.py`, covers the key itself. Nothing else in
 `tz_ps_models` holds an `ObjectKey`, so these tests are the only cover for its rules:
