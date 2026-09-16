@@ -104,10 +104,24 @@ The rename is the point at which the name stops contradicting the vocabulary: th
 listing, and `get_` is for a read of one thing by key. Four filters on a method called
 `get_history` is the shape the Naming section exists to prevent.
 
-`solved` earns its place because it is not derivable from `status`. A person-saved version
-carries `NetworkStatus.NOT_RUN` (`tz_ps_models/network.py:85`), so "every solve, whatever
-the outcome" would otherwise need every caller to pass the set
-`{SUCCEEDED, FAILED, INFEASIBLE}` and to stay in step with the enum as it grows.
+`solved` and `status` answer different questions, and neither derives the other.
+`status` is a fact about content — this version holds a successful solve's outputs.
+`solved` is a fact about provenance — a run wrote this version.
+
+They come apart in both directions. A version can hold results without a run having
+written it: load a solved version, save it unedited, and the copy keeps `SUCCEEDED` with
+no authoring run, because `clear_results` only fires on an edit (`network.py:374`, `:457`).
+And a run's version need not hold results: a failed attempt authors one carrying its
+status and nothing else. So `status=NOT_RUN` is not "what a person saved", and
+`solved=True` is not "what succeeded".
+
+`solved` is what makes the issue's `list_solves` a filter rather than a method. "Every
+solve, whatever the outcome" is a *set* of statuses, not a value, and a caller passing
+`{SUCCEEDED, FAILED, INFEASIBLE, INVALID}` by hand has to stay in step with the enum as it
+grows. `solved=False` — the versions a person saved — has no spelling in `status` at all.
+
+Nothing else in this change uses it: `get_results` narrows on `status`, `Runner.result` on
+`run_id`, and the route on `status`. That is the honest size of its case.
 
 Every way of finding a solved version becomes the same call:
 
@@ -432,11 +446,15 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
 1. **Versions are listed through one method with filters.** `list_versions` on the
    warehouse contract and on `Project`; no `list_solves`, and no further method per
    filter.
-2. **`solved` is authorship, `status` is outcome.** They are independent axes because a
-   person-saved version carries `NOT_RUN`.
-3. **`get_results` defaults to `status=SUCCEEDED`, not `solved=True`** — with the
-   non-versioned backend as the reason, since that is the part a later reader will not
-   guess.
+2. **`solved` is provenance, `status` is content.** Who wrote the version, against
+   whether it holds results. They come apart both ways: an unedited copy of a solved
+   version keeps `SUCCEEDED` with no authoring run, and a failed attempt authors a version
+   with no outputs. A read that wants results narrows on `status`.
+3. **`get_results` defaults to `status=SUCCEEDED`, not `solved=True`.** Results are a
+   content question, so `status` is the right axis on its own merits — and `solved` would
+   additionally answer nothing on a non-versioned backend, which is the part a later
+   reader will not guess. A person's unedited copy of a solved version therefore reports
+   as results, correctly: it holds the same numbers.
 4. **`version_id` addresses, the other filters search.** Combining them raises
    `ValueError`.
 5. **`Project` owns the by-name method; `Network` offers the self-named call over it.**
