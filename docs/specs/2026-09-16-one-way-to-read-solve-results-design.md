@@ -207,24 +207,68 @@ loaded object. Were results only on `Network`, `get_network_results` would have 
 edited, carrying however many series it holds — purely to then read a different version.
 That is the cost `get_summary` exists to let a caller avoid.
 
-The two levels mean the same thing: `network.get_results()` is `project.get_results(name)`
-with the name filled in, the same defaults, and the same errors. `Network` knows which
-version it is and could have defaulted to `parent_version_id=self.version` — "what solving
-*this* version produced" — but one call answering differently depending on which object
-you happen to hold is the class of inconsistency this change exists to remove. That
-question stays sayable, and has to be said:
+#### A `Network` answers for the version it holds
+
+The two levels delegate to the same search but do not default to the same question.
 
 ```python
-network.get_results()                                        # the latest successful solve
-network.get_results(parent_version_id=network.version)       # what solving this produced
+project.get_results(name)   # the latest successful solve, whatever input produced it
+network.get_results()       # parent_version_id=self.version: the solve of THIS version
 ```
 
-This is what the notebook flow becomes, with no `Project` in it:
+`Network` is a held version, not a name. `solve()` solves the version it holds and
+`save()` writes the version it holds, so `get_results()` answering for the version it
+holds is the rule its neighbours already follow — and the alternative is worse than
+merely inconsistent. Unscoped, `load_network(name).get_results()` would hand back the
+previous model's results as though they belonged to the network now in hand.
+
+That is not the common case, because a run-authored version never becomes the current
+one:
+
+| | current version | `network.get_results()` |
+| --- | --- | --- |
+| save v1 | v1 | raises: nothing has solved v1 |
+| solve, writing v2 off v1 | still v1 | v2 |
+| `load_network(name)` later | v1 | v2 |
+| edit and save v3 off v1 | v3 | **raises**: nothing has solved v3 |
+
+The last row is the whole point. Results are for an input, and once the input has moved
+the honest answer is that this version has none — not the previous version's numbers.
+`project.get_results(name)` still answers v2 there, for a caller who wants the network's
+last result rather than this version's.
+
+A `Network` never saved holds no version, so nothing can have solved it: `get_results`
+raises `NetworkNotSolvedError` naming that as the reason, and `has_results` answers False.
+
+This is what the notebook flow becomes, with no `Project` in it — and after
+`_store_before_solving` the held version *is* the input that ran, so it lands on exactly
+that run's output:
 
 ```python
 run = await network.solve()
 results = network.get_results()
 ```
+
+`list_versions` does not scope. A network's history is the whole history, and there is no
+"my version's versions" to narrow it to; `get_results` scopes because results are produced
+*for* an input, which is a relationship a version has and a history does not.
+
+#### Naming the remedy when a version was saved, not solved
+
+`version_id` addresses an output version, `parent_version_id` names an input, and
+`get_results(version_id=network.version)` is therefore the plausible-looking call that
+fails — `network.version` is what a person saved, so its status is `NOT_RUN`. `version_id`
+cannot change meaning: `GET /results?version=` publishes it as the version read
+(`routes.py:290`).
+
+So `NetworkNotSolvedError` says which mistake was made when the addressed version was
+saved rather than written by a run:
+
+> version 5 of 'grid' was saved, not solved. Pass `parent_version_id=5` for the solve that
+> ran against it.
+
+The message is detail; the 409 and the `network-not-solved` slug do not move, so the HTTP
+body is unchanged.
 
 ### `Network` carries the version it was read at
 
@@ -279,9 +323,10 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
 - **One `Project`-boundary test** covers `get_results` and `has_results` across the three
   selection modes — addressed, searched, and nothing matching — rather than a unit test
   per branch.
-- **One test that the two levels agree**: `network.get_results()` and
-  `project.get_results(name)` answer the same version. Delegation is the whole reason
-  `Network`'s copy is not a second implementation, so that is the property worth pinning.
+- **One test for the scoping**, walking the table above: after a solve `network.get_results()`
+  answers the run's output; after an edit and save it raises while
+  `project.get_results(name)` still answers. That divergence is deliberate, so it is the
+  property worth pinning rather than leaving to be rediscovered as a bug.
 - **The existing HTTP scenarios** for `/results` stay green with no edit. That they do is
   the regression proof for the route rewrite.
 - `make -C backend lint`, `test`, `test-bdd` and `openapi-check` all pass.
@@ -309,9 +354,13 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
    `ValueError`.
 5. **`Project` owns the by-name method; `Network` offers the self-named call over it.**
    Already how `save`/`save_network` and `file_network` work, but written down nowhere, so
-   it holds by discipline alone. The two must mean the same thing — same defaults, same
-   errors — and `Network` must not quietly scope a call to its own version.
-6. **A `Network` carries the `VersionInfo` it was read at**, so a caller that needs both
+   it holds by discipline alone.
+6. **A `Network` answers for the version it holds.** `solve` and `save` already do, so
+   `get_results` defaults to the solve of `self.version` while `Project`'s answers for the
+   network. A method on `Network` that reads storage scopes to its version unless there is
+   a reason it cannot — `list_versions` is the exception, because a history has no version
+   to scope to.
+7. **A `Network` carries the `VersionInfo` it was read at**, so a caller that needs both
    the model and its version metadata does not read twice.
-7. **`NetworkNotSolvedError` is a composer error**, mapped by the HTTP layer, because the
+8. **`NetworkNotSolvedError` is a composer error**, mapped by the HTTP layer, because the
    composer is where "this network has no results" is now decided.
