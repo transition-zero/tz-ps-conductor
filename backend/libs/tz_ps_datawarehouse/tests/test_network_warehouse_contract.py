@@ -575,6 +575,25 @@ class TestListVersionsFilters:
         )
         return stored
 
+    @pytest.fixture()
+    def solved_and_status_diverge(self, stored: NetworkWarehouse) -> NetworkWarehouse:
+        """A run-authored version holding no results, and a hand-saved version holding
+        someone else's results - so solved and status disagree in both directions and
+        a filter confusing one for the other cannot pass by accident."""
+        first = stored.list_versions(KEY)[-1]
+        failed_by_a_run = _network()
+        failed_by_a_run.status = NetworkStatus.FAILED
+        stored.update(
+            failed_by_a_run,
+            "a failed attempt",
+            parent_version_id=first.version_id,
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+        )
+        saved_copy_of_a_solve = _network()
+        saved_copy_of_a_solve.status = NetworkStatus.SUCCEEDED
+        stored.update(saved_copy_of_a_solve, "saved a copy of solved results")
+        return stored
+
     def test_no_filter_answers_every_version(
         self, solved_once: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
@@ -582,18 +601,28 @@ class TestListVersionsFilters:
         assert len(found) == (2 if keeps_every_version else 1)
 
     def test_solved_selects_on_authorship_not_status(
-        self, solved_once: NetworkWarehouse, keeps_every_version: bool
+        self, solved_and_status_diverge: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
-        authored = solved_once.list_versions(KEY, solved=True)
-        by_hand = solved_once.list_versions(KEY, solved=False)
+        authored = solved_and_status_diverge.list_versions(KEY, solved=True)
+        by_hand = solved_and_status_diverge.list_versions(KEY, solved=False)
         if keeps_every_version:
-            assert [each.authoring_run_id for each in authored] == [RUN]
-            assert [each.authoring_run_id for each in by_hand] == [None]
+            # solved=True answers on authorship alone: it keeps the FAILED version a
+            # run wrote and excludes the SUCCEEDED version a person saved by hand.
+            assert [(each.status, each.authoring_run_id) for each in authored] == [
+                (NetworkStatus.FAILED, RUN)
+            ]
+            assert {each.status for each in by_hand} == {
+                NetworkStatus.NOT_RUN,
+                NetworkStatus.SUCCEEDED,
+            }
+            assert all(each.authoring_run_id is None for each in by_hand)
         else:
             # NON_VERSIONED stores no authoring run, so authorship narrows to nothing
-            # and every stored version reads as saved by a person.
+            # and the one stored version - the last written, holding the hand-saved
+            # success - reads as saved by a person.
             assert authored == []
             assert len(by_hand) == 1
+            assert by_hand[0].status is NetworkStatus.SUCCEEDED
 
     def test_status_narrows_on_both_backends(self, solved_once: NetworkWarehouse) -> None:
         found = solved_once.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
@@ -603,14 +632,23 @@ class TestListVersionsFilters:
         self, solved_once: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
         found = solved_once.list_versions(KEY, run_id=RUN)
-        assert len(found) == (1 if keeps_every_version else 0)
+        if keeps_every_version:
+            every_version = solved_once.list_versions(KEY)
+            assert len(found) == 1
+            assert found[0].version_id == every_version[-1].version_id
+        else:
+            assert found == []
 
     def test_parent_version_id_selects_what_solving_that_input_produced(
         self, solved_once: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
         versions = solved_once.list_versions(KEY)
         found = solved_once.list_versions(KEY, parent_version_id=versions[0].version_id)
-        assert len(found) == (1 if keeps_every_version else 0)
+        if keeps_every_version:
+            assert len(found) == 1
+            assert found[0].version_id == versions[-1].version_id
+        else:
+            assert found == []
 
     def test_filters_and_together(
         self, solved_once: NetworkWarehouse, keeps_every_version: bool
