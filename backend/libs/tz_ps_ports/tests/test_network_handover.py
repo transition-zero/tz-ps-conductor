@@ -7,9 +7,12 @@ import pickle
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+import pytest
 from tz_ps_models import ObjectKey
 from tz_ps_ports import (
+    DuplicateHandoverKeyError,
     NetworkHandover,
+    NetworkHandoverRecord,
     ObjectStore,
     SeekableBinaryStream,
     WritableBinaryStream,
@@ -100,3 +103,17 @@ def test_a_handover_gives_out_no_key() -> None:
         "as_record",
         "from_record",
     }
+
+
+def test_a_handover_refuses_one_key_for_both_objects() -> None:
+    # The two halves would alias one object, so writing the parquet series over the
+    # JSON topology would succeed and lose it.
+    with pytest.raises(DuplicateHandoverKeyError, match=str(TOPOLOGY)):
+        NetworkHandover(_Store(), topology=TOPOLOGY, series=TOPOLOGY)
+
+
+def test_a_record_refuses_one_key_for_both_objects() -> None:
+    record = NetworkHandoverRecord(topology=TOPOLOGY, series=TOPOLOGY)
+
+    with pytest.raises(DuplicateHandoverKeyError):
+        NetworkHandover.from_record(record, _Store())

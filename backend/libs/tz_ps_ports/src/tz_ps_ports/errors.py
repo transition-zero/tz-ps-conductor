@@ -109,3 +109,18 @@ class ObjectNotFoundError(Exception):
 
     def __str__(self) -> str:
         return f"no object at {str(self.key)!r}"
+
+
+class DuplicateHandoverKeyError(Exception):
+    """One key was given for both halves of a handover, so they address one object.
+
+    The key reaches ``Exception.__init__`` so that ``args`` matches the constructor, for
+    the reason ``TransientSolveError`` gives above.
+    """
+
+    def __init__(self, key: ObjectKey) -> None:
+        super().__init__(key)
+        self.key = key
+
+    def __str__(self) -> str:
+        return f"a handover's topology and series cannot both be {str(self.key)!r}"

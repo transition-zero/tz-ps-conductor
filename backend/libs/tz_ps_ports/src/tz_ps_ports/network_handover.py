@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from tz_ps_models import ObjectKey
 
+from tz_ps_ports.errors import DuplicateHandoverKeyError
 from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
 
@@ -33,6 +34,8 @@ class NetworkHandover:
     def __init__(
         self, object_store: ObjectStore, *, topology: ObjectKey, series: ObjectKey
     ) -> None:
+        if topology == series:
+            raise DuplicateHandoverKeyError(topology)
         self._object_store = object_store
         self._topology = topology
         self._series = series

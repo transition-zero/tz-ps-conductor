@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from tz_ps_ports.errors import (
+    DuplicateHandoverKeyError,
     LoadFailureReason,
     NetworkLoadError,
     ObjectNotFoundError,
@@ -42,6 +43,7 @@ __all__ = [
     "FileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
     "LoadFailureReason",
+    "DuplicateHandoverKeyError",
     "NetworkLoadError",
     "ObjectNotFoundError",
     "SolveFailure",

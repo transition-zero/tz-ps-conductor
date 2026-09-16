@@ -1244,12 +1244,6 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   component keeps a value: a parameter, which `remove_series` takes out, and a pydantic
   extra, which only `delattr` takes out. The network only resolves the `ComponentType`
   and hands it over, because a component cannot reach the framework.
-- **One `ObjectStore` addresses exactly one object.** No method on it takes a key: the
-  store is built for the key it serves and holds that key as an attribute, so the two
-  halves of one address travel as one value. An `ObjectStoreFactory` turns a key into a
-  store with `build_store`, and owns `iterate_keys_under` — a store that serves one object
-  cannot answer a question about a second one. The warehouse and the solver each receive a
-  factory and never an adapter; `tz_ps_composer` is the only package that names one.
 - **One `ObjectStore` reads and writes any object, addressed by key.** Every method
   takes an `ObjectKey`, and there is no factory: a factory existed only to turn a key
   into a single-object store, which a store that takes a key does not need. The

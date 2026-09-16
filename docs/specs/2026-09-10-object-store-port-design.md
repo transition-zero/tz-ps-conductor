@@ -22,8 +22,9 @@ and the contract that creates a solver.
 
 ## 2. Scope
 
-This design changes `tz_ps_ports`, `tz_ps_testing` and the import contracts in
-`backend/pyproject.toml`. It changes no other package.
+This design changes `tz_ps_ports`, `tz_ps_testing`, a new distribution
+`tz_ps_duckdb_filesystem` holding the fsspec bridge of section 6, and the import
+contracts in `backend/pyproject.toml`. It changes no other package.
 
 `tz_ps_ports` keeps its dependency on `tz-ps-models` and gains no DuckDB and no cloud SDK.
 Section 6 adds one dependency on `fsspec`, which is pure Python and requires nothing
