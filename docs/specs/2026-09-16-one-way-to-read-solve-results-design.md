@@ -120,8 +120,8 @@ solve, whatever the outcome" is a *set* of statuses, not a value, and a caller p
 `{SUCCEEDED, FAILED, INFEASIBLE, INVALID}` by hand has to stay in step with the enum as it
 grows. `solved=False` — the versions a person saved — has no spelling in `status` at all.
 
-Nothing else in this change uses it: `get_results` narrows on `status`, `Runner.result` on
-`run_id`, and the route on `status`. That is the honest size of its case.
+Nothing else in this change uses it: `get_results` narrows on `status` and
+`Runner.result` on `run_id`. That is the honest size of its case.
 
 Every way of finding a solved version becomes the same call:
 
@@ -149,8 +149,8 @@ built with the stored network's `status` and with `authoring_run_id` left unset.
 
 So on that backend `solved` and `run_id` narrow to nothing, while `status` still narrows
 correctly. This is the same rule `update` already follows for `title` and
-`parent_version_id`, and it is why `get_results` below defaults to `status=SUCCEEDED`
-rather than to `solved=True`: the latter would silently return no results at all on
+`parent_version_id`, and it is why `get_results` below searches on `status=SUCCEEDED`
+rather than on `solved=True`: the latter would silently return no results at all on
 non-versioned storage.
 
 The Protocol states this, and the contract suite asserts it against both backends. A
@@ -208,9 +208,8 @@ def list_versions(                                              # was network_hi
 ) -> list[VersionInfo]: ...
 
 def get_results(                                                # new
-    self, name: str, *, version_id: VersionId | None = None,
-    status: NetworkStatus = NetworkStatus.SUCCEEDED,
-    run_id: str | None = None, parent_version_id: VersionId | None = None,
+    self, name: str, *, run_id: str | None = None,
+    parent_version_id: VersionId | None = None,
 ) -> Network: ...
 
 def has_results(self, name: str, *, ...) -> bool: ...           # new, same arguments
@@ -225,28 +224,26 @@ that can answer nothing**, and it is why there is no `find_results` and no
 method per filter is what **One shape across all of them** rules out. `Project` therefore
 ends this change with one method fewer than the parent issue proposed, not two more.
 
-`get_results` selects in one of two modes, and `status` means the same thing in both:
+`get_results` searches, and only searches: the most recent `SUCCEEDED` version matching
+whichever of `run_id` and `parent_version_id` are given, raising when none match.
 
-- **Addressed.** With `version_id`, it loads that version and raises unless the version
-  carries `status` — which is exactly the check `get_network_results` does inline today.
-  A `version_id` naming no version of this network raises `VersionNotFoundError`, as
-  `load_network` already does; only a version that exists but holds no results is a
-  `NetworkNotSolvedError`.
-- **Searched.** Without `version_id`, it takes the most recent version matching the
-  filters, and raises when none match.
-
-`run_id` and `parent_version_id` narrow a search, so passing either alongside `version_id`
-is a contradiction rather than a narrowing, and raises `ValueError`.
+There is no status to choose and no version to address, because each already has a
+spelling. A version that went another way is found with `list_versions(name, status=...)`,
+and one version in particular is read with `network_version(name, version_id=...)`. A
+second spelling on `get_results` would put two version ids on one signature — `version_id`
+naming the version that *holds* results, `parent_version_id` the version that was
+*solved* — with nothing on the signature to tell a reader which is which.
 
 #### The same three calls on `Network`
 
-`Network` gains the same three, taking no name because it is the network, plus
-`get_latest` below:
+`Network` gains the same three, taking no name because it is the network — and, for
+results, no arguments at all, because the version it holds is the only question it can
+be asked. Plus `get_latest` below:
 
 ```python
 def list_versions(self, *, ...) -> list[VersionInfo]: ...
-def get_results(self, *, ...) -> Network: ...
-def has_results(self, *, ...) -> bool: ...
+def get_results(self) -> Network: ...
+def has_results(self) -> bool: ...
 def get_latest(self) -> Network: ...
 ```
 
@@ -344,22 +341,25 @@ solved = network.get_latest()   # the results version, now current
 solved.get_results()            # itself
 ```
 
-#### Naming the remedy when a version was saved, not solved
+#### The one place a version of results is addressed
 
-`version_id` addresses an output version, `parent_version_id` names an input, and
-`get_results(version_id=network.version)` is therefore the plausible-looking call that
-fails — `network.version` is what a person saved, so its status is `NOT_RUN`. `version_id`
-cannot change meaning: `GET /results?version=` publishes it as the version read
-(`routes.py:290`).
+`GET /results?version=` publishes `version` as the version read (`routes.py:290`), so it
+is addressed there and searched for everywhere else. The route makes that check itself,
+against the version it already has to read:
 
-So `NetworkNotSolvedError` says which mistake was made when the addressed version was
-saved rather than written by a run:
+```python
+stored = holder.network_version(name, version_id=version)
+if stored.version.status is not NetworkStatus.SUCCEEDED:
+    raise NetworkNotSolvedError(...)
+```
 
-> version 5 of 'grid' was saved, not solved. Pass `parent_version_id=5` for the solve that
-> ran against it.
-
-The message is detail; the 409 and the `network-not-solved` slug do not move, so the HTTP
-body is unchanged.
+A `version` naming no version of this network raises `VersionNotFoundError`, as
+`get_version` already does; only a version that exists but holds no results is a
+`NetworkNotSolvedError`, and the refusal reports the status standing in place of results
+and nothing else. There is no remedy to offer a caller over HTTP —
+`parent_version_id` is a composer kwarg with no equivalent on this route's query string,
+so it must not reach the wire. The 409 and the `network-not-solved` slug do not move, so
+the HTTP body is unchanged.
 
 ### `Network` carries the version it was read at
 
@@ -384,8 +384,9 @@ its id. `Network.version` keeps its signature and its answer, so no existing cal
 
 ### What deletes
 
-- `routes._last_solved`. `get_network_results` becomes a call to `Project.get_results`
-  plus the response build, and reads its `authoring_run_id` off `network.version_info`.
+- `routes._last_solved`. With no `version`, `get_network_results` becomes a call to
+  `Project.get_results` plus the response build, reading its `authoring_run_id` off
+  `network.version_info`; with one, it reads that version and checks it, as above.
 - `Runner._version_authored_by`. `Runner.result` keeps its `run.output_version_id or …`
   fallback, now spelled `self.networks.list_versions(key, run_id=run_id)`.
 - The notebook's `get_warehouse().networks.get_history(key)` reach-through, which becomes
@@ -411,9 +412,8 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
 - **The contract suite** gains the filter semantics, asserted against both backends,
   including the non-versioned degradation described above. This is the only place the
   filtering behaviour is pinned.
-- **One `Project`-boundary test** covers `get_results` and `has_results` across the three
-  selection modes — addressed, searched, and nothing matching — rather than a unit test
-  per branch.
+- **One `Project`-boundary test** covers `get_results` and `has_results` over a search
+  that answers and one that does not, rather than a unit test per branch.
 - **One test for the scoping**, walking the table above: after a solve `network.get_results()`
   answers the run's output; after an edit and save it raises while
   `project.get_results(name)` still answers. That divergence is deliberate, so it is the
@@ -450,13 +450,16 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
    whether it holds results. They come apart both ways: an unedited copy of a solved
    version keeps `SUCCEEDED` with no authoring run, and a failed attempt authors a version
    with no outputs. A read that wants results narrows on `status`.
-3. **`get_results` defaults to `status=SUCCEEDED`, not `solved=True`.** Results are a
+3. **`get_results` searches on `status=SUCCEEDED`, not `solved=True`.** Results are a
    content question, so `status` is the right axis on its own merits — and `solved` would
    additionally answer nothing on a non-versioned backend, which is the part a later
    reader will not guess. A person's unedited copy of a solved version therefore reports
    as results, correctly: it holds the same numbers.
-4. **`version_id` addresses, the other filters search.** Combining them raises
-   `ValueError`.
+4. **`get_results` takes no status and no version to address.** `SUCCEEDED` is the
+   question rather than a knob on it, a version that went another way is found with
+   `list_versions(name, status=...)`, and one version in particular is read with
+   `network_version(name, version_id=...)`. The route that addresses a version makes the
+   check itself.
 5. **`Project` owns the by-name method; `Network` offers the self-named call over it.**
    Already how `save`/`save_network` and `file_network` work, but written down nowhere, so
    it holds by discipline alone.

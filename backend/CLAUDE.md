@@ -1180,9 +1180,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `SUCCEEDED` with no authoring run, because `clear_results` only fires on an edit, and a
   failed attempt authors a version with no outputs. A read that wants results narrows on
   `status` — which is also the only one of the two a `NON_VERSIONED` backend can answer.
-- **`version_id` addresses, the other filters search.** Passing `version_id` alongside
-  `run_id` or `parent_version_id` is a contradiction, not a narrowing, and raises
-  `ValueError`.
+- **`get_results` takes no status and no version to address.** Results are what a
+  successful solve produced, so `SUCCEEDED` is the question rather than a knob on it, and
+  the only arguments are the ones that narrow the search — `run_id` and
+  `parent_version_id` on `Project`, nothing at all on `Network`. A version that went
+  another way is found with `list_versions(name, status=...)` and one version in
+  particular is read with `network_version(name, version_id=...)`; those are what they are
+  for, and having a second spelling on `get_results` put an output version and an input
+  version on one signature, where nothing tells a reader which is which.
 - **`Project` owns the by-name method; `Network` offers the self-named call over it.**
   `Network.save` delegates to `Project.save_network`, `_store_before_solving` to
   `file_network`, and `get_results`/`has_results`/`list_versions`/`get_latest` follow.
@@ -1196,7 +1201,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   authoring run, so neither half of the question can match. `network.get_results()`
   there always raises `NetworkNotSolvedError` and `network.has_results()` is always
   False, even straight after a successful solve. Results are read by name on that
-  backend — `project.get_results(name)`, which narrows on `status` alone — which is why
+  backend — `project.get_results(name)`, which asks nothing of genealogy — which is why
   `GET /results` answers where the `Network` call cannot. A fallback for a held version
   carrying no genealogy was considered and rejected: on the git backend it would answer
   with a solve of a *different* input, and telling the two apart needs the storage
