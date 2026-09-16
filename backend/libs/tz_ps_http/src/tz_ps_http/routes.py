@@ -13,7 +13,6 @@ from tz_ps_models import (
     Job,
     JobStatus,
     NetworkRecord,
-    NetworkStatus,
     Outcome,
     Run,
     VersionId,
@@ -23,7 +22,6 @@ from tz_ps_runner import Runner
 from tz_ps_runner.fold import results_of
 
 from tz_ps_composer import Network, Project, get_runner, get_warehouse
-from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
 from tz_ps_http.errors import ComponentTypeMismatchError
@@ -283,30 +281,21 @@ def list_all_components(
 def get_network_results(
     project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.NetworkResults:
-    """With no ``version`` this reports the most recently solved version, not the latest:
-    a solve writes a version that does not become the latest, so the tip is the input a
-    person last edited.
+    """With no ``version`` this reports the most recently solved version, which is the
+    current one when nothing was saved after the solve.
     """
     holder = Project.using(warehouse).get(project)
-    stored = holder.network_version(name, version_id=version or _last_solved(holder, name))
-    if stored.version.status is not NetworkStatus.SUCCEEDED:
-        raise NetworkNotSolvedError(holder.name, name, stored.version.status.value)
-    result = results_of(stored.network)
+    network = holder.get_results(name, version_id=version)
+    info = network.version_info
+    assert info is not None  # loaded from storage, so it was read at a version
+    result = results_of(network.model)
     return schemas.NetworkResults(
-        version_id=stored.version.version_id,
-        authoring_run_id=stored.version.authoring_run_id,
+        version_id=info.version_id,
+        authoring_run_id=info.authoring_run_id,
         objective=objective_of(result, f"network {name!r} in project {holder.name!r}"),
         snapshots=list(result.timesteps),
         outputs=outputs_of(result),
     )
-
-
-def _last_solved(holder: Project, name: str) -> VersionId:
-    history = holder.list_versions(name)
-    solved = [each for each in history if each.status is NetworkStatus.SUCCEEDED]
-    if not solved:
-        raise NetworkNotSolvedError(holder.name, name, history[-1].status.value)
-    return solved[-1].version_id
 
 
 @router.get(
