@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_datawarehouse import Warehouse
+from tz_ps_datawarehouse import NetworkNotFoundError, VersionNotFoundError, Warehouse
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
@@ -18,8 +18,19 @@ from tz_ps_models import (
 )
 
 from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.errors import ProjectMismatchError
+from tz_ps_composer.errors import NetworkNotSolvedError, ProjectMismatchError
 from tz_ps_composer.network import Network
+
+
+def _validate_one_selection(
+    version_id: VersionId | None, run_id: str | None, parent_version_id: VersionId | None
+) -> None:
+    """``version_id`` addresses one version and the others search for one, so giving
+    both is a contradiction rather than a narrowing."""
+    if version_id is not None and (run_id is not None or parent_version_id is not None):
+        raise ValueError(
+            "version_id addresses one version; run_id and parent_version_id search for one"
+        )
 
 
 class Project:
@@ -101,6 +112,87 @@ class Project:
         # So network.save() writes back through the warehouse it was loaded from.
         network._bind_warehouse(self._warehouse)
         return network
+
+    def get_results(
+        self,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        status: NetworkStatus = NetworkStatus.SUCCEEDED,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> Network:
+        """The solved network: the most recent solve carrying ``status`` by default, not
+        the current version, which may be an input a person edited since.
+
+        ``version_id`` addresses one version and asserts it carries ``status``; the other
+        filters search. Raises NetworkNotSolvedError when nothing answers.
+        """
+        _validate_one_selection(version_id, run_id, parent_version_id)
+        key = NetworkKey(project=self.name, name=name)
+        if version_id is not None:
+            stored = self._warehouse.networks.get_version(key, version_id=version_id)
+            self._validate_solved(name, stored.version, status)
+            return self._network_from(stored)
+        found = self._results_info(
+            name, status=status, run_id=run_id, parent_version_id=parent_version_id
+        )
+        return self._network_from(
+            self._warehouse.networks.get_version(key, version_id=found.version_id)
+        )
+
+    def has_results(
+        self,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        status: NetworkStatus = NetworkStatus.SUCCEEDED,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> bool:
+        """Whether ``get_results`` would answer. Never raises, including for a network
+        that is not stored."""
+        _validate_one_selection(version_id, run_id, parent_version_id)
+        try:
+            if version_id is not None:
+                summary = self._warehouse.networks.get_summary(
+                    NetworkKey(project=self.name, name=name), version_id=version_id
+                )
+                self._validate_solved(name, summary.version, status)
+            else:
+                self._results_info(
+                    name, status=status, run_id=run_id, parent_version_id=parent_version_id
+                )
+        except (NetworkNotSolvedError, NetworkNotFoundError, VersionNotFoundError):
+            return False
+        return True
+
+    def _results_info(
+        self,
+        name: str,
+        *,
+        status: NetworkStatus,
+        run_id: str | None,
+        parent_version_id: VersionId | None,
+    ) -> VersionInfo:
+        found = self.list_versions(
+            name, status=status, run_id=run_id, parent_version_id=parent_version_id
+        )
+        if not found:
+            current = self.network_record(name).current_version
+            raise NetworkNotSolvedError(self.name, name, current.status.value)
+        return found[-1]
+
+    def _validate_solved(self, name: str, info: VersionInfo, status: NetworkStatus) -> None:
+        if info.status is status:
+            return
+        remedy = (
+            f"Version {info.version_id} was saved, not solved; pass "
+            f"parent_version_id={info.version_id} for the solve that ran against it."
+            if info.authoring_run_id is None
+            else ""
+        )
+        raise NetworkNotSolvedError(self.name, name, info.status.value, remedy=remedy)
 
     def file_network(self, network: Network, *, title: str) -> VersionInfo:
         """Save as a further version of whatever is already filed under this name."""

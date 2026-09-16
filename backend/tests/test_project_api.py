@@ -1,7 +1,12 @@
-"""Tests for Project.list_versions and the version a loaded Network remembers."""
+"""Tests for Project.list_versions, get_results/has_results, and the version a loaded
+Network remembers."""
 
 from __future__ import annotations
 
+import pytest
+from tz_ps_models import NetworkStatus, VersionId
+
+from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -31,3 +36,70 @@ def test_a_loaded_network_knows_the_version_it_was_read_at() -> None:
     assert loaded.version_info is not None
     assert loaded.version_info.title == "first"
     assert loaded.version_info.authoring_run_id is None
+
+
+def test_get_results_answers_the_latest_successful_solve(solved_project: Project) -> None:
+    # Arrange / Act
+    results = solved_project.get_results("baseline")
+
+    # Assert
+    assert results.version_info is not None
+    assert results.version_info.status is NetworkStatus.SUCCEEDED
+    assert results.version_info.authoring_run_id is not None
+
+
+def test_get_results_finds_the_solve_of_a_named_input(solved_project: Project) -> None:
+    # Arrange
+    saved = solved_project.list_versions("baseline", solved=False)[-1]
+
+    # Act
+    results = solved_project.get_results("baseline", parent_version_id=saved.version_id)
+
+    # Assert
+    assert results.version_info is not None
+    assert results.version_info.parent_version_id == saved.version_id
+
+
+def test_get_results_finds_what_one_run_wrote(solved_project: Project) -> None:
+    # Act
+    results = solved_project.get_results("baseline", run_id="run-1")
+
+    # Assert
+    assert results.version_info is not None
+    assert results.version_info.authoring_run_id == "run-1"
+
+
+def test_get_results_raises_when_nothing_was_solved(solved_project: Project) -> None:
+    # Arrange
+    solved_project.save_network(Network("unsolved", "acme-fw"), title="first")
+
+    # Act / Assert
+    with pytest.raises(NetworkNotSolvedError):
+        solved_project.get_results("unsolved")
+
+
+def test_get_results_addressing_a_saved_version_names_the_remedy(
+    solved_project: Project,
+) -> None:
+    # Arrange
+    saved = solved_project.save_network(Network("unsolved", "acme-fw"), title="first")
+
+    # Act / Assert
+    with pytest.raises(NetworkNotSolvedError, match="parent_version_id"):
+        solved_project.get_results("unsolved", version_id=saved.version_id)
+
+
+def test_get_results_refuses_addressing_and_searching_at_once(solved_project: Project) -> None:
+    # Act / Assert
+    with pytest.raises(ValueError, match="addresses one version"):
+        solved_project.get_results("baseline", version_id=VersionId("x"), run_id="run-1")
+
+
+def test_has_results_is_the_question_form(solved_project: Project) -> None:
+    # Arrange
+    solved_project.save_network(Network("unsolved", "acme-fw"), title="first")
+
+    # Act / Assert
+    assert solved_project.has_results("baseline")
+    assert not solved_project.has_results("unsolved")
+    assert not solved_project.has_results("never-stored")
