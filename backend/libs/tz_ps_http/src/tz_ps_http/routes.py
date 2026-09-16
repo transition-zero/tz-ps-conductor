@@ -13,6 +13,7 @@ from tz_ps_models import (
     Job,
     JobStatus,
     NetworkRecord,
+    NetworkStatus,
     Outcome,
     Run,
     VersionId,
@@ -22,6 +23,7 @@ from tz_ps_runner import Runner
 from tz_ps_runner.fold import results_of
 
 from tz_ps_composer import Network, Project, get_runner, get_warehouse
+from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import correlation_id_of
 from tz_ps_http.errors import ComponentTypeMismatchError
@@ -285,10 +287,17 @@ def get_network_results(
     current one when nothing was saved after the solve.
     """
     holder = Project.using(warehouse).get(project)
-    network = holder.get_results(name, version_id=version)
-    info = network.version_info
-    assert info is not None  # loaded from storage, so it was read at a version
-    result = results_of(network.model)
+    if version is None:
+        network = holder.get_results(name)
+        info = network.version_info
+        assert info is not None  # loaded from storage, so it was read at a version
+        model = network.model
+    else:
+        stored = holder.network_version(name, version_id=version)
+        if stored.version.status is not NetworkStatus.SUCCEEDED:
+            raise NetworkNotSolvedError(holder.name, name, stored.version.status.value)
+        info, model = stored.version, stored.network
+    result = results_of(model)
     return schemas.NetworkResults(
         version_id=info.version_id,
         authoring_run_id=info.authoring_run_id,

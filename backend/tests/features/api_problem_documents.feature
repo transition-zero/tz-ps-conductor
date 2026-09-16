@@ -125,10 +125,9 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure type reads "/problems/internal-error"
     And the failure detail names no exception
 
-  # Task 9 made Project.get_results the route's implementation, which surfaces its
-  # Python-caller remedy - "pass parent_version_id=..." - over HTTP for the first
-  # time. That composer-internal kwarg has no equivalent on this route's query
-  # string, so it must never reach the wire.
+  # A version that exists but holds no results is a refusal, not a miss, so it is 409
+  # rather than 404. "parent_version_id" is a composer kwarg with no equivalent on this
+  # route's query string, so no advice naming it may reach the wire.
   Scenario: An explicit version that was saved, not solved, is 409 network-not-solved
     Given an API to send failing requests to
     When the request that provokes a version that was saved, not solved is sent

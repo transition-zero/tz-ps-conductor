@@ -53,11 +53,9 @@ def _attribute_in(location: tuple[int | str, ...], component_type: str) -> str:
     return ".".join(parts)
 
 
-def _results_of_the_held_version(
-    project: Project, name: str, info: VersionInfo | None, status: NetworkStatus
-) -> Network:
-    """The unscoped half of ``Network.get_results``, module-level so the method it
-    backs stays a dispatch rather than growing its own branching."""
+def _results_of_the_held_version(project: Project, name: str, info: VersionInfo | None) -> Network:
+    """The body of ``Network.get_results``, module-level so the method reads as one
+    statement beside the contract its docstring sets out."""
     if info is None:
         raise NetworkNotSolvedError(
             project.name,
@@ -65,11 +63,11 @@ def _results_of_the_held_version(
             "unsaved",
             remedy="This network has never been saved, so nothing has solved it.",
         )
-    if info.authoring_run_id is not None and info.status is status:
+    if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
         # Held version is itself what a solve wrote. Reloaded rather than returned
         # as self, so every get_results answers a fresh object.
         return project.load_network(name, version_id=info.version_id)
-    return project.get_results(name, status=status, parent_version_id=info.version_id)
+    return project.get_results(name, parent_version_id=info.version_id)
 
 
 UNFILED_PROJECT = "unfiled"
@@ -170,70 +168,40 @@ class Network:
             parent_version_id=parent_version_id,
         )
 
-    def get_results(
-        self,
-        *,
-        version_id: VersionId | None = None,
-        status: NetworkStatus = NetworkStatus.SUCCEEDED,
-        run_id: str | None = None,
-        parent_version_id: VersionId | None = None,
-    ) -> Network:
+    def get_results(self) -> Network:
         """The results for the version this network holds: the solve that ran against
         it, or this version itself when that is what a solve wrote.
 
-        Naming any selector asks the project instead, unscoped.
+        A network never saved holds no version, so nothing has solved it, and this
+        raises NetworkNotSolvedError naming that as the reason.
 
         **This cannot answer on a NON_VERSIONED backend.** That adapter keeps one
         version and no genealogy: the version it reports names no parent and carries no
         authoring run, so neither half of the scoped question can match and this raises
         NetworkNotSolvedError however the solve went. Results are read by name there,
-        with ``Project.get_results(name)``, which narrows on status alone.
+        with ``Project.get_results(name)``.
         """
-        if version_id is None and run_id is None and parent_version_id is None:
-            return _results_of_the_held_version(self.project, self.name, self._version_info, status)
-        return self.project.get_results(
-            self.name,
-            version_id=version_id,
-            status=status,
-            run_id=run_id,
-            parent_version_id=parent_version_id,
-        )
+        return _results_of_the_held_version(self.project, self.name, self._version_info)
 
-    def has_results(
-        self,
-        *,
-        version_id: VersionId | None = None,
-        status: NetworkStatus = NetworkStatus.SUCCEEDED,
-        run_id: str | None = None,
-        parent_version_id: VersionId | None = None,
-    ) -> bool:
+    def has_results(self) -> bool:
         """Whether ``get_results`` would answer, and so False on a NON_VERSIONED
         backend even straight after a solve, for the reason ``get_results`` gives.
 
-        Never raises for a network or version that is absent; still raises ValueError
-        for a contradictory selection, the same programming error ``get_results``
-        refuses, and still raises ProjectNotFoundError for a network naming no created
-        project, as every call through ``self.project`` does.
+        Never raises for a network that is absent; still raises ProjectNotFoundError
+        for a network naming no created project, as every call through ``self.project``
+        does.
 
         Answered from version metadata alone, never by reading a model: a caller
         reporting status must not pay for the network's numbers, which is why
-        ``Project.has_results`` goes through summaries rather than ``get_results`` too.
+        ``Project.has_results`` does not go through ``get_results`` either.
         """
         project = self.project
-        if version_id is not None or run_id is not None or parent_version_id is not None:
-            return project.has_results(
-                self.name,
-                version_id=version_id,
-                status=status,
-                run_id=run_id,
-                parent_version_id=parent_version_id,
-            )
         info = self._version_info
         if info is None:
             return False
-        if info.authoring_run_id is not None and info.status is status:
+        if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
             return True
-        return project.has_results(self.name, status=status, parent_version_id=info.version_id)
+        return project.has_results(self.name, parent_version_id=info.version_id)
 
     def get_latest(self) -> Network:
         """This network at its current version, as a new object.

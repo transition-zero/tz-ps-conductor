@@ -4,7 +4,7 @@ Network remembers."""
 from __future__ import annotations
 
 import pytest
-from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt, VersionId
+from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
 
 from tests.conftest import TwiceSolvedNetwork
 from tz_ps_composer.dependencies import get_warehouse
@@ -108,23 +108,6 @@ def test_the_refusal_reports_the_newest_version_not_the_current_one(
     # Act / Assert
     with pytest.raises(NetworkNotSolvedError, match="status failed"):
         solved_project.get_results("attempted")
-
-
-def test_get_results_addressing_a_saved_version_names_the_remedy(
-    solved_project: Project,
-) -> None:
-    # Arrange
-    saved = solved_project.save_network(Network("unsolved", "acme-fw"), title="first")
-
-    # Act / Assert
-    with pytest.raises(NetworkNotSolvedError, match="parent_version_id"):
-        solved_project.get_results("unsolved", version_id=saved.version_id)
-
-
-def test_get_results_refuses_addressing_and_searching_at_once(solved_project: Project) -> None:
-    # Act / Assert
-    with pytest.raises(ValueError, match="addresses one version"):
-        solved_project.get_results("baseline", version_id=VersionId("x"), run_id="run-1")
 
 
 def test_has_results_is_the_question_form(solved_project: Project) -> None:

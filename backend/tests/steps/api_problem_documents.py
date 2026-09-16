@@ -270,9 +270,9 @@ class _ReportingAnUnboundedObjective:
 
 
 def _a_version_saved_not_solved(client: TestClient) -> Response:
-    """Task 9 made Project.get_results the route's implementation: the version
-    addressed here was saved by a person and never solved, so the composer's remedy
-    names parent_version_id, a kwarg this route's query string has no equivalent for."""
+    """The version addressed here was saved by a person and never solved, so the route
+    refuses it — reporting the status that stands in place of results, and nothing a
+    caller over HTTP could not act on."""
     store_dispatch_network(client)
     version_id = get(client, network_url()).json()["version_id"]
     return get(client, f"{network_url()}/results?version={version_id}")
