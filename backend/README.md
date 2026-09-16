@@ -78,9 +78,15 @@ second version to put the results in: it replaces its one version whatever
 the `GIT` default avoids.
 
 `GIT` also keeps every network's and project's current version mirrored in the
-`NON_VERSIONED` layout, written on every save, so going back is just setting
-`warehouse_kind` to `NON_VERSIONED` — nothing else to run. Only the version history is
-lost, since only git holds it.
+`NON_VERSIONED` layout, so going back is just setting `warehouse_kind` to
+`NON_VERSIONED` — nothing else to run. Only the version history is lost, since only git
+holds it.
+
+The mirror holds the current version, so it is written whenever a write moves it: every
+save a person makes, and every solve whose results become current. A solve that did not
+succeed, or that lost the race to an edit made while it ran, writes its version without
+moving the current one and so leaves the mirror where it was — which is what keeps the
+mirror and `NON_VERSIONED` agreeing about what the current version is.
 
 Coming back is not a merge, but the newest edit still wins. On every construction a git
 warehouse imports a network it has never seen, and for one it already holds, checks
