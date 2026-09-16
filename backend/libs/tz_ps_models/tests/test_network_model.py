@@ -9,11 +9,11 @@ from typing import Any, Literal
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
-from tz_ps_models.errors import UnknownFrameworkError
+from tz_ps_models.errors import MalformedParameterError, UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
 from tz_ps_models.network import NetworkKey, NetworkModel, document_without_results
-from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueType
+from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind, ValueType
 from tz_ps_models.types import NetworkStatus
 
 # ---------------------------------------------------------------------------
@@ -858,6 +858,24 @@ class TestClearResults:
 
         assert _attributes_of(read) == {"p_max_pu"}
 
+    def test_an_output_set_in_place_goes_when_the_edit_is_declared(
+        self, solving_framework: Framework
+    ) -> None:
+        # A constant is not a series, so series capability never barred this write.
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+        network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
+        held = network.find_component(_key("gas", "generator"))
+        assert held is not None
+        capable = frozenset({"p_max_pu"})
+        held.set_parameter(Parameter(attribute="p_max_pu", values=(0.1, 0.2)), capable=capable)
+        held.set_parameter(
+            Parameter(attribute="p", value_kind=ValueKind.CONSTANT, values=(5.0,)), capable=capable
+        )
+
+        network.clear_results_including(held)
+
+        assert _attributes_of(network) == {"p_max_pu"}
+
 
 # ---------------------------------------------------------------------------
 # Status
@@ -1387,6 +1405,15 @@ class TestDocumentWithoutResults:
         document = document_without_results(_solved_network().model_dump(mode="json"))
 
         assert "p" not in _attributes_in(document)
+
+    def test_a_parameter_entry_that_is_not_a_mapping_is_refused(
+        self, solving_framework: Framework
+    ) -> None:
+        document = _solved_network().model_dump(mode="json")
+        document["parameters"] = [*document["parameters"], "not-a-mapping"]
+
+        with pytest.raises(MalformedParameterError, match="not-a-mapping"):
+            document_without_results(document)
 
     def test_an_input_parameter_stays(self, solving_framework: Framework) -> None:
         document = document_without_results(_solved_network().model_dump(mode="json"))

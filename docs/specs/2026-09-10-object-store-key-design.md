@@ -48,7 +48,8 @@ that nobody decides it again. All three go into the `Conventions` section of
 
 New module `libs/tz_ps_models/src/tz_ps_models/object_key.py`.
 
-`ObjectKey` subclasses `str`. The constructor refuses a key that:
+`ObjectKey` subclasses `str`. The constructor raises `InvalidObjectKeyError`, which
+`tz_ps_models.errors` declares under `ModelsError`, for a key that:
 
 - is empty;
 - starts with `/`, which makes the key absolute;
@@ -158,10 +159,25 @@ output itself:
 - `NetworkModel.set_components` drops the outputs of the components it installs.
 - `NetworkModel._model_validator` drops every output when the document it reads says the
   status is `not_run` and holds no metadata.
+- `NetworkModel.clear_results_including` drops the outputs of one component, for a caller
+  that edits a held component in place and so changes nothing the status can report.
 
 The third is the only place where a document loses data on a read. The document
 contradicts itself, because it reports that no solve ran and carries a solve's numbers,
 and `document_without_results` drops those numbers as well.
+
+The fourth exists because a series on an output is already refused and a constant on an
+output is not. `ComponentType.series_fields` holds the input attributes only, so a
+per-timestep series cannot reach an output. That check reads the value's shape, and a
+single number has the wrong shape to trigger it, so an output written as a constant
+reaches the component. `tz_ps_composer.Network.set_parameter` is the one caller that
+writes a parameter onto a component the network already holds.
+
+`tz_ps_models` exports `document_without_results`, and the function reads raw JSON that
+no pydantic model has seen. It therefore checks that each entry of `parameters` is a
+mapping, and raises `MalformedParameterError` for an entry that is not one. Without that
+check a scalar entry reaches `_names_an_output` and raises `AttributeError`, which names
+none of the real problem.
 
 The copy is shallow. The function shares each kept parameter entry with the input
 document. A caller must not change one of those entries in place.
@@ -190,12 +206,17 @@ second file would copy both:
 - An unregistered framework keeps every parameter.
 - The input document does not change.
 - The two paths agree for a document that says it never ran and carries an output.
+- A parameter entry that is not a mapping is refused.
 
 Three tests go into `TestClearResults`, because the rule they hold is the arrival's:
 
 - `add_or_replace` drops the outputs of the component it attaches.
 - `set_components` drops the outputs of the components it installs.
 - A read of a document that says it never ran drops the outputs the document carries.
+- `clear_results_including` drops an output that a caller set in place as a constant.
+
+One test goes into `backend/tests/test_network.py`, because the route it holds is the
+composer's: `Network.set_parameter` leaves no output on a network that never solved.
 
 A new file, `tests/test_object_key.py`, covers the key itself. Nothing else in
 `tz_ps_models` holds an `ObjectKey`, so these tests are the only cover for its rules:

@@ -7,6 +7,8 @@ from tz_ps_models.component import (
 )
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
+    InvalidObjectKeyError,
+    MalformedParameterError,
     ModelsError,
     UnknownAttributeError,
     UnknownComponentTypeError,
@@ -68,6 +70,8 @@ __all__ = [
     "Config",
     "ComponentType",
     "SeriesRemovalMode",
+    "InvalidObjectKeyError",
+    "MalformedParameterError",
     "ModelsError",
     "UnknownAttributeError",
     "UnknownComponentTypeError",

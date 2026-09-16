@@ -1220,9 +1220,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   writes to JSON as a plain string and survives a DBOS checkpoint; a frozen dataclass with
   one field would write `{"value": "a/b"}`. Its constructor refuses an empty key, a leading
   or trailing `/`, a backslash, a colon, a `.` or `..` segment, and an empty segment, so one
-  place refuses a bad key before any adapter sees it. It refuses a colon because a colon
-  names a Windows drive: `C:/x` is absolute there and `C:x` is relative to that drive,
-  and a join discards the store root either way. A str subclass needs
+  place refuses a bad key before any adapter sees it, with `InvalidObjectKeyError`. It
+  refuses a colon because a colon names a Windows drive: `C:/x` is absolute there and
+  `C:x` is relative to that drive, and a join discards the store root either way. A str
+  subclass needs
   `__get_pydantic_core_schema__` or pydantic builds no schema for it at all. Never use a
   `Path` and never use a plain `str` where a key belongs.
 - **Dropping a solve's outputs from a stored document is `tz_ps_models`' job.**
@@ -1232,8 +1233,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   forms; keeping them in one file is what stops them drifting. `clear_results` returns
   early when the status reads `not_run` and the metadata is empty, which keeps the cost of
   an edit constant, so every route that brings an output in drops it itself:
-  `add_or_replace`, `set_components` and the model validator. Never add a fourth route
-  without the same drop.
+  `add_or_replace`, `set_components`, the model validator, and `clear_results_including`
+  for a caller that edits a held component in place. Never add a fifth route without the
+  same drop. A series on an output is already refused, because `series_fields` holds only
+  inputs, but a constant on an output is not, so a shape check is not enough.
 
 ## Naming
 

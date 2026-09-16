@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import BaseModel
 from tz_ps_models import ObjectKey
+from tz_ps_models.errors import InvalidObjectKeyError
 
 
 class _Addressed(BaseModel):
@@ -33,7 +34,7 @@ def test_a_key_is_the_text_it_was_built_from() -> None:
     ],
 )
 def test_an_unusable_key_is_refused(refused: str) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(InvalidObjectKeyError):
         ObjectKey(refused)
 
 

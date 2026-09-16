@@ -29,7 +29,7 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
-from tz_ps_models.errors import ValueCountError, ValueKindError
+from tz_ps_models.errors import MalformedParameterError, ValueCountError, ValueKindError
 from tz_ps_models.framework import Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import (
@@ -465,6 +465,15 @@ class NetworkModel(NamedModel):
 
     # -- results ------------------------------------------------------------
 
+    def clear_results_including(self, component: ComponentModel) -> None:
+        """Clear the results after a caller edits ``component`` in place.
+
+        An in-place edit cannot change the status, so ``clear_results`` returns before
+        it looks at the component. Its outputs go whatever the status says.
+        """
+        self._drop_outputs_of(component)
+        self.clear_results()
+
     def clear_results(self) -> None:
         """Drop every value the last solve produced, and report as never run.
 
@@ -792,7 +801,7 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     framework = _framework_of(document)
     kept = [
         parameter
-        for parameter in document.get("parameters") or []
+        for parameter in _parameters_of(document)
         if not _names_an_output(framework, parameter)
     ]
     # Each kept entry is the caller's own dict, not a copy of it.
@@ -802,6 +811,18 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
         "metadata": {},
         "status": NetworkStatus.NOT_RUN.value,
     }
+
+
+def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """This helper is the only boundary the entries meet: the caller holds raw JSON,
+    and no pydantic model has read it."""
+    entries = document.get("parameters") or []
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            raise MalformedParameterError(
+                f"a parameter entry must be a mapping, and {entry!r} is a {type(entry).__name__}"
+            )
+    return list(entries)
 
 
 def _framework_of(document: Mapping[str, Any]) -> Framework | None:

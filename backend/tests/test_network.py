@@ -582,6 +582,21 @@ class TestSetParameterClearsTheResults:
         assert network.model.status is NetworkStatus.NOT_RUN
         assert network.model.metadata == {}
 
+    def test_an_output_written_by_hand_does_not_survive_the_edit(self) -> None:
+        # "p" is what a solve produces. A constant is not a series, so series
+        # capability never barred this write, and the network has never solved, so
+        # clear_results alone would return before it looked at the component.
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.model.timesteps = ("t0", "t1")
+        network.add("Bus", "zone_1")
+        generator = network.add("Generator", "gas", bus="zone_1")
+
+        network.set_parameter(
+            generator, Parameter(attribute="p", value_kind=ValueKind.CONSTANT, values=(5.0,))
+        )
+
+        assert "p" not in {parameter.attribute for parameter in network.model.parameters}
+
 
 class _SeriesBus(ComponentModel):
     series_fields = frozenset({"p_max_pu"})

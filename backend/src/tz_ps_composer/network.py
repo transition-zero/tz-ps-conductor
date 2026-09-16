@@ -398,8 +398,8 @@ class Network:
         component.set_parameter(
             parameter, capable=get_series_fields(component, self.framework_name)
         )
-        # A component is edited in place here, so the model cannot see the edit.
-        self._model.clear_results()
+        # Edited in place, so clear_results alone would not look at this component.
+        self._model.clear_results_including(component)
 
     def add(self, component_type: str, name: str, **attributes: object) -> ComponentModel:
         """Create, validate and attach a component.

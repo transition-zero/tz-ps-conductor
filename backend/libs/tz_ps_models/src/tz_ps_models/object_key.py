@@ -7,6 +7,8 @@ from typing import Any
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import core_schema
 
+from tz_ps_models.errors import InvalidObjectKeyError
+
 _SEPARATOR = "/"
 
 _RELATIVE_SEGMENTS = frozenset((".", ".."))
@@ -37,19 +39,21 @@ class ObjectKey(str):
 
 def _refuse_an_unusable_key(key: str) -> None:
     if not key:
-        raise ValueError("an object key may not be empty")
+        raise InvalidObjectKeyError("an object key may not be empty")
     if _OTHER_PLATFORM_SEPARATOR in key:
-        raise ValueError(f"object key {key!r} may not contain a backslash")
+        raise InvalidObjectKeyError(f"object key {key!r} may not contain a backslash")
     if _DRIVE_MARKER in key:
-        raise ValueError(f"object key {key!r} may not contain a colon")
+        raise InvalidObjectKeyError(f"object key {key!r} may not contain a colon")
     if key.startswith(_SEPARATOR) or key.endswith(_SEPARATOR):
-        raise ValueError(f"object key {key!r} may not start or end with {_SEPARATOR!r}")
+        raise InvalidObjectKeyError(f"object key {key!r} may not start or end with {_SEPARATOR!r}")
     _refuse_an_unusable_segment(key)
 
 
 def _refuse_an_unusable_segment(key: str) -> None:
     segments = key.split(_SEPARATOR)
     if "" in segments:
-        raise ValueError(f"object key {key!r} has an empty segment")
+        raise InvalidObjectKeyError(f"object key {key!r} has an empty segment")
     if _RELATIVE_SEGMENTS.intersection(segments):
-        raise ValueError(f"object key {key!r} reads as a relative path rather than as a key")
+        raise InvalidObjectKeyError(
+            f"object key {key!r} reads as a relative path rather than as a key"
+        )
