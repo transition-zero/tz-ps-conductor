@@ -298,8 +298,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         # Held across the ref transaction and the mirror write so the two move together,
         # and so a run's refs cannot land after a delete removed every ref it found.
         with self._mirror.held(key):
-            if save.authoring_run_id is not None and not self.exists(key):
-                log_and_raise(logger, NetworkNotFoundError(key))
+            self._validate_what_this_builds_on(key, save)
             advanced = self._point_refs_at(key, commit_sha, save)
             if advanced:
                 # What git stored, not ``save.network``: a solve's per-timestep series
@@ -317,6 +316,23 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha)),
             advanced,
         )
+
+    def _validate_what_this_builds_on(self, key: NetworkKey, save: _Save) -> None:
+        """The record and the parent version this save derives from, rechecked under the
+        lock: both were resolved before it was taken, and a delete landing in between
+        would otherwise publish a version whose parent no ref names.
+
+        A record that went entirely is already answered - a run's write by
+        NetworkNotFoundError here, a person's by the tip guard, whose expected sha the
+        vanished current ref can no longer hold - so only the parent is left to settle,
+        and only while the record is still there.
+        """
+        if not self.exists(key):
+            if save.authoring_run_id is not None:
+                log_and_raise(logger, NetworkNotFoundError(key))
+            return
+        if save.parent_sha is not None:
+            self._version_sha_of(key, VersionId(save.parent_sha))
 
     def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> bool:
         """Whether the current ref now points at this version."""
@@ -679,33 +695,42 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         # Refuses to delete the current version below, so the mirror - which only
         # ever holds current - has nothing to update here.
+        #
+        # Held across the checks and the ref removal all the same, the same lock a
+        # write holds: the derived-version count reads the version refs already
+        # published, so a write mid-transaction is a child this cannot see, and
+        # without the lock it would remove the parent that child was committed
+        # against. Under it, one of the two goes second and sees the other.
         project, name = _segments_for(key)
-        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
-        current_sha = _git.resolve_ref(self._root, current_ref)
-        if current_sha is None:
-            log_and_raise(logger, NetworkNotFoundError(key))
-        target_sha = str(version_id)
-        version_ref = GitJSONNetworkWarehouse.network_version_ref(project, name, target_sha)
-        if _git.resolve_ref(self._root, version_ref) is None:
-            log_and_raise(logger, VersionNotFoundError(key, version_id))
+        with self._mirror.held(key):
+            current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+            current_sha = _git.resolve_ref(self._root, current_ref)
+            if current_sha is None:
+                log_and_raise(logger, NetworkNotFoundError(key))
+            target_sha = str(version_id)
+            version_ref = GitJSONNetworkWarehouse.network_version_ref(project, name, target_sha)
+            if _git.resolve_ref(self._root, version_ref) is None:
+                log_and_raise(logger, VersionNotFoundError(key, version_id))
 
-        refs = _git.list_refs(
-            self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
-        )
-        if len(refs) == 1:
-            log_and_raise(logger, LastVersionError(key, version_id))
-        if current_sha == target_sha:
-            log_and_raise(logger, CurrentVersionCannotBeDeletedError(key, version_id))
-        derived_count = sum(
-            1
-            for _, sha in refs
-            if sha != target_sha
-            and _git.read_commit_metadata(self._root, sha).parent_sha == target_sha
-        )
-        if derived_count:
-            log_and_raise(logger, VersionHasDerivedVersionsError(key, version_id, derived_count))
+            refs = _git.list_refs(
+                self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
+            )
+            if len(refs) == 1:
+                log_and_raise(logger, LastVersionError(key, version_id))
+            if current_sha == target_sha:
+                log_and_raise(logger, CurrentVersionCannotBeDeletedError(key, version_id))
+            derived_count = sum(
+                1
+                for _, sha in refs
+                if sha != target_sha
+                and _git.read_commit_metadata(self._root, sha).parent_sha == target_sha
+            )
+            if derived_count:
+                log_and_raise(
+                    logger, VersionHasDerivedVersionsError(key, version_id, derived_count)
+                )
 
-        _git.delete_refs(self._root, [version_ref, *self._attempt_refs_naming({target_sha})])
+            _git.delete_refs(self._root, [version_ref, *self._attempt_refs_naming({target_sha})])
         logger.info(
             "deleted version %s of network %r (project %r)", target_sha, key.name, key.project
         )

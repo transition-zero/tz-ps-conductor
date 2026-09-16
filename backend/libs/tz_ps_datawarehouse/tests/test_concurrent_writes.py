@@ -28,6 +28,8 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ProjectWarehouse,
     VersionConflictError,
+    VersionHasDerivedVersionsError,
+    VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
@@ -79,11 +81,11 @@ def _seeded(warehouses: Warehouses) -> VersionId:
     return warehouses.networks.add(_network(), "create network").version_id
 
 
-def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> None:
+def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> VersionId:
     """One request's work: read, append a component, write at the version read."""
     stored = warehouses.networks.get_version(KEY).network
     stored.add_or_replace(ComponentModel(component_type="Bus", name=name))
-    warehouses.networks.update(stored, f"add {name}", parent_version_id=held)
+    return warehouses.networks.update(stored, f"add {name}", parent_version_id=held).version_id
 
 
 @contextmanager
@@ -344,6 +346,110 @@ class TestARunVersionRacesADelete:
             == []
         )
         assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
+
+
+class TestARunVersionRacesAParentDelete:
+    """The parent a run solved is resolved before the record lock is taken, and
+    delete_version decides what derives from its target by reading the version refs
+    already published. Unguarded, the two interleave into a version whose parent no ref
+    names: the publish resolves the parent, delete_version sees nothing derived from it
+    because the child is not published yet and removes it, and the child lands after.
+
+    Both halves are needed, and each test below pins one. The recheck under the lock
+    refuses a publish whose parent went first; delete_version taking the same lock is
+    what stops it reading the derived versions of a publish that is mid-transaction.
+    """
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJSONNetworkWarehouse(tmp_path)
+        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+
+    def _a_deletable_parent(self, warehouses: Warehouses) -> VersionId:
+        """A version that is neither current nor the parent of another, the only shape
+        delete_version accepts. Two versions off the same root give one: the second
+        takes the tip, leaving the first behind with no descendant of its own.
+        """
+        root = _seeded(warehouses)
+        parent = _add_a_bus(warehouses, root, "zone_a")
+        _add_a_bus(warehouses, root, "zone_b")
+        return parent
+
+    def test_a_publish_whose_parent_was_deleted_writes_nothing(
+        self, warehouses: Warehouses, tmp_path: Path
+    ) -> None:
+        parent = self._a_deletable_parent(warehouses)
+        networks = warehouses.networks
+        assert isinstance(networks, GitJSONNetworkWarehouse)
+        _let_the_parent_be_deleted_mid_commit(networks, KEY, parent)
+        solved = _network("solved")
+        solved.status = NetworkStatus.SUCCEEDED
+
+        with pytest.raises(VersionNotFoundError):
+            networks.update(
+                solved,
+                "run output",
+                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                parent_version_id=parent,
+            )
+
+        history = networks.list_versions(KEY)
+        assert parent not in {info.version_id for info in history}
+        assert all(info.parent_version_id != parent for info in history)
+        assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
+
+    def test_a_parent_delete_waits_for_a_publish_holding_the_lock(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        parent = self._a_deletable_parent(warehouses)
+        solved = _network("solved")
+        solved.status = NetworkStatus.SUCCEEDED
+
+        with (
+            _every_ref_transaction_held(monkeypatch) as blocked,
+            _contended_record_lock(monkeypatch) as at_the_lock,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            publishing = pool.submit(
+                warehouses.networks.update,
+                solved,
+                "run output",
+                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                parent_version_id=parent,
+            )
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(publishing)
+
+            deleting = pool.submit(warehouses.networks.delete_version, KEY, parent)
+            assert at_the_lock.wait(timeout=_HELD_WRITE_SECONDS), (
+                "the delete did not reach the record lock"
+            )
+            assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
+                "the delete proceeded while the publish held the record lock"
+            )
+
+            blocked.release.set()
+            publishing.result(timeout=_HELD_WRITE_SECONDS)
+            # The run's version is published by the time the delete runs its checks, so
+            # the parent has a derived version and is refused rather than orphaning it.
+            with pytest.raises(VersionHasDerivedVersionsError):
+                deleting.result(timeout=_HELD_WRITE_SECONDS)
+
+
+def _let_the_parent_be_deleted_mid_commit(
+    networks: GitJSONNetworkWarehouse, key: NetworkKey, version_id: VersionId
+) -> None:
+    """Delete ``version_id`` once the publish has resolved it as its parent and
+    committed, and before the publish takes the record lock. Once, so the delete's own
+    reads do not re-enter this."""
+    commit_network = networks._commit_network
+
+    def commit_then_delete_the_parent(name_segment: str, save: object) -> str:
+        networks._commit_network = commit_network  # type: ignore[method-assign]
+        commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
+        networks.delete_version(key, version_id)
+        return commit_sha
+
+    networks._commit_network = commit_then_delete_the_parent  # type: ignore[method-assign]
 
 
 class TestAddRacesAProjectDelete:
@@ -724,6 +830,26 @@ def _every_write_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrit
         return real_write_text(self, data, *args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(Path, "write_text", blocking_write_text)
+    try:
+        yield blocked
+    finally:
+        blocked.release.set()
+
+
+@contextmanager
+def _every_ref_transaction_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrite]:
+    """Stop a writer inside the git ref transaction, where _write_version holds the
+    record lock. Released on the way out, so a failing assertion does not leave the
+    writer waiting out its whole timeout."""
+    blocked = _ABlockedWrite(threading.Event(), threading.Event())
+    real_update_refs = _git.update_refs
+
+    def blocking_update_refs(root: Path, updates: list[_git.RefUpdate]) -> None:
+        blocked.entered.set()
+        blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
+        real_update_refs(root, updates)
+
+    monkeypatch.setattr(_git, "update_refs", blocking_update_refs)
     try:
         yield blocked
     finally:
