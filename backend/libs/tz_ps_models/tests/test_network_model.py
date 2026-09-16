@@ -848,6 +848,27 @@ class TestClearResults:
         assert network.status is NetworkStatus.NOT_RUN
         assert network.metadata == {}
 
+    def test_setting_the_components_walks_them_once(self, solving_framework: Framework) -> None:
+        # The walk is what the early return exists to avoid, so a bulk replacement must
+        # not pay for it twice.
+        walks = 0
+
+        class _Counting(NetworkModel):
+            def _drop_every_output(self) -> None:
+                nonlocal walks
+                walks += 1
+                super()._drop_every_output()
+
+        network = _Counting(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+        network.status = NetworkStatus.SUCCEEDED
+        network.metadata = {"objective": 1234.5}
+
+        network.set_components([ComponentModel(name="gas", component_type="generator")])
+
+        assert walks == 1
+        assert network.status is NetworkStatus.NOT_RUN
+        assert network.metadata == {}
+
     def test_reading_a_solved_network_back_keeps_its_results(
         self, solving_framework: Framework
     ) -> None:

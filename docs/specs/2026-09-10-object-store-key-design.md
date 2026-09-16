@@ -23,8 +23,12 @@ object by a key. This document designs that key.
 
 ## 2. Scope
 
-This design changes `tz_ps_models` only. It adds no dependency to that package.
+This design changes `tz_ps_models`, and adds no dependency to that package.
 `tz_ps_models` depends on pydantic alone, and it must stay that way.
+
+It also changes three lines of `tz_ps_composer`. `Network.set_parameter` edits a
+component the network already holds, so the model cannot see the edit, and section 7
+explains why that route needs a declared drop. No other package changes.
 
 `SERIES_COLUMNS` in `series_handover.py` does not change. It is the parquet contract, and
 the solver and the warehouse already agree on it.
@@ -141,7 +145,9 @@ The function does three things:
 - It sets `metadata` to an empty mapping.
 - It sets `status` to `not_run`.
 
-Those three edits are the full difference. To find them, run `clear_results` on a solved
+- It drops each output-named key from a component's own body inside `components`.
+
+Those four edits are the full difference. To find them, run `clear_results` on a solved
 network, then compare the JSON before it against the JSON after it.
 
 The function asks `Framework` which attribute is an output. It uses the same path that
@@ -156,7 +162,9 @@ early return, and the two paths then disagree. Every route therefore drops an ar
 output itself:
 
 - `NetworkModel.add_or_replace` drops the outputs of the component it attaches.
-- `NetworkModel.set_components` drops the outputs of the components it installs.
+- `NetworkModel.set_components` drops the outputs of the components it installs. It calls
+  the drop directly rather than through `clear_results`, because the components are new
+  and the walk has to happen whatever the status says.
 - `NetworkModel._model_validator` drops every output when the document it reads says the
   status is `not_run` and holds no metadata.
 - `NetworkModel.clear_results_including` drops the outputs of one component, for a caller

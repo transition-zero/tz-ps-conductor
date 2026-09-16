@@ -375,8 +375,9 @@ class NetworkModel(NamedModel):
 
     def set_components(self, components: list[ComponentModel]) -> None:
         self._install_components(components)
-        self._drop_every_output()
-        self.clear_results()
+        # Not clear_results: the installed components are new, so the walk has to happen
+        # whatever the status says, and calling both would walk twice.
+        self._clear_results_now()
 
     def _install_components(self, components: list[ComponentModel]) -> None:
         new_components: dict[ComponentKey, ComponentModel] = {
@@ -487,6 +488,9 @@ class NetworkModel(NamedModel):
         """
         if self.status is NetworkStatus.NOT_RUN and not self.metadata:
             return
+        self._clear_results_now()
+
+    def _clear_results_now(self) -> None:
         self._drop_every_output()
         self.metadata = {}
         self.status = NetworkStatus.NOT_RUN
