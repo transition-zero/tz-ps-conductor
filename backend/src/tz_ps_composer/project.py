@@ -109,10 +109,17 @@ class Project:
         run_id: str | None = None,
         parent_version_id: VersionId | None = None,
     ) -> Network:
-        """The solved network: the most recent successful solve, not the current
-        version, which may be an input a person edited since.
+        """The solved network: the most recent version holding a successful solve's
+        outputs, not the current version, which may be an input a person edited since.
 
-        ``run_id`` and ``parent_version_id`` narrow that search. There is no status to
+        Holding the outputs is the test, not having been written by a run. A person who
+        loads a solved version and saves it unedited keeps its ``SUCCEEDED`` status and
+        its numbers, and that copy answers here — it holds the same results. Narrowing
+        on authorship instead would also answer nothing on a NON_VERSIONED backend,
+        which stores no authoring run. Ask ``list_versions(name, solved=True)`` when the
+        question really is which versions a run wrote.
+
+        ``run_id`` and ``parent_version_id`` narrow the search. There is no status to
         choose, because results are what a successful solve produced: a version that
         went another way is found with ``list_versions(name, status=...)``, and one
         version in particular with ``network_version(name, version_id=...)``.
