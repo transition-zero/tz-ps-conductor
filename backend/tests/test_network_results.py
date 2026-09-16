@@ -4,6 +4,7 @@ Network holds answers for itself, not for the network by name."""
 from __future__ import annotations
 
 import pytest
+from tz_ps_datawarehouse import ProjectNotFoundError
 
 from tests.conftest import TwiceSolvedNetwork
 from tz_ps_composer import NetworkNotSolvedError
@@ -90,3 +91,17 @@ def test_an_unsaved_network_answers_before_its_project_is_resolved() -> None:
     assert not network.has_results()
     with pytest.raises(NetworkNotSolvedError, match="never been saved"):
         network.get_results()
+
+
+def test_a_saved_network_renamed_to_an_unknown_project_refuses_both_ways(
+    solved_project: Project,
+) -> None:
+    # Arrange
+    loaded = solved_project.load_network("baseline")
+    loaded.project_name = "never-created"
+
+    # Act / Assert
+    with pytest.raises(ProjectNotFoundError):
+        loaded.has_results()
+    with pytest.raises(ProjectNotFoundError):
+        loaded.get_results()

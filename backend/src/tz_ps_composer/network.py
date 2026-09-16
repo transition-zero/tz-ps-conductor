@@ -200,14 +200,19 @@ class Network:
 
         Answered from version metadata alone, never by reading a model: a caller
         reporting status must not pay for the network's numbers, which is why
-        ``Project.has_results`` does not go through ``get_results`` either.
+        ``Project.has_results`` does not go through ``get_results`` either. The project
+        record is read, because the answer must agree with ``get_results`` about a
+        network naming a project that does not exist.
         """
         info = self._version_info
         if info is None:
             return False
+        # Resolved before the shortcut, not inside it: this answers whether get_results
+        # would answer, and get_results resolves the project for every saved network.
+        project = self.project
         if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
             return True
-        return self.project.has_results(self.name, parent_version_id=info.version_id)
+        return project.has_results(self.name, parent_version_id=info.version_id)
 
     def get_latest(self) -> Network:
         """This network at its current version, as a new object.
