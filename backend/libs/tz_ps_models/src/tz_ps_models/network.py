@@ -453,8 +453,8 @@ class NetworkModel(NamedModel):
 
         Returns the replaced component, or None. A series rides on its component,
         so replacing a component replaces its series with the replacement's own:
-        the replacement brings whatever series it carries, and the displaced
-        component's series go with it.
+        the replacement brings whatever input series it carries, its outputs go,
+        and the displaced component's series go with it.
         """
         key = component.component_key
         result = self._components.get(key)

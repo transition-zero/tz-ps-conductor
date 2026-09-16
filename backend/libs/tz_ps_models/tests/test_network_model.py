@@ -745,12 +745,6 @@ def _generator_carrying_an_output() -> ComponentModel:
     return generator
 
 
-def _network_handed_an_output() -> NetworkModel:
-    network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
-    network.add_or_replace(_generator_carrying_an_output())
-    return network
-
-
 def _document_claiming_it_never_ran() -> dict[str, Any]:
     document = _solved_network().model_dump(mode="json")
     document["status"] = NetworkStatus.NOT_RUN.value
@@ -1377,16 +1371,6 @@ class TestDocumentWithoutResults:
         cleared.clear_results()
 
         document = document_without_results(solved.model_dump(mode="json"))
-
-        assert document == cleared.model_dump(mode="json")
-
-    def test_it_gives_what_clear_results_gives_for_a_network_that_never_ran(
-        self, solving_framework: Framework
-    ) -> None:
-        cleared = _network_handed_an_output()
-        cleared.clear_results()
-
-        document = document_without_results(_network_handed_an_output().model_dump(mode="json"))
 
         assert document == cleared.model_dump(mode="json")
 

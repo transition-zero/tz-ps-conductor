@@ -1220,9 +1220,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   writes to JSON as a plain string and survives a DBOS checkpoint; a frozen dataclass with
   one field would write `{"value": "a/b"}`. Its constructor refuses an empty key, a leading
   or trailing `/`, a backslash, a colon, a `.` or `..` segment, and an empty segment, so one
-  place refuses a bad key before any adapter sees it. It refuses a colon because
-  `C:/handover/x` is absolute on Windows and holds neither a leading `/` nor a
-  backslash. A str subclass needs
+  place refuses a bad key before any adapter sees it. It refuses a colon because a colon
+  names a Windows drive: `C:/x` is absolute there and `C:x` is relative to that drive,
+  and a join discards the store root either way. A str subclass needs
   `__get_pydantic_core_schema__` or pydantic builds no schema for it at all. Never use a
   `Path` and never use a plain `str` where a key belongs.
 - **Dropping a solve's outputs from a stored document is `tz_ps_models`' job.**

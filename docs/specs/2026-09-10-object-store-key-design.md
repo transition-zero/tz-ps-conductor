@@ -53,7 +53,7 @@ New module `libs/tz_ps_models/src/tz_ps_models/object_key.py`.
 - is empty;
 - starts with `/`, which makes the key absolute;
 - holds a `\` character, which is the separator of the other platform;
-- holds a `:` character, which makes the key absolute on Windows;
+- holds a `:` character, which names a Windows drive;
 - holds a `.` segment or a `..` segment;
 - holds an empty segment, such as `a//b`;
 - ends with `/`.
@@ -62,10 +62,11 @@ The class refuses a backslash. It does not change a backslash into a forward sla
 silent change gives a key that differs by platform, and the caller never learns of it.
 
 `C:/handover/network.json` starts with no `/` and holds no `\`, and Windows still reads
-it as absolute. `PureWindowsPath("D:/store/root").joinpath("C:", "rest")` gives `C:rest`,
-so one drive segment is enough to discard the store root. Every key this system builds
-comes from a `uuid4().hex` job id, an attempt number and a fixed file name, so none holds
-a colon.
+it as absolute. `C:handover/network.json` is not absolute on Windows; it is relative to
+whatever directory drive `C:` is currently on. A join discards the store root either way,
+because `PureWindowsPath("D:/store/root").joinpath("C:", "rest")` gives `C:rest`, so one
+drive segment is enough. Every key this system builds comes from a `uuid4().hex` job id,
+an attempt number and a fixed file name, so none holds a colon.
 
 ### Why it subclasses `str`
 
@@ -188,8 +189,6 @@ second file would copy both:
 - The metadata becomes empty.
 - An unregistered framework keeps every parameter.
 - The input document does not change.
-- The two paths agree for a network that never ran and was handed a component carrying
-  an output.
 - The two paths agree for a document that says it never ran and carries an output.
 
 Three tests go into `TestClearResults`, because the rule they hold is the arrival's:
