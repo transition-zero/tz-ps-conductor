@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import JsonValue, ValidationError
-from tz_ps_datawarehouse import NetworkNotFoundError, VersionNotFoundError, Warehouse
+from tz_ps_datawarehouse import Warehouse
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -214,17 +214,26 @@ class Network:
         for a contradictory selection, the same programming error ``get_results``
         refuses, and still raises ProjectNotFoundError for a network naming no created
         project, as every call through ``self.project`` does.
+
+        Answered from version metadata alone, never by reading a model: a caller
+        reporting status must not pay for the network's numbers, which is why
+        ``Project.has_results`` goes through summaries rather than ``get_results`` too.
         """
-        try:
-            self.get_results(
+        project = self.project
+        if version_id is not None or run_id is not None or parent_version_id is not None:
+            return project.has_results(
+                self.name,
                 version_id=version_id,
                 status=status,
                 run_id=run_id,
                 parent_version_id=parent_version_id,
             )
-        except (NetworkNotSolvedError, NetworkNotFoundError, VersionNotFoundError):
+        info = self._version_info
+        if info is None:
             return False
-        return True
+        if info.authoring_run_id is not None and info.status is status:
+            return True
+        return project.has_results(self.name, status=status, parent_version_id=info.version_id)
 
     def get_latest(self) -> Network:
         """This network at its current version, as a new object.
