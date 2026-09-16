@@ -7,11 +7,15 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 import json
 from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from tz_ps_composer import logging_config
 from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies
+
+if TYPE_CHECKING:
+    from tz_ps_composer.project import Project
 
 
 @pytest.fixture(autouse=True)
@@ -66,6 +70,35 @@ def _make_registry_row(**overrides: str) -> dict[str, str]:
 def registry_row() -> Callable[..., dict[str, str]]:
     """Factory for raw registry attribute rows, defined locally in this conftest."""
     return _make_registry_row
+
+
+@pytest.fixture
+def solved_project() -> "Project":
+    """A project with one network: a hand-saved version, then a SUCCEEDED version a
+    run authored off it - mirroring TestListVersionsFilters.solved_once, built through
+    Project's own public surface."""
+    from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
+
+    from tz_ps_composer.dependencies import get_warehouse
+    from tz_ps_composer.network import Network
+    from tz_ps_composer.project import Project
+
+    project = Project.create("acme")
+    info = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
+
+    solved = NetworkModel(
+        project_name="acme",
+        name="baseline",
+        framework_name="acme-fw",
+        status=NetworkStatus.SUCCEEDED,
+    )
+    get_warehouse().networks.update(
+        solved,
+        "results of run-1",
+        parent_version_id=info.version_id,
+        authored_by=RunAttempt(run_id="run-1", attempt_id="job-1"),
+    )
+    return project
 
 
 @pytest.fixture(scope="session")

@@ -158,7 +158,7 @@ def get_network(
 def list_network_versions(
     project: str, name: str, warehouse: WarehouseDep
 ) -> schemas.NetworkVersionPage:
-    history = Project.using(warehouse).get(project).network_history(name)
+    history = Project.using(warehouse).get(project).list_versions(name)
     return schemas.NetworkVersionPage(items=[_version_resource(each) for each in history])
 
 
@@ -301,7 +301,7 @@ def get_network_results(
 
 
 def _last_solved(holder: Project, name: str) -> VersionId:
-    history = holder.network_history(name)
+    history = holder.list_versions(name)
     solved = [each for each in history if each.status is NetworkStatus.SUCCEEDED]
     if not solved:
         raise NetworkNotSolvedError(holder.name, name, history[-1].status.value)

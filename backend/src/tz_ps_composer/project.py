@@ -9,6 +9,7 @@ from tz_ps_datawarehouse import Warehouse
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
+    NetworkStatus,
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
@@ -65,8 +66,24 @@ class Project:
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
 
-    def network_history(self, name: str) -> list[VersionInfo]:
-        return self._warehouse.networks.list_versions(NetworkKey(project=self.name, name=name))
+    def list_versions(
+        self,
+        name: str,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
+        """This network's versions, oldest first, narrowed by whichever filters are
+        given. Metadata only, so it stays cheap on a network with a year of results."""
+        return self._warehouse.networks.list_versions(
+            NetworkKey(project=self.name, name=name),
+            solved=solved,
+            status=status,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
 
     def network_version(self, name: str, *, version_id: VersionId | None = None) -> NetworkVersion:
         return self._warehouse.networks.get_version(
