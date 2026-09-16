@@ -1219,15 +1219,21 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   a package below records what two packages above it agree on. It subclasses `str`, so it
   writes to JSON as a plain string and survives a DBOS checkpoint; a frozen dataclass with
   one field would write `{"value": "a/b"}`. Its constructor refuses an empty key, a leading
-  or trailing `/`, a backslash, a `.` or `..` segment, and an empty segment, so one place
-  refuses a bad key before any adapter sees it. A str subclass needs
+  or trailing `/`, a backslash, a colon, a `.` or `..` segment, and an empty segment, so one
+  place refuses a bad key before any adapter sees it. It refuses a colon because
+  `C:/handover/x` is absolute on Windows and holds neither a leading `/` nor a
+  backslash. A str subclass needs
   `__get_pydantic_core_schema__` or pydantic builds no schema for it at all. Never use a
   `Path` and never use a plain `str` where a key belongs.
 - **Dropping a solve's outputs from a stored document is `tz_ps_models`' job.**
   `document_without_results` sits beside `NetworkModel.clear_results` in `network.py` and
   applies the same rule to a JSON document. The warehouse authors a run's version from the
   parent document without ever building a `NetworkModel`, so the rule has to exist in both
-  forms; keeping them in one file is what stops them drifting.
+  forms; keeping them in one file is what stops them drifting. `clear_results` returns
+  early when the status reads `not_run` and the metadata is empty, which keeps the cost of
+  an edit constant, so every route that brings an output in drops it itself:
+  `add_or_replace`, `set_components` and the model validator. Never add a fourth route
+  without the same drop.
 
 ## Naming
 

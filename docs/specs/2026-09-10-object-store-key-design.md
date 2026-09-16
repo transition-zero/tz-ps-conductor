@@ -53,12 +53,19 @@ New module `libs/tz_ps_models/src/tz_ps_models/object_key.py`.
 - is empty;
 - starts with `/`, which makes the key absolute;
 - holds a `\` character, which is the separator of the other platform;
+- holds a `:` character, which makes the key absolute on Windows;
 - holds a `.` segment or a `..` segment;
 - holds an empty segment, such as `a//b`;
 - ends with `/`.
 
 The class refuses a backslash. It does not change a backslash into a forward slash. A
 silent change gives a key that differs by platform, and the caller never learns of it.
+
+`C:/handover/network.json` starts with no `/` and holds no `\`, and Windows still reads
+it as absolute. `PureWindowsPath("D:/store/root").joinpath("C:", "rest")` gives `C:rest`,
+so one drive segment is enough to discard the store root. Every key this system builds
+comes from a `uuid4().hex` job id, an attempt number and a fixed file name, so none holds
+a colon.
 
 ### Why it subclasses `str`
 
@@ -142,9 +149,18 @@ keeps every parameter, and it still clears the metadata and the status.
 
 `NetworkModel.clear_results` returns early when the status reads `not_run` and the
 metadata is empty. That early return keeps the cost of an edit constant: without it each
-of N edits walks N components. A component that arrives carrying an output survives the
-early return, and the two paths then disagree. `NetworkModel.add_or_replace` and
-`NetworkModel.set_components` therefore drop the outputs of the components they install.
+of N edits walks N components. An output that arrives by any other route survives the
+early return, and the two paths then disagree. Every route therefore drops an arriving
+output itself:
+
+- `NetworkModel.add_or_replace` drops the outputs of the component it attaches.
+- `NetworkModel.set_components` drops the outputs of the components it installs.
+- `NetworkModel._model_validator` drops every output when the document it reads says the
+  status is `not_run` and holds no metadata.
+
+The third is the only place where a document loses data on a read. The document
+contradicts itself, because it reports that no solve ran and carries a solve's numbers,
+and `document_without_results` drops those numbers as well.
 
 The copy is shallow. The function shares each kept parameter entry with the input
 document. A caller must not change one of those entries in place.
@@ -174,11 +190,13 @@ second file would copy both:
 - The input document does not change.
 - The two paths agree for a network that never ran and was handed a component carrying
   an output.
+- The two paths agree for a document that says it never ran and carries an output.
 
-Two tests go into `TestClearResults`, because the rule they hold is the edit's:
+Three tests go into `TestClearResults`, because the rule they hold is the arrival's:
 
 - `add_or_replace` drops the outputs of the component it attaches.
 - `set_components` drops the outputs of the components it installs.
+- A read of a document that says it never ran drops the outputs the document carries.
 
 A new file, `tests/test_object_key.py`, covers the key itself. Nothing else in
 `tz_ps_models` holds an `ObjectKey`, so these tests are the only cover for its rules:

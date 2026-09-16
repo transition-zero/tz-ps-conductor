@@ -13,6 +13,9 @@ _RELATIVE_SEGMENTS = frozenset((".", ".."))
 
 _OTHER_PLATFORM_SEPARATOR = "\\"
 
+# A colon makes a key absolute on Windows, where a join then discards the store root.
+_DRIVE_MARKER = ":"
+
 
 class ObjectKey(str):
     """Not a filesystem path: only an object store adapter may turn one into a path."""
@@ -37,6 +40,8 @@ def _refuse_an_unusable_key(key: str) -> None:
         raise ValueError("an object key may not be empty")
     if _OTHER_PLATFORM_SEPARATOR in key:
         raise ValueError(f"object key {key!r} may not contain a backslash")
+    if _DRIVE_MARKER in key:
+        raise ValueError(f"object key {key!r} may not contain a colon")
     if key.startswith(_SEPARATOR) or key.endswith(_SEPARATOR):
         raise ValueError(f"object key {key!r} may not start or end with {_SEPARATOR!r}")
     _refuse_an_unusable_segment(key)

@@ -256,6 +256,8 @@ class TestDeclaredValueKinds:
             "name": "n",
             "framework_name": FRAMEWORK_NAME,
             "timesteps": ["a", "b"],
+            # Solved, because a never-run document loses every output on the read.
+            "status": "succeeded",
             "components": [{"component_type": "Bus", "name": "z"}],
             "parameters": [
                 {

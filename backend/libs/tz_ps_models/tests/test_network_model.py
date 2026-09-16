@@ -751,6 +751,13 @@ def _network_handed_an_output() -> NetworkModel:
     return network
 
 
+def _document_claiming_it_never_ran() -> dict[str, Any]:
+    document = _solved_network().model_dump(mode="json")
+    document["status"] = NetworkStatus.NOT_RUN.value
+    document["metadata"] = {}
+    return document
+
+
 class TestClearResults:
     def test_an_output_parameter_is_dropped(self, solving_framework: Framework) -> None:
         network = _solved_network()
@@ -849,6 +856,13 @@ class TestClearResults:
         network.set_components([_generator_carrying_an_output()])
 
         assert _attributes_of(network) == {"p_max_pu"}
+
+    def test_reading_a_document_that_claims_it_never_ran_drops_its_outputs(
+        self, solving_framework: Framework
+    ) -> None:
+        read = NetworkModel.model_validate(_document_claiming_it_never_ran())
+
+        assert _attributes_of(read) == {"p_max_pu"}
 
 
 # ---------------------------------------------------------------------------
@@ -1375,6 +1389,15 @@ class TestDocumentWithoutResults:
         document = document_without_results(_network_handed_an_output().model_dump(mode="json"))
 
         assert document == cleared.model_dump(mode="json")
+
+    def test_it_gives_what_clear_results_gives_for_a_document_that_claims_it_never_ran(
+        self, solving_framework: Framework
+    ) -> None:
+        given = _document_claiming_it_never_ran()
+        cleared = NetworkModel.model_validate(given)
+        cleared.clear_results()
+
+        assert document_without_results(given) == cleared.model_dump(mode="json")
 
     def test_an_output_parameter_goes(self, solving_framework: Framework) -> None:
         document = document_without_results(_solved_network().model_dump(mode="json"))

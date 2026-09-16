@@ -318,6 +318,10 @@ class NetworkModel(NamedModel):
         # Restore series last, once the components they attach to exist, routing
         # each onto its owning component.
         result._restore_parameters(raw_parameters)
+        if result.status is NetworkStatus.NOT_RUN and not result.metadata:
+            # A document claiming it never ran must hold no output, or clear_results
+            # returns early and keeps one for ever.
+            result._drop_every_output()
 
         return result
 
@@ -371,8 +375,7 @@ class NetworkModel(NamedModel):
 
     def set_components(self, components: list[ComponentModel]) -> None:
         self._install_components(components)
-        for component in components:
-            self._drop_outputs_of(component)
+        self._drop_every_output()
         self.clear_results()
 
     def _install_components(self, components: list[ComponentModel]) -> None:
@@ -470,15 +473,18 @@ class NetworkModel(NamedModel):
         asked of the ``ComponentType``, which is the one place that rule lives.
 
         The guard keeps the cost of an edit constant: without it each of N edits
-        walks N components. An edit that brings components in drops their outputs
-        itself, because the guard reads a status the arrival has already made stale.
+        walks N components. Every path that brings an output in drops it itself, so
+        the guard never has to prove the network holds none.
         """
         if self.status is NetworkStatus.NOT_RUN and not self.metadata:
             return
-        for component in self._components.values():
-            self._drop_outputs_of(component)
+        self._drop_every_output()
         self.metadata = {}
         self.status = NetworkStatus.NOT_RUN
+
+    def _drop_every_output(self) -> None:
+        for component in self._components.values():
+            self._drop_outputs_of(component)
 
     def _drop_outputs_of(self, component: ComponentModel) -> None:
         component_type = self.find_component_type(component.component_type)

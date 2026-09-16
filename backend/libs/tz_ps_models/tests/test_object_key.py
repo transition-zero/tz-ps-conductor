@@ -28,6 +28,8 @@ def test_a_key_is_the_text_it_was_built_from() -> None:
         "handover/./network.json",
         "handover/../network.json",
         "..",
+        "C:/handover/network.json",
+        "C:handover/network.json",
     ],
 )
 def test_an_unusable_key_is_refused(refused: str) -> None:
