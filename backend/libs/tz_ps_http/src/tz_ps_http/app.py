@@ -112,6 +112,12 @@ def _results_cannot_be_read(_exc: Exception) -> str:
     return "the run succeeded, but its results cannot be read"
 
 
+def _network_not_solved(exc: Exception) -> str:
+    # ``str(exc)`` also carries a remedy naming ``parent_version_id``, a composer-internal
+    # Python kwarg with no equivalent on this route: only the summary belongs on the wire.
+    return cast(NetworkNotSolvedError, exc).summary
+
+
 def _storage_is_not_writable(_exc: Exception) -> str:
     # The error names a path on the server's filesystem, which RFC 9457's security
     # considerations keep off the wire.
@@ -198,7 +204,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),
-    NetworkNotSolvedError: Problem(409, "network-not-solved", "Network has no results"),
+    NetworkNotSolvedError: Problem(
+        409, "network-not-solved", "Network has no results", _network_not_solved
+    ),
     UnreportableObjectiveError: Problem(
         409, "objective-unreportable", "Run objective cannot be reported"
     ),
