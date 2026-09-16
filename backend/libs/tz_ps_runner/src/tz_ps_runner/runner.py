@@ -150,7 +150,7 @@ class Runner:
         """A redelivered completion carries an outcome and no version, so the run names
         none while the version it wrote is still in the network's history."""
         try:
-            history = self.networks.get_history(key)
+            history = self.networks.list_versions(key)
         except NetworkNotFoundError:
             return None
         return next(

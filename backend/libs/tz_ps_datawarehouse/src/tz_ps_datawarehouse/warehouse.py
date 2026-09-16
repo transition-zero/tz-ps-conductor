@@ -211,7 +211,7 @@ class NetworkWarehouse(Protocol):
         default, or a specific version_id.
 
         One pass over the stored record: a caller that has to know which version it
-        loaded must not have to follow up with ``get_history``.
+        loaded must not have to follow up with ``list_versions``.
 
         Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
         version_id does not exist for a known key.
@@ -251,7 +251,7 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def get_history(self, key: NetworkKey) -> list[VersionInfo]:
+    def list_versions(self, key: NetworkKey) -> list[VersionInfo]:
         """All versions for a network, oldest first.
 
         Raises NetworkNotFoundError if absent.
@@ -288,7 +288,7 @@ class NetworkWarehouse(Protocol):
         """The same networks as ``list``, with each one's record-level facts.
 
         One pass over the stored records: a caller must not have to follow up with
-        ``get_record`` or ``get_history`` per network.
+        ``get_record`` or ``list_versions`` per network.
         """
         ...
 

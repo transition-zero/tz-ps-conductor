@@ -167,7 +167,7 @@ class TestOneVersionPerAttempt:
             authored_by=authored_by,
             parent_version_id=parent.version_id,
         )
-        after_one = len(stored.get_history(KEY))
+        after_one = len(stored.list_versions(KEY))
 
         stored.update(
             _network(),
@@ -176,7 +176,7 @@ class TestOneVersionPerAttempt:
             parent_version_id=parent.version_id,
         )
 
-        assert len(stored.get_history(KEY)) == after_one
+        assert len(stored.list_versions(KEY)) == after_one
 
     def test_another_run_still_writes_its_own_version(self, stored: NetworkWarehouse) -> None:
         parent = stored.get_version(KEY).version
@@ -427,7 +427,7 @@ class TestTheVersionCarriesTheStatus:
     ) -> None:
         self._saved_with(projects, networks, NetworkStatus.INFEASIBLE)
 
-        assert networks.get_history(KEY)[-1].status is NetworkStatus.INFEASIBLE
+        assert networks.list_versions(KEY)[-1].status is NetworkStatus.INFEASIBLE
 
     def test_an_authored_version_reports_the_status_it_was_written_with(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse

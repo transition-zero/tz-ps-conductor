@@ -1,5 +1,5 @@
 """Contract tests for GitJSONNetworkWarehouse: create/update/get/diff/
-delete/delete_version/exists/get_history/list, plus the git-specific
+delete/delete_version/exists/list_versions/list, plus the git-specific
 branching behaviour the JSON adapter can't have (deriving a new version
 from a non-tip ancestor, and history surviving that).
 """
@@ -215,7 +215,7 @@ class TestConstruction:
         warehouse = GitJSONNetworkWarehouse(tmp_path)
 
         assert warehouse.exists(NetworkKey(project="acme", name="baseline"))
-        history = warehouse.get_history(NetworkKey(project="acme", name="baseline"))
+        history = warehouse.list_versions(NetworkKey(project="acme", name="baseline"))
         assert len(history) == 1
         # The source file never stored a title/description, so the migrated
         # commit carries the fixed, empty values.
@@ -321,26 +321,26 @@ class TestDiff:
 
 
 class TestGetHistory:
-    def test_get_history_lists_versions_oldest_first(
+    def test_list_versions_lists_versions_oldest_first(
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         v1 = warehouse._insert(_network(), title="v1")
         v2 = warehouse.update(_network(), "v2")
-        history = warehouse.get_history(_network().network_key)
+        history = warehouse.list_versions(_network().network_key)
         assert [v.version_id for v in history] == [v1.version_id, v2.version_id]
 
-    def test_get_history_includes_an_abandoned_branch(
+    def test_list_versions_includes_an_abandoned_branch(
         self, warehouse: GitJSONNetworkWarehouse
     ) -> None:
         v1 = warehouse._insert(_network(), title="v1")
         v2 = warehouse.update(_network(), "v2")  # superseded below
         v3 = warehouse.update(_network(), "v3 (from v1)", parent_version_id=v1.version_id)
-        history_ids = {v.version_id for v in warehouse.get_history(_network().network_key)}
+        history_ids = {v.version_id for v in warehouse.list_versions(_network().network_key)}
         assert history_ids == {v1.version_id, v2.version_id, v3.version_id}
 
-    def test_get_history_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
+    def test_list_versions_unknown_network_raises(self, warehouse: GitJSONNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
-            warehouse.get_history(_network().network_key)
+            warehouse.list_versions(_network().network_key)
 
     def test_solves_within_one_second_are_ordered_by_the_write(self, tmp_path: Path) -> None:
         warehouse = GitJSONNetworkWarehouse(tmp_path)
@@ -358,7 +358,7 @@ class TestGetHistory:
             for attempt in range(1, 5)
         ]
 
-        history = warehouse.get_history(_network().network_key)
+        history = warehouse.list_versions(_network().network_key)
         authored = [info.version_id for info in history if info.authoring_run_id is not None]
         assert authored == [info.version_id for info in written]
 
@@ -369,7 +369,7 @@ class TestDeleteVersion:
         v2 = warehouse.update(_network(), "v2")
         warehouse.update(_network(), "v3 (from v1)", parent_version_id=v1.version_id)
         warehouse.delete_version(_network().network_key, v2.version_id)
-        remaining = {v.version_id for v in warehouse.get_history(_network().network_key)}
+        remaining = {v.version_id for v in warehouse.list_versions(_network().network_key)}
         assert v2.version_id not in remaining
 
     def test_raises_last_version_error_for_the_only_version(
@@ -728,7 +728,7 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
             parent_version_id=solved_input.version_id,
         )
 
-        history = {info.version_id for info in warehouse.get_history(_network().network_key)}
+        history = {info.version_id for info in warehouse.list_versions(_network().network_key)}
         assert {edit.version_id, results.version_id} <= history
 
 
@@ -767,7 +767,9 @@ class TestTheAttemptRefGoesWithTheVersion:
     def test_deleting_the_version_takes_it(self, tmp_path: Path) -> None:
         warehouse = self._authored(tmp_path)
         key = _network().network_key
-        results = next(info for info in warehouse.get_history(key) if info.authoring_run_id == "R1")
+        results = next(
+            info for info in warehouse.list_versions(key) if info.authoring_run_id == "R1"
+        )
 
         warehouse.delete_version(key, results.version_id)
 

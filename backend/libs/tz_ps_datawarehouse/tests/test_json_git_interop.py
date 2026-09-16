@@ -286,7 +286,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         reconstructed = GitJSONNetworkWarehouse(tmp_path)
 
-        assert len(reconstructed.get_history(KEY)) == 2
+        assert len(reconstructed.list_versions(KEY)) == 2
 
     def test_a_failed_mirror_removal_leaves_the_network_undeleted(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -389,7 +389,7 @@ class TestAMirrorRecordThatWentMissing:
 
         # Not three: a version ref left behind would read as history this record
         # never had, authored by the incarnation that was deleted.
-        assert len(back.networks.get_history(KEY)) == 1
+        assert len(back.networks.list_versions(KEY)) == 1
 
     def test_a_project_deleted_on_json_is_removed_from_git(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -541,7 +541,7 @@ class TestAMirrorRecordThatWentMissing:
         _git_pair(tmp_path)
         back = _git_pair(tmp_path)
 
-        assert len(back.networks.get_history(KEY)) == 1
+        assert len(back.networks.list_versions(KEY)) == 1
 
     def test_a_mirror_update_that_failed_is_republished(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -578,7 +578,7 @@ class TestAMirrorRecordThatWentMissing:
 
         back = _git_pair(tmp_path)
 
-        assert len(back.networks.get_history(KEY)) == 2
+        assert len(back.networks.list_versions(KEY)) == 2
         assert [c.name for c in back.networks.get_version(KEY).network.components] == ["v2"]
 
     def test_an_edit_made_under_non_versioned_still_wins_over_a_stale_marker(

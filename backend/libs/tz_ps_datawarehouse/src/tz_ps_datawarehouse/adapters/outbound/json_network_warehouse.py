@@ -7,9 +7,9 @@ the stored network in place, last-write-wins, with no optimistic-concurrency
 check on ``parent_version_id``. A later, git-backed adapter is where real
 history and conflict detection land; this one lets a project be persisted
 today without waiting for that. The Protocol's version-history surface
-(``parent_version_id``, ``get_history``, ``delete_version``) is honoured
+(``parent_version_id``, ``list_versions``, ``delete_version``) is honoured
 literally under that constraint: there is always at most one version, so
-``get_history`` returns a single-element list and ``delete_version`` always
+``list_versions`` returns a single-element list and ``delete_version`` always
 raises - either the version given doesn't exist, or it does and it's the
 only one (``LastVersionError``). ``title``, ``description``,
 ``parent_version_id`` and ``authored_by`` are accepted (the Protocol requires
@@ -304,7 +304,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         logger.debug("read record for network %r (project %r)", key.name, key.project)
         return record
 
-    def get_history(self, key: NetworkKey) -> list[VersionInfo]:
+    def list_versions(self, key: NetworkKey) -> list[VersionInfo]:
         with self._existing(key) as path:
             stored = self._read(path)
             info = self._version_info(path, stored.created_at, stored.network.status)

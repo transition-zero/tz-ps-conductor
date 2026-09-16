@@ -98,7 +98,7 @@ def test_a_migrated_version_dates_its_trailer_and_its_author_line_alike(
 ) -> None:
     warehouse = _migrated_from_a_naive_timestamp(tmp_path)
 
-    root_sha = str(warehouse.get_history(KEY)[0].version_id)
+    root_sha = str(warehouse.list_versions(KEY)[0].version_id)
     metadata = _git.read_commit_metadata(tmp_path, root_sha)
 
     assert metadata.written_at == metadata.created_at
@@ -108,7 +108,7 @@ def test_a_migrated_naive_timestamp_leaves_the_history_oldest_first(tmp_path: Pa
     warehouse = _migrated_from_a_naive_timestamp(tmp_path)
     warehouse.update(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v2")
 
-    assert [info.version_number for info in warehouse.get_history(KEY)] == [1, 2]
+    assert [info.version_number for info in warehouse.list_versions(KEY)] == [1, 2]
 
 
 class TestMigratesUnderTheOriginalNames:
@@ -150,7 +150,7 @@ class TestMigratesUnderTheOriginalNames:
         # the fixed, empty values - not whatever a caller passed to add().
         _seed(tmp_path)
 
-        history = GitJSONNetworkWarehouse(tmp_path).get_history(KEY)
+        history = GitJSONNetworkWarehouse(tmp_path).list_versions(KEY)
 
         assert [(info.title, info.description) for info in history] == [("", "")]
 
@@ -165,11 +165,11 @@ class TestMigratesUnderTheOriginalNames:
         # nothing about it needs rewriting - so migrating into git must not touch
         # its mtime, which is what that adapter derives version_id from.
         _seed(tmp_path)
-        before = JsonNetworkWarehouse(tmp_path).get_history(KEY)[0].version_id
+        before = JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].version_id
 
         GitJSONNetworkWarehouse(tmp_path)
 
-        after = JsonNetworkWarehouse(tmp_path).get_history(KEY)[0].version_id
+        after = JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].version_id
         assert after == before
 
 
@@ -219,7 +219,7 @@ class TestResume:
         _seed(tmp_path)
         GitJSONNetworkWarehouse(tmp_path)
 
-        assert len(GitJSONNetworkWarehouse(tmp_path).get_history(KEY)) == 1
+        assert len(GitJSONNetworkWarehouse(tmp_path).list_versions(KEY)) == 1
 
 
 def _seeded_via_git(root: Path) -> None:
@@ -251,14 +251,14 @@ class TestAMirrorEditedOutsideGit:
 
     def test_a_diverged_network_edit_becomes_a_new_version(self, tmp_path: Path) -> None:
         _seeded_via_git(tmp_path)
-        assert len(GitJSONNetworkWarehouse(tmp_path).get_history(KEY)) == 1
+        assert len(GitJSONNetworkWarehouse(tmp_path).list_versions(KEY)) == 1
 
         edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
         edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
         JsonNetworkWarehouse(tmp_path).update(edited, "edited outside git")
 
         warehouse = GitJSONNetworkWarehouse(tmp_path)
-        history = warehouse.get_history(KEY)
+        history = warehouse.list_versions(KEY)
         assert len(history) == 2
         assert history[1].parent_version_id == history[0].version_id
         assert history[1].title == "Imported an update made outside git"
@@ -290,7 +290,7 @@ class TestAFailedPublishMarker:
     ) -> None:
         _seeded_via_git(tmp_path)
         warehouse = GitJSONNetworkWarehouse(tmp_path)
-        before = len(warehouse.get_history(KEY))
+        before = len(warehouse.list_versions(KEY))
 
         def fails(*args: object, **kwargs: object) -> None:
             raise RuntimeError("disk full")
@@ -304,18 +304,18 @@ class TestAFailedPublishMarker:
 
         # The ref move and mirror write both landed - only the marker publish
         # failed - so the version is already there despite the raised error.
-        after_failed_write = len(warehouse.get_history(KEY))
+        after_failed_write = len(warehouse.list_versions(KEY))
         assert after_failed_write == before + 1
 
         reconstructed = GitJSONNetworkWarehouse(tmp_path)
-        assert len(reconstructed.get_history(KEY)) == after_failed_write
+        assert len(reconstructed.list_versions(KEY)) == after_failed_write
         stored = reconstructed.get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
 
         # The marker is refreshed, not left stale: a third construction finds
         # nothing to reconcile either.
         third = GitJSONNetworkWarehouse(tmp_path)
-        assert len(third.get_history(KEY)) == after_failed_write
+        assert len(third.list_versions(KEY)) == after_failed_write
 
     def test_a_failed_project_marker_publish_does_not_create_a_phantom_version_later(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -369,7 +369,7 @@ class TestTheMigrationScanRacesALiveWriter:
         """
         _seeded_via_git(tmp_path)
         warehouse = GitJSONNetworkWarehouse(tmp_path)
-        before = len(warehouse.get_history(KEY))
+        before = len(warehouse.list_versions(KEY))
         # The mtime pre-filter skips a record whose marker still matches before any
         # lock is taken, so the scan needs a record that looks moved to check at all.
         # Only the mtime moves here, so the check itself still finds git's own content.
@@ -402,7 +402,7 @@ class TestTheMigrationScanRacesALiveWriter:
             constructing.result(timeout=5.0)
             writing.result(timeout=5.0)
 
-        assert len(warehouse.get_history(KEY)) == before + 1
+        assert len(warehouse.list_versions(KEY)) == before + 1
 
 
 class TestTheScanStaysCheapToRepeat:

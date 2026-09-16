@@ -604,7 +604,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         document: dict[str, Any] = json.loads(content)
         return document
 
-    def get_history(self, key: NetworkKey) -> list[VersionInfo]:
+    def list_versions(self, key: NetworkKey) -> list[VersionInfo]:
         project, name = _segments_for(key)
         current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
         if _git.resolve_ref(self._root, current_ref) is None:

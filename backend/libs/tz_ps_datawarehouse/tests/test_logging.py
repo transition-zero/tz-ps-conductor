@@ -134,12 +134,12 @@ class TestNetworkActivityLogging:
             for record in caplog.records
         )
 
-    def test_get_history_logs_debug(
+    def test_list_versions_logs_debug(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         network_warehouse._insert(_network(), title="v1")
         with caplog.at_level(logging.DEBUG, logger=_NETWORK_LOGGER):
-            network_warehouse.get_history(_network().network_key)
+            network_warehouse.list_versions(_network().network_key)
         assert any(
             record.levelno == logging.DEBUG and "read history" in record.message
             for record in caplog.records
@@ -241,14 +241,14 @@ class TestNetworkErrorLogging:
             network_warehouse.delete_version(_network().network_key, info.version_id)
         _assert_warning_logged(caplog)
 
-    def test_get_history_unknown_network_logs_warning(
+    def test_list_versions_unknown_network_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(NetworkNotFoundError),
         ):
-            network_warehouse.get_history(_network().network_key)
+            network_warehouse.list_versions(_network().network_key)
         _assert_warning_logged(caplog)
 
 

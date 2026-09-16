@@ -203,12 +203,12 @@ class TestConcurrentWriters:
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert mirrored == tip
 
-        history_length = len(warehouses.networks.get_history(KEY))
+        history_length = len(warehouses.networks.list_versions(KEY))
         # A correctly recorded publish marker means a later construction reads this
         # as unchanged, not as a divergence to reconcile - pins that blocking_put
         # above really does return the mtime the real put() produced.
         GitJSONNetworkWarehouse(tmp_path)
-        assert len(warehouses.networks.get_history(KEY)) == history_length
+        assert len(warehouses.networks.list_versions(KEY)) == history_length
 
 
 class TestDeleteRacesAConcurrentWrite:
@@ -733,7 +733,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
     ) -> None:
         held = _seeded(warehouses)
-        before = warehouses.networks.get_history(KEY)[0].version_id
+        before = warehouses.networks.list_versions(KEY)[0].version_id
 
         with (
             _every_version_info_held(monkeypatch) as blocked,
@@ -753,17 +753,17 @@ class TestVersionIdMatchesTheModelItWasReadWith:
         assert version.version.version_id == before
         assert version.network.components == ()
 
-    def test_get_history_is_not_raced_by_a_write(
+    def test_list_versions_is_not_raced_by_a_write(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
     ) -> None:
         held = _seeded(warehouses)
-        before = warehouses.networks.get_history(KEY)[0].version_id
+        before = warehouses.networks.list_versions(KEY)[0].version_id
 
         with (
             _every_version_info_held(monkeypatch) as blocked,
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
-            reading = pool.submit(warehouses.networks.get_history, KEY)
+            reading = pool.submit(warehouses.networks.list_versions, KEY)
             assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
             writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
             # An unguarded writer needs no lock here, so this is enough time for it to
@@ -780,7 +780,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
     ) -> None:
         held = _seeded(warehouses)
-        before = warehouses.networks.get_history(KEY)[0].version_id
+        before = warehouses.networks.list_versions(KEY)[0].version_id
 
         with (
             _every_version_info_held(monkeypatch) as blocked,

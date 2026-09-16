@@ -66,7 +66,7 @@ class Project:
         )
 
     def network_history(self, name: str) -> list[VersionInfo]:
-        return self._warehouse.networks.get_history(NetworkKey(project=self.name, name=name))
+        return self._warehouse.networks.list_versions(NetworkKey(project=self.name, name=name))
 
     def network_version(self, name: str, *, version_id: VersionId | None = None) -> NetworkVersion:
         return self._warehouse.networks.get_version(

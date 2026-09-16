@@ -650,13 +650,13 @@ class TestGetHistory:
         network_warehouse.add(_network(), "v1")
         network_warehouse.update(_network(), "v2")
         network_warehouse.update(_network(), "v3")
-        versions = network_warehouse.get_history(_network().network_key)
+        versions = network_warehouse.list_versions(_network().network_key)
         assert [v.title for v in versions] == [""]
         assert [v.version_number for v in versions] == [1]
 
     def test_unknown_network_raises(self, network_warehouse: JsonNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
-            network_warehouse.get_history(_network().network_key)
+            network_warehouse.list_versions(_network().network_key)
 
 
 class TestRecords:
