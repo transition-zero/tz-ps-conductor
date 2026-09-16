@@ -5,22 +5,28 @@ from __future__ import annotations
 
 import pytest
 
+from tests.conftest import TwiceSolvedNetwork
 from tz_ps_composer import NetworkNotSolvedError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
 
-def test_results_are_the_solve_of_the_version_held(solved_project: Project) -> None:
+def test_results_are_the_solve_of_the_version_held(
+    twice_solved_project: TwiceSolvedNetwork,
+) -> None:
+    """Two solves, so answering for the network rather than for the version held is a
+    different version: the held one was solved first, and a later solve came after."""
     # Arrange
-    saved = solved_project.list_versions("baseline", solved=False)[-1]
-    held = solved_project.load_network("baseline", version_id=saved.version_id)
+    held = twice_solved_project.project.load_network(
+        "baseline", version_id=twice_solved_project.v1.version_id
+    )
 
     # Act
     results = held.get_results()
 
     # Assert
     assert results.version_info is not None
-    assert results.version_info.parent_version_id == held.version
+    assert results.version_info.version_id == twice_solved_project.v2.version_id
 
 
 def test_a_loaded_network_is_its_own_results_once_the_solve_advanced_current(
