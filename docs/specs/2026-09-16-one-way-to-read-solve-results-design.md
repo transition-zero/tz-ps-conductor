@@ -1,0 +1,257 @@
+# One way to read the results of a solve
+
+Date: 2026-09-16
+
+## The problem
+
+A solve writes its output as a new version of a network. That version does not become
+the current one, because the current version is the input a person last edited. A caller
+who wants results must therefore find the version a solve authored — and there are three
+different ways to do it.
+
+**The runner, by run id.**
+
+```python
+# tz_ps_runner/runner.py:131
+def result(self, run_id: str) -> RunResult: ...
+```
+
+**The HTTP route, by walking the history.** It does not use `Runner.result`; it takes the
+last version whose status is `SUCCEEDED`.
+
+```python
+# tz_ps_http/routes.py:303
+def _last_solved(holder: Project, name: str) -> VersionId:
+    history = holder.network_history(name)
+    solved = [each for each in history if each.status is NetworkStatus.SUCCEEDED]
+    if not solved:
+        raise NetworkNotSolvedError(holder.name, name, history[-1].status.value)
+    return solved[-1].version_id
+```
+
+**The notebook, by reaching past `Project` into the warehouse.**
+
+```python
+# docs/examples/pypsa/example-3/import_a_preconstructed_model.ipynb, cell 23
+history = get_warehouse().networks.get_history(key)
+assert history[-1].authoring_run_id is not None, 'the solve authored the latest version'
+```
+
+Two things are wrong here, and only one of them is the duplication.
+
+**`Project` cannot answer the question at all.** It has `network_history`, `network_version`
+and `load_network`, but nothing that says "the results". A programmatic caller working by
+network name must copy the history walk or reach into the warehouse, which is what the
+notebook does.
+
+**The duplication is not the methods — it is the search.** `Runner.result` asks "which
+version did *this run* write"; `_last_solved` asks "which version did the last successful
+solve write". Those are different questions with different keys, and both are legitimate.
+What is duplicated is the walk over `get_history` underneath them, written twice:
+
+```python
+# tz_ps_runner/runner.py:149
+return next(
+    (info.version_id for info in reversed(history) if info.authoring_run_id == run_id),
+    None,
+)
+```
+
+Removing one of the two methods would not fix that. Giving them one search would.
+
+## What this changes
+
+`NetworkWarehouse` grows one filtered listing. `Project`, `Runner` and the HTTP route all
+narrow through it, and the two hand-written walks are deleted.
+
+The filter belongs on the warehouse rather than in a helper the callers share, because
+`tz_ps_runner` sits below `tz_ps_composer` in the layers contract. A search that lived on
+`Project` could never serve `Runner`, and the second code path would survive.
+
+### One listing, on the warehouse
+
+`NetworkWarehouse.get_history` (`warehouse.py:254`) becomes `list_versions`, and takes the
+filters:
+
+```python
+def list_versions(
+    self,
+    key: NetworkKey,
+    *,
+    solved: bool | None = None,
+    status: NetworkStatus | None = None,
+    run_id: str | None = None,
+    parent_version_id: VersionId | None = None,
+) -> list[VersionInfo]:
+    """Versions of a network, oldest first, narrowed by whichever filters are given.
+
+    ``solved`` selects on authorship: True for the versions a run wrote, False for
+    the versions a person saved. It is not ``status``, which a person-saved version
+    also carries, as NOT_RUN.
+
+    Filters AND together. Raises NetworkNotFoundError if the network is absent.
+    """
+```
+
+The rename is the point at which the name stops contradicting the vocabulary: this is a
+listing, and `get_` is for a read of one thing by key. Four filters on a method called
+`get_history` is the shape the Naming section exists to prevent.
+
+`solved` earns its place because it is not derivable from `status`. A person-saved version
+carries `NetworkStatus.NOT_RUN` (`tz_ps_models/network.py:85`), so "every solve, whatever
+the outcome" would otherwise need every caller to pass the set
+`{SUCCEEDED, FAILED, INFEASIBLE}` and to stay in step with the enum as it grows.
+
+Every way of finding a solved version becomes the same call:
+
+| Caller | Call |
+| --- | --- |
+| The notebook, showing what happened to a network | `list_versions(name)` |
+| Every solve, whatever its outcome | `list_versions(name, solved=True)` |
+| What `_last_solved` did | `list_versions(name, status=SUCCEEDED)[-1]` |
+| What `_version_authored_by` did | `list_versions(key, run_id=run_id)[-1]` |
+| What solving *this input* produced | `list_versions(name, parent_version_id=v)` |
+
+The last row is new. A run-authored version is written off the version that was actually
+solved, so `parent_version_id` answers the question an editor asks after saving twice and
+solving both — and nothing today can answer it.
+
+The filtering itself is one private helper inside `tz_ps_datawarehouse`, applied by both
+adapters to the history they build, so the two backends cannot drift. An adapter is free
+to push a filter down into git or SQL later without changing the contract.
+
+#### What a non-versioned backend answers
+
+A `NON_VERSIONED` adapter stores no authoring run. Its listing
+(`json_network_warehouse.py:307`, `get_history` today) answers exactly one `VersionInfo`,
+built with the stored network's `status` and with `authoring_run_id` left unset.
+
+So on that backend `solved` and `run_id` narrow to nothing, while `status` still narrows
+correctly. This is the same rule `update` already follows for `title` and
+`parent_version_id`, and it is why `get_results` below defaults to `status=SUCCEEDED`
+rather than to `solved=True`: the latter would silently return no results at all on
+non-versioned storage.
+
+The Protocol states this, and the contract suite asserts it against both backends. A
+guarantee nobody asserts is a guarantee that quietly stops holding.
+
+### `Project`'s surface
+
+```python
+def list_versions(                                              # was network_history
+    self, name: str, *, solved: bool | None = None, status: NetworkStatus | None = None,
+    run_id: str | None = None, parent_version_id: VersionId | None = None,
+) -> list[VersionInfo]: ...
+
+def get_results(                                                # new
+    self, name: str, *, version_id: VersionId | None = None,
+    status: NetworkStatus = NetworkStatus.SUCCEEDED,
+    run_id: str | None = None, parent_version_id: VersionId | None = None,
+) -> Network: ...
+
+def has_results(self, name: str, *, ...) -> bool: ...           # new, same arguments
+```
+
+`get_results` answers a `Network` and raises when there are none; `has_results` is the
+question form. That is the decision `backend/CLAUDE.md` already records under **A read
+that can answer nothing**, and it is why there is no `find_results` and no
+`-> Network | None`.
+
+**There is no `list_solves`.** It would be `list_versions(name, solved=True)`, and a
+method per filter is what **One shape across all of them** rules out. `Project` therefore
+ends this change with one method fewer than the parent issue proposed, not two more.
+
+`get_results` selects in one of two modes, and `status` means the same thing in both:
+
+- **Addressed.** With `version_id`, it loads that version and raises unless the version
+  carries `status` — which is exactly the check `get_network_results` does inline today.
+  A `version_id` naming no version of this network raises `VersionNotFoundError`, as
+  `load_network` already does; only a version that exists but holds no results is a
+  `NetworkNotSolvedError`.
+- **Searched.** Without `version_id`, it takes the most recent version matching the
+  filters, and raises when none match.
+
+`run_id` and `parent_version_id` narrow a search, so passing either alongside `version_id`
+is a contradiction rather than a narrowing, and raises `ValueError`.
+
+### `Network` carries the version it was read at
+
+The HTTP results body carries `authoring_run_id` (`tz_ps_http/schemas.py:144`), and
+`Network` exposes only the version id. Rather than have the route follow `get_results`
+with a second read to recover the rest — which is precisely what `get_version`'s contract
+tells a caller not to do — `Network` keeps the whole `VersionInfo`:
+
+```python
+class Network:
+    _version_info: VersionInfo | None      # was _version: VersionId | None
+
+    @property
+    def version(self) -> VersionId | None: ...          # unchanged behaviour
+    @property
+    def version_info(self) -> VersionInfo | None: ...   # new
+```
+
+Nothing new is read to make this work: both callers of `_record_saved_version`
+(`project.py:81` and `project.py:129`) already hold the `VersionInfo` and discard all but
+its id. `Network.version` keeps its signature and its answer, so no existing caller moves.
+
+### What deletes
+
+- `routes._last_solved`. `get_network_results` becomes a call to `Project.get_results`
+  plus the response build, and reads its `authoring_run_id` off `network.version_info`.
+- `Runner._version_authored_by`. `Runner.result` keeps its `run.output_version_id or …`
+  fallback, now spelled `self.networks.list_versions(key, run_id=run_id)`.
+- The notebook's `get_warehouse().networks.get_history(key)` reach-through, which becomes
+  `project.list_versions(name)`.
+
+`Runner.result`, `SolveRun.result()` and `GET /runs/{id}/results` are unchanged from the
+outside. They are keyed by run, which stays a real question with a real caller; what they
+lose is their private copy of the search.
+
+### The error moves down a layer
+
+`NetworkNotSolvedError` lives in `tz_ps_http.errors` and subclasses `HttpError`. Since
+`Project.get_results` is now what raises it, it moves to `tz_ps_composer.errors` as a
+`ComposerError`, keeping its `(project, name, status)` construction and its message.
+
+`app.py` keeps the identical mapping — 409, `network-not-solved`, "Network has no
+results" — importing the error from its new home. The response body does not change,
+which is what makes `make -C backend openapi-check` the proof that it did not.
+
+## Testing
+
+- **The contract suite** gains the filter semantics, asserted against both backends,
+  including the non-versioned degradation described above. This is the only place the
+  filtering behaviour is pinned.
+- **One `Project`-boundary test** covers `get_results` and `has_results` across the three
+  selection modes — addressed, searched, and nothing matching — rather than a unit test
+  per branch.
+- **The existing HTTP scenarios** for `/results` stay green with no edit. That they do is
+  the regression proof for the route rewrite.
+- `make -C backend lint`, `test`, `test-bdd` and `openapi-check` all pass.
+
+## What this does not change
+
+- The HTTP surface. No `operation_id`, response field, status code or problem slug moves,
+  and `contracts/openapi` is unchanged.
+- `Runner.result`, `SolveRun.result()` and `RunResult`. A run-keyed read of results stays,
+  and stays where the layers contract allows it to live.
+- Which version a solve writes, or that it does not become the current version.
+- `Project.load_network`, which remains the way to read any version, solved or not.
+
+## Decisions to record in `backend/CLAUDE.md`
+
+1. **Versions are listed through one method with filters.** `list_versions` on the
+   warehouse contract and on `Project`; no `list_solves`, and no further method per
+   filter.
+2. **`solved` is authorship, `status` is outcome.** They are independent axes because a
+   person-saved version carries `NOT_RUN`.
+3. **`get_results` defaults to `status=SUCCEEDED`, not `solved=True`** — with the
+   non-versioned backend as the reason, since that is the part a later reader will not
+   guess.
+4. **`version_id` addresses, the other filters search.** Combining them raises
+   `ValueError`.
+5. **A `Network` carries the `VersionInfo` it was read at**, so a caller that needs both
+   the model and its version metadata does not read twice.
+6. **`NetworkNotSolvedError` is a composer error**, mapped by the HTTP layer, because the
+   composer is where "this network has no results" is now decided.
