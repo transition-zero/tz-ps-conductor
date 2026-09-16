@@ -178,8 +178,11 @@ class Project:
             name, status=status, run_id=run_id, parent_version_id=parent_version_id
         )
         if not found:
-            current = self.network_record(name).current_version
-            raise NetworkNotSolvedError(self.name, name, current.status.value)
+            # The newest version, not the current one: a solve that did not succeed
+            # authors a version without advancing current, and its status is what says
+            # why there are no results to report.
+            newest = self.list_versions(name)[-1]
+            raise NetworkNotSolvedError(self.name, name, newest.status.value)
         return found[-1]
 
     def _validate_solved(self, name: str, info: VersionInfo, status: NetworkStatus) -> None:

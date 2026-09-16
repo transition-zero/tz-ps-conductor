@@ -4,9 +4,10 @@ Network remembers."""
 from __future__ import annotations
 
 import pytest
-from tz_ps_models import NetworkStatus, VersionId
+from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt, VersionId
 
 from tests.conftest import TwiceSolvedNetwork
+from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -78,6 +79,31 @@ def test_get_results_raises_when_nothing_was_solved(solved_project: Project) -> 
     # Act / Assert
     with pytest.raises(NetworkNotSolvedError):
         solved_project.get_results("unsolved")
+
+
+def test_the_refusal_reports_the_newest_version_not_the_current_one(
+    solved_project: Project,
+) -> None:
+    """A failed solve authors a version and leaves current where it was, so the two part
+    company exactly where the refusal has something to say."""
+    # Arrange
+    saved = solved_project.save_network(Network("attempted", "acme-fw"), title="first")
+    failed = NetworkModel(
+        project_name=solved_project.name,
+        name="attempted",
+        framework_name="acme-fw",
+        status=NetworkStatus.FAILED,
+    )
+    get_warehouse().networks.update(
+        failed,
+        "results of run-9",
+        parent_version_id=saved.version_id,
+        authored_by=RunAttempt(run_id="run-9", attempt_id="job-9"),
+    )
+
+    # Act / Assert
+    with pytest.raises(NetworkNotSolvedError, match="status failed"):
+        solved_project.get_results("attempted")
 
 
 def test_get_results_addressing_a_saved_version_names_the_remedy(
