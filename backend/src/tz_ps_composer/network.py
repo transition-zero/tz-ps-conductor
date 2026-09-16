@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import JsonValue, ValidationError
-from tz_ps_datawarehouse import Warehouse
+from tz_ps_datawarehouse import NetworkNotFoundError, VersionNotFoundError, Warehouse
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -19,6 +19,7 @@ from tz_ps_models import (
     Framework,
     NetworkModel,
     NetworkRef,
+    NetworkStatus,
     Parameter,
     VersionId,
     VersionInfo,
@@ -36,6 +37,7 @@ from tz_ps_composer.errors import (
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
+    NetworkNotSolvedError,
 )
 
 if TYPE_CHECKING:
@@ -49,6 +51,25 @@ def _attribute_in(location: tuple[int | str, ...], component_type: str) -> str:
     if parts[:1] == [component_type]:
         parts = parts[1:]
     return ".".join(parts)
+
+
+def _results_of_the_held_version(
+    project: Project, name: str, info: VersionInfo | None, status: NetworkStatus
+) -> Network:
+    """The unscoped half of ``Network.get_results``, module-level so the method it
+    backs stays a dispatch rather than growing its own branching."""
+    if info is None:
+        raise NetworkNotSolvedError(
+            project.name,
+            name,
+            "unsaved",
+            remedy="This network has never been saved, so nothing has solved it.",
+        )
+    if info.authoring_run_id is not None and info.status is status:
+        # Held version is itself what a solve wrote. Reloaded rather than returned
+        # as self, so every get_results answers a fresh object.
+        return project.load_network(name, version_id=info.version_id)
+    return project.get_results(name, status=status, parent_version_id=info.version_id)
 
 
 UNFILED_PROJECT = "unfiled"
@@ -130,6 +151,75 @@ class Network:
         self._model.validate_values()
         project = self.project
         return project.save_network(self, title=title, description=description)
+
+    def list_versions(
+        self,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
+        """This network's versions, oldest first. Not scoped to the version held: a
+        history has no version to scope to."""
+        return self.project.list_versions(
+            self.name,
+            solved=solved,
+            status=status,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
+
+    def get_results(
+        self,
+        *,
+        version_id: VersionId | None = None,
+        status: NetworkStatus = NetworkStatus.SUCCEEDED,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> Network:
+        """The results for the version this network holds: the solve that ran against
+        it, or this version itself when that is what a solve wrote.
+
+        Naming any selector asks the project instead, unscoped.
+        """
+        if version_id is None and run_id is None and parent_version_id is None:
+            return _results_of_the_held_version(self.project, self.name, self._version_info, status)
+        return self.project.get_results(
+            self.name,
+            version_id=version_id,
+            status=status,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
+
+    def has_results(
+        self,
+        *,
+        version_id: VersionId | None = None,
+        status: NetworkStatus = NetworkStatus.SUCCEEDED,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> bool:
+        """Whether ``get_results`` would answer. Never raises."""
+        try:
+            self.get_results(
+                version_id=version_id,
+                status=status,
+                run_id=run_id,
+                parent_version_id=parent_version_id,
+            )
+        except (NetworkNotSolvedError, NetworkNotFoundError, VersionNotFoundError):
+            return False
+        return True
+
+    def get_latest(self) -> Network:
+        """This network at its current version, as a new object.
+
+        A rebind rather than a reload: unsaved edits on the object in hand are not
+        silently dropped by a read.
+        """
+        return self.project.load_network(self.name)
 
     @property
     def version(self) -> VersionId | None:
