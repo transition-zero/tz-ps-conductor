@@ -27,7 +27,7 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -118,6 +118,13 @@ class _Save:
 
     handover: SolvedHandover | None = None
     """The parquet a solve wrote, which this version copies into its own layout."""
+
+
+class _Written(NamedTuple):
+    info: VersionInfo
+
+    advanced: bool
+    """Whether the current ref ended up pointing at this version."""
 
 
 def _segments_for(key: NetworkKey) -> tuple[str, str]:
@@ -285,7 +292,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def attempt_refs_prefix(cls) -> str:
         return f"{_git.REF_ROOT}/attempts/"
 
-    def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
+    def _write_version(self, key: NetworkKey, save: _Save) -> _Written:
         project, name = _segments_for(key)
         commit_sha = self._commit_network(name, save)
         # Held across the ref transaction and the mirror write so the two move together,
@@ -295,13 +302,21 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 log_and_raise(logger, NetworkNotFoundError(key))
             advanced = self._point_refs_at(key, commit_sha, save)
             if advanced:
+                # What git stored, not ``save.network``: a solve's per-timestep series
+                # reach the document through ``add_solved_series`` and never the caller's
+                # model, so mirroring what was passed in publishes a success with no
+                # outputs. Reads git alone, so it is safe under the mirror lock.
                 mtime_ns = self._mirror.put(
-                    save.network, created_at=_git.root_commit_date(self._root, commit_sha)
+                    self._network_at(name, commit_sha),
+                    created_at=_git.root_commit_date(self._root, commit_sha),
                 )
                 _git.record_mirror_publish(
                     self._root, _git.network_mirror_ref(project, name), mtime_ns, commit_sha
                 )
-        return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
+        return _Written(
+            _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha)),
+            advanced,
+        )
 
     def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> bool:
         """Whether the current ref now points at this version."""
@@ -408,7 +423,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 parent_sha=None,
                 current=_TipGuard(current_ref, _git.UNBORN),
             ),
-        )
+        ).info
         logger.info(
             "created network %r (project %r) version %d", key.name, key.project, info.version_number
         )
@@ -447,7 +462,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             parent_sha = self._version_sha_of(key, parent_version_id)
         info = self._write_version(
             key, _Save(network, title, description, parent_sha, current=guard)
-        )
+        ).info
         logger.info(
             "updated network %r (project %r) to version %d",
             key.name,
@@ -485,7 +500,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             if network.status is NetworkStatus.SUCCEEDED
             else None
         )
-        info = self._write_version(
+        saved = self._write_version(
             key,
             _Save(
                 network,
@@ -501,12 +516,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         logger.info(
             "run %s authored version %d of network %r (project %r); current version %s",
             authored_by.run_id,
-            info.version_number,
+            saved.info.version_number,
             key.name,
             key.project,
-            "advanced" if advance is not None else "unchanged",
+            "advanced" if saved.advanced else "unchanged",
         )
-        return info
+        return saved.info
 
     def _version_this_attempt_wrote(self, attempt_id: str) -> VersionInfo | None:
         commit_sha = _git.resolve_ref(self._root, _attempt_ref(str(attempt_id)))
