@@ -1331,6 +1331,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   and `tz_ps_datawarehouse`, so it may import the port and the models and nothing else.
   Each new backend therefore costs a layers row, a `root_packages` entry, a coverage
   source and a `mypy_path` entry.
+- **Only the composition root names an object store adapter.** Every package above the
+  adapter's layers row may import it, so the `only the composition root names an object
+  store adapter` import contract is what holds the rule. `tz_ps_composer` is the one
+  source module absent from it. `tz_ps_testing` is in it, which is why the shared fixtures
+  build an `InMemoryObjectStore` and a suite that needs a real one builds it itself.
 - **A real file object satisfies both stream Protocols, so the adapter opens one and
   hands it over.** `path.open("rb")` answers `SeekableBinaryStream` and `path.open("wb")`
   answers `WritableBinaryStream`, under mypy strict, and the conformance suite drives both

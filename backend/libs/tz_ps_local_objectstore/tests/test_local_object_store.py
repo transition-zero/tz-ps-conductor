@@ -205,7 +205,7 @@ class TestASymbolicLinkUnderTheRoot:
         # listing that hides it disagrees with exists() and with the read.
         write(store, DOCUMENT, CONTENT)
         link = root / "handover" / "job-7" / "1" / "alias.json"
-        link.symlink_to(root / "handover" / "job-7" / "1" / "topology.json")
+        _link_or_skip(link, root / "handover" / "job-7" / "1" / "topology.json")
         alias = ObjectKey("handover/job-7/1/alias.json")
 
         assert store.exists(alias)
@@ -219,7 +219,7 @@ class TestASymbolicLinkUnderTheRoot:
         write(store, DOCUMENT, CONTENT)
         outside = tmp_path / "outside.json"
         outside.write_bytes(CONTENT)
-        (root / "handover" / "escape.json").symlink_to(outside)
+        _link_or_skip(root / "handover" / "escape.json", outside)
 
         assert list(store.iterate_keys_under(ObjectKey("handover"))) == [DOCUMENT]
 
