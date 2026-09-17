@@ -71,23 +71,26 @@ def _refuse_a_ragged_series(
 ) -> None:
     """The grid, not the row count. A duplicate coordinate can stand in for a missing one
     without changing the count, and the reshape would then put values in another
-    component's column or another timestep's row.
+    component's column or another timestep's row. The lowest index needs its own check:
+    coordinates -1 and 1 over two timesteps are two distinct indexes whose highest is 1,
+    and the reshape would read the -1 row as timestep 0.
     """
     found = connection.execute(
         "SELECT count(*), count(DISTINCT (component_name, timestep_index)), "
-        f"max(timestep_index) FROM read_parquet({sql_literal(SERIES)}) "
+        f"min(timestep_index), max(timestep_index) FROM read_parquet({sql_literal(SERIES)}) "
         "WHERE component_type = ? AND attribute = ?",
         [pair.component_type, pair.attribute],
     ).fetchone()
     assert found is not None
-    rows, coordinates, highest = int(found[0]), int(found[1]), int(found[2] or 0)
+    rows, coordinates = int(found[0]), int(found[1])
+    lowest, highest = int(found[2] or 0), int(found[3] or 0)
     expected = names * timesteps
     if rows != expected:
         detail = f"holds {rows} value(s); a rectangle over its components needs {expected}"
     elif coordinates != rows:
         detail = f"holds {rows} value(s) over {coordinates} distinct coordinate(s)"
-    elif highest != timesteps - 1:
-        detail = f"names timestep {highest} where the network holds {timesteps}"
+    elif lowest != 0 or highest != timesteps - 1:
+        detail = f"names timesteps {lowest} to {highest} where the network holds {timesteps}"
     else:
         return
     raise RaggedSeriesError(pair.component_type, pair.attribute, detail)

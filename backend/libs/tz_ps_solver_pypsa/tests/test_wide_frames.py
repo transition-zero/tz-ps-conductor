@@ -137,6 +137,22 @@ def test_a_timestep_index_beyond_the_network_is_refused() -> None:
 
     with (
         connected(_written(rows), None) as connection,
-        pytest.raises(RaggedSeriesError, match="timestep 7"),
+        pytest.raises(RaggedSeriesError, match="timesteps 0 to 7"),
+    ):
+        list(read_wide_frames(connection, _TIMESTEPS))
+
+
+def test_a_timestep_index_below_zero_is_refused() -> None:
+    # Three rows over three distinct coordinates whose highest is 2, so only the lowest
+    # tells this from a sound series. The reshape would read -1 as timestep 0.
+    rows: list[Row] = [
+        ("Generator", "gas", "p", -1, 1.0),
+        ("Generator", "gas", "p", 1, 2.0),
+        ("Generator", "gas", "p", 2, 3.0),
+    ]
+
+    with (
+        connected(_written(rows), None) as connection,
+        pytest.raises(RaggedSeriesError, match="timesteps -1 to 2"),
     ):
         list(read_wide_frames(connection, _TIMESTEPS))
