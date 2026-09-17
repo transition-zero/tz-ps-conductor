@@ -370,13 +370,12 @@ def _publish(job_id: str, solved: SolveAttempt) -> Published:
 It reads no field of that value. The type still belongs to `tz_ps_ports`, and the
 checkpointed value gets smaller. So this package compiles and passes unchanged.
 
-**One thing is left for a decision outside this part.** `APPLICATION_VERSION` is `"3"`
-(`runtime.py:36`). The recorded rule covers a step and a workflow parameter, and neither
-changes. The *shape* of a checkpointed step result does change: stack position 2 took the
-fields `solved` and `series` off `SolveAttempt` and added `handover`. A workflow in flight
-across the deploy would read a recorded value of the old shape. The whole stack merges in
-one operation, so one bump covers all eight parts. `tz_ps_durable_runner` is a different
-library, so that bump is a separate pull request, as #217 says.
+**The application version is already bumped, in stack position 2.** The recorded rule
+covers a step and a workflow parameter, and neither changes. The *shape* of a checkpointed
+step result does change: stack position 2 took the fields `solved` and `series` off
+`SolveAttempt` and added `handover`, and a workflow in flight across the deploy would read
+a recorded value of the old shape. `APPLICATION_VERSION` is `"4"` (`runtime.py:38`). The
+whole stack merges in one operation, so that one bump covers all eight parts.
 
 ## 10. Tests
 

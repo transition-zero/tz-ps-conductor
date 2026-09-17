@@ -7,6 +7,8 @@ and receives a reply event via that seam; it never invokes this worker.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -61,6 +63,23 @@ class _StorageFailed(Exception):
     def __init__(self, reason: Exception) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+@contextmanager
+def _as_a_storage_failure() -> Iterator[None]:
+    """Every call wrapped in this reads or writes storage and runs before the solver, so
+    anything but a missing network is that storage failing.
+
+    Not ``OSError`` alone: a git subprocess, DuckDB and SQLAlchemy each raise a type of
+    their own, and the guard in ``compute`` would report every one of them as the
+    solver's failure.
+    """
+    try:
+        yield
+    except (NetworkNotFoundError, VersionNotFoundError):
+        raise
+    except Exception as exc:
+        raise _StorageFailed(exc) from exc
 
 
 @dataclass(frozen=True)
@@ -159,30 +178,22 @@ class LocalSolveWorker:
         version_id = task.network.version_id or VersionId.LATEST
         summary = self._read_the_summary(key, version_id)
         solver = self._get_solver(summary.framework_name)
-        self._lifecycle.mark_running(task.job_id)
+        with _as_a_storage_failure():
+            self._lifecycle.mark_running(task.job_id)
         request = self._request_for(task, key, version_id)
         return SolveAttempt(Outcome.build_success(), solver.solve(request).as_record())
 
     def _read_the_summary(self, key: NetworkKey, version_id: VersionId) -> NetworkSummary:
-        """The warehouse and the object store fail before any solver runs, so the guard
-        in ``compute`` would report a storage failure as the solver's."""
-        try:
+        with _as_a_storage_failure():
             return self._networks.get_summary(key, version_id=version_id)
-        except (NetworkNotFoundError, VersionNotFoundError):
-            raise
-        except OSError as exc:
-            raise _StorageFailed(exc) from exc
 
     def _request_for(self, task: SolveTask, key: NetworkKey, version_id: VersionId) -> SolveRequest:
         input_handover = self._handover.input_handover_for(task.job_id, task.attempt)
-        try:
+        with _as_a_storage_failure():
             self._networks.write_handover(key, input_handover, version_id)
-        except (NetworkNotFoundError, VersionNotFoundError):
-            raise
-        except OSError as exc:
-            raise _StorageFailed(exc) from exc
+            solve_id = self._lifecycle.run_for(task.job_id).run_id
         return SolveRequest(
-            solve_id=self._lifecycle.run_for(task.job_id).run_id,
+            solve_id=solve_id,
             params=task.params,
             input_handover=input_handover,
             output_handover=self._handover.output_handover_for(task.job_id, task.attempt),

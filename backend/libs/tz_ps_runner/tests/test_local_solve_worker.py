@@ -265,6 +265,48 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
     _drive(runner, job_id, stored_network)  # must not raise
 
 
+def test_marking_the_job_running_through_a_broken_store_is_a_storage_error(
+    runner: Runner, run_id: str, stored_network: NetworkRef, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Not an OSError: a git subprocess, DuckDB and SQLAlchemy each raise a type of their
+    # own, and every one of them happens before the solver runs.
+    runner.solvers.register(_Solver("ok"))
+    job_id = runner.runs.create_job(run_id)
+
+    def _refuse(_job_id: str) -> JobStatus:
+        raise RuntimeError("the job table is gone")
+
+    monkeypatch.setattr(runner, "mark_running", _refuse)
+    _drive(runner, job_id, stored_network)
+
+    outcome = runner.runs.get_job(job_id).outcome
+    assert outcome is not None
+    assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+
+
+def test_reading_the_run_before_the_solve_through_a_broken_store_is_a_storage_error(
+    runner: Runner, run_id: str, stored_network: NetworkRef, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # run_for names the solve, so it is read before the request reaches the solver.
+    runner.solvers.register(_Solver("ok"))
+    job_id = runner.runs.create_job(run_id)
+    calls = {"count": 0}
+    read = runner.run_for
+
+    def _refuse_the_first(job: str) -> Run:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise RuntimeError("the run table is gone")
+        return read(job)
+
+    monkeypatch.setattr(runner, "run_for", _refuse_the_first)
+    _drive(runner, job_id, stored_network)
+
+    outcome = runner.runs.get_job(job_id).outcome
+    assert outcome is not None
+    assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+
+
 def test_a_lifecycle_read_that_fails_is_recorded_rather_than_stranding_the_job(
     runner: Runner, run_id: str, stored_network: NetworkRef, monkeypatch: pytest.MonkeyPatch
 ) -> None:
