@@ -27,6 +27,8 @@ _LENGTH = "length"
 _VALUES = "values"
 _PARAMETERS = "parameters"
 
+_COMPONENTS = "components"
+
 _COLUMN_TYPES = {
     "component_type": "VARCHAR",
     "component_name": "VARCHAR",
@@ -159,6 +161,24 @@ def holds_a_partition(document: dict[str, Any]) -> bool:
     return any(
         parameter.get(_FORM) == _PARQUET for parameter in document.get(_PARAMETERS, []) or []
     )
+
+
+class MisindexedSeriesError(ValueError):
+    """A handover series whose timestep indexes are not ``0`` to ``count - 1`` once each.
+
+    ``lengths`` counts the rows and ``values_of`` drops the index and orders by it, so a
+    gap or a duplicate would answer a dense series whose values sit at the wrong
+    timesteps. Its own type so an adapter can report the handover as corrupt.
+    """
+
+    def __init__(self, identity: SeriesIdentity, rows: int, distinct: int, highest: int) -> None:
+        component_type, component_name, attribute = identity
+        super().__init__(
+            f"series {attribute!r} of {component_type} {component_name!r} holds {rows} "
+            f"row(s) over {distinct} distinct timestep index(es), the highest being "
+            f"{highest}; a handover series must hold 0 to {rows - 1} once each"
+        )
+        self.identity = identity
 
 
 class IncompleteSeriesError(ValueError):
@@ -396,11 +416,12 @@ class HandoverReader:
         """Without reading one of the numbers."""
         with _connected(self.limits, self.handover) as connection:
             found = connection.execute(
-                f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*) "
+                f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*), "
+                "count(DISTINCT timestep_index), max(timestep_index) "
                 f"FROM read_parquet({_sql_literal(SERIES)}) "
                 "GROUP BY ALL"
             ).fetchall()
-        return {(str(a), str(b), str(c)): int(length) for a, b, c, length in found}
+        return dict(_checked_length(row) for row in found)
 
     def values_of(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, list[float]]:
         """The numbers of the series that go back into the document, in timestep order."""
@@ -419,6 +440,14 @@ class HandoverReader:
         return held
 
 
+def _checked_length(row: Sequence[Any]) -> tuple[SeriesIdentity, int]:
+    component_type, component_name, attribute, rows, distinct, highest = row
+    identity = (str(component_type), str(component_name), str(attribute))
+    if int(distinct) != int(rows) or int(highest) != int(rows) - 1:
+        raise MisindexedSeriesError(identity, int(rows), int(distinct), int(highest))
+    return identity, int(rows)
+
+
 def add_handover_series(split: SplitDocument, handover: HandoverReader | None) -> SplitDocument:
     """Append what a handover holds to the document, each series tagged with its form."""
     if handover is None:
@@ -428,7 +457,7 @@ def add_handover_series(split: SplitDocument, handover: HandoverReader | None) -
         if handover.max_inline_length is None
         else handover.max_inline_length
     )
-    lengths = handover.lengths()
+    lengths = _only_for_components_the_parent_holds(split.document, handover.lengths())
     document = _without_the_series(split.document, set(lengths))
     claimed = [identity for identity, length in lengths.items() if length > limit]
     inline = handover.values_of(sorted(set(lengths) - set(claimed)))
@@ -441,6 +470,22 @@ def add_handover_series(split: SplitDocument, handover: HandoverReader | None) -
         HandoverSelection(handover.handover, claimed),
         [identity for identity in split.carried if identity not in lengths],
     )
+
+
+def _only_for_components_the_parent_holds(
+    document: dict[str, Any], lengths: dict[SeriesIdentity, int]
+) -> dict[SeriesIdentity, int]:
+    """An edit can remove or rename a component while the solve runs. A parameter naming
+    a component the document no longer holds saves and then fails to load."""
+    held = {
+        (str(component.get("component_type", "")), str(component.get("name", "")))
+        for component in document.get(_COMPONENTS) or []
+    }
+    return {
+        identity: length
+        for identity, length in lengths.items()
+        if (identity[0], identity[1]) in held
+    }
 
 
 def _without_the_series(document: dict[str, Any], supplied: set[SeriesIdentity]) -> dict[str, Any]:

@@ -55,9 +55,13 @@ class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
         return self._opened_for_read(name)
 
     def _opened_for_read(self, name: str) -> Any:
-        if name == _TOPOLOGY_PATH:
-            return self._handover.open_topology_for_read()
-        return self._handover.open_series_for_read()
+        try:
+            if name == _TOPOLOGY_PATH:
+                return self._handover.open_topology_for_read()
+            return self._handover.open_series_for_read()
+        except ObjectNotFoundError as exc:
+            # fsspec reads only an OSError as an absence, and `info` says the same.
+            raise FileNotFoundError(name) from exc
 
     def _opened_for_write(self, name: str) -> Any:
         if name == _TOPOLOGY_PATH:
@@ -76,14 +80,12 @@ class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
     def info(self, path: str, **settings: Any) -> dict[str, Any]:
         # No size on the port, so the seekable rule pays for itself a second time here.
         name = self._strip_protocol(path)
-        try:
-            with self._opened_for_read(name) as stream:
-                return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}
-        except ObjectNotFoundError as exc:
-            # fsspec reads only an OSError as an absence.
-            raise FileNotFoundError(name) from exc
+        with self._opened_for_read(name) as stream:
+            return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}
 
     def ls(self, path: str, detail: bool = True, **settings: Any) -> list[Any]:
+        # For the effect of refusing a path this handover does not hold.
+        self._strip_protocol(path)
         names = [_SERIES_PATH, _TOPOLOGY_PATH]
         if detail:
             return [{"name": name, "size": None, "type": "file"} for name in names]

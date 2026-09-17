@@ -360,7 +360,10 @@ document held inline pass through Python, and each of those is at most
 
 ```
 update(key, handover, title, parent_version_id=..., authored_by=...)
-  refuse a replay                   the attempt already authored a version
+  refuse a replay                   a versioned adapter only: the attempt already
+                                    authored a version. The non-versioned adapter keeps
+                                    no attempt record and rewrites its one version, as
+                                    decision 8 says and the contract suite exempts.
   read the parent document          payload_in(path)
   document_without_results(parent)  the parent's outputs go
   read the handover topology        json, through open_topology_for_read()

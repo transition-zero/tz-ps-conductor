@@ -209,3 +209,77 @@ class TestReadingATopology:
             stream.write(json.dumps({"status": "succeeded"}).encode("utf-8"))
 
         assert read_topology(handover) == {"status": "succeeded"}
+
+
+class _Lengths:
+    """A HandoverReader stand-in: add_handover_series asks only these three things."""
+
+    max_inline_length: int | None = None
+
+    def __init__(self, handover: NetworkHandover, lengths: dict[Any, int]) -> None:
+        self.handover = handover
+        self._lengths = lengths
+
+    def lengths(self) -> dict[Any, int]:
+        return dict(self._lengths)
+
+    def values_of(self, identities: Any) -> dict[Any, list[float]]:
+        return {identity: [1.0, 2.0] for identity in identities}
+
+
+def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
+    store: InMemoryObjectStore,
+) -> None:
+    # A solve can run while an edit removes or renames a component. A parameter naming a
+    # component the document no longer holds saves and then fails to load.
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+        SplitDocument,
+        add_handover_series,
+    )
+
+    document: dict[str, Any] = {
+        "name": "n",
+        "components": [{"component_type": "Generator", "name": "gas"}],
+        "parameters": [],
+    }
+    handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
+    reader = _Lengths(
+        handover,
+        {
+            ("Generator", "gas", "p"): 2,
+            ("Generator", "wind_that_went_away", "p"): 2,
+        },
+    )
+
+    split = add_handover_series(SplitDocument(document, [], None, []), reader)
+
+    named = {(p["component_type"], p["component_name"]) for p in split.document["parameters"]}
+    assert named == {("Generator", "gas")}
+
+
+@pytest.mark.parametrize("indexes", [(0, 2), (0, 0)])
+def test_a_handover_series_with_bad_timestep_indexes_is_refused(
+    store: InMemoryObjectStore, indexes: tuple[int, ...], tmp_path: Path
+) -> None:
+    # lengths() counts rows and values_of() drops the index, so a gap or a duplicate
+    # would answer a dense two-value series whose values sit at the wrong timesteps.
+    import duckdb
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+        HandoverReader,
+        MisindexedSeriesError,
+    )
+    from tz_ps_duckdb_filesystem import SERIES as SERIES_URL
+    from tz_ps_duckdb_filesystem import HandoverFileSystem
+
+    handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
+    values = ", ".join(f"('Generator', 'gas', 'p', {index}, 1.0)" for index in indexes)
+    connection = duckdb.connect()
+    connection.register_filesystem(HandoverFileSystem(handover))
+    connection.execute(
+        "CREATE TABLE s AS SELECT * FROM (VALUES "
+        f"{values}) AS t(component_type, component_name, attribute, timestep_index, value)"
+    )
+    connection.execute(f"COPY s TO {SERIES_URL!r} (FORMAT parquet)")
+
+    with pytest.raises(MisindexedSeriesError, match="gas"):
+        HandoverReader(handover, DuckdbLimits.under(tmp_path)).lengths()

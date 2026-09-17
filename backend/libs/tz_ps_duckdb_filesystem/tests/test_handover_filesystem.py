@@ -139,3 +139,19 @@ def test_two_handovers_read_their_own_objects(store: _Store) -> None:
         assert stream.read() == b"mine"
     with HandoverFileSystem(other)._open(SERIES) as stream:
         assert stream.read() == b"theirs"
+
+
+def test_ls_refuses_a_path_this_handover_does_not_hold(store: _Store) -> None:
+    # A filesystem bound to two objects must not answer for a third path.
+    filesystem = HandoverFileSystem(NetworkHandover(store, topology=TOPOLOGY, series=SERIES))
+
+    with pytest.raises(ValueError, match="elsewhere"):
+        filesystem.ls("handover://elsewhere")
+
+
+def test_opening_a_missing_object_reads_as_an_absent_file(store: _Store) -> None:
+    # fsspec reads only an OSError as an absence, so DuckDB needs FileNotFoundError.
+    filesystem = HandoverFileSystem(NetworkHandover(store, topology=TOPOLOGY, series=SERIES))
+
+    with pytest.raises(FileNotFoundError):
+        filesystem._open("handover://series", "rb")

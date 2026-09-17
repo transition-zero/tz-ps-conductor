@@ -897,7 +897,7 @@ def list_output_parameters(document: Mapping[str, Any]) -> list[dict[str, Any]]:
     framework = _framework_of(document)
     return [
         parameter
-        for parameter in document.get("parameters") or []
+        for parameter in _parameters_of(document)
         if _names_an_output(framework, parameter)
     ]
 
