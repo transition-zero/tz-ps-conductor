@@ -180,24 +180,45 @@ pays for a `NetworkModel`. `get_record` keeps that promise through `NetworkMetad
 (`extra="ignore"`, three fields), and `metadata` was the only field that forced a read
 past it.
 
+This is the rule `backend/CLAUDE.md` already applies, applied once more. It records
+why there is no plain `get`: "it returned a strict subset of `get_version`, so every
+implementer carried a method the port did not need." Once `metadata` is off it,
+`get_summary` is a strict subset of `get_record` in exactly that sense.
+
+`backend/CLAUDE.md` states the current shape — "`NetworkWarehouse` reads a network
+four ways and no more", naming `get_summary` and `NetworkSummary` — so PR 2 updates
+that paragraph to three. Leaving it would leave the written architecture describing a
+port that no longer exists.
+
 ## Removals
 
 | Gone | Replaced by |
 | --- | --- |
 | `NetworkSummary` | `NetworkRecord` |
 | `NetworkSummary.status` | `record.version.status` |
+| `NetworkRecord.current_version` | `NetworkRecord.version` |
 | `NetworkWarehouse.get_summary` | `get_record(key, version_id=…)` |
 | `stored_network.summary_of` | `record_of` |
-| `Project.network_summary` | `Project.network_record(name, version_id=…)` |
+| `Project.network_summary` | `Project.get_network_record(name, version_id=…)` |
+| `Project.network_record` | `Project.get_network_record` (naming rule, below) |
+| `Project.network_records` | `Project.list_network_records` (same rule) |
 | `routes._created_record` | a real `get_record` after the create |
 | two reads in `routes.get_network` | one |
 | `ProjectWarehouse.list_networks` | `NetworkWarehouse.list(project)` |
-| `Project.list_networks` | `Project.network_records()` |
+| `Project.list_networks` | `Project.list_network_records()` |
 
 `NetworkWarehouse.list` stays: `JsonProjectWarehouse.delete` uses it to count
 remaining networks without decoding them, which is exactly what a key-only listing is
 for. `ProjectWarehouse.list_networks` only delegates to it, and `Project.list_networks`
 has no caller at all.
+
+## Naming
+
+`backend/CLAUDE.md` now requires a method called with parentheses to carry a verb, and
+names this very method as its example: "`Project.get_network_record(name)` says the
+read that `Project.network_record(name)` hides." PR 2 is the change that touches both
+noun-named reads, so it renames them — `get_network_record` and `list_network_records`
+— rather than leaving the merged method under the spelling the rules call out.
 
 ## Contract change
 
@@ -292,6 +313,11 @@ One body, from one `NetworkRecord`, for list, get, create and replace alike:
 | `GET` | `…/versions/{version_id}` | 200 | 404 |
 | `DELETE` | `…/versions/{version_id}` | 204 | 404, 409 |
 
+`GET …/versions` takes the filters `NetworkWarehouse.list_versions` now offers —
+`solved`, `status`, `run_id` and `parent_version_id` — as query parameters. The port
+and the Python API narrow through one filtered listing rather than a method per
+question, and the HTTP surface should not reintroduce the split it removed.
+
 `GET …/versions/{version_id}` returns that version's own `VersionInfo`.
 `GET …/networks/{name}?version={id}` returns the *network as of* that version. Two
 different resources, so both stay; `?version=` also already serves `/components` and
@@ -345,6 +371,18 @@ surfaces as the existing 409 `version-conflict`. No warehouse change.
 
 `If-Match` on `PUT` only. `networks.delete` takes no version guard, so a conditional
 DELETE would be a promise the storage cannot keep.
+
+A successful solve now advances `current` when it wins the race for the tip, so a
+network's `version_id` moves without anyone editing it. That is the second reason for
+the precondition, and the first one a user will actually meet: a client holding a
+version from before a run finished is stale through no fault of its own. On the Python
+side the answer to a conflict is `Network.get_latest`, which rebinds rather than
+mutating; over HTTP it is a re-`GET`.
+
+`PATCH /projects/{project}` carries no precondition, deliberately.
+`ProjectWarehouse.update` is documented as unguarded on both adapters — an in-place
+write with no version for a caller to hold — so an `If-Match` there would be a
+guarantee only one backend could keep.
 
 ### What the generated client can reach
 
@@ -402,11 +440,11 @@ ProjectFactory.list() -> list[ProjectRecord]
 
 project.created_at -> datetime
 project.updated_at -> datetime
-project.set_description(text: str) -> None
+project.update_description(text: str) -> None
 project.delete() -> None
 project.delete_network(name: str) -> None
 project.delete_network_version(name: str, version_id: VersionId) -> None
-project.replace_network(
+project.update_network(
     network: Network,
     *,
     title: str,
@@ -415,7 +453,7 @@ project.replace_network(
 ) -> VersionInfo
 ```
 
-`replace_network` is the whole `PUT` in one method: it replaces what is filed under
+`update_network` is the whole `PUT` in one method: it replaces what is filed under
 the network's name, writes nothing and answers with the current version when the diff
 is empty, raises `NetworkNotFoundError` when nothing is filed there, and raises
 `VersionConflictError` when `expected_version_id` is not the current version.
@@ -424,6 +462,13 @@ is empty, raises `NetworkNotFoundError` when nothing is filed there, and raises
 parented on `network.version`. `file_network` has exactly one caller
 (`Network._store_before_solving`) and becomes `_file_network` rather than standing as
 a third public save method.
+
+Both new verbs come off the table in `backend/CLAUDE.md` rather than being coined.
+`update_` is "change something that already exists; raises when absent", which is
+exactly what each does — so `set_description` is wrong (`set_` is for an in-memory
+slot, and the table names storage as what not to use it for), and `replace_network`
+would mean adding a `replace_` row to the table to say something `update_` already
+says.
 
 ## Tests
 
@@ -439,7 +484,7 @@ API's public surface, not per function.
   directions, so the contract and the routes must land together.
 - Paging: one scenario per collection asserting `total` against a set larger than
   `limit`.
-- Python API: `tests/test_project.py` gains coverage of `replace_network`'s three
+- Python API: `tests/test_project.py` gains coverage of `update_network`'s three
   outcomes (written, skipped, conflicted) and of the deletes.
 
 ## Frontend follow-on
