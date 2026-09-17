@@ -1,0 +1,95 @@
+"""An fsspec filesystem over one NetworkHandover, so DuckDB reads and writes its two
+objects without ever seeing a key.
+
+A handover holds its keys privately, so the ``objectstore://`` route cannot address one.
+This filesystem is bound to a single handover and serves exactly two fixed paths, which
+is what lets a caller name an object in SQL while holding neither the key nor the store.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from fsspec import AbstractFileSystem
+from tz_ps_ports import NetworkHandover, ObjectNotFoundError
+
+from tz_ps_duckdb_filesystem._write_through_stream import _WriteThroughStream
+
+PROTOCOL = "handover"
+
+TOPOLOGY = f"{PROTOCOL}://topology"
+
+SERIES = f"{PROTOCOL}://series"
+
+_TOPOLOGY_PATH = "topology"
+
+_SERIES_PATH = "series"
+
+_WRITE_MODES = frozenset({"wb", "bw", "ab", "ba", "xb", "bx", "wb+", "ab+", "xb+"})
+
+_FROM_THE_END = 2
+
+
+class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
+    """A write through this filesystem commits when the stream closes, whether or not the
+    caller's work succeeded, exactly as ``ObjectStoreFileSystem`` does. A caller whose
+    write raises must discard the handover's objects itself.
+    """
+
+    # fsspec ships no py.typed marker, so AbstractFileSystem types as Any here.
+    protocol = PROTOCOL
+
+    # fsspec's default keys an instance on its constructor arguments and would hold a
+    # strong reference to every handover for the life of the process.
+    cachable = False
+
+    def __init__(self, handover: NetworkHandover, **settings: Any) -> None:
+        super().__init__(**settings)
+        self._handover = handover
+
+    def _open(self, path: str, mode: str = "rb", **settings: Any) -> Any:
+        name = self._strip_protocol(path)
+        if mode in _WRITE_MODES:
+            return _WriteThroughStream(self._opened_for_write(name))
+        return self._opened_for_read(name)
+
+    def _opened_for_read(self, name: str) -> Any:
+        if name == _TOPOLOGY_PATH:
+            return self._handover.open_topology_for_read()
+        return self._handover.open_series_for_read()
+
+    def _opened_for_write(self, name: str) -> Any:
+        if name == _TOPOLOGY_PATH:
+            return self._handover.open_topology_for_write()
+        return self._handover.open_series_for_write()
+
+    @classmethod
+    def _strip_protocol(cls, path: str) -> str:
+        name = str(path).removeprefix(f"{PROTOCOL}://").strip("/")
+        if name not in (_TOPOLOGY_PATH, _SERIES_PATH):
+            raise ValueError(
+                f"a handover holds {_TOPOLOGY_PATH!r} and {_SERIES_PATH!r}, not {name!r}"
+            )
+        return name
+
+    def info(self, path: str, **settings: Any) -> dict[str, Any]:
+        # No size on the port, so the seekable rule pays for itself a second time here.
+        name = self._strip_protocol(path)
+        try:
+            with self._opened_for_read(name) as stream:
+                return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}
+        except ObjectNotFoundError as exc:
+            # fsspec reads only an OSError as an absence.
+            raise FileNotFoundError(name) from exc
+
+    def ls(self, path: str, detail: bool = True, **settings: Any) -> list[Any]:
+        names = [_SERIES_PATH, _TOPOLOGY_PATH]
+        if detail:
+            return [{"name": name, "size": None, "type": "file"} for name in names]
+        return names
+
+    def modified(self, path: str) -> datetime:
+        # DuckDB's file-content cache keys on this: a fixed answer would let it serve
+        # stale bytes after a retried attempt overwrote the object.
+        return datetime.now(UTC)

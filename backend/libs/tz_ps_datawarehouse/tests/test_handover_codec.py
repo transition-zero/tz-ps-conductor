@@ -1,0 +1,211 @@
+"""The two objects a handover holds, as the warehouse writes and reads them."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
+    HANDOVER_INLINE_LIMIT,
+    read_topology,
+    write_handover,
+)
+from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    SeriesDataset,
+    split_long_series,
+)
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_models import ObjectKey
+from tz_ps_ports import NetworkHandover
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+
+TOPOLOGY = ObjectKey("handover/job-1/0/input/topology.json")
+
+SERIES = ObjectKey("handover/job-1/0/input/series.parquet")
+
+
+@pytest.fixture()
+def store() -> InMemoryObjectStore:
+    return InMemoryObjectStore()
+
+
+@pytest.fixture()
+def handover(store: InMemoryObjectStore) -> NetworkHandover:
+    return NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
+
+
+@pytest.fixture()
+def limits(tmp_path: Path) -> DuckdbLimits:
+    return DuckdbLimits.under(tmp_path)
+
+
+@pytest.fixture()
+def dataset(tmp_path: Path, limits: DuckdbLimits) -> SeriesDataset:
+    return SeriesDataset(tmp_path / "series", limits)
+
+
+def _parameter(attribute: str, values: list[float], **extra: Any) -> dict[str, Any]:
+    return {
+        "component_type": "Generator",
+        "component_name": "gas",
+        "attribute": attribute,
+        "values": values,
+        **extra,
+    }
+
+
+def _document(parameters: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"name": "n", "project_name": "p", "framework_name": "fw", "parameters": parameters}
+
+
+def _rows_in(handover: NetworkHandover, limits: DuckdbLimits) -> list[tuple[Any, ...]]:
+    import duckdb
+    from tz_ps_duckdb_filesystem import SERIES as SERIES_PATH
+    from tz_ps_duckdb_filesystem import HandoverFileSystem
+
+    with duckdb.connect() as connection:
+        connection.register_filesystem(HandoverFileSystem(handover))
+        found = connection.execute(
+            f"SELECT component_type, component_name, attribute, timestep_index, value "
+            f"FROM read_parquet('{SERIES_PATH}') ORDER BY attribute, timestep_index"
+        ).fetchall()
+    return list(found)
+
+
+class TestTheSplitTheHandoverMakes:
+    """The handover's format is fixed: no series stays in the document, whatever its
+    length."""
+
+    def test_a_short_series_still_leaves_the_document(self) -> None:
+        split = split_long_series(_document([_parameter("p_max_pu", [1.0, 2.0])]), 0)
+
+        assert "values" not in split.document["parameters"][0]
+        assert split.document["parameters"][0]["form"] == "parquet"
+
+    def test_a_short_series_becomes_rows(self) -> None:
+        split = split_long_series(_document([_parameter("p_max_pu", [1.0, 2.0])]), 0)
+
+        assert split.rows == [
+            ("Generator", "gas", "p_max_pu", 0, 1.0),
+            ("Generator", "gas", "p_max_pu", 1, 2.0),
+        ]
+
+    def test_a_constant_stays_in_the_document(self) -> None:
+        constant = _parameter("p_nom", [42.0], value_kind="constant")
+
+        split = split_long_series(_document([constant]), HANDOVER_INLINE_LIMIT)
+
+        assert split.document["parameters"][0]["values"] == [42.0]
+        assert split.rows == []
+
+    def test_a_curve_stays_in_the_document(self) -> None:
+        curve = _parameter("capital_cost", [0.0, 0.6], value_kind="curve", x_values=[0.0, 1.0])
+
+        split = split_long_series(_document([curve]), HANDOVER_INLINE_LIMIT)
+
+        assert split.document["parameters"][0]["values"] == [0.0, 0.6]
+        assert split.rows == []
+
+
+class TestWritingAHandover:
+    def test_the_topology_holds_the_document_without_its_series(
+        self, handover: NetworkHandover, dataset: SeriesDataset, limits: DuckdbLimits
+    ) -> None:
+        write_handover(handover, _document([_parameter("p_max_pu", [1.0, 2.0])]), dataset, limits)
+
+        written = read_topology(handover)
+
+        assert "values" not in written["parameters"][0]
+        assert written["name"] == "n"
+
+    def test_the_series_object_holds_every_number(
+        self, handover: NetworkHandover, dataset: SeriesDataset, limits: DuckdbLimits
+    ) -> None:
+        write_handover(handover, _document([_parameter("p_max_pu", [1.0, 2.0])]), dataset, limits)
+
+        assert _rows_in(handover, limits) == [
+            ("Generator", "gas", "p_max_pu", 0, 1.0),
+            ("Generator", "gas", "p_max_pu", 1, 2.0),
+        ]
+
+    def test_a_series_the_version_keeps_as_parquet_reaches_the_handover(
+        self, handover: NetworkHandover, dataset: SeriesDataset, limits: DuckdbLimits
+    ) -> None:
+        # The stored version holds this one in its own partitions, not in its document.
+        dataset.write([("Generator", "gas", "p_set", index, float(index)) for index in range(3)])
+        document = _document([_parameter("p_set", [], form="parquet", length=3)])
+        document["parameters"][0].pop("values")
+
+        write_handover(handover, document, dataset, limits)
+
+        assert _rows_in(handover, limits) == [
+            ("Generator", "gas", "p_set", 0, 0.0),
+            ("Generator", "gas", "p_set", 1, 1.0),
+            ("Generator", "gas", "p_set", 2, 2.0),
+        ]
+
+    def test_both_forms_arrive_together(
+        self, handover: NetworkHandover, dataset: SeriesDataset, limits: DuckdbLimits
+    ) -> None:
+        dataset.write([("Generator", "gas", "p_set", 0, 9.0)])
+        stored = _parameter("p_set", [], form="parquet", length=1)
+        stored.pop("values")
+
+        write_handover(
+            handover, _document([stored, _parameter("p_max_pu", [1.0])]), dataset, limits
+        )
+
+        assert _rows_in(handover, limits) == [
+            ("Generator", "gas", "p_max_pu", 0, 1.0),
+            ("Generator", "gas", "p_set", 0, 9.0),
+        ]
+
+    def test_a_network_with_no_series_still_writes_both_objects(
+        self,
+        handover: NetworkHandover,
+        dataset: SeriesDataset,
+        limits: DuckdbLimits,
+        store: InMemoryObjectStore,
+    ) -> None:
+        write_handover(handover, _document([]), dataset, limits)
+
+        assert store.exists(TOPOLOGY)
+        assert store.exists(SERIES)
+        assert _rows_in(handover, limits) == []
+
+    def test_the_document_it_was_given_is_not_changed(
+        self, handover: NetworkHandover, dataset: SeriesDataset, limits: DuckdbLimits
+    ) -> None:
+        document = _document([_parameter("p_max_pu", [1.0, 2.0])])
+
+        write_handover(handover, document, dataset, limits)
+
+        assert document["parameters"][0]["values"] == [1.0, 2.0]
+
+
+class TestDiscardingAHandover:
+    def test_it_removes_both_objects(
+        self, handover: NetworkHandover, dataset: SeriesDataset, limits: DuckdbLimits
+    ) -> None:
+        write_handover(handover, _document([]), dataset, limits)
+
+        handover.discard()
+
+        with pytest.raises(Exception, match="topology"):
+            handover.open_topology_for_read()
+
+    def test_discarding_twice_raises_nothing(self, handover: NetworkHandover) -> None:
+        handover.discard()
+        handover.discard()
+
+
+class TestReadingATopology:
+    def test_it_reads_back_what_was_written(
+        self, handover: NetworkHandover, store: InMemoryObjectStore
+    ) -> None:
+        with handover.open_topology_for_write() as stream:
+            stream.write(json.dumps({"status": "succeeded"}).encode("utf-8"))
+
+        assert read_topology(handover) == {"status": "succeeded"}

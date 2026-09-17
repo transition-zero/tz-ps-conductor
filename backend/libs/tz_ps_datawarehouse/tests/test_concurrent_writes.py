@@ -85,7 +85,9 @@ def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> VersionId:
     """One request's work: read, append a component, write at the version read."""
     stored = warehouses.networks.get_version(KEY).network
     stored.add_or_replace(ComponentModel(component_type="Bus", name=name))
-    return warehouses.networks.update(stored, f"add {name}", parent_version_id=held).version_id
+    return warehouses.networks.update(
+        stored.network_key, stored, f"add {name}", parent_version_id=held
+    ).version_id
 
 
 @contextmanager
@@ -387,6 +389,7 @@ class TestARunVersionRacesAParentDelete:
 
         with pytest.raises(VersionNotFoundError):
             networks.update(
+                solved.network_key,
                 solved,
                 "run output",
                 authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
@@ -728,7 +731,7 @@ class _AGuardedRecord(NamedTuple):
 
 
 def _write_a_network(warehouses: Warehouses, marker: str) -> None:
-    warehouses.networks.update(_network(marker), f"write {marker}")
+    warehouses.networks.update(KEY, _network(marker), f"write {marker}")
 
 
 def _read_a_network(warehouses: Warehouses) -> str:

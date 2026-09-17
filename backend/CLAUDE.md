@@ -1373,6 +1373,63 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   another write is about to use.
 - **An object store root is not created until the first write.** A store built for a root
   that does not exist reports every object absent and answers an empty listing.
+- **A run authors a version through `add_run_version`, and a person through `update`.**
+  Pull request #237 merged the two, because both took a `NetworkModel`. A run's publish no
+  longer does: it carries a `SolveOutput`, which holds the network key, the parent version,
+  the `RunAttempt` and the live output `NetworkHandover`. One method serving both would
+  take a model that is required for one caller and `None` for the other, which is the shape
+  #237 removed. `SolveOutput` refuses a `parent_version_id` of `LATEST` in its own
+  `__post_init__`, so the rule sits with the value and not in each adapter.
+- **The warehouse writes an input handover with `write_handover(key, handover, version_id=)`,
+  and never builds a key.** The caller owns where a handover sits, because the location
+  comes from the job id and the attempt number and from nothing else. The warehouse reads
+  one stored version and writes that version's two objects; it answers nothing.
+- **DuckDB reaches a handover by two fixed names, so no key leaves it.**
+  `tz_ps_duckdb_filesystem.HandoverFileSystem` is bound to one `NetworkHandover` and serves
+  `handover://topology` and `handover://series` and nothing else. An `objectstore://` URL
+  holds a key, and a handover gives out neither its keys nor its store, so that route is
+  closed to it. Register one on the connection and name the object by its fixed path.
+  `ObjectStoreFileSystem` stays for a caller that does hold a store.
+- **`NetworkHandover.discard` removes both objects and raises nothing.** A write through
+  either filesystem commits when its stream closes, whether or not the caller's work
+  succeeded, so a caller whose write raises has to take the half-written objects back out.
+  It cannot name a key to do that, which is why the call sits on the handover.
+  `JsonNetworkWarehouse._written_handover` is the first caller that holds the rule.
+- **How a run's version is authored from a parent and a handover is the warehouse's rule.**
+  `adapters/outbound/_authored_document.build_authored_document` is the document form of
+  `tz_ps_runner.fold.apply_results`: the parent's parameters with its outputs dropped, plus
+  the solved document's output parameters, the solved metadata and status, and the parent's
+  timesteps or the solved ones when the parent declares none. `tz_ps_models` keeps the two
+  halves it owns — `document_without_results` and `list_output_parameters`, which are
+  complements of each other — because what counts as an output is a fact about a network
+  document. No package above the warehouse needs the merge.
+- **The status of a run's version comes from the handover, never from an outcome.** #208 §6
+  puts the network metadata, the status, the timesteps and the statics in the output
+  handover's topology document, so the solver writes the status and the warehouse copies
+  it. The warehouse never sees an `Outcome` and cannot compute one.
+- **A `NON_VERSIONED` run version is authored onto the stored document, so an edit made
+  during the solve keeps its components.** The warehouse reads the parent from storage, and
+  this adapter keeps one version, so "the parent" is whatever is stored when the publish
+  runs. Before #208 the runner carried the whole solved `NetworkModel`, and the publish
+  overwrote the record with it, which silently destroyed that edit. Reproducing the old
+  answer needs that carry, which is the transfer #208 exists to delete. The cost is the
+  other way round: results can now be written onto inputs they do not answer for. Only the
+  git adapter reads the version the run actually named, so only it pairs the two correctly.
+- **A version's own parquet stays on local disk.** `SeriesDataset` keeps its `location:
+  Path`. The object store is the wire between the warehouse and the solver, and it is not
+  where a stored version lives: the git adapter stores its parquet as blobs in a commit,
+  and the JSON adapter stores partitions under the warehouse root.
+- **A handover's format is fixed and a stored version's is not.**
+  `_handover_codec.HANDOVER_INLINE_LIMIT` is 0, so every series leaves the handover's
+  document whatever its length, while `DEFAULT_MAX_INLINE_SERIES_LENGTH` still governs what
+  a stored version keeps inline. `split_long_series(document, 0)` does all of that split:
+  `_is_a_series` answers `False` for a constant and for a curve, so both stay in the
+  document. **Write no new code that splits a series** (#208 §6).
+- **Neither direction of a handover copy makes a Python object of a number.** The series a
+  version already keeps as parquet go from its partitions to the handover object in one
+  `COPY`, and the solved series come back the same way. Only a series the document held
+  inline passes through Python, and each of those is at most
+  `DEFAULT_MAX_INLINE_SERIES_LENGTH` long.
 
 ## Naming
 

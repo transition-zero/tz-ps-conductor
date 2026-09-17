@@ -55,6 +55,22 @@ class SplitRecord:
         return json.dumps({**self.payload, SERIES_KEY: series_name}, indent=2) + "\n"
 
 
+def dump_document(
+    document: dict[str, Any],
+    created_at: datetime,
+    max_inline_length: int | None = None,
+    handover: SolvedHandover | None = None,
+) -> SplitRecord:
+    """The same split a ``StoredNetwork`` dump makes, for a caller holding the document
+    itself: the warehouse authors a run's version without ever building the model."""
+    split = add_solved_series(split_long_series(document, max_inline_length), handover)
+    payload: dict[str, Any] = {
+        "created_at": created_at.isoformat(),
+        "network": split.document,
+    }
+    return SplitRecord(payload, split.rows, split.handover)
+
+
 @dataclass(frozen=True)
 class StoredNetwork:
     network: NetworkModel
@@ -65,14 +81,9 @@ class StoredNetwork:
         max_inline_length: int | None = None,
         handover: SolvedHandover | None = None,
     ) -> SplitRecord:
-        split = add_solved_series(
-            split_long_series(self.network.model_dump(mode="json"), max_inline_length), handover
+        return dump_document(
+            self.network.model_dump(mode="json"), self.created_at, max_inline_length, handover
         )
-        payload: dict[str, Any] = {
-            "created_at": self.created_at.isoformat(),
-            "network": split.document,
-        }
-        return SplitRecord(payload, split.rows, split.handover)
 
     @classmethod
     def load(cls, path: Path, limits: DuckdbLimits) -> StoredNetwork:

@@ -102,6 +102,7 @@ def test_a_handover_gives_out_no_key() -> None:
         "open_series_for_write",
         "as_record",
         "from_record",
+        "discard",
     }
 
 

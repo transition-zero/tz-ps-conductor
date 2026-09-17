@@ -106,7 +106,9 @@ def test_a_migrated_version_dates_its_trailer_and_its_author_line_alike(
 
 def test_a_migrated_naive_timestamp_leaves_the_history_oldest_first(tmp_path: Path) -> None:
     warehouse = _migrated_from_a_naive_timestamp(tmp_path)
-    warehouse.update(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v2")
+    warehouse.update(
+        KEY, NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v2"
+    )
 
     assert [info.version_number for info in warehouse.list_versions(KEY)] == [1, 2]
 
@@ -299,7 +301,7 @@ class TestAFailedPublishMarker:
         edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
         edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
         with pytest.raises(RuntimeError):
-            warehouse.update(edited, "v2")
+            warehouse.update(edited.network_key, edited, "v2")
         monkeypatch.undo()
 
         # The ref move and mirror write both landed - only the marker publish

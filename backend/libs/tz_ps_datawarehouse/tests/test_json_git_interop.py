@@ -168,7 +168,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git.projects.create(ProjectModel(name="acme"))
         git.networks.add(_network(), "v1")
 
-        git.networks.update(_network(components=(_bus("b1"),)), "v2")
+        git.networks.update(KEY, _network(components=(_bus("b1"),)), "v2")
 
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
@@ -184,6 +184,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         failed.status = NetworkStatus.FAILED
 
         git.networks.update(
+            failed.network_key,
             failed,
             "run output",
             authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
@@ -204,6 +205,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         created = git.networks.add(_solvable(), "v1")
 
         git.networks.update(
+            KEY,
             _solvable(status=NetworkStatus.SUCCEEDED),
             "run output",
             authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
@@ -221,9 +223,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
         solved_from = git.networks.add(_solvable(), "v1")
-        git.networks.update(_solvable(components=(_bus("theirs"),)), "an edit while it ran")
+        git.networks.update(KEY, _solvable(components=(_bus("theirs"),)), "an edit while it ran")
 
         git.networks.update(
+            KEY,
             _solvable(status=NetworkStatus.SUCCEEDED),
             "run output",
             authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
@@ -310,7 +313,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git.networks.add(_network(), "v1")
         created_at = git.networks.get_record(KEY).created_at
 
-        git.networks.update(_network(components=(_bus("b1"),)), "v2")
+        git.networks.update(KEY, _network(components=(_bus("b1"),)), "v2")
 
         assert JsonNetworkWarehouse(tmp_path).get_record(KEY).created_at == created_at
 
@@ -357,7 +360,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         JsonNetworkWarehouse(tmp_path).delete(KEY)
         assert not JsonNetworkWarehouse(tmp_path).exists(KEY)
 
-        git.networks.update(_network(components=(_bus("b1"),)), "v2")
+        git.networks.update(KEY, _network(components=(_bus("b1"),)), "v2")
 
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
@@ -371,7 +374,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
         git.networks.add(_network(), "v1")
-        git.networks.update(_network(components=(_bus("b1"),)), "v2")
+        git.networks.update(KEY, _network(components=(_bus("b1"),)), "v2")
 
         def fails(*args: object, **kwargs: object) -> None:
             raise AssertionError("an unchanged mirror should not be reloaded")
@@ -475,7 +478,7 @@ class TestAMirrorRecordThatWentMissing:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
         git.networks.add(_network(), "v1")
-        git.networks.update(_network(components=(_bus("b1"),)), "v2")
+        git.networks.update(KEY, _network(components=(_bus("b1"),)), "v2")
         JsonNetworkWarehouse(tmp_path).delete(KEY)
 
         back = _git_pair(tmp_path)
@@ -649,7 +652,7 @@ class TestAMirrorRecordThatWentMissing:
         git.networks.add(_network(components=(_bus("v1"),)), "v1")
         _fail_the_next_mirror_write(monkeypatch)
         with pytest.raises(RuntimeError):
-            git.networks.update(_network(components=(_bus("v2"),)), "v2")
+            git.networks.update(KEY, _network(components=(_bus("v2"),)), "v2")
         monkeypatch.undo()
 
         _git_pair(tmp_path)
@@ -667,7 +670,7 @@ class TestAMirrorRecordThatWentMissing:
         git.networks.add(_network(components=(_bus("v1"),)), "v1")
         _fail_the_next_mirror_write(monkeypatch)
         with pytest.raises(RuntimeError):
-            git.networks.update(_network(components=(_bus("v2"),)), "v2")
+            git.networks.update(KEY, _network(components=(_bus("v2"),)), "v2")
         monkeypatch.undo()
 
         back = _git_pair(tmp_path)
@@ -686,7 +689,7 @@ class TestAMirrorRecordThatWentMissing:
         git.networks.add(_network(components=(_bus("v1"),)), "v1")
         _fail_the_next_mirror_write(monkeypatch)
         with pytest.raises(RuntimeError):
-            git.networks.update(_network(components=(_bus("v2"),)), "v2")
+            git.networks.update(KEY, _network(components=(_bus("v2"),)), "v2")
         monkeypatch.undo()
         JsonNetworkWarehouse(tmp_path).update(_network(components=(_bus("edited_here"),)), "direct")
 

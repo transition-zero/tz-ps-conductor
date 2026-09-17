@@ -41,10 +41,10 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunAttempt,
-    SeriesHandover,
     VersionId,
     VersionInfo,
 )
+from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
@@ -78,9 +78,18 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse, select_versions, validate_run_facts
+from tz_ps_datawarehouse.warehouse import (
+    NetworkWarehouse,
+    build_network_as_written,
+    select_versions,
+    validate_run_facts,
+)
 
 logger = logging.getLogger(__name__)
+
+_AWAITS_THE_GIT_HANDOVER = (
+    "the git adapter reads and writes a handover at stack position 5 of issue #208"
+)
 
 
 @dataclass(frozen=True)
@@ -447,21 +456,29 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def update(
         self,
-        network: NetworkModel,
+        key: NetworkKey,
+        content: NetworkModel | NetworkHandover | None,
         title: str,
         *,
+        status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         authored_by: RunAttempt | None = None,
-        series: SeriesHandover | None = None,
     ) -> VersionInfo:
-        validate_run_facts(authored_by, parent_version_id, series)
-        key = network.network_key
+        validate_run_facts(content, status, parent_version_id, authored_by)
+        if not isinstance(content, NetworkModel):
+            raise NotImplementedError(_AWAITS_THE_GIT_HANDOVER)
+        network = build_network_as_written(key, content, status)
         if authored_by is None:
             return self._appended_by_a_person(key, network, title, description, parent_version_id)
         return self._appended_by_a_run(
-            key, network, title, description, parent_version_id, authored_by, series
+            key, network, title, description, parent_version_id, authored_by
         )
+
+    def write_handover(
+        self, key: NetworkKey, handover: NetworkHandover, *, version_id: VersionId
+    ) -> None:
+        raise NotImplementedError(_AWAITS_THE_GIT_HANDOVER)
 
     def _appended_by_a_person(
         self,
@@ -495,7 +512,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         description: str,
         parent_version_id: VersionId,
         authored_by: RunAttempt,
-        series: SeriesHandover | None,
     ) -> VersionInfo:
         if not self.exists(key):
             log_and_raise(logger, NetworkNotFoundError(key))
@@ -526,7 +542,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 current=advance,
                 authoring_run_id=authored_by.run_id,
                 attempt_id=authored_by.attempt_id,
-                handover=SolvedHandover.of(series, self._limits, self._max_inline_length),
             ),
         )
         logger.info(

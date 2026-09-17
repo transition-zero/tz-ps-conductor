@@ -106,6 +106,7 @@ def solved_project() -> "Project":
         status=NetworkStatus.SUCCEEDED,
     )
     get_warehouse().networks.update(
+        solved.network_key,
         solved,
         "results of run-1",
         parent_version_id=info.version_id,
@@ -140,6 +141,7 @@ def twice_solved_project() -> TwiceSolvedNetwork:
         status=NetworkStatus.SUCCEEDED,
     )
     v2 = get_warehouse().networks.update(
+        solved_once.network_key,
         solved_once,
         "results of run-1",
         parent_version_id=v1.version_id,
@@ -155,6 +157,7 @@ def twice_solved_project() -> TwiceSolvedNetwork:
         status=NetworkStatus.SUCCEEDED,
     )
     v4 = get_warehouse().networks.update(
+        solved_twice.network_key,
         solved_twice,
         "results of run-2",
         parent_version_id=v3.version_id,

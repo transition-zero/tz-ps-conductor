@@ -12,7 +12,12 @@ from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.errors import MalformedParameterError, UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
-from tz_ps_models.network import NetworkKey, NetworkModel, document_without_results
+from tz_ps_models.network import (
+    NetworkKey,
+    NetworkModel,
+    document_without_results,
+    list_output_parameters,
+)
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind, ValueType
 from tz_ps_models.types import NetworkStatus
 
@@ -1578,3 +1583,42 @@ class TestDocumentWithoutResults:
         document_without_results(given)
 
         assert given == before
+
+
+# ---------------------------------------------------------------------------
+# list_output_parameters
+# ---------------------------------------------------------------------------
+
+
+class TestListOutputParameters:
+    def test_it_answers_the_output_parameters(self, solving_framework: Framework) -> None:
+        found = list_output_parameters(_solved_network().model_dump(mode="json"))
+
+        assert {parameter["attribute"] for parameter in found} == {"p"}
+
+    def test_it_is_the_complement_of_document_without_results(
+        self, solving_framework: Framework
+    ) -> None:
+        document = _solved_network().model_dump(mode="json")
+
+        kept = _attributes_in(document_without_results(document))
+        dropped = {parameter["attribute"] for parameter in list_output_parameters(document)}
+
+        assert kept | dropped == _attributes_in(document)
+        assert not kept & dropped
+
+    def test_an_unregistered_framework_answers_nothing(self) -> None:
+        # No solving_framework fixture here, so the registry holds no framework at all.
+        assert list_output_parameters(_solved_network().model_dump(mode="json")) == []
+
+    def test_a_document_with_no_parameters_answers_nothing(
+        self, solving_framework: Framework
+    ) -> None:
+        assert list_output_parameters({"framework_name": "solving_fw"}) == []
+
+    def test_each_entry_is_the_document_s_own(self, solving_framework: Framework) -> None:
+        document = _solved_network().model_dump(mode="json")
+
+        found = list_output_parameters(document)
+
+        assert any(parameter is entry for entry in document["parameters"] for parameter in found)

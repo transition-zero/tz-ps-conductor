@@ -27,6 +27,7 @@ from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonPro
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,
+    NetworkKey,
     NetworkModel,
     Outcome,
     ProjectModel,
@@ -38,6 +39,9 @@ RUN = "run-1"
 _NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_network_warehouse"
 _PROJECT_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_project_warehouse"
 _RUN_STORE_LOGGER = "tz_ps_datawarehouse.adapters.outbound.sqlite_run_store"
+
+
+KEY = NetworkKey(project="acme", name="baseline")
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -85,7 +89,7 @@ class TestNetworkActivityLogging:
     ) -> None:
         network_warehouse._insert(_network(), title="v1")
         with caplog.at_level(logging.INFO, logger=_NETWORK_LOGGER):
-            network_warehouse.update(_network(), "v2")
+            network_warehouse.update(KEY, _network(), "v2")
         assert any(
             record.levelno == logging.INFO and "updated network" in record.message
             for record in caplog.records
@@ -175,7 +179,7 @@ class TestNetworkErrorLogging:
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(NetworkNotFoundError),
         ):
-            network_warehouse.update(_network(), "v2")
+            network_warehouse.update(KEY, _network(), "v2")
         _assert_warning_logged(caplog)
 
     def test_get_unknown_network_logs_warning(

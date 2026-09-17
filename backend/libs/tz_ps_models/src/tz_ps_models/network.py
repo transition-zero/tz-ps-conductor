@@ -888,6 +888,20 @@ def _refuse_a_parameter_without_its_identity(entry: Mapping[str, Any]) -> None:
             raise MalformedParameterError(f"a parameter entry is missing {key!r}")
 
 
+def list_output_parameters(document: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The parameter entries of a stored network document that name an output.
+
+    The complement of what ``document_without_results`` keeps. Each entry is the
+    document's own dict, not a copy of it.
+    """
+    framework = _framework_of(document)
+    return [
+        parameter
+        for parameter in document.get("parameters") or []
+        if _names_an_output(framework, parameter)
+    ]
+
+
 def _framework_of(document: Mapping[str, Any]) -> Framework | None:
     """None when this deployment registers no such framework, which is what
     ``NetworkModel.find_component_type`` answers in the same case."""

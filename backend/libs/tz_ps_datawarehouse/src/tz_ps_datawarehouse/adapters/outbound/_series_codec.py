@@ -9,7 +9,9 @@ from pathlib import Path
 from shutil import rmtree
 from typing import TYPE_CHECKING, Any
 
-from tz_ps_models import SERIES_COLUMNS, SeriesHandover
+from tz_ps_duckdb_filesystem import SERIES, HandoverFileSystem
+from tz_ps_models import SERIES_COLUMNS
+from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -49,9 +51,10 @@ SeriesIdentity = tuple[str, str, str]
 
 @dataclass(frozen=True)
 class HandoverSelection:
-    """Where a solve wrote its bulk series, and which of them this version keeps there."""
+    """The handover a solve wrote, and which of its series this version keeps in
+    parquet."""
 
-    location: Path
+    handover: NetworkHandover
     identities: list[SeriesIdentity]
 
 
@@ -199,7 +202,8 @@ class SeriesDataset:
         claimed = handover.identities if handover is not None else ()
         if not rows and not claimed:
             return
-        with _connected(self.limits) as connection:
+        source_of = handover.handover if handover is not None else None
+        with _connected(self.limits, source_of) as connection:
             connection.execute(f"CREATE TABLE series ({_column_declarations()})")
             if rows:
                 connection.executemany(
@@ -209,7 +213,7 @@ class SeriesDataset:
             source = "SELECT * FROM series"
             if handover is not None and claimed:
                 _declare_wanted(connection, claimed)
-                source = f"{source} UNION ALL BY NAME {_wanted_rows_at(handover.location)}"
+                source = f"{source} UNION ALL BY NAME {_wanted_handover_rows()}"
             connection.execute(
                 f"COPY ({source}) TO {_sql_literal(self.location.as_posix())} "
                 f"(FORMAT PARQUET, PARTITION_BY ({', '.join(_PARTITION_BY)}), "
@@ -262,13 +266,19 @@ def _column_declarations() -> str:
     return ", ".join(f"{name} {_COLUMN_TYPES[name]}" for name in SERIES_COLUMNS)
 
 
-def _connected(limits: DuckdbLimits) -> duckdb.DuckDBPyConnection:
+def _connected(
+    limits: DuckdbLimits, handover: NetworkHandover | None = None
+) -> duckdb.DuckDBPyConnection:
+    """``handover`` registers the filesystem that resolves ``handover://series``, so a
+    statement can name the handover's parquet without holding its key."""
     import duckdb
 
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
     connection = duckdb.connect()
     for setting, value in limits.settings():
         connection.execute(f"SET {setting}={_sql_literal(value)}")
+    if handover is not None:
+        connection.register_filesystem(HandoverFileSystem(handover))
     return connection
 
 
@@ -285,19 +295,20 @@ def _declare_wanted(
     )
 
 
-def _wanted_rows_at(location: Path) -> str:
+def _wanted_handover_rows() -> str:
     return (
         f"SELECT {', '.join(SERIES_COLUMNS)} "
-        f"FROM read_parquet({_sql_literal(f'{location.as_posix()}/*.parquet')}) "
+        f"FROM read_parquet({_sql_literal(SERIES)}) "
         f"SEMI JOIN wanted USING ({', '.join(_IDENTITY_COLUMNS)})"
     )
 
 
 @dataclass(frozen=True)
 class SolvedHandover:
-    """The parquet a solve wrote, as the warehouse reads it."""
+    """The parquet a solve wrote, as the warehouse reads it: one object in the object
+    store, read through the handover and never through a path."""
 
-    location: Path
+    handover: NetworkHandover
     limits: DuckdbLimits
     max_inline_length: int | None = None
     """Which of these series are short enough to go back in the document."""
@@ -305,18 +316,18 @@ class SolvedHandover:
     @classmethod
     def of(
         cls,
-        series: SeriesHandover | None,
+        handover: NetworkHandover | None,
         limits: DuckdbLimits,
         max_inline_length: int | None,
     ) -> SolvedHandover | None:
-        return None if series is None else cls(series.location, limits, max_inline_length)
+        return None if handover is None else cls(handover, limits, max_inline_length)
 
     def lengths(self) -> dict[SeriesIdentity, int]:
         """Without reading one of the numbers."""
-        with _connected(self.limits) as connection:
+        with _connected(self.limits, self.handover) as connection:
             found = connection.execute(
                 f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*) "
-                f"FROM read_parquet({_sql_literal(f'{self.location.as_posix()}/*.parquet')}) "
+                f"FROM read_parquet({_sql_literal(SERIES)}) "
                 "GROUP BY ALL"
             ).fetchall()
         return {(str(a), str(b), str(c)): int(length) for a, b, c, length in found}
@@ -326,9 +337,9 @@ class SolvedHandover:
         if not identities:
             return {}
         held: dict[SeriesIdentity, list[float]] = {}
-        with _connected(self.limits) as connection:
+        with _connected(self.limits, self.handover) as connection:
             _declare_wanted(connection, identities)
-            found = connection.execute(f"{_wanted_rows_at(self.location)} ORDER BY timestep_index")
+            found = connection.execute(f"{_wanted_handover_rows()} ORDER BY timestep_index")
             while chunk := found.fetchmany(_READ_CHUNK_ROWS):
                 for component_type, name, attribute, _, value in chunk:
                     identity = (str(component_type), str(name), str(attribute))
@@ -353,7 +364,7 @@ def add_solved_series(split: SplitDocument, handover: SolvedHandover | None) -> 
     parameters = document.setdefault(_PARAMETERS, [])
     for identity, length in lengths.items():
         parameters.append(_solved_parameter(identity, length, inline.get(identity)))
-    return SplitDocument(document, split.rows, HandoverSelection(handover.location, claimed))
+    return SplitDocument(document, split.rows, HandoverSelection(handover.handover, claimed))
 
 
 def _solved_parameter(

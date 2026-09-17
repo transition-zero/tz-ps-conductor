@@ -4,7 +4,15 @@ version = "0.1.0"
 requires-python = ">=3.11,<3.14"
 # filelock: the JSON adapters guard a read-modify-write with a cross-process lock, and
 # a correct one needs both a POSIX and a Windows code path.
-dependencies = ["filelock>=3.13", "pydantic>=2.7", "tz-ps-models"]
+# tz-ps-duckdb-filesystem: DuckDB reads and writes a handover's parquet through it, so
+# nothing is staged on local disk.
+dependencies = [
+    "filelock>=3.13",
+    "pydantic>=2.7",
+    "tz-ps-models",
+    "tz-ps-ports",
+    "tz-ps-duckdb-filesystem",
+]
 
 [project.optional-dependencies]
 # The SQLite job-store adapter. Contracts import nothing from here, so a consumer
@@ -27,6 +35,8 @@ packages = ["src/tz_ps_datawarehouse"]
 
 [tool.uv.sources]
 tz-ps-models = { workspace = true }
+tz-ps-ports = { workspace = true }
+tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]

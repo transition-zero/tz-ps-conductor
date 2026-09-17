@@ -8,7 +8,9 @@ says what each of those methods does under that constraint.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -45,6 +47,8 @@ from tz_ps_models import (
     RunAttempt,
     VersionId,
 )
+
+KEY = NetworkKey(project="acme", name="baseline")
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -457,21 +461,21 @@ class TestUpdate:
         updated = _network()
         bus = ComponentModel(name="bus_1", component_type="Bus")
         updated.set_components([bus])
-        info = network_warehouse.update(updated, "Adds a solar plant")
+        info = network_warehouse.update(updated.network_key, updated, "Adds a solar plant")
         assert info.version_number == 1
         assert info.title == ""
         assert network_warehouse.get_version(_network().network_key).network.components == (bus,)
 
     def test_update_unknown_network_raises(self, network_warehouse: JsonNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
-            network_warehouse.update(_network(), "No such record")
+            network_warehouse.update(KEY, _network(), "No such record")
 
     def test_update_result_has_no_parent(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
         network_warehouse.add(_network(), "v1")
-        second = network_warehouse.update(_network(), "v2")
+        second = network_warehouse.update(KEY, _network(), "v2")
         assert second.parent_version_id is None
 
     def test_update_ignores_the_given_parent_version_id_when_it_is_current(
@@ -479,7 +483,7 @@ class TestUpdate:
     ) -> None:
         project_warehouse.create(_project())
         first = network_warehouse.add(_network(), "v1")
-        second = network_warehouse.update(_network(), "v2", parent_version_id=first.version_id)
+        second = network_warehouse.update(KEY, _network(), "v2", parent_version_id=first.version_id)
         assert second.parent_version_id is None
 
     def test_update_succeeds_despite_a_stale_non_current_parent(
@@ -489,8 +493,8 @@ class TestUpdate:
         # last-write-wins regardless of what parent_version_id names.
         project_warehouse.create(_project())
         first = network_warehouse.add(_network(), "v1")
-        network_warehouse.update(_network(), "v2")
-        third = network_warehouse.update(_network(), "v3", parent_version_id=first.version_id)
+        network_warehouse.update(KEY, _network(), "v2")
+        third = network_warehouse.update(KEY, _network(), "v3", parent_version_id=first.version_id)
         assert third.version_number == 1
 
     def test_update_succeeds_with_an_unknown_parent_version_id(
@@ -498,7 +502,9 @@ class TestUpdate:
     ) -> None:
         project_warehouse.create(_project())
         network_warehouse.add(_network(), "v1")
-        second = network_warehouse.update(_network(), "v2", parent_version_id=VersionId("nope"))
+        second = network_warehouse.update(
+            KEY, _network(), "v2", parent_version_id=VersionId("nope")
+        )
         assert second.version_number == 1
 
 
@@ -510,7 +516,7 @@ class TestGetVersion:
         network_warehouse.add(_network(), "v1")
         updated = _network()
         updated.set_components([ComponentModel(name="bus_1", component_type="Bus")])
-        second = network_warehouse.update(updated, "v2")
+        second = network_warehouse.update(updated.network_key, updated, "v2")
         stored = network_warehouse.get_version(_network().network_key)
         assert (stored.network, stored.version) == (updated, second)
 
@@ -527,7 +533,7 @@ class TestGetVersion:
     ) -> None:
         project_warehouse.create(_project())
         first = network_warehouse.add(_network(), "v1")
-        network_warehouse.update(_network(), "v2")
+        network_warehouse.update(KEY, _network(), "v2")
         with pytest.raises(VersionNotFoundError):
             network_warehouse.get_version(_network().network_key, version_id=first.version_id)
 
@@ -573,7 +579,7 @@ class TestDiff:
     ) -> None:
         project_warehouse.create(_project())
         first = network_warehouse.add(_network(), "v1")
-        network_warehouse.update(_network(), "v2")
+        network_warehouse.update(KEY, _network(), "v2")
         with pytest.raises(VersionNotFoundError):
             network_warehouse.diff(_network(), version_id=first.version_id)
 
@@ -612,7 +618,7 @@ class TestDeleteVersion:
     ) -> None:
         project_warehouse.create(_project())
         first = network_warehouse.add(_network(), "v1")
-        network_warehouse.update(_network(), "v2")
+        network_warehouse.update(KEY, _network(), "v2")
         with pytest.raises(VersionNotFoundError):
             network_warehouse.delete_version(_network().network_key, first.version_id)
 
@@ -648,8 +654,8 @@ class TestListVersions:
     ) -> None:
         project_warehouse.create(_project())
         network_warehouse.add(_network(), "v1")
-        network_warehouse.update(_network(), "v2")
-        network_warehouse.update(_network(), "v3")
+        network_warehouse.update(KEY, _network(), "v2")
+        network_warehouse.update(KEY, _network(), "v3")
         versions = network_warehouse.list_versions(_network().network_key)
         assert [v.title for v in versions] == [""]
         assert [v.version_number for v in versions] == [1]
@@ -668,7 +674,7 @@ class TestRecords:
     ) -> None:
         project_warehouse.create(_project())
         network_warehouse.add(_network(), "v1")
-        v2 = network_warehouse.update(_network(), "v2")
+        v2 = network_warehouse.update(KEY, _network(), "v2")
         record = network_warehouse.get_record(_network().network_key)
         assert record.key == _network().network_key
         assert record.framework_name == "pypsa"
@@ -681,7 +687,7 @@ class TestRecords:
         # no version block stored, it is the same carried-forward record timestamp.
         project_warehouse.create(_project())
         v1 = network_warehouse.add(_network(), "v1")
-        network_warehouse.update(_network(), "v2")
+        network_warehouse.update(KEY, _network(), "v2")
         record = network_warehouse.get_record(_network().network_key)
         assert record.created_at == v1.created_at
         assert record.current_version.created_at == v1.created_at
@@ -985,44 +991,58 @@ class TestReferentialIntegrity:
 
 class TestAddAuthoredVersionReplacesTheOneVersion:
     """This adapter keeps one version and no genealogy, so results replace it and
-    nothing records which run wrote them. An edit made while the solve ran is
-    overwritten; the git adapter is what keeps both the edit and the results."""
+    nothing records which run wrote them.
+
+    The parent a run's version is built from is therefore the stored document itself,
+    because no older version survives to read. An edit made while the solve ran keeps
+    its components, and the results are written onto them. The git adapter reads the
+    version the run actually named, so only it can pair results with the inputs they
+    answer for.
+    """
 
     def test_the_results_become_the_stored_version(
-        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+        self,
+        network_warehouse: JsonNetworkWarehouse,
+        project_warehouse: JsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
     ) -> None:
         project_warehouse.create(_project())
         first = network_warehouse.add(_network(), "create network")
 
         results = network_warehouse.update(
-            _network(),
+            KEY,
+            build_solved_handover().handover,
             "results of R1",
-            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
             parent_version_id=first.version_id,
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
         )
 
         current = network_warehouse.get_record(_network().network_key).current_version
         assert current.version_id == results.version_id
         assert current.authoring_run_id is None
 
-    def test_results_overwrite_an_edit_made_while_the_solve_ran(
-        self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
+    def test_results_are_written_onto_an_edit_made_while_the_solve_ran(
+        self,
+        network_warehouse: JsonNetworkWarehouse,
+        project_warehouse: JsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
     ) -> None:
         project_warehouse.create(_project())
         solved_input = network_warehouse.add(_network(), "create network")
         edited = _network()
         edited.set_components([ComponentModel(name="bus_1", component_type="Bus")])
-        network_warehouse.update(edited, "add a bus")
+        network_warehouse.update(edited.network_key, edited, "add a bus")
 
         network_warehouse.update(
-            _network(),
+            KEY,
+            build_solved_handover().handover,
             "results of R1",
-            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
             parent_version_id=solved_input.version_id,
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
         )
 
         stored = network_warehouse.get_version(_network().network_key).network
-        assert [component.name for component in stored.components] == []
+        assert [component.name for component in stored.components] == ["bus_1"]
 
 
 def test_a_lowered_limit_sends_a_short_series_to_parquet(tmp_path: Path) -> None:
@@ -1066,7 +1086,7 @@ class TestTheDocumentPublishesThePartitions:
         project_warehouse.create(_project())
         network_warehouse.add(_network_with_a_long_series(), "v1")
 
-        network_warehouse.update(_network_with_a_long_series(_long_values(1.0)), "v2")
+        network_warehouse.update(KEY, _network_with_a_long_series(_long_values(1.0)), "v2")
 
         assert len(series_directories(network_record(tmp_path, "acme", "baseline"))) == 1
 
@@ -1087,7 +1107,9 @@ class TestTheDocumentPublishesThePartitions:
         with pytest.MonkeyPatch.context() as refusing:
             refusing.setattr(json_network_warehouse, "atomic_write", _refuse)
             with pytest.raises(OSError):
-                network_warehouse.update(_network_with_a_long_series(_long_values(1000.0)), "v2")
+                network_warehouse.update(
+                    KEY, _network_with_a_long_series(_long_values(1000.0)), "v2"
+                )
 
         assert self._series_of(network_warehouse) == _long_values()
 

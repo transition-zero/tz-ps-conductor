@@ -7,7 +7,8 @@ on, so neither drifts.
 
 from __future__ import annotations
 
-from pathlib import Path
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -30,10 +31,10 @@ from tz_ps_models import (
     Parameter,
     ProjectModel,
     RunAttempt,
-    SeriesHandover,
     VersionId,
     VersionInfo,
 )
+from tz_ps_ports import NetworkHandover
 
 KEY = NetworkKey(project="acme", name="baseline")
 RUN = "run-1"
@@ -59,27 +60,35 @@ def stored(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkWar
     return networks
 
 
-def _handover(directory: Path, series: dict[str, tuple[float, ...]]) -> SeriesHandover:
-    """A directory of parquet in the shape a solver writes, without running one."""
-    import duckdb
+def _published(
+    stored: NetworkWarehouse,
+    handover: NetworkHandover,
+    parent: VersionId,
+    *,
+    run: str = RUN,
+    attempt: str = ATTEMPT,
+) -> VersionInfo:
+    return stored.update(
+        KEY,
+        handover,
+        "results",
+        parent_version_id=parent,
+        authored_by=RunAttempt(run_id=run, attempt_id=attempt),
+    )
 
-    directory.mkdir(parents=True, exist_ok=True)
-    rows = [
-        ("Generator", "gas", attribute, index, value)
-        for attribute, values in series.items()
-        for index, value in enumerate(values)
-    ]
-    with duckdb.connect() as connection:
-        connection.execute(
-            "CREATE TABLE handover (component_type VARCHAR, component_name VARCHAR, "
-            "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
-        )
-        connection.executemany("INSERT INTO handover VALUES (?, ?, ?, ?, ?)", rows)
-        connection.execute(
-            f"COPY (SELECT * FROM handover) TO '{(directory / 'solved.parquet').as_posix()}' "
-            "(FORMAT PARQUET)"
-        )
-    return SeriesHandover(location=directory)
+
+def _authored(
+    stored: NetworkWarehouse,
+    build_solved_handover: Callable[..., Any],
+    parent: VersionId,
+    *,
+    run: str = RUN,
+    attempt: str = ATTEMPT,
+    status: NetworkStatus = NetworkStatus.SUCCEEDED,
+) -> VersionInfo:
+    """One attempt's version, written from a handover a solve could have left."""
+    solved = build_solved_handover(status=status, prefix=f"handover/{attempt}/output")
+    return _published(stored, solved.handover, parent, run=run, attempt=attempt)
 
 
 def _with_a_long_series(length: int) -> NetworkModel:
@@ -102,23 +111,27 @@ class TestASolveHandsItsSeriesOverAsAFile:
     them and reads the parquet itself."""
 
     def _solved(self, length: int) -> NetworkModel:
+        """The input the solve read: the version a run's version is authored from holds
+        the components, and the handover holds the numbers."""
         network = _network()
         network.timesteps = tuple(f"t{index}" for index in range(length))
         network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
-        network.status = NetworkStatus.SUCCEEDED
         return network
 
     def _published(
-        self, stored: NetworkWarehouse, tmp_path: Path, values: tuple[float, ...]
+        self,
+        stored: NetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        values: tuple[float, ...],
     ) -> NetworkModel:
+        stored.update(KEY, self._solved(len(values)), "the input the solve read")
         parent = stored.get_version(KEY).version
-        info = stored.update(
-            self._solved(len(values)),
-            "results",
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
-            parent_version_id=parent.version_id,
-            series=_handover(tmp_path / "handover", {"p": values}),
+        solved = build_solved_handover(
+            {"p": values},
+            status=NetworkStatus.SUCCEEDED,
+            timesteps=tuple(f"t{index}" for index in range(len(values))),
         )
+        info = _published(stored, solved.handover, parent.version_id)
         return stored.get_version(KEY, version_id=info.version_id).network
 
     def _series_of(self, network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...]:
@@ -137,9 +150,12 @@ class TestASolveHandsItsSeriesOverAsAFile:
         ids=["long", "short"],
     )
     def test_a_solved_series_reads_back_whole(
-        self, stored: NetworkWarehouse, tmp_path: Path, values: tuple[float, ...]
+        self,
+        stored: NetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        values: tuple[float, ...],
     ) -> None:
-        read = self._published(stored, tmp_path, values)
+        read = self._published(stored, build_solved_handover, values)
 
         assert self._series_of(read, "p") == values
 
@@ -150,23 +166,15 @@ class TestOneVersionPerAttempt:
     retry of the same run is a second attempt and must be able to author."""
 
     def test_a_second_call_answers_with_the_first_version(
-        self, stored: NetworkWarehouse, keeps_every_version: bool
+        self,
+        stored: NetworkWarehouse,
+        keeps_every_version: bool,
+        build_solved_handover: Callable[..., Any],
     ) -> None:
         parent = stored.get_version(KEY).version
-        authored_by = RunAttempt(run_id=RUN, attempt_id=ATTEMPT)
-        first = stored.update(
-            _network(),
-            "results",
-            authored_by=authored_by,
-            parent_version_id=parent.version_id,
-        )
+        first = _authored(stored, build_solved_handover, parent.version_id)
 
-        again = stored.update(
-            _network(),
-            "results",
-            authored_by=authored_by,
-            parent_version_id=parent.version_id,
-        )
+        again = _authored(stored, build_solved_handover, parent.version_id)
 
         if not keeps_every_version:
             # Nothing records which run wrote the one version, so a replay rewrites it.
@@ -174,69 +182,48 @@ class TestOneVersionPerAttempt:
             return
         assert again.version_id == first.version_id
 
-    def test_a_second_call_adds_nothing_to_the_history(self, stored: NetworkWarehouse) -> None:
+    def test_a_second_call_adds_nothing_to_the_history(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
         parent = stored.get_version(KEY).version
-        authored_by = RunAttempt(run_id=RUN, attempt_id=ATTEMPT)
-        stored.update(
-            _network(),
-            "results",
-            authored_by=authored_by,
-            parent_version_id=parent.version_id,
-        )
+        _authored(stored, build_solved_handover, parent.version_id)
         after_one = len(stored.list_versions(KEY))
 
-        stored.update(
-            _network(),
-            "results",
-            authored_by=authored_by,
-            parent_version_id=parent.version_id,
-        )
+        _authored(stored, build_solved_handover, parent.version_id)
 
         assert len(stored.list_versions(KEY)) == after_one
 
-    def test_another_run_still_writes_its_own_version(self, stored: NetworkWarehouse) -> None:
+    def test_another_run_still_writes_its_own_version(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
         parent = stored.get_version(KEY).version
-        first = stored.update(
-            _network(),
-            "results",
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
-            parent_version_id=parent.version_id,
-        )
+        first = _authored(stored, build_solved_handover, parent.version_id)
 
         # Read the parent again: an adapter keeping one version has moved it on.
         now = stored.get_version(KEY).version
-        second = stored.update(
-            _network(),
-            "results",
-            authored_by=RunAttempt(run_id="run-2", attempt_id="job-2"),
-            parent_version_id=now.version_id,
+        second = _authored(
+            stored, build_solved_handover, now.version_id, run="run-2", attempt="job-2"
         )
 
         assert second.version_id != first.version_id
 
     def test_a_retry_of_the_same_run_authors_its_own_version(
-        self, stored: NetworkWarehouse
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
     ) -> None:
         """A failed attempt authors a version carrying its status and no outputs, so a
         guard keyed on the run would answer the retry with that empty version."""
         parent = stored.get_version(KEY).version
-        first_try = _network()
-        first_try.status = NetworkStatus.FAILED
-        failed = stored.update(
-            first_try,
-            "results",
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
-            parent_version_id=parent.version_id,
+        failed = _authored(
+            stored, build_solved_handover, parent.version_id, status=NetworkStatus.FAILED
         )
 
         now = stored.get_version(KEY).version
-        second_try = _network()
-        second_try.status = NetworkStatus.SUCCEEDED
-        retried = stored.update(
-            second_try,
-            "results",
-            authored_by=RunAttempt(run_id=RUN, attempt_id="job-2"),
-            parent_version_id=now.version_id,
+        retried = _authored(
+            stored,
+            build_solved_handover,
+            now.version_id,
+            attempt="job-2",
+            status=NetworkStatus.SUCCEEDED,
         )
 
         assert retried.version_id != failed.version_id
@@ -249,102 +236,87 @@ class TestAddAuthoredVersion:
     adapter's module."""
 
     def test_the_version_records_the_run_that_wrote_it(
-        self, stored: NetworkWarehouse, keeps_every_version: bool
+        self,
+        stored: NetworkWarehouse,
+        keeps_every_version: bool,
+        build_solved_handover: Callable[..., Any],
     ) -> None:
         parent = stored.get_version(KEY).version
 
-        info = stored.update(
-            _network(),
-            "results",
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
-            parent_version_id=parent.version_id,
-        )
+        info = _authored(stored, build_solved_handover, parent.version_id)
 
         assert info.authoring_run_id == (RUN if keeps_every_version else None)
 
     def test_the_run_it_names_does_not_displace_the_title(
-        self, stored: NetworkWarehouse, keeps_every_version: bool
+        self,
+        stored: NetworkWarehouse,
+        keeps_every_version: bool,
+        build_solved_handover: Callable[..., Any],
     ) -> None:
         # The git backend carries the run, the title and the description in one commit
         # message, so a run trailer written in the wrong place would take the title with
         # it. A backend keeping no genealogy reports no title to displace.
+        solved = build_solved_handover()
         info = stored.update(
-            _network(),
+            KEY,
+            solved.handover,
             "results",
             description="why it ran",
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
             parent_version_id=stored.get_version(KEY).version.version_id,
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
         )
 
         written = ("results", "why it ran") if keeps_every_version else ("", "")
         assert (info.title, info.description) == written
 
     def test_a_version_a_person_saved_names_no_run(self, stored: NetworkWarehouse) -> None:
-        assert stored.update(_network(), "add wind").authoring_run_id is None
+        assert stored.update(KEY, _network(), "add wind").authoring_run_id is None
 
     def test_the_version_hangs_off_the_parent_it_was_given(
-        self, stored: NetworkWarehouse, keeps_every_version: bool
+        self,
+        stored: NetworkWarehouse,
+        keeps_every_version: bool,
+        build_solved_handover: Callable[..., Any],
     ) -> None:
         parent = stored.get_version(KEY).version
 
-        info = stored.update(
-            _network(),
-            "results",
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
-            parent_version_id=parent.version_id,
-        )
+        info = _authored(stored, build_solved_handover, parent.version_id)
 
         assert info.parent_version_id == (parent.version_id if keeps_every_version else None)
 
     def test_the_version_is_readable_by_its_own_id(
-        self, stored: NetworkWarehouse, keeps_every_version: bool
+        self,
+        stored: NetworkWarehouse,
+        keeps_every_version: bool,
+        build_solved_handover: Callable[..., Any],
     ) -> None:
         parent = stored.get_version(KEY).version
-        solved = _network()
-        solved.status = NetworkStatus.SUCCEEDED
 
-        info = stored.update(
-            solved,
-            "results",
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
-            parent_version_id=parent.version_id,
-        )
+        info = _authored(stored, build_solved_handover, parent.version_id)
 
         read = stored.get_version(KEY, version_id=info.version_id)
         assert read.network.status is NetworkStatus.SUCCEEDED
         assert read.version.authoring_run_id == (RUN if keeps_every_version else None)
 
     def test_an_unknown_parent_is_refused(
-        self, stored: NetworkWarehouse, keeps_every_version: bool
+        self,
+        stored: NetworkWarehouse,
+        keeps_every_version: bool,
+        build_solved_handover: Callable[..., Any],
     ) -> None:
-        authored_by = RunAttempt(run_id=RUN, attempt_id=ATTEMPT)
         if not keeps_every_version:
             # There is no stored parent to compare against, so the parent is ignored.
-            info = stored.update(
-                _network(),
-                "results",
-                authored_by=authored_by,
-                parent_version_id=VersionId("nope"),
-            )
+            info = _authored(stored, build_solved_handover, VersionId("nope"))
             assert info.parent_version_id is None
             return
         with pytest.raises(VersionNotFoundError):
-            stored.update(
-                _network(),
-                "results",
-                authored_by=authored_by,
-                parent_version_id=VersionId("nope"),
-            )
+            _authored(stored, build_solved_handover, VersionId("nope"))
 
-    def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
-        parent = VersionId("whatever")
+    def test_an_unknown_network_is_refused(
+        self, networks: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
         with pytest.raises(NetworkNotFoundError):
-            networks.update(
-                _network(),
-                "results",
-                authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
-                parent_version_id=parent,
-            )
+            _published(networks, build_solved_handover().handover, VersionId("whatever"))
 
 
 class TestASolveAdvancingTheCurrentVersion:
@@ -359,6 +331,7 @@ class TestASolveAdvancingTheCurrentVersion:
         network = _network()
         network.status = status
         return stored.update(
+            network.network_key,
             network,
             f"results of {RUN}",
             parent_version_id=parent,
@@ -416,7 +389,7 @@ class TestASolveAdvancingTheCurrentVersion:
         solved_from = stored.list_versions(KEY)[-1]
         edited = _network()
         edited.timesteps = ("a", "b")
-        theirs = stored.update(edited, "an edit while the solve ran")
+        theirs = stored.update(edited.network_key, edited, "an edit while the solve ran")
 
         written = self._authored(stored, solved_from.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
 
@@ -438,7 +411,7 @@ class TestASolveAdvancingTheCurrentVersion:
         written = self._authored(stored, first.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
         edited = _network()
         edited.timesteps = ("a", "b")
-        theirs = stored.update(edited, "an edit after the solve")
+        theirs = stored.update(edited.network_key, edited, "an edit after the solve")
 
         replayed = self._authored(stored, first.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
 
@@ -454,15 +427,36 @@ class TestASolveAdvancingTheCurrentVersion:
 
 
 class TestRunFactsMisuse:
-    def test_series_without_an_author_is_refused(
-        self, stored: NetworkWarehouse, tmp_path: Path
-    ) -> None:
-        with pytest.raises(ValueError, match="series"):
-            stored.update(_network(), "v2", series=_handover(tmp_path, {"a": (1.0,)}))
+    """Every combination of arguments that asks for something impossible, refused by the
+    one validator both adapters call."""
 
-    def test_an_author_without_a_named_parent_is_refused(self, stored: NetworkWarehouse) -> None:
+    def test_an_author_without_a_named_parent_is_refused(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
         with pytest.raises(ValueError, match="parent_version_id"):
-            stored.update(_network(), "v2", authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT))
+            _published(stored, build_solved_handover().handover, VersionId.LATEST)
+
+    def test_a_handover_without_an_author_is_refused(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        parent = stored.get_version(KEY).version.version_id
+        with pytest.raises(ValueError, match="authored_by"):
+            stored.update(
+                KEY, build_solved_handover().handover, "results", parent_version_id=parent
+            )
+
+    def test_a_call_carrying_neither_content_nor_status_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        parent = stored.get_version(KEY).version.version_id
+        with pytest.raises(ValueError, match="content"):
+            stored.update(
+                KEY,
+                None,
+                "nothing at all",
+                parent_version_id=parent,
+                authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+            )
 
 
 class TestStatusIsStored:
@@ -476,7 +470,7 @@ class TestStatusIsStored:
         solved = _network()
         solved.status = status
 
-        stored.update(solved, f"set {status.value}")
+        stored.update(solved.network_key, solved, f"set {status.value}")
 
         assert stored.get_version(KEY).network.status is status
 
@@ -516,7 +510,7 @@ class TestALongSeriesSurvives:
         network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
         projects.create(ProjectModel(name=KEY.project))
         first = networks.add(network, "create network")
-        networks.update(network, "again", parent_version_id=first.version_id)
+        networks.update(network.network_key, network, "again", parent_version_id=first.version_id)
 
         read = networks.get_version(KEY).network
 
@@ -552,18 +546,16 @@ class TestTheVersionCarriesTheStatus:
         assert networks.list_versions(KEY)[-1].status is NetworkStatus.INFEASIBLE
 
     def test_an_authored_version_reports_the_status_it_was_written_with(
-        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+        self,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
     ) -> None:
         self._saved_with(projects, networks, NetworkStatus.NOT_RUN)
         parent = networks.get_record(KEY).current_version.version_id
-        solved = _network()
-        solved.status = NetworkStatus.SUCCEEDED
 
-        authored = networks.update(
-            solved,
-            "results",
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
-            parent_version_id=parent,
+        authored = _published(
+            networks, build_solved_handover(status=NetworkStatus.SUCCEEDED).handover, parent
         )
 
         assert authored.status is NetworkStatus.SUCCEEDED
@@ -598,7 +590,7 @@ class TestGetSummary:
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
         solved.metadata = {"objective": 1234.5}
-        stored.update(solved, "solved")
+        stored.update(solved.network_key, solved, "solved")
 
         summary = stored.get_summary(KEY)
 
@@ -609,7 +601,7 @@ class TestGetSummary:
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Refusing every DuckDB connection is what proves no partition is decoded."""
-        stored.update(_with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
+        stored.update(KEY, _with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
 
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("a summary must decode no partition")
@@ -626,7 +618,7 @@ class TestGetSummary:
         first = stored.get_version(KEY).version
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
-        stored.update(solved, "solved")
+        stored.update(solved.network_key, solved, "solved")
 
         wanted = (
             first.version_id if keeps_every_version else stored.get_version(KEY).version.version_id
@@ -677,6 +669,7 @@ class TestListVersionsFilters:
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
         stored.update(
+            solved.network_key,
             solved,
             "results of run-1",
             parent_version_id=first.version_id,
@@ -693,6 +686,7 @@ class TestListVersionsFilters:
         failed_by_a_run = _network()
         failed_by_a_run.status = NetworkStatus.FAILED
         stored.update(
+            failed_by_a_run.network_key,
             failed_by_a_run,
             "a failed attempt",
             parent_version_id=first.version_id,
@@ -700,7 +694,11 @@ class TestListVersionsFilters:
         )
         saved_copy_of_a_solve = _network()
         saved_copy_of_a_solve.status = NetworkStatus.SUCCEEDED
-        stored.update(saved_copy_of_a_solve, "saved a copy of solved results")
+        stored.update(
+            saved_copy_of_a_solve.network_key,
+            saved_copy_of_a_solve,
+            "saved a copy of solved results",
+        )
         return stored
 
     def test_no_filter_answers_every_version(
@@ -775,7 +773,7 @@ class TestListVersionsDecodesNoPartition:
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Refusing every DuckDB connection is what proves no partition is decoded."""
-        stored.update(_with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
+        stored.update(KEY, _with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
 
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("listing versions must decode no partition")

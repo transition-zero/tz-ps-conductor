@@ -77,7 +77,7 @@ class NetworkMirror:
         try:
             info = self._warehouse._insert(network, title="", created_at=created_at)
         except NetworkAlreadyExistsError:
-            info = self._warehouse.update(network, "")
+            info = self._warehouse.update(network.network_key, network, "")
         return int(info.version_id)
 
     def remove(self, key: NetworkKey) -> None:
