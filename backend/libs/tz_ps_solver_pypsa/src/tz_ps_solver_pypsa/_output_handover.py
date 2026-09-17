@@ -42,19 +42,35 @@ def _write_topology(handover: NetworkHandover, document: dict[str, Any]) -> None
 
 
 def _write_series(connection: duckdb.DuckDBPyConnection, frames: tuple[SolvedFrame, ...]) -> None:
+    index = _free_index_name(frames)
     for position, solved_frame in enumerate(frames):
-        connection.register(_registered_name(position), _indexed(solved_frame.frame))
-    connection.execute(f"COPY ({_every_frame(frames)}) TO {sql_literal(SERIES)} (FORMAT PARQUET)")
+        connection.register(_registered_name(position), _indexed(solved_frame.frame, index))
+    connection.execute(
+        f"COPY ({_every_frame(frames, index)}) TO {sql_literal(SERIES)} (FORMAT PARQUET)"
+    )
 
 
-def _every_frame(frames: tuple[SolvedFrame, ...]) -> str:
+def _free_index_name(frames: tuple[SolvedFrame, ...]) -> str:
+    """``timestep_index`` is a valid component name, and a component of that name is a
+    column of the solved frame, so inserting the position under it would raise. The
+    parquet column keeps the contract's name either way: the projection renames it.
+    """
+    taken = {str(column) for solved_frame in frames for column in solved_frame.frame.columns}
+    name = _TIMESTEP_INDEX
+    while name in taken:
+        name = f"_{name}"
+    return name
+
+
+def _every_frame(frames: tuple[SolvedFrame, ...], index: str) -> str:
     """DuckDB reads each frame's numpy buffers where they are, so no solved number
     becomes a Python float. UNPIVOT does the wide-to-long turn in the engine."""
     if not frames:
         return _NO_ROWS
     return " UNION ALL BY NAME ".join(
-        f"SELECT {_projection_of(solved_frame)} FROM (UNPIVOT {_registered_name(position)} "
-        f"ON COLUMNS(* EXCLUDE ({_TIMESTEP_INDEX})) INTO NAME name VALUE value)"
+        f"SELECT {_projection_of(solved_frame, index)} FROM (UNPIVOT "
+        f"{_registered_name(position)} ON COLUMNS(* EXCLUDE ({index})) "
+        "INTO NAME name VALUE value)"
         for position, solved_frame in enumerate(frames)
     )
 
@@ -63,7 +79,7 @@ def _registered_name(position: int) -> str:
     return f"frame_{position}"
 
 
-def _projection_of(solved_frame: SolvedFrame) -> str:
+def _projection_of(solved_frame: SolvedFrame, index: str) -> str:
     """Driven off ``SERIES_COLUMNS``, which is the contract the warehouse reads back on.
     Spelt out here, a column added or reordered there would leave this writer emitting
     the old shape, and parquet checks nothing at the handover.
@@ -72,13 +88,13 @@ def _projection_of(solved_frame: SolvedFrame) -> str:
         "component_type": sql_literal(solved_frame.component_type),
         "component_name": "name",
         "attribute": sql_literal(solved_frame.attribute),
-        "timestep_index": _TIMESTEP_INDEX,
+        "timestep_index": index,
         "value": "value",
     }
     return ", ".join(f"{expressions[name]} AS {name}" for name in SERIES_COLUMNS)
 
 
-def _indexed(frame: DataFrame) -> DataFrame:
+def _indexed(frame: DataFrame, index: str) -> DataFrame:
     """The frame with its snapshot position as a column, because a pandas index is not
     one and the long table is positional against the network's timesteps.
 
@@ -87,5 +103,5 @@ def _indexed(frame: DataFrame) -> DataFrame:
     both copy the frame and start building Python objects for the component names.
     """
     indexed = frame.copy(deep=False)
-    indexed.insert(0, _TIMESTEP_INDEX, np.arange(len(frame), dtype=np.int32))
+    indexed.insert(0, index, np.arange(len(frame), dtype=np.int32))
     return indexed

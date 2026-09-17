@@ -381,13 +381,15 @@ def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
         NetworkHandover(store, topology=ObjectKey("out/topology.json"), series=series),
     )
 
-    # DuckDB wraps a failure raised inside the filesystem, so the store's own
-    # RuntimeError never reaches this frame.
-    with pytest.raises(Exception, match="the disk is full"):
+    # DuckDB wraps a failure raised inside the filesystem, and neither the wrapper type
+    # nor its wording is a contract, so this asserts on what the solve leaves behind.
+    with pytest.raises(Exception):  # noqa: B017, PT011
         _solver().solve(request)
 
     with pytest.raises(ObjectNotFoundError):
         request.output_handover.open_topology_for_read()
+    with pytest.raises(ObjectNotFoundError):
+        request.output_handover.open_series_for_read()
 
 
 def test_ambiguous_infeasibility_maps_to_infeasible() -> None:

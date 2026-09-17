@@ -106,3 +106,37 @@ def test_a_series_short_by_one_number_raises() -> None:
         pytest.raises(RaggedSeriesError, match="Generator"),
     ):
         list(read_wide_frames(connection, _TIMESTEPS))
+
+
+def test_a_duplicate_coordinate_standing_in_for_a_missing_one_is_refused() -> None:
+    # Two components over three timesteps is six rows either way, so a row count alone
+    # cannot tell this from a complete grid, and the reshape would misplace every value
+    # after the duplicate.
+    rows: list[Row] = [
+        ("Generator", "gas", "p", 0, 1.0),
+        ("Generator", "gas", "p", 1, 2.0),
+        ("Generator", "gas", "p", 1, 3.0),
+        ("Generator", "wind", "p", 0, 4.0),
+        ("Generator", "wind", "p", 1, 5.0),
+        ("Generator", "wind", "p", 2, 6.0),
+    ]
+
+    with (
+        connected(_written(rows), None) as connection,
+        pytest.raises(RaggedSeriesError, match="distinct coordinate"),
+    ):
+        list(read_wide_frames(connection, _TIMESTEPS))
+
+
+def test_a_timestep_index_beyond_the_network_is_refused() -> None:
+    rows: list[Row] = [
+        ("Generator", "gas", "p", 0, 1.0),
+        ("Generator", "gas", "p", 1, 2.0),
+        ("Generator", "gas", "p", 7, 3.0),
+    ]
+
+    with (
+        connected(_written(rows), None) as connection,
+        pytest.raises(RaggedSeriesError, match="timestep 7"),
+    ):
+        list(read_wide_frames(connection, _TIMESTEPS))

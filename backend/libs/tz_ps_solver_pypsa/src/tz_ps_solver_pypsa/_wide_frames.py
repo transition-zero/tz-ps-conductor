@@ -18,13 +18,10 @@ if TYPE_CHECKING:
 
 
 class RaggedSeriesError(ValueError):
-    """A pair whose row count is not one number for each component and each timestep."""
+    """A pair that is not one number for each component and each timestep."""
 
-    def __init__(self, component_type: str, attribute: str, found: int, expected: int) -> None:
-        super().__init__(
-            f"series {attribute!r} of {component_type} holds {found} value(s); "
-            f"a rectangle over these components and timesteps needs {expected}"
-        )
+    def __init__(self, component_type: str, attribute: str, detail: str) -> None:
+        super().__init__(f"series {attribute!r} of {component_type} {detail}")
 
 
 @dataclass(frozen=True)
@@ -61,17 +58,39 @@ def _one_frame(
     connection: duckdb.DuckDBPyConnection, pair: _Pair, timesteps: Sequence[str]
 ) -> WideFrame:
     names = _names_of(connection, pair)
+    _refuse_a_ragged_series(connection, pair, len(names), len(timesteps))
     values = _values_of(connection, pair)
-    _refuse_a_ragged_series(pair, len(values), len(names) * len(timesteps))
     frame = DataFrame(
         values.reshape(len(timesteps), len(names)), index=list(timesteps), columns=names
     )
     return WideFrame(pair.component_type, pair.attribute, frame)
 
 
-def _refuse_a_ragged_series(pair: _Pair, found: int, expected: int) -> None:
-    if found != expected:
-        raise RaggedSeriesError(pair.component_type, pair.attribute, found, expected)
+def _refuse_a_ragged_series(
+    connection: duckdb.DuckDBPyConnection, pair: _Pair, names: int, timesteps: int
+) -> None:
+    """The grid, not the row count. A duplicate coordinate can stand in for a missing one
+    without changing the count, and the reshape would then put values in another
+    component's column or another timestep's row.
+    """
+    found = connection.execute(
+        "SELECT count(*), count(DISTINCT (component_name, timestep_index)), "
+        f"max(timestep_index) FROM read_parquet({sql_literal(SERIES)}) "
+        "WHERE component_type = ? AND attribute = ?",
+        [pair.component_type, pair.attribute],
+    ).fetchone()
+    assert found is not None
+    rows, coordinates, highest = int(found[0]), int(found[1]), int(found[2] or 0)
+    expected = names * timesteps
+    if rows != expected:
+        detail = f"holds {rows} value(s); a rectangle over its components needs {expected}"
+    elif coordinates != rows:
+        detail = f"holds {rows} value(s) over {coordinates} distinct coordinate(s)"
+    elif highest != timesteps - 1:
+        detail = f"names timestep {highest} where the network holds {timesteps}"
+    else:
+        return
+    raise RaggedSeriesError(pair.component_type, pair.attribute, detail)
 
 
 def _names_of(connection: duckdb.DuckDBPyConnection, pair: _Pair) -> list[str]:

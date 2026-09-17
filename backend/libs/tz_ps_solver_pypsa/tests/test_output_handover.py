@@ -91,3 +91,22 @@ def test_the_rows_carry_the_series_columns_in_order() -> None:
         "timestep_index",
         "value",
     ]
+
+
+def test_a_component_named_timestep_index_does_not_collide_with_the_position_column() -> None:
+    # "timestep_index" is a valid component name and pypsa reserves nothing, so it can
+    # be a column of the solved frame. Inserting the position under the same name raises.
+    handover = _handover()
+    solved = SolvedNetwork(
+        _DOCUMENT,
+        (SolvedFrame("Generator", "p", DataFrame({"timestep_index": [500.0, 400.0]})),),
+    )
+
+    write_output_handover(handover, solved, None)
+
+    with connected(handover, None) as connection:
+        found = connection.execute(
+            "SELECT component_name, timestep_index, value "
+            "FROM read_parquet('handover://series') ORDER BY timestep_index"
+        ).fetchall()
+    assert found == [("timestep_index", 0, 500.0), ("timestep_index", 1, 400.0)]
