@@ -214,10 +214,7 @@ def run_against_an_unwritable_warehouse(
     against the version it read, and the reference that names it."""
 
     class _UnwritableWarehouse(JsonNetworkWarehouse):
-        def update_from_handover(self, *args: object, **kwargs: object) -> VersionInfo:
-            raise OSError("no space left on device")
-
-        def update_with_status(self, *args: object, **kwargs: object) -> VersionInfo:
+        def update(self, *args: object, **kwargs: object) -> VersionInfo:
             raise OSError("no space left on device")
 
     projects.create(ProjectModel(name="acme"))

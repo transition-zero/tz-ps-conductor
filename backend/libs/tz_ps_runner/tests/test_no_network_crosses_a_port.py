@@ -1,7 +1,12 @@
-"""No NetworkModel crosses the Solver port or the warehouse's authored write.
+"""No NetworkModel crosses the Solver port or the runner's publish.
 
 #208 §11 asks for a test on the signatures rather than on the behaviour: a fake solver
 that ignores its argument reports nothing about what the port permits.
+
+``NetworkWarehouse.update`` is not among them, and names a ``NetworkModel`` on purpose:
+a person's save still hands one over, and the last test here is what proves the check
+would fail rather than pass over an annotation it cannot read. What must never hold one
+is the publish, which is why ``LocalSolveWorker._authored`` stands in its place.
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ from dataclasses import fields
 import pytest
 from tz_ps_datawarehouse import NetworkWarehouse
 from tz_ps_ports import SolveAttempt, Solver, SolveRequest
+from tz_ps_runner.worker import LocalSolveWorker
 
 
 def _annotations_of(function: Callable[..., object]) -> list[str]:
@@ -23,11 +29,10 @@ def _annotations_of(function: Callable[..., object]) -> list[str]:
     "function",
     [
         Solver.solve,
-        NetworkWarehouse.update_from_handover,
-        NetworkWarehouse.update_with_status,
         NetworkWarehouse.write_handover,
+        LocalSolveWorker._authored,
     ],
-    ids=["solve", "update_from_handover", "update_with_status", "write_handover"],
+    ids=["solve", "write_handover", "publish"],
 )
 def test_no_argument_or_answer_names_a_network_model(function: Callable[..., object]) -> None:
     assert [each for each in _annotations_of(function) if "NetworkModel" in each] == []
@@ -45,6 +50,7 @@ def test_a_solve_attempt_carries_no_network_model() -> None:
 
 
 def test_the_check_above_finds_a_network_model_where_one_really_crosses() -> None:
-    """``update`` takes a whole model on purpose, so it is what proves that the three
-    assertions above would fail rather than pass over an annotation they cannot read."""
+    """``update`` takes a whole model in one arm of its content union on purpose, so it
+    is what proves the assertions above would fail rather than pass over an annotation
+    they cannot read."""
     assert [each for each in _annotations_of(NetworkWarehouse.update) if "NetworkModel" in each]

@@ -172,4 +172,7 @@ def test_a_plugin_is_created_with_the_dependencies_the_registry_holds(
 
     registry.discover()
 
-    assert seen == [dependencies]
+    # Identity, not equality: a registry that rebuilt the dependencies would pass an
+    # equality check and still hand each solver a different object store.
+    assert len(seen) == 1
+    assert seen[0] is dependencies

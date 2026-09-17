@@ -20,6 +20,7 @@ from tz_ps_models import (
     JobStatus,
     NetworkKey,
     NetworkRef,
+    NetworkSummary,
     Outcome,
     RecordResult,
     Run,
@@ -51,6 +52,15 @@ def _key_of(network: NetworkRef) -> NetworkKey:
 
 def _storage_failure(exc: Exception) -> Outcome:
     return Outcome.build_failure(FailureReason.STORAGE_ERROR, f"{type(exc).__name__}: {exc}")
+
+
+class _StorageFailed(Exception):
+    """Raised where storage fails before any solver runs, so the guard in ``compute``
+    cannot mistake it for the solver's own failure."""
+
+    def __init__(self, reason: Exception) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -133,6 +143,9 @@ class LocalSolveWorker:
     def _attempted(self, task: SolveTask) -> SolveAttempt:
         try:
             return self._solved(task)
+        except _StorageFailed as failed:
+            logger.warning("job %r could not reach its storage", task.job_id)
+            return SolveAttempt(_storage_failure(failed.reason))
         except (NetworkNotFoundError, VersionNotFoundError):
             logger.warning("job %r reads a network that is no longer stored", task.job_id)
             return SolveAttempt(_no_network_outcome(task))
@@ -144,15 +157,30 @@ class LocalSolveWorker:
     def _solved(self, task: SolveTask) -> SolveAttempt:
         key = _key_of(task.network)
         version_id = task.network.version_id or VersionId.LATEST
-        summary = self._networks.get_summary(key, version_id=version_id)
+        summary = self._read_the_summary(key, version_id)
         solver = self._get_solver(summary.framework_name)
         self._lifecycle.mark_running(task.job_id)
         request = self._request_for(task, key, version_id)
         return SolveAttempt(Outcome.build_success(), solver.solve(request).as_record())
 
+    def _read_the_summary(self, key: NetworkKey, version_id: VersionId) -> NetworkSummary:
+        """The warehouse and the object store fail before any solver runs, so the guard
+        in ``compute`` would report a storage failure as the solver's."""
+        try:
+            return self._networks.get_summary(key, version_id=version_id)
+        except (NetworkNotFoundError, VersionNotFoundError):
+            raise
+        except OSError as exc:
+            raise _StorageFailed(exc) from exc
+
     def _request_for(self, task: SolveTask, key: NetworkKey, version_id: VersionId) -> SolveRequest:
         input_handover = self._handover.input_handover_for(task.job_id, task.attempt)
-        self._networks.write_handover(key, input_handover, version_id)
+        try:
+            self._networks.write_handover(key, input_handover, version_id)
+        except (NetworkNotFoundError, VersionNotFoundError):
+            raise
+        except OSError as exc:
+            raise _StorageFailed(exc) from exc
         return SolveRequest(
             solve_id=self._lifecycle.run_for(task.job_id).run_id,
             params=task.params,

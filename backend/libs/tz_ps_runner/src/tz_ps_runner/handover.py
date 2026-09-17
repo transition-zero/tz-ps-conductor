@@ -47,8 +47,11 @@ class HandoverSpace:
             self.object_store.discard(key)
 
     def job_ids(self) -> list[str]:
+        # iterate_keys_under answers a key at the prefix as well as under it, and an
+        # object stored at "handover" itself names no job.
         keys = self.object_store.iterate_keys_under(ObjectKey(HANDOVER_PREFIX))
-        return sorted({key.split(_SEPARATOR)[_JOB_SEGMENT] for key in keys})
+        segments = (key.split(_SEPARATOR) for key in keys)
+        return sorted({held[_JOB_SEGMENT] for held in segments if len(held) > _JOB_SEGMENT})
 
     def _handover_under(self, prefix: str) -> NetworkHandover:
         return NetworkHandover(

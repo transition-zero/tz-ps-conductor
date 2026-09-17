@@ -1362,21 +1362,22 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A solver writes the status `succeeded` and no other.** A failed solve raises and
   writes no handover, which is what `SolveAttempt.handover = None` means. A failed
   attempt's version therefore cannot come from a handover, and the runner owns it.
-- **A failed attempt's version comes from `update_with_status`, not from a handover.**
-  The warehouse takes the status and reads the rest off the parent version, through
-  `build_status_document`, which is `document_without_results` plus one status. The other
-  two writes cannot serve. `update_from_handover` has no handover to read, and `update`
-  takes a whole `NetworkModel` the runner no longer holds and carries no `authored_by`, so
-  its version would become the current one. The runner must not write the failure handover
-  itself instead: that teaches it the warehouse's document format, which the
-  forbidden-import contract exists to prevent, and it needs a parquet writer, which is the
-  DuckDB dependency this work takes out of `tz_ps_runner`.
-- **Both authored writes name where their content comes from, through `_VersionContent`.**
-  The git adapter's commit path, its one-version-per-attempt guard and its carry of the
-  parent's parquet are the same for a handover and for a status, so a `_HandoverContent`
-  and a `_StatusContent` each answer `build_document` and `build_reader`, and
-  `_AuthoredWrite` holds one of them. Two optional fields on one value, where exactly one
-  is ever set, would put that rule in a branch instead.
+- **A failed attempt's version is `update` with a content of None and a status.** The
+  warehouse takes the status and reads the rest off the parent version, dropping that
+  version's outputs. A handover cannot serve, because there is none to read; a
+  `NetworkModel` cannot serve either, because the runner no longer holds one. The runner
+  must not write the failure handover itself instead: that teaches it the warehouse's
+  document format, which the forbidden-import contract exists to prevent, and it needs a
+  parquet writer, which is the DuckDB dependency this work takes out of `tz_ps_runner`.
+
+  **The runner names a status only there.** Where it has a handover, the solver already
+  wrote a status into the topology document and the warehouse copies it, so the publish
+  passes none and the document decides. `status` exists for the content that carries no
+  status of its own.
+- **One `_Write` value carries what a call to `update` was asked for.** The git adapter's
+  commit path, its one-version-per-attempt guard and its carry of the parent's parquet are
+  the same for all three content forms, so the content is a field on one value rather than
+  a strategy per form. `_document_for` is the single place the three forms differ.
 - **`HandoverSpace` answers one handover for each direction, through two methods.**
   `input_handover_for(job_id, attempt)` and `output_handover_for(job_id, attempt)`. The
   worker names each direction where it uses it, and the runner grows no type whose only
@@ -1599,9 +1600,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   DuckDB reads ordinary files and a handover holds one parquet object. So the adapter opens
   a temporary directory, calls `_git.series_extracted_to`, and then calls the codec.
   `run_git_into` writes each blob straight to a file, so no partition becomes a Python
-  object. The same unpacking serves `update_from_handover`, which copies the parent
-  version's input series into the new commit, and it stays open across the whole write
-  because the commit tree and the mirror each copy from it.
+  object. The same unpacking serves a handover write, which copies the parent version's
+  input series into the new commit, and it stays open across the whole write because the
+  commit tree and the mirror each copy from it.
 
   **Do not materialise a version with `git checkout`.** `HEAD` is an unborn branch, every
   ref sits under `refs/tz-ps-warehouse/` with one `current` per network, and each commit

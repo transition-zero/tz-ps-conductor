@@ -54,8 +54,8 @@ below goes into the `Conventions` section of `backend/CLAUDE.md` with this work.
 2. **A direction is a key segment.** The four keys of one attempt sit under
    `handover/<job_id>/<attempt>/input/` and `handover/<job_id>/<attempt>/output/`.
    Section 4.2 gives the layout.
-3. **A failed attempt's version comes from a new warehouse method,
-   `update_with_status`.** Section 6 gives the reason.
+3. **A failed attempt's version is `update` with a content of None and a status.**
+   Section 6 gives the reason.
 4. **`Runner` builds the default `SolverRegistry` from the object store that its
    `HandoverSpace` holds.** Section 7 gives the reason.
 5. **`SolveRequest.solve_id` is the run id, and the worker reads it.** Section 5.3 gives
@@ -240,20 +240,28 @@ Three things change:
 title = f"results of run {run.run_id}"
 authored_by = RunAttempt(run_id=run.run_id, attempt_id=job_id)
 if attempt.handover is None:
-    info = self._networks.update_with_status(
-        key, status_of(attempt.outcome), title, run.network.version_id, authored_by=authored_by
+    info = self._networks.update(
+        key,
+        None,
+        title,
+        status=status_of(attempt.outcome),
+        parent_version_id=run.network.version_id,
+        authored_by=authored_by,
     )
 else:
-    info = self._networks.update_from_handover(
+    info = self._networks.update(
         key,
         self._handover.live_handover_for(attempt.handover),
         title,
-        run.network.version_id,
+        parent_version_id=run.network.version_id,
         authored_by=authored_by,
     )
 ```
 
-A failed attempt reaches the first branch, and section 6 says what that method writes.
+One method, called twice over. Stack position 4 widened `update` to take its content in
+three forms, so the publish chooses a form rather than a method name.
+
+A failed attempt reaches the first branch, and section 6 says what that content is.
 
 ## 6. A failed attempt's version
 
@@ -277,50 +285,25 @@ Today `_cleared` (`worker.py:47`) builds that version. It copies the `NetworkMod
 worker read, clears the results and sets the status. The worker no longer reads a model, so
 `_cleared` has nothing to copy.
 
-### 6.2 The other write method cannot serve
+### 6.2 The other content forms cannot serve
 
-`NetworkWarehouse.update(network, title, ...)` takes a whole `NetworkModel`, which the
-worker does not hold. It also takes no `authored_by`, so its version would become the
-current version of the network. A version that a run authors must not become the current
-one: a solve reads one version and writes another, and a person who edits the network while
-the solve runs must keep the latest version.
+A `NetworkModel` cannot serve, because the worker no longer holds one. A handover cannot
+serve, because a failed solve wrote none.
 
-### 6.3 `update_with_status`
+### 6.3 The failed attempt's content is None
 
-The warehouse gets a third write method:
+So the content of a failed attempt's version is None: the parent version with its outputs
+dropped, reporting the status the runner names. Stack position 4 put that form on `update`.
 
-```python
-def update_with_status(
-    self,
-    key: NetworkKey,
-    status: NetworkStatus,
-    title: str,
-    parent_version_id: VersionId,
-    description: str = "",
-    authored_by: RunAttempt | None = None,
-) -> VersionInfo:
-    """Append a version that reports a status and holds no results."""
-```
-
-It sits beside `update_from_handover` and follows the same argument order, for the same
-reason: `parent_version_id` is required and sits ahead of every other string, so no call can
-bind a version id to `description`.
-
-Each adapter is a few lines, because `tz_ps_models.document_without_results` already drops
-the outputs and empties the metadata:
-
-```python
-document = {**document_without_results(parent), "status": status.value}
-```
-
-That is the same function that `build_authored_document` starts from, so the two authored
-paths drop the parent's outputs in one place and not in two.
-
-The method belongs to the warehouse and not to the runner. The alternative is that the
-runner writes a handover for the failure: a topology document that carries the status, and
-an empty parquet table. That gives the runner two things it must not have. It learns the
+The warehouse builds that document and not the runner. The alternative is that the runner
+writes a handover for the failure: a topology document that carries the status, and an
+empty parquet table. That gives the runner two things it must not have. It learns the
 warehouse's document format, which the forbidden-import contract exists to prevent, and it
 needs a parquet writer, which is the DuckDB dependency that this part takes out.
+
+**The runner names a status here and nowhere else.** Where it has a handover, the solver
+already wrote a status into the topology document and the warehouse copies it, so the
+publish passes none. `status` exists for the content that carries no status of its own.
 
 ## 7. The registry creates a solver with its dependencies
 
@@ -412,12 +395,14 @@ The test measures the value that crosses the checkpoint, which is what DBOS writ
 system database. It does not measure the handover, which is the whole point: the numbers are
 in the object store and the checkpoint holds four keys.
 
-### 10.3 No `NetworkModel` crosses the Solver port or the authored write
+### 10.3 No `NetworkModel` crosses the Solver port or the publish
 
 Assert on the signatures, and not on the behaviour (#208 §11). Read the type hints of
-`Solver.solve`, of `SolveRequest`, of `SolveAttempt` and of
-`NetworkWarehouse.update_from_handover`, and assert that no annotation names
-`NetworkModel`.
+`Solver.solve`, of `SolveRequest`, of `SolveAttempt`, of `NetworkWarehouse.write_handover`
+and of the worker's own publish, and assert that no annotation names `NetworkModel`.
+`NetworkWarehouse.update` is not among them: it names one in an arm of its content union
+on purpose, because a person's save still hands one over, and that is what proves the
+check would fail rather than pass over an annotation it cannot read.
 
 A behavioural test would pass for the wrong reason: a fake solver that ignores its argument
 reports nothing about what the port permits.

@@ -131,3 +131,14 @@ class TestJobIds:
         _write(space, "job-7", 1)
 
         assert space.job_ids() == ["job-7", "job-8"]
+
+
+def test_an_object_at_the_prefix_itself_names_no_job() -> None:
+    # iterate_keys_under answers a key at the prefix as well as under it, so a split
+    # would read past the end of a one-segment key.
+    store = InMemoryObjectStore()
+    space = HandoverSpace(store)
+    with store.open_for_write(ObjectKey("handover")) as stream:
+        stream.write(b"not a job's object")
+
+    assert space.job_ids() == []
