@@ -52,7 +52,7 @@ def build_authored_document(parent: Mapping[str, Any], solved: Mapping[str, Any]
 
 def _outputs_the_parent_can_hold(
     document: Mapping[str, Any], solved: Mapping[str, Any]
-) -> list[dict[str, Any]]:
+) -> list[Mapping[str, Any]]:
     """An edit can remove or rename a component while the solve runs. A parameter naming
     a component the parent no longer holds saves and then fails every later read."""
     held = list_component_keys(document)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
 import duckdb
 import pytest
@@ -143,7 +144,7 @@ def test_two_handovers_read_their_own_objects(store: _Store) -> None:
 
 def test_ls_refuses_a_path_this_handover_does_not_hold(store: _Store) -> None:
     # A filesystem bound to two objects must not answer for a third path.
-    filesystem = HandoverFileSystem(NetworkHandover(store, topology=TOPOLOGY, series=SERIES))
+    filesystem = HandoverFileSystem(_handover(store))
 
     with pytest.raises(ValueError, match="elsewhere"):
         filesystem.ls("handover://elsewhere")
@@ -151,7 +152,7 @@ def test_ls_refuses_a_path_this_handover_does_not_hold(store: _Store) -> None:
 
 def test_opening_a_missing_object_reads_as_an_absent_file(store: _Store) -> None:
     # fsspec reads only an OSError as an absence, so DuckDB needs FileNotFoundError.
-    filesystem = HandoverFileSystem(NetworkHandover(store, topology=TOPOLOGY, series=SERIES))
+    filesystem = HandoverFileSystem(_handover(store))
 
     with pytest.raises(FileNotFoundError):
         filesystem._open("handover://series", "rb")
@@ -167,16 +168,16 @@ class _ForwardOnlyStream(io.RawIOBase):
     def writable(self) -> bool:
         return True
 
-    def write(self, data: object) -> int:
-        self.written.extend(bytes(data))  # type: ignore[arg-type]
-        return len(bytes(data))  # type: ignore[arg-type]
+    def write(self, data: Any) -> int:
+        self.written.extend(bytes(data))
+        return len(bytes(data))
 
 
 class _ForwardOnlyStore(_Store):
     @contextmanager
     def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
         stream = _ForwardOnlyStream()
-        yield stream  # type: ignore[misc]
+        yield stream
         self.objects[key] = bytes(stream.written)
 
 

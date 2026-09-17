@@ -7,7 +7,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from shutil import rmtree
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from tz_ps_duckdb_filesystem import SERIES, HandoverFileSystem
 from tz_ps_models import SERIES_COLUMNS, list_component_keys
@@ -394,6 +394,24 @@ def _wanted_parent_rows(dataset: SeriesDataset, table: str) -> str:
     )
 
 
+class SeriesLengths(Protocol):
+    """What ``add_handover_series`` asks of a handover, which is less than
+    ``HandoverReader`` offers. An implementer must answer the same lengths every call:
+    the caller reads them once and tags the document from that answer."""
+
+    @property
+    def handover(self) -> NetworkHandover: ...
+
+    @property
+    def max_inline_length(self) -> int | None: ...
+
+    def lengths(self) -> dict[SeriesIdentity, int]: ...
+
+    def values_of(
+        self, identities: Sequence[SeriesIdentity]
+    ) -> dict[SeriesIdentity, list[float]]: ...
+
+
 @dataclass(frozen=True)
 class HandoverReader:
     """The parquet a handover holds, as the warehouse reads it: one object in the object
@@ -451,7 +469,7 @@ def _checked_length(row: Sequence[Any]) -> tuple[SeriesIdentity, int]:
     return identity, int(rows)
 
 
-def add_handover_series(split: SplitDocument, handover: HandoverReader | None) -> SplitDocument:
+def add_handover_series(split: SplitDocument, handover: SeriesLengths | None) -> SplitDocument:
     """Append what a handover holds to the document, each series tagged with its form."""
     if handover is None:
         return split
