@@ -37,9 +37,17 @@ class LocalObjectStore:
         self._root = root.resolve()
 
     def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream:
+        path = self._build_path_for(key)
         try:
-            return self._build_path_for(key).open("rb")
+            return path.open("rb")
         except (FileNotFoundError, NotADirectoryError, IsADirectoryError) as reason:
+            raise ObjectNotFoundError(key) from reason
+        except PermissionError as reason:
+            # Windows answers a directory with this where POSIX answers
+            # IsADirectoryError. Only a directory at the key is an absence; a denial on
+            # a file is the caller's to see.
+            if not path.is_dir():
+                raise
             raise ObjectNotFoundError(key) from reason
 
     @contextmanager

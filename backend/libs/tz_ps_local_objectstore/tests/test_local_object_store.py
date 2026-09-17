@@ -222,3 +222,20 @@ class TestASymbolicLinkUnderTheRoot:
         (root / "handover" / "escape.json").symlink_to(outside)
 
         assert list(store.iterate_keys_under(ObjectKey("handover"))) == [DOCUMENT]
+
+
+def test_a_denial_that_is_not_a_directory_is_not_an_absence(
+    store: LocalObjectStore, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Windows answers a directory with PermissionError where POSIX answers
+    # IsADirectoryError, so the read treats that one as an absence. A denial on a file
+    # must still reach the caller.
+    write(store, DOCUMENT, CONTENT)
+
+    def _denied(self: Path, *args: object, **settings: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "open", _denied)
+
+    with pytest.raises(PermissionError):
+        read(store, DOCUMENT)
