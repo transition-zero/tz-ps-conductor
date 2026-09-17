@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_datawarehouse import Warehouse
+from tz_ps_datawarehouse import NetworkNotFoundError, Warehouse
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
+    NetworkStatus,
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
@@ -17,7 +18,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.errors import ProjectMismatchError
+from tz_ps_composer.errors import NetworkNotSolvedError, ProjectMismatchError
 from tz_ps_composer.network import Network
 
 
@@ -65,8 +66,24 @@ class Project:
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
 
-    def network_history(self, name: str) -> list[VersionInfo]:
-        return self._warehouse.networks.get_history(NetworkKey(project=self.name, name=name))
+    def list_versions(
+        self,
+        name: str,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
+        """This network's versions, oldest first, narrowed by whichever filters are
+        given. Metadata only, so it stays cheap on a network with a year of results."""
+        return self._warehouse.networks.list_versions(
+            NetworkKey(project=self.name, name=name),
+            solved=solved,
+            status=status,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
 
     def network_version(self, name: str, *, version_id: VersionId | None = None) -> NetworkVersion:
         return self._warehouse.networks.get_version(
@@ -75,13 +92,78 @@ class Project:
 
     def load_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
-        stored = self._warehouse.networks.get_version(key, version_id=version_id)
+        return self._network_from(self._warehouse.networks.get_version(key, version_id=version_id))
+
+    def _network_from(self, stored: NetworkVersion) -> Network:
         network = Network.load_model(stored.network)
         network.project_name = self.name
-        network._record_saved_version(stored.version.version_id)
+        network._record_saved_version(stored.version)
         # So network.save() writes back through the warehouse it was loaded from.
         network._bind_warehouse(self._warehouse)
         return network
+
+    def get_results(
+        self,
+        name: str,
+        *,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> Network:
+        """The solved network: the most recent version holding a successful solve's
+        outputs, not the current version, which may be an input a person edited since.
+
+        Holding the outputs is the test, not having been written by a run. A person who
+        loads a solved version and saves it unedited keeps its ``SUCCEEDED`` status and
+        its numbers, and that copy answers here — it holds the same results. Narrowing
+        on authorship instead would also answer nothing on a NON_VERSIONED backend,
+        which stores no authoring run. Ask ``list_versions(name, solved=True)`` when the
+        question really is which versions a run wrote.
+
+        ``run_id`` and ``parent_version_id`` narrow the search. There is no status to
+        choose, because results are what a successful solve produced: a version that
+        went another way is found with ``list_versions(name, status=...)``, and one
+        version in particular with ``network_version(name, version_id=...)``.
+
+        Raises NetworkNotSolvedError when nothing answers.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        found = self._results_info(name, run_id=run_id, parent_version_id=parent_version_id)
+        return self._network_from(
+            self._warehouse.networks.get_version(key, version_id=found.version_id)
+        )
+
+    def has_results(
+        self,
+        name: str,
+        *,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> bool:
+        """Whether ``get_results`` would answer. Never raises for a network that is
+        absent, and answered from version metadata alone, so a caller reporting status
+        does not pay for the network's numbers."""
+        try:
+            self._results_info(name, run_id=run_id, parent_version_id=parent_version_id)
+        except (NetworkNotSolvedError, NetworkNotFoundError):
+            return False
+        return True
+
+    def _results_info(
+        self, name: str, *, run_id: str | None, parent_version_id: VersionId | None
+    ) -> VersionInfo:
+        found = self.list_versions(
+            name,
+            status=NetworkStatus.SUCCEEDED,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
+        if not found:
+            # The newest version, not the current one: a solve that did not succeed
+            # authors a version without advancing current, and its status is what says
+            # why there are no results to report.
+            newest = self.list_versions(name)[-1]
+            raise NetworkNotSolvedError(self.name, name, newest.status.value)
+        return found[-1]
 
     def file_network(self, network: Network, *, title: str) -> VersionInfo:
         """Save as a further version of whatever is already filed under this name."""
@@ -126,7 +208,7 @@ class Project:
                 network.project_name = ""
             raise
 
-        network._record_saved_version(info.version_id)
+        network._record_saved_version(info)
         network._bind_warehouse(self._warehouse)
         return info
 

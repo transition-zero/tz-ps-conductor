@@ -19,6 +19,7 @@ from tz_ps_models import (
     Framework,
     NetworkModel,
     NetworkRef,
+    NetworkStatus,
     Parameter,
     VersionId,
     VersionInfo,
@@ -36,6 +37,7 @@ from tz_ps_composer.errors import (
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
+    NetworkNotSolvedError,
 )
 
 if TYPE_CHECKING:
@@ -51,6 +53,17 @@ def _attribute_in(location: tuple[int | str, ...], component_type: str) -> str:
     return ".".join(parts)
 
 
+def _results_of_the_held_version(project: Project, name: str, info: VersionInfo) -> Network:
+    """The body of ``Network.get_results`` for a network that holds a version,
+    module-level so the method reads as one statement beside the contract its docstring
+    sets out."""
+    if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
+        # Held version is itself what a solve wrote. Reloaded rather than returned
+        # as self, so every get_results answers a fresh object.
+        return project.load_network(name, version_id=info.version_id)
+    return project.get_results(name, parent_version_id=info.version_id)
+
+
 UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
 
@@ -58,10 +71,13 @@ UNFILED_PROJECT = "unfiled"
 class Network:
     _model: NetworkModel
 
-    _version: VersionId | None
+    _version_info: VersionInfo | None
+    """The version this object was loaded from or last saved as, or None for one built
+    in memory. The whole VersionInfo, so a caller needing the authoring run or the
+    status does not follow a read with a history lookup."""
 
-    # The model as `_version` holds it, so a solve can tell an edited network from an
-    # untouched one without reading the version back.
+    # The model as `_version_info` holds it, so a solve can tell an edited network from
+    # an untouched one without reading the version back.
     _saved_document: str
 
     # None for a network built in memory, which falls back to the shared warehouse.
@@ -71,7 +87,7 @@ class Network:
         framework = framework if isinstance(framework, str) else framework.name
         new_self = super().__new__(cls)
         new_self._model = NetworkModel(name=name, framework_name=framework)
-        new_self._version = None
+        new_self._version_info = None
         new_self._saved_document = ""
         new_self._warehouse = None
         return new_self
@@ -128,17 +144,100 @@ class Network:
         project = self.project
         return project.save_network(self, title=title, description=description)
 
+    def list_versions(
+        self,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
+        """This network's versions, oldest first. Not scoped to the version held: a
+        history has no version to scope to."""
+        return self.project.list_versions(
+            self.name,
+            solved=solved,
+            status=status,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
+
+    def get_results(self) -> Network:
+        """The results for the version this network holds: the solve that ran against
+        it, or this version itself when that is what a solve wrote.
+
+        A network never saved holds no version, so nothing has solved it, and this
+        raises NetworkNotSolvedError naming that as the reason — before resolving the
+        project, so an unsaved network answers for itself rather than reporting a
+        project that does not exist.
+
+        **This cannot answer on a NON_VERSIONED backend.** That adapter keeps one
+        version and no genealogy: the version it reports names no parent and carries no
+        authoring run, so neither half of the scoped question can match and this raises
+        NetworkNotSolvedError however the solve went. Results are read by name there,
+        with ``Project.get_results(name)``.
+        """
+        info = self._version_info
+        if info is None:
+            # Answered before `self.project` is resolved: a network that was never saved
+            # has no results whether or not its project exists, and resolving first would
+            # report the missing project instead.
+            raise NetworkNotSolvedError(
+                self.project_name,
+                self.name,
+                "unsaved",
+                remedy="This network has never been saved, so nothing has solved it.",
+            )
+        return _results_of_the_held_version(self.project, self.name, info)
+
+    def has_results(self) -> bool:
+        """Whether ``get_results`` would answer, and so False on a NON_VERSIONED
+        backend even straight after a solve, for the reason ``get_results`` gives.
+
+        Never raises for a network that is absent, nor for one never saved. A saved
+        network naming no created project still raises ProjectNotFoundError, as every
+        call through ``self.project`` does.
+
+        Answered from version metadata alone, never by reading a model: a caller
+        reporting status must not pay for the network's numbers, which is why
+        ``Project.has_results`` does not go through ``get_results`` either. The project
+        record is read, because the answer must agree with ``get_results`` about a
+        network naming a project that does not exist.
+        """
+        info = self._version_info
+        if info is None:
+            return False
+        # Resolved before the shortcut, not inside it: this answers whether get_results
+        # would answer, and get_results resolves the project for every saved network.
+        project = self.project
+        if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
+            return True
+        return project.has_results(self.name, parent_version_id=info.version_id)
+
+    def get_latest(self) -> Network:
+        """This network at its current version, as a new object.
+
+        A rebind rather than a reload: unsaved edits on the object in hand are not
+        silently dropped by a read.
+        """
+        return self.project.load_network(self.name)
+
     @property
     def version(self) -> VersionId | None:
         """The current version id of this network."""
-        return self._version
+        return None if self._version_info is None else self._version_info.version_id
+
+    @property
+    def version_info(self) -> VersionInfo | None:
+        """The version this network was read at, with its authoring run and status."""
+        return self._version_info
 
     @property
     def model(self) -> NetworkModel:
         return self._model
 
-    def _record_saved_version(self, version_id: VersionId) -> None:
-        self._version = version_id
+    def _record_saved_version(self, info: VersionInfo) -> None:
+        self._version_info = info
         self._saved_document = self._model.model_dump_json()
 
     def _bind_warehouse(self, warehouse: Warehouse) -> None:
@@ -444,7 +543,7 @@ class Network:
         kind contradicts the framework raises ValueKindError and a wrong value
         count raises ValueCountError."""
         self._model.validate_values()
-        if self._version is None or self._model.model_dump_json() != self._saved_document:
+        if self.version is None or self._model.model_dump_json() != self._saved_document:
             self._store_before_solving()
         resolved = runner or get_runner()
         run_id = resolved.solve(self._network_ref(), params or {}, idempotency_key=idempotency_key)
@@ -469,5 +568,6 @@ class Network:
     def _network_ref(self) -> NetworkRef:
         """``_store_before_solving`` runs first, so a solve always has a version to
         name."""
-        assert self._version is not None
-        return NetworkRef(project=self.project_name, name=self.name, version_id=self._version)
+        version = self.version
+        assert version is not None
+        return NetworkRef(project=self.project_name, name=self.name, version_id=version)

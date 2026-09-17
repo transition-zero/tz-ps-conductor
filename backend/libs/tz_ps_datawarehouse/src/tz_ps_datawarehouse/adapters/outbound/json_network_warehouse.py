@@ -7,11 +7,13 @@ the stored network in place, last-write-wins, with no optimistic-concurrency
 check on ``parent_version_id``. A later, git-backed adapter is where real
 history and conflict detection land; this one lets a project be persisted
 today without waiting for that. The Protocol's version-history surface
-(``parent_version_id``, ``get_history``, ``delete_version``) is honoured
+(``parent_version_id``, ``list_versions``, ``delete_version``) is honoured
 literally under that constraint: there is always at most one version, so
-``get_history`` returns a single-element list and ``delete_version`` always
-raises - either the version given doesn't exist, or it does and it's the
-only one (``LastVersionError``). ``title``, ``description``,
+``list_versions`` returns at most one - none at all when a filter excludes it,
+which ``solved=True``, ``run_id=`` and ``parent_version_id=`` always do here,
+the stored version carrying no authoring run and no parent - and
+``delete_version`` always raises: either the version given doesn't exist, or it
+does and it's the only one (``LastVersionError``). ``title``, ``description``,
 ``parent_version_id`` and ``authored_by`` are accepted (the Protocol requires
 them) but never stored or echoed back - ``version_number`` is always 1,
 ``parent_version_id`` is always ``None``, and ``title``/``description`` are
@@ -70,7 +72,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse, validate_run_facts
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse, select_versions, validate_run_facts
 
 logger = logging.getLogger(__name__)
 
@@ -304,12 +306,31 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         logger.debug("read record for network %r (project %r)", key.name, key.project)
         return record
 
-    def get_history(self, key: NetworkKey) -> list[VersionInfo]:
+    def list_versions(
+        self,
+        key: NetworkKey,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
+        # Off the summary, not the model: a version listing reports metadata, and
+        # reading it must not decode the partitions of a network holding a year of
+        # results.
         with self._existing(key) as path:
-            stored = self._read(path)
-            info = self._version_info(path, stored.created_at, stored.network.status)
-        logger.debug("read history for network %r (project %r): 1 version", key.name, key.project)
-        return [info]
+            info = self._summary_in(path).version
+        found = select_versions(
+            [info],
+            solved=solved,
+            status=status,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
+        logger.debug(
+            "read %d version(s) for network %r (project %r)", len(found), key.name, key.project
+        )
+        return found
 
     def _files_in(self, name: str | None) -> list[Path]:
         return network_records(self._root, name)

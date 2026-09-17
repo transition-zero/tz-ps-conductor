@@ -32,6 +32,7 @@ from tz_ps_models import (
     RunAttempt,
     SeriesHandover,
     VersionId,
+    VersionInfo,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -79,6 +80,21 @@ def _handover(directory: Path, series: dict[str, tuple[float, ...]]) -> SeriesHa
             "(FORMAT PARQUET)"
         )
     return SeriesHandover(location=directory)
+
+
+def _with_a_long_series(length: int) -> NetworkModel:
+    """A solved network whose one series is long enough to leave for a partition."""
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(length))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(
+        Parameter(attribute="p", values=tuple(float(each) for each in range(length))),
+        check_capability=False,
+    )
+    network.status = NetworkStatus.SUCCEEDED
+    network.metadata = {"objective": 1234.5}
+    return network
 
 
 class TestASolveHandsItsSeriesOverAsAFile:
@@ -167,7 +183,7 @@ class TestOneVersionPerAttempt:
             authored_by=authored_by,
             parent_version_id=parent.version_id,
         )
-        after_one = len(stored.get_history(KEY))
+        after_one = len(stored.list_versions(KEY))
 
         stored.update(
             _network(),
@@ -176,7 +192,7 @@ class TestOneVersionPerAttempt:
             parent_version_id=parent.version_id,
         )
 
-        assert len(stored.get_history(KEY)) == after_one
+        assert len(stored.list_versions(KEY)) == after_one
 
     def test_another_run_still_writes_its_own_version(self, stored: NetworkWarehouse) -> None:
         parent = stored.get_version(KEY).version
@@ -331,6 +347,112 @@ class TestAddAuthoredVersion:
             )
 
 
+class TestASolveAdvancingTheCurrentVersion:
+    """A backend keeping one version has a fixed answer here rather than no answer: it
+    has nowhere to hold the version a solve did not advance to, so every write replaces
+    what is current. That is asserted, not skipped - a guarantee nobody asserts is one
+    that quietly stops holding."""
+
+    def _authored(
+        self, stored: NetworkWarehouse, parent: VersionId, status: NetworkStatus, attempt: str
+    ) -> VersionInfo:
+        network = _network()
+        network.status = status
+        return stored.update(
+            network,
+            f"results of {RUN}",
+            parent_version_id=parent,
+            authored_by=RunAttempt(run_id=RUN, attempt_id=attempt),
+        )
+
+    def test_a_successful_solve_becomes_the_current_version(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        first = stored.list_versions(KEY)[-1]
+        written = self._authored(stored, first.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
+        assert stored.get_record(KEY).current_version.version_id == written.version_id
+        if keeps_every_version:
+            assert stored.get_record(KEY).current_version.authoring_run_id == RUN
+
+    def _assert_did_not_advance(
+        self,
+        stored: NetworkWarehouse,
+        keeps_every_version: bool,
+        first: VersionInfo,
+        written: VersionInfo,
+        status: NetworkStatus,
+    ) -> None:
+        current = stored.get_record(KEY).current_version
+        if keeps_every_version:
+            assert current.version_id == first.version_id
+            assert current.status is NetworkStatus.NOT_RUN
+        else:
+            # One version, which every write replaces, so there is no earlier version
+            # for current to have stayed at: the attempt is what is current.
+            assert current.version_id == written.version_id
+            assert current.status is status
+
+    def test_a_failed_solve_does_not(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        first = stored.list_versions(KEY)[-1]
+        written = self._authored(stored, first.version_id, NetworkStatus.FAILED, ATTEMPT)
+        self._assert_did_not_advance(
+            stored, keeps_every_version, first, written, NetworkStatus.FAILED
+        )
+
+    def test_an_infeasible_solve_does_not(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        first = stored.list_versions(KEY)[-1]
+        written = self._authored(stored, first.version_id, NetworkStatus.INFEASIBLE, ATTEMPT)
+        self._assert_did_not_advance(
+            stored, keeps_every_version, first, written, NetworkStatus.INFEASIBLE
+        )
+
+    def test_a_person_saving_while_the_solve_ran_keeps_the_current_version(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        solved_from = stored.list_versions(KEY)[-1]
+        edited = _network()
+        edited.timesteps = ("a", "b")
+        theirs = stored.update(edited, "an edit while the solve ran")
+
+        written = self._authored(stored, solved_from.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
+
+        if keeps_every_version:
+            # The results are still a version, they simply did not advance.
+            assert stored.get_record(KEY).current_version.version_id == theirs.version_id
+            assert stored.list_versions(KEY, run_id=RUN)[-1].version_id == written.version_id
+        else:
+            # One version and no authoring run: the solve replaces the edit, and the
+            # run it came from cannot be found by asking.
+            assert stored.get_record(KEY).current_version.version_id == written.version_id
+            assert stored.get_version(KEY).network.timesteps == ()
+            assert stored.list_versions(KEY, run_id=RUN) == []
+
+    def test_a_replayed_publish_advances_nothing(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        first = stored.list_versions(KEY)[-1]
+        written = self._authored(stored, first.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
+        edited = _network()
+        edited.timesteps = ("a", "b")
+        theirs = stored.update(edited, "an edit after the solve")
+
+        replayed = self._authored(stored, first.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
+
+        if keeps_every_version:
+            assert replayed.version_id == written.version_id
+            assert stored.get_record(KEY).current_version.version_id == theirs.version_id
+        else:
+            # Nothing records that this attempt already published, so the replay is a
+            # write like any other: it replaces the one version, edit and all.
+            assert len(stored.list_versions(KEY)) == 1
+            assert stored.get_record(KEY).current_version.version_id == replayed.version_id
+            assert stored.get_version(KEY).network.timesteps == ()
+
+
 class TestRunFactsMisuse:
     def test_series_without_an_author_is_refused(
         self, stored: NetworkWarehouse, tmp_path: Path
@@ -427,7 +549,7 @@ class TestTheVersionCarriesTheStatus:
     ) -> None:
         self._saved_with(projects, networks, NetworkStatus.INFEASIBLE)
 
-        assert networks.get_history(KEY)[-1].status is NetworkStatus.INFEASIBLE
+        assert networks.list_versions(KEY)[-1].status is NetworkStatus.INFEASIBLE
 
     def test_an_authored_version_reports_the_status_it_was_written_with(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
@@ -461,19 +583,6 @@ class TestGetSummary:
     """The document facts alone, for a caller reporting what a network is rather than
     what it holds. Nothing here is in a series, so no partition may be decoded."""
 
-    def _with_a_long_series(self, length: int) -> NetworkModel:
-        network = _network()
-        network.timesteps = tuple(f"t{index}" for index in range(length))
-        generator = ComponentModel(name="gas", component_type="Generator")
-        network.add_or_replace(generator)
-        generator.set_parameter(
-            Parameter(attribute="p", values=tuple(float(each) for each in range(length))),
-            check_capability=False,
-        )
-        network.status = NetworkStatus.SUCCEEDED
-        network.metadata = {"objective": 1234.5}
-        return network
-
     def test_it_names_the_network(self, stored: NetworkWarehouse) -> None:
         summary = stored.get_summary(KEY)
 
@@ -500,7 +609,7 @@ class TestGetSummary:
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Refusing every DuckDB connection is what proves no partition is decoded."""
-        stored.update(self._with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
+        stored.update(_with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
 
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("a summary must decode no partition")
@@ -558,3 +667,120 @@ class TestAdd:
 
         with pytest.raises(NetworkAlreadyExistsError):
             networks.add(_network(), "again")
+
+
+class TestListVersionsFilters:
+    @pytest.fixture()
+    def solved_once(self, stored: NetworkWarehouse) -> NetworkWarehouse:
+        """One person-saved version, then one a run authored off it."""
+        first = stored.list_versions(KEY)[-1]
+        solved = _network()
+        solved.status = NetworkStatus.SUCCEEDED
+        stored.update(
+            solved,
+            "results of run-1",
+            parent_version_id=first.version_id,
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+        )
+        return stored
+
+    @pytest.fixture()
+    def solved_and_status_diverge(self, stored: NetworkWarehouse) -> NetworkWarehouse:
+        """A run-authored version holding no results, and a hand-saved version holding
+        someone else's results - so solved and status disagree in both directions and
+        a filter confusing one for the other cannot pass by accident."""
+        first = stored.list_versions(KEY)[-1]
+        failed_by_a_run = _network()
+        failed_by_a_run.status = NetworkStatus.FAILED
+        stored.update(
+            failed_by_a_run,
+            "a failed attempt",
+            parent_version_id=first.version_id,
+            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
+        )
+        saved_copy_of_a_solve = _network()
+        saved_copy_of_a_solve.status = NetworkStatus.SUCCEEDED
+        stored.update(saved_copy_of_a_solve, "saved a copy of solved results")
+        return stored
+
+    def test_no_filter_answers_every_version(
+        self, solved_once: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        found = solved_once.list_versions(KEY)
+        assert len(found) == (2 if keeps_every_version else 1)
+
+    def test_solved_selects_on_authorship_not_status(
+        self, solved_and_status_diverge: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        authored = solved_and_status_diverge.list_versions(KEY, solved=True)
+        by_hand = solved_and_status_diverge.list_versions(KEY, solved=False)
+        if keeps_every_version:
+            # solved=True answers on authorship alone: it keeps the FAILED version a
+            # run wrote and excludes the SUCCEEDED version a person saved by hand.
+            assert [(each.status, each.authoring_run_id) for each in authored] == [
+                (NetworkStatus.FAILED, RUN)
+            ]
+            assert {each.status for each in by_hand} == {
+                NetworkStatus.NOT_RUN,
+                NetworkStatus.SUCCEEDED,
+            }
+            assert all(each.authoring_run_id is None for each in by_hand)
+        else:
+            # NON_VERSIONED stores no authoring run, so authorship narrows to nothing
+            # and the one stored version - the last written, holding the hand-saved
+            # success - reads as saved by a person.
+            assert authored == []
+            assert len(by_hand) == 1
+            assert by_hand[0].status is NetworkStatus.SUCCEEDED
+
+    def test_status_narrows_on_both_backends(self, solved_once: NetworkWarehouse) -> None:
+        found = solved_once.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
+        assert [each.status for each in found] == [NetworkStatus.SUCCEEDED]
+
+    def test_run_id_selects_the_version_that_run_wrote(
+        self, solved_once: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        found = solved_once.list_versions(KEY, run_id=RUN)
+        if keeps_every_version:
+            every_version = solved_once.list_versions(KEY)
+            assert len(found) == 1
+            assert found[0].version_id == every_version[-1].version_id
+        else:
+            assert found == []
+
+    def test_parent_version_id_selects_what_solving_that_input_produced(
+        self, solved_once: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        versions = solved_once.list_versions(KEY)
+        found = solved_once.list_versions(KEY, parent_version_id=versions[0].version_id)
+        if keeps_every_version:
+            assert len(found) == 1
+            assert found[0].version_id == versions[-1].version_id
+        else:
+            assert found == []
+
+    def test_filters_and_together(
+        self, solved_once: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        found = solved_once.list_versions(KEY, solved=True, status=NetworkStatus.FAILED)
+        assert found == []
+
+    def test_an_unknown_network_still_raises(self, solved_once: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            solved_once.list_versions(NetworkKey(project="acme", name="nope"), solved=True)
+
+
+class TestListVersionsDecodesNoPartition:
+    def test_a_network_holding_a_long_series_still_lists(
+        self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refusing every DuckDB connection is what proves no partition is decoded."""
+        stored.update(_with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
+
+        def _refuse(*args: object, **kwargs: object) -> None:
+            raise AssertionError("listing versions must decode no partition")
+
+        monkeypatch.setattr(_series_codec, "_connected", _refuse)
+        found = stored.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
+
+        assert [each.status for each in found] == [NetworkStatus.SUCCEEDED]

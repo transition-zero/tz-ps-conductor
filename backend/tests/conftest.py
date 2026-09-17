@@ -7,11 +7,28 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 import json
 from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
 from tz_ps_composer import logging_config
 from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies
+
+if TYPE_CHECKING:
+    from tz_ps_models import VersionInfo
+
+    from tz_ps_composer.project import Project
+
+
+class TwiceSolvedNetwork(NamedTuple):
+    """A project whose network was solved twice, so a search that dropped its
+    run_id or parent_version_id would still find *a* SUCCEEDED version - just the
+    wrong one. See the ``twice_solved_project`` fixture."""
+
+    project: "Project"
+    v1: "VersionInfo"
+    v2: "VersionInfo"
+    v4: "VersionInfo"
 
 
 @pytest.fixture(autouse=True)
@@ -66,6 +83,85 @@ def _make_registry_row(**overrides: str) -> dict[str, str]:
 def registry_row() -> Callable[..., dict[str, str]]:
     """Factory for raw registry attribute rows, defined locally in this conftest."""
     return _make_registry_row
+
+
+@pytest.fixture
+def solved_project() -> "Project":
+    """A project with one network: a hand-saved version, then a SUCCEEDED version a
+    run authored off it - mirroring TestListVersionsFilters.solved_once, built through
+    Project's own public surface."""
+    from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
+
+    from tz_ps_composer.dependencies import get_warehouse
+    from tz_ps_composer.network import Network
+    from tz_ps_composer.project import Project
+
+    project = Project.create("acme")
+    info = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
+
+    solved = NetworkModel(
+        project_name="acme",
+        name="baseline",
+        framework_name="acme-fw",
+        status=NetworkStatus.SUCCEEDED,
+    )
+    get_warehouse().networks.update(
+        solved,
+        "results of run-1",
+        parent_version_id=info.version_id,
+        authored_by=RunAttempt(run_id="run-1", attempt_id="job-1"),
+    )
+    return project
+
+
+@pytest.fixture
+def twice_solved_project() -> TwiceSolvedNetwork:
+    """A project whose network is solved, saved again, then solved a second time:
+    v1 (hand-saved) -> v2 (SUCCEEDED, run-1) -> v3 (hand-saved off v2, the version
+    run-1 made current) -> v4 (SUCCEEDED, run-2, the version run-2 makes current).
+
+    Unlike ``solved_project``, this has two SUCCEEDED versions with different
+    run_id and parent_version_id, so a get_results() search that silently dropped
+    either kwarg would still answer with v4 - the one status=SUCCEEDED alone
+    selects - rather than failing outright."""
+    from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
+
+    from tz_ps_composer.dependencies import get_warehouse
+    from tz_ps_composer.network import Network
+    from tz_ps_composer.project import Project
+
+    project = Project.create("acme")
+    v1 = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
+
+    solved_once = NetworkModel(
+        project_name="acme",
+        name="baseline",
+        framework_name="acme-fw",
+        status=NetworkStatus.SUCCEEDED,
+    )
+    v2 = get_warehouse().networks.update(
+        solved_once,
+        "results of run-1",
+        parent_version_id=v1.version_id,
+        authored_by=RunAttempt(run_id="run-1", attempt_id="job-1"),
+    )
+
+    v3 = project.save_network(project.load_network("baseline"), title="v3")
+
+    solved_twice = NetworkModel(
+        project_name="acme",
+        name="baseline",
+        framework_name="acme-fw",
+        status=NetworkStatus.SUCCEEDED,
+    )
+    v4 = get_warehouse().networks.update(
+        solved_twice,
+        "results of run-2",
+        parent_version_id=v3.version_id,
+        authored_by=RunAttempt(run_id="run-2", attempt_id="job-2"),
+    )
+
+    return TwiceSolvedNetwork(project=project, v1=v1, v2=v2, v4=v4)
 
 
 @pytest.fixture(scope="session")

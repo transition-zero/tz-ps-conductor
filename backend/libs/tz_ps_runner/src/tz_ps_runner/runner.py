@@ -137,26 +137,20 @@ class Runner:
             # It finished; there was simply no stored network for it to author.
             raise UnknownResultError(run_id)
         key = NetworkKey(project=run.network.project, name=run.network.name)
-        version = run.output_version_id or self._version_authored_by(run_id, key)
-        if version is None:
-            raise UnknownResultError(run_id)
         try:
+            version = run.output_version_id or self._authored(key, run_id)
+            if version is None:
+                raise UnknownResultError(run_id)
             authored = self.networks.get_version(key, version_id=version)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run_id) from gone
         return results_of(authored.network)
 
-    def _version_authored_by(self, run_id: str, key: NetworkKey) -> VersionId | None:
+    def _authored(self, key: NetworkKey, run_id: str) -> VersionId | None:
         """A redelivered completion carries an outcome and no version, so the run names
         none while the version it wrote is still in the network's history."""
-        try:
-            history = self.networks.get_history(key)
-        except NetworkNotFoundError:
-            return None
-        return next(
-            (info.version_id for info in reversed(history) if info.authoring_run_id == run_id),
-            None,
-        )
+        found = self.networks.list_versions(key, run_id=run_id)
+        return found[-1].version_id if found else None
 
     def completion_of(self, run_id: str) -> AttemptCompletion:
         """A thread-safe future resolved with the run's terminal outcome by the

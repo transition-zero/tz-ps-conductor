@@ -43,11 +43,11 @@ from tz_ps_composer import (
     get_warehouse,
     stop_runner,
 )
+from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_http.correlation import CorrelationIdMiddleware, correlation_id_of
 from tz_ps_http.errors import (
     AmbiguousComponentTypeError,
     ComponentTypeMismatchError,
-    NetworkNotSolvedError,
     UnreportableObjectiveError,
 )
 from tz_ps_http.routes import router
@@ -110,6 +110,12 @@ def _run_has_no_results(exc: Exception) -> str:
 
 def _results_cannot_be_read(_exc: Exception) -> str:
     return "the run succeeded, but its results cannot be read"
+
+
+def _network_not_solved(exc: Exception) -> str:
+    # ``str(exc)`` may also carry a remedy written for a Python caller, which has no
+    # equivalent on this route: only the summary belongs on the wire.
+    return cast(NetworkNotSolvedError, exc).summary
 
 
 def _storage_is_not_writable(_exc: Exception) -> str:
@@ -198,7 +204,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),
-    NetworkNotSolvedError: Problem(409, "network-not-solved", "Network has no results"),
+    NetworkNotSolvedError: Problem(
+        409, "network-not-solved", "Network has no results", _network_not_solved
+    ),
     UnreportableObjectiveError: Problem(
         409, "objective-unreportable", "Run objective cannot be reported"
     ),

@@ -34,3 +34,18 @@ class ComponentNotFoundError(ComposerError): ...
 
 
 class ProjectMismatchError(ComposerError): ...
+
+
+class NetworkNotSolvedError(ComposerError):
+    """No version of this network holds the results that were asked for.
+
+    ``summary`` is the sentence alone, for a caller that must not repeat the Python-only
+    ``remedy`` (an HTTP problem detail, say); ``str(error)`` keeps the remedy appended,
+    since that is where it helps a Python caller.
+    """
+
+    def __init__(self, project: str, name: str, status: str, *, remedy: str = "") -> None:
+        self.summary = (
+            f"network {name!r} in project {project!r} has no results to report (status {status})"
+        )
+        super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)

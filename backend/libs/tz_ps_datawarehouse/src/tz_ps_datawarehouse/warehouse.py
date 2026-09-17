@@ -29,6 +29,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    NetworkStatus,
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
@@ -61,6 +62,32 @@ def validate_run_facts(
         return
     if parent_version_id == VersionId.LATEST:
         raise ValueError("an authored version must name the parent_version_id its run read")
+
+
+def select_versions(
+    versions: list[VersionInfo],
+    *,
+    solved: bool | None = None,
+    status: NetworkStatus | None = None,
+    run_id: str | None = None,
+    parent_version_id: VersionId | None = None,
+) -> list[VersionInfo]:
+    """The contract's own filter, so no two adapters narrow differently.
+
+    ``solved`` is authorship and ``status`` is content: an unedited copy of a solved
+    version keeps its status with no authoring run, and a failed attempt authors a
+    version with no outputs, so neither answers the other's question.
+    """
+    chosen = versions
+    if solved is not None:
+        chosen = [each for each in chosen if (each.authoring_run_id is not None) is solved]
+    if status is not None:
+        chosen = [each for each in chosen if each.status is status]
+    if run_id is not None:
+        chosen = [each for each in chosen if each.authoring_run_id == run_id]
+    if parent_version_id is not None:
+        chosen = [each for each in chosen if each.parent_version_id == parent_version_id]
+    return chosen
 
 
 class ProjectWarehouse(Protocol):
@@ -173,11 +200,13 @@ class NetworkWarehouse(Protocol):
         there is nothing stored to compare it against, so the write proceeds regardless
         and is last-write-wins for that backend.
 
-        ``authored_by`` marks a version a run produced. Such a version does not become
-        the current one: a solve reads one version and writes another, and a person
-        editing the network while it runs must keep the latest version. It is therefore
-        written off ``parent_version_id``, which must name a real version rather than
-        being left at ``VersionId.LATEST``.
+        ``authored_by`` marks a version a run produced. It is written off
+        ``parent_version_id``, which must name a real version rather than being left at
+        ``VersionId.LATEST``. It becomes the current version when the record's current
+        version is still that parent and the network's status is ``SUCCEEDED``; when a
+        person saved in between, or the solve did not succeed, the version is written and
+        the current version stays where it was. Losing that race is not a fault and does
+        not raise: a solve that finished while someone edited still produced results.
 
         One version is written per ``authored_by.attempt_id``: a replayed publish
         answers with the version the first call wrote rather than appending a second,
@@ -199,8 +228,10 @@ class NetworkWarehouse(Protocol):
 
         Raises NetworkNotFoundError if the network key does not exist, on every adapter.
         A versioned adapter also raises VersionNotFoundError when ``parent_version_id``
-        names no version of this network, and VersionConflictError when the record moved
-        on while the write was being prepared.
+        names no version of this network. A write with no ``authored_by`` raises
+        VersionConflictError when the record moved on while it was being prepared; an
+        authored write does not, for the reason above — it keeps its version and leaves
+        the current one where the other writer put it.
         """
         ...
 
@@ -211,7 +242,7 @@ class NetworkWarehouse(Protocol):
         default, or a specific version_id.
 
         One pass over the stored record: a caller that has to know which version it
-        loaded must not have to follow up with ``get_history``.
+        loaded must not have to follow up with ``list_versions``.
 
         Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
         version_id does not exist for a known key.
@@ -251,8 +282,31 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def get_history(self, key: NetworkKey) -> list[VersionInfo]:
-        """All versions for a network, oldest first.
+    def list_versions(
+        self,
+        key: NetworkKey,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
+        """Versions of a network, oldest first, narrowed by whichever filters are given.
+
+        Metadata alone, on the same terms as ``get_summary``: an implementer must not
+        build a ``NetworkModel`` or decode a partition to answer, so a listing stays
+        cheap on a network holding a year of results.
+
+        ``solved`` selects on authorship: True for the versions a run wrote, False for
+        the versions a person saved. It is not ``status``, which says whether a version
+        holds results and which an unedited copy of a solved version also carries.
+
+        Filters AND together. An adapter with no version genealogy (``NON_VERSIONED``)
+        stores neither an authoring run nor a parent, so on it ``solved=True``,
+        ``run_id`` and ``parent_version_id`` all answer nothing — ``parent_version_id``
+        for every input, since the one version it reports names no parent — while
+        ``status`` still narrows and ``solved=False`` answers that version. The same
+        rule ``update`` follows for ``title`` and ``parent_version_id``.
 
         Raises NetworkNotFoundError if absent.
         """
@@ -288,7 +342,7 @@ class NetworkWarehouse(Protocol):
         """The same networks as ``list``, with each one's record-level facts.
 
         One pass over the stored records: a caller must not have to follow up with
-        ``get_record`` or ``get_history`` per network.
+        ``get_record`` or ``list_versions`` per network.
         """
         ...
 

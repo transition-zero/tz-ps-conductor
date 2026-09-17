@@ -6,10 +6,10 @@ where each segment is _paths' one-way encoding of the name).
 Git is the sole source of truth for content - every Protocol method reads
 via git plumbing. Every write that moves current also publishes it through
 ``_json_mirror.NetworkMirror`` into the same layout JsonNetworkWarehouse reads, so a
-network is readable there with no separate step; ``update()`` called with
-``authored_by`` does not, since it never moves current. Version metadata (title,
-description, parent) still lives only in the commit message and commit graph - the
-mirror carries none of it.
+network is readable there with no separate step; a write that does not move current -
+a run's version whose solve did not succeed, or one a person's save overtook - publishes
+nothing. Version metadata (title, description, parent) still lives only in the commit
+message and commit graph - the mirror carries none of it.
 
 Construction reconciles the mirror in both directions: ``_git.ensure_repo`` imports a
 record written under NON_VERSIONED, and ``_reconcile_a_missing_mirror`` below settles
@@ -27,7 +27,7 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -78,7 +78,7 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse, validate_run_facts
+from tz_ps_datawarehouse.warehouse import NetworkWarehouse, select_versions, validate_run_facts
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +92,11 @@ class _TipGuard:
     """The sha the ref held when the save was prepared, or ``_git.UNBORN`` for a first
     version."""
 
+    required: bool = True
+    """Whether losing the race is a fault. True for a person's save, which raises
+    VersionConflictError. False for a run's, where someone saving while the solve ran is
+    ordinary: the version is still written, it simply does not advance."""
+
 
 @dataclass(frozen=True)
 class _Save:
@@ -101,9 +106,9 @@ class _Save:
     parent_sha: str | None
 
     current: _TipGuard | None
-    """The tip update this save makes, or None for a version a run authored: that one
-    is written off the version the run read, and the latest version stays whatever a
-    person last saved."""
+    """The tip update this save makes, or None for one that makes none: a run's version
+    whose solve did not succeed, which is written off the version the run read while the
+    latest version stays whatever a person last saved."""
 
     authoring_run_id: str | None = None
     """The run that produced this version, or None when a person saved it."""
@@ -113,6 +118,13 @@ class _Save:
 
     handover: SolvedHandover | None = None
     """The parquet a solve wrote, which this version copies into its own layout."""
+
+
+class _Written(NamedTuple):
+    info: VersionInfo
+
+    advanced: bool
+    """Whether the current ref ended up pointing at this version."""
 
 
 def _segments_for(key: NetworkKey) -> tuple[str, str]:
@@ -280,36 +292,69 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def attempt_refs_prefix(cls) -> str:
         return f"{_git.REF_ROOT}/attempts/"
 
-    def _write_version(self, key: NetworkKey, save: _Save) -> VersionInfo:
+    def _write_version(self, key: NetworkKey, save: _Save) -> _Written:
         project, name = _segments_for(key)
         commit_sha = self._commit_network(name, save)
-        if save.current is None:
-            # A run's version moves no current ref, so nothing the mirror holds
-            # moves - but the version and attempt refs it does write still have to
-            # be settled against a delete. Held for the recheck and the transaction
-            # together, or _appended_by_a_run's own existence check passes, a delete
-            # removes every ref it found, and these land afterwards: refs for a
-            # record with no current ref, which a later network of the same name
-            # would report as history it never had.
-            with self._mirror.held(key):
-                if not self.exists(key):
-                    log_and_raise(logger, NetworkNotFoundError(key))
-                self._point_refs_at(key, commit_sha, save)
-        else:
-            # Held across the ref transaction and the mirror write, so the two move
-            # together: a writer descheduled in between cannot publish a mirror older
-            # than one a faster writer already published for this record.
-            with self._mirror.held(key):
-                self._point_refs_at(key, commit_sha, save)
+        # Held across the ref transaction and the mirror write so the two move together,
+        # and so a run's refs cannot land after a delete removed every ref it found.
+        with self._mirror.held(key):
+            self._validate_what_this_builds_on(key, save)
+            advanced = self._point_refs_at(key, commit_sha, save)
+            if advanced:
+                # What git stored, not ``save.network``: a solve's per-timestep series
+                # reach the document through ``add_solved_series`` and never the caller's
+                # model, so mirroring what was passed in publishes a success with no
+                # outputs. Reads git alone, so it is safe under the mirror lock.
                 mtime_ns = self._mirror.put(
-                    save.network, created_at=_git.root_commit_date(self._root, commit_sha)
+                    self._network_at(name, commit_sha),
+                    created_at=_git.root_commit_date(self._root, commit_sha),
                 )
                 _git.record_mirror_publish(
                     self._root, _git.network_mirror_ref(project, name), mtime_ns, commit_sha
                 )
-        return _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha))
+        return _Written(
+            _to_version_info(commit_sha, _git.read_commit_metadata(self._root, commit_sha)),
+            advanced,
+        )
 
-    def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> None:
+    def _validate_what_this_builds_on(self, key: NetworkKey, save: _Save) -> None:
+        """The record and the parent version this save derives from, rechecked under the
+        lock: both were resolved before it was taken, and a delete landing in between
+        would otherwise publish a version whose parent no ref names.
+
+        A record that went entirely is already answered - a run's write by
+        NetworkNotFoundError here, a person's by the tip guard, whose expected sha the
+        vanished current ref can no longer hold - so only the parent is left to settle,
+        and only while the record is still there.
+        """
+        if not self.exists(key):
+            if save.authoring_run_id is not None:
+                log_and_raise(logger, NetworkNotFoundError(key))
+            return
+        if save.parent_sha is not None:
+            self._version_sha_of(key, VersionId(save.parent_sha))
+
+    def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> bool:
+        """Whether the current ref now points at this version."""
+        try:
+            _git.update_refs(self._root, self._ref_updates_for(key, commit_sha, save))
+        except GitCommandError:
+            guard = save.current
+            if guard is not None and not guard.required and self._tip_moved(guard):
+                # Someone saved while the solve ran. The results are still a version;
+                # they just do not become the current one.
+                _git.update_refs(
+                    self._root, self._ref_updates_for(key, commit_sha, save, advance=False)
+                )
+                return False
+            if guard is not None:
+                self._validate_unmoved_tip(key, guard)
+            raise
+        return save.current is not None
+
+    def _ref_updates_for(
+        self, key: NetworkKey, commit_sha: str, save: _Save, *, advance: bool = True
+    ) -> list[_git.RefUpdate]:
         project, name = _segments_for(key)
         updates = [
             _git.RefUpdate(
@@ -320,15 +365,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         ]
         if save.attempt_id is not None:
             updates.append(_git.RefUpdate(_attempt_ref(save.attempt_id), commit_sha, _git.UNBORN))
-        if save.current is not None:
-            guard = save.current
-            updates.append(_git.RefUpdate(guard.ref, commit_sha, guard.expected))
-        try:
-            _git.update_refs(self._root, updates)
-        except GitCommandError:
-            if save.current is not None:
-                self._validate_unmoved_tip(key, save.current)
-            raise
+        if save.current is not None and advance:
+            updates.append(_git.RefUpdate(save.current.ref, commit_sha, save.current.expected))
+        return updates
+
+    def _tip_moved(self, guard: _TipGuard) -> bool:
+        return (_git.resolve_ref(self._root, guard.ref) or _git.UNBORN) != guard.expected
 
     def _validate_unmoved_tip(self, key: NetworkKey, guard: _TipGuard) -> None:
         """Read the ref back rather than parse git's message: what it holds now says
@@ -397,7 +439,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 parent_sha=None,
                 current=_TipGuard(current_ref, _git.UNBORN),
             ),
-        )
+        ).info
         logger.info(
             "created network %r (project %r) version %d", key.name, key.project, info.version_number
         )
@@ -436,7 +478,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             parent_sha = self._version_sha_of(key, parent_version_id)
         info = self._write_version(
             key, _Save(network, title, description, parent_sha, current=guard)
-        )
+        ).info
         logger.info(
             "updated network %r (project %r) to version %d",
             key.name,
@@ -463,27 +505,39 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 "attempt %s already authored a version; writing nothing", authored_by.attempt_id
             )
             return written
-        info = self._write_version(
+        parent_sha = self._version_sha_of(key, parent_version_id)
+        project, name = _segments_for(key)
+        advance = (
+            _TipGuard(
+                GitJSONNetworkWarehouse.network_current_ref(project, name),
+                parent_sha,
+                required=False,
+            )
+            if network.status is NetworkStatus.SUCCEEDED
+            else None
+        )
+        saved = self._write_version(
             key,
             _Save(
                 network,
                 title,
                 description,
-                self._version_sha_of(key, parent_version_id),
-                current=None,
+                parent_sha,
+                current=advance,
                 authoring_run_id=authored_by.run_id,
                 attempt_id=authored_by.attempt_id,
                 handover=SolvedHandover.of(series, self._limits, self._max_inline_length),
             ),
         )
         logger.info(
-            "run %s authored version %d of network %r (project %r); current version unchanged",
+            "run %s authored version %d of network %r (project %r); current version %s",
             authored_by.run_id,
-            info.version_number,
+            saved.info.version_number,
             key.name,
             key.project,
+            "advanced" if saved.advanced else "unchanged",
         )
-        return info
+        return saved.info
 
     def _version_this_attempt_wrote(self, attempt_id: str) -> VersionInfo | None:
         commit_sha = _git.resolve_ref(self._root, _attempt_ref(str(attempt_id)))
@@ -604,7 +658,15 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         document: dict[str, Any] = json.loads(content)
         return document
 
-    def get_history(self, key: NetworkKey) -> list[VersionInfo]:
+    def list_versions(
+        self,
+        key: NetworkKey,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
         project, name = _segments_for(key)
         current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
         if _git.resolve_ref(self._root, current_ref) is None:
@@ -615,7 +677,13 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
         read = [(sha, _git.read_commit_metadata(self._root, sha)) for _, sha in refs]
         read.sort(key=lambda pair: (pair[1].written_at, pair[1].version_number, pair[0]))
-        infos = [_to_version_info(sha, meta) for sha, meta in read]
+        infos = select_versions(
+            [_to_version_info(sha, meta) for sha, meta in read],
+            solved=solved,
+            status=status,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
         logger.debug(
             "read history for network %r (project %r): %d version(s)",
             key.name,
@@ -627,33 +695,42 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         # Refuses to delete the current version below, so the mirror - which only
         # ever holds current - has nothing to update here.
+        #
+        # Held across the checks and the ref removal all the same, the same lock a
+        # write holds: the derived-version count reads the version refs already
+        # published, so a write mid-transaction is a child this cannot see, and
+        # without the lock it would remove the parent that child was committed
+        # against. Under it, one of the two goes second and sees the other.
         project, name = _segments_for(key)
-        current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
-        current_sha = _git.resolve_ref(self._root, current_ref)
-        if current_sha is None:
-            log_and_raise(logger, NetworkNotFoundError(key))
-        target_sha = str(version_id)
-        version_ref = GitJSONNetworkWarehouse.network_version_ref(project, name, target_sha)
-        if _git.resolve_ref(self._root, version_ref) is None:
-            log_and_raise(logger, VersionNotFoundError(key, version_id))
+        with self._mirror.held(key):
+            current_ref = GitJSONNetworkWarehouse.network_current_ref(project, name)
+            current_sha = _git.resolve_ref(self._root, current_ref)
+            if current_sha is None:
+                log_and_raise(logger, NetworkNotFoundError(key))
+            target_sha = str(version_id)
+            version_ref = GitJSONNetworkWarehouse.network_version_ref(project, name, target_sha)
+            if _git.resolve_ref(self._root, version_ref) is None:
+                log_and_raise(logger, VersionNotFoundError(key, version_id))
 
-        refs = _git.list_refs(
-            self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
-        )
-        if len(refs) == 1:
-            log_and_raise(logger, LastVersionError(key, version_id))
-        if current_sha == target_sha:
-            log_and_raise(logger, CurrentVersionCannotBeDeletedError(key, version_id))
-        derived_count = sum(
-            1
-            for _, sha in refs
-            if sha != target_sha
-            and _git.read_commit_metadata(self._root, sha).parent_sha == target_sha
-        )
-        if derived_count:
-            log_and_raise(logger, VersionHasDerivedVersionsError(key, version_id, derived_count))
+            refs = _git.list_refs(
+                self._root, GitJSONNetworkWarehouse.network_versions_prefix(project, name)
+            )
+            if len(refs) == 1:
+                log_and_raise(logger, LastVersionError(key, version_id))
+            if current_sha == target_sha:
+                log_and_raise(logger, CurrentVersionCannotBeDeletedError(key, version_id))
+            derived_count = sum(
+                1
+                for _, sha in refs
+                if sha != target_sha
+                and _git.read_commit_metadata(self._root, sha).parent_sha == target_sha
+            )
+            if derived_count:
+                log_and_raise(
+                    logger, VersionHasDerivedVersionsError(key, version_id, derived_count)
+                )
 
-        _git.delete_refs(self._root, [version_ref, *self._attempt_refs_naming({target_sha})])
+            _git.delete_refs(self._root, [version_ref, *self._attempt_refs_naming({target_sha})])
         logger.info(
             "deleted version %s of network %r (project %r)", target_sha, key.name, key.project
         )

@@ -28,6 +28,8 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ProjectWarehouse,
     VersionConflictError,
+    VersionHasDerivedVersionsError,
+    VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
@@ -79,11 +81,11 @@ def _seeded(warehouses: Warehouses) -> VersionId:
     return warehouses.networks.add(_network(), "create network").version_id
 
 
-def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> None:
+def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> VersionId:
     """One request's work: read, append a component, write at the version read."""
     stored = warehouses.networks.get_version(KEY).network
     stored.add_or_replace(ComponentModel(component_type="Bus", name=name))
-    warehouses.networks.update(stored, f"add {name}", parent_version_id=held)
+    return warehouses.networks.update(stored, f"add {name}", parent_version_id=held).version_id
 
 
 @contextmanager
@@ -203,12 +205,12 @@ class TestConcurrentWriters:
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert mirrored == tip
 
-        history_length = len(warehouses.networks.get_history(KEY))
+        history_length = len(warehouses.networks.list_versions(KEY))
         # A correctly recorded publish marker means a later construction reads this
         # as unchanged, not as a divergence to reconcile - pins that blocking_put
         # above really does return the mtime the real put() produced.
         GitJSONNetworkWarehouse(tmp_path)
-        assert len(warehouses.networks.get_history(KEY)) == history_length
+        assert len(warehouses.networks.list_versions(KEY)) == history_length
 
 
 class TestDeleteRacesAConcurrentWrite:
@@ -265,13 +267,18 @@ class TestDeleteRacesAConcurrentWrite:
 
 
 class TestARunVersionRacesADelete:
-    """A run-authored update moves no current ref, so it publishes no mirror - but it
-    does write a version ref and an attempt ref, and those have to be settled against
-    a delete the same way. Unguarded, it passes its own existence check, then delete
-    lists the refs to remove and removes them, and this write lands afterwards:
-    version and attempt refs for a network that no longer has a current ref. Nothing
-    reads them until a network of the same name is created again, which then reports
-    a version authored by the incarnation that was deleted.
+    """A run-authored update writes a version ref and an attempt ref whether or not it
+    also moves current, and those have to be settled against a delete either way.
+    Unguarded, it passes its own existence check, then delete lists the refs to remove
+    and removes them, and this write lands afterwards: version and attempt refs for a
+    network that no longer has a current ref. Nothing reads them until a network of the
+    same name is created again, which then reports a version authored by the incarnation
+    that was deleted.
+
+    Both statuses, because they take different paths through the write: only a
+    SUCCEEDED solve carries a tip guard and tries to advance current, so a recheck
+    keyed on the guard's absence rather than on the save having a run would skip
+    exactly that case.
     """
 
     @pytest.fixture
@@ -279,10 +286,17 @@ class TestARunVersionRacesADelete:
         git_networks = GitJSONNetworkWarehouse(tmp_path)
         return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
 
+    @pytest.mark.parametrize("status", [NetworkStatus.NOT_RUN, NetworkStatus.SUCCEEDED])
     def test_a_run_version_racing_a_delete_leaves_nothing_behind(
-        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses, tmp_path: Path
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        warehouses: Warehouses,
+        tmp_path: Path,
+        status: NetworkStatus,
     ) -> None:
         held = _seeded(warehouses)
+        solved = _network("solved")
+        solved.status = status
         entered = threading.Event()
         release = threading.Event()
         real_delete_refs = _git.delete_refs
@@ -305,7 +319,7 @@ class TestARunVersionRacesADelete:
 
             publishing = pool.submit(
                 warehouses.networks.update,
-                _network("solved"),
+                solved,
                 "run output",
                 authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
                 parent_version_id=held,
@@ -332,6 +346,110 @@ class TestARunVersionRacesADelete:
             == []
         )
         assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
+
+
+class TestARunVersionRacesAParentDelete:
+    """The parent a run solved is resolved before the record lock is taken, and
+    delete_version decides what derives from its target by reading the version refs
+    already published. Unguarded, the two interleave into a version whose parent no ref
+    names: the publish resolves the parent, delete_version sees nothing derived from it
+    because the child is not published yet and removes it, and the child lands after.
+
+    Both halves are needed, and each test below pins one. The recheck under the lock
+    refuses a publish whose parent went first; delete_version taking the same lock is
+    what stops it reading the derived versions of a publish that is mid-transaction.
+    """
+
+    @pytest.fixture
+    def warehouses(self, tmp_path: Path) -> Warehouses:
+        git_networks = GitJSONNetworkWarehouse(tmp_path)
+        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+
+    def _a_deletable_parent(self, warehouses: Warehouses) -> VersionId:
+        """A version that is neither current nor the parent of another, the only shape
+        delete_version accepts. Two versions off the same root give one: the second
+        takes the tip, leaving the first behind with no descendant of its own.
+        """
+        root = _seeded(warehouses)
+        parent = _add_a_bus(warehouses, root, "zone_a")
+        _add_a_bus(warehouses, root, "zone_b")
+        return parent
+
+    def test_a_publish_whose_parent_was_deleted_writes_nothing(
+        self, warehouses: Warehouses, tmp_path: Path
+    ) -> None:
+        parent = self._a_deletable_parent(warehouses)
+        networks = warehouses.networks
+        assert isinstance(networks, GitJSONNetworkWarehouse)
+        _let_the_parent_be_deleted_mid_commit(networks, KEY, parent)
+        solved = _network("solved")
+        solved.status = NetworkStatus.SUCCEEDED
+
+        with pytest.raises(VersionNotFoundError):
+            networks.update(
+                solved,
+                "run output",
+                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                parent_version_id=parent,
+            )
+
+        history = networks.list_versions(KEY)
+        assert parent not in {info.version_id for info in history}
+        assert all(info.parent_version_id != parent for info in history)
+        assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
+
+    def test_a_parent_delete_waits_for_a_publish_holding_the_lock(
+        self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
+    ) -> None:
+        parent = self._a_deletable_parent(warehouses)
+        solved = _network("solved")
+        solved.status = NetworkStatus.SUCCEEDED
+
+        with (
+            _every_ref_transaction_held(monkeypatch) as blocked,
+            _contended_record_lock(monkeypatch) as at_the_lock,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            publishing = pool.submit(
+                warehouses.networks.update,
+                solved,
+                "run output",
+                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                parent_version_id=parent,
+            )
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(publishing)
+
+            deleting = pool.submit(warehouses.networks.delete_version, KEY, parent)
+            assert at_the_lock.wait(timeout=_HELD_WRITE_SECONDS), (
+                "the delete did not reach the record lock"
+            )
+            assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
+                "the delete proceeded while the publish held the record lock"
+            )
+
+            blocked.release.set()
+            publishing.result(timeout=_HELD_WRITE_SECONDS)
+            # The run's version is published by the time the delete runs its checks, so
+            # the parent has a derived version and is refused rather than orphaning it.
+            with pytest.raises(VersionHasDerivedVersionsError):
+                deleting.result(timeout=_HELD_WRITE_SECONDS)
+
+
+def _let_the_parent_be_deleted_mid_commit(
+    networks: GitJSONNetworkWarehouse, key: NetworkKey, version_id: VersionId
+) -> None:
+    """Delete ``version_id`` once the publish has resolved it as its parent and
+    committed, and before the publish takes the record lock. Once, so the delete's own
+    reads do not re-enter this."""
+    commit_network = networks._commit_network
+
+    def commit_then_delete_the_parent(name_segment: str, save: object) -> str:
+        networks._commit_network = commit_network  # type: ignore[method-assign]
+        commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
+        networks.delete_version(key, version_id)
+        return commit_sha
+
+    networks._commit_network = commit_then_delete_the_parent  # type: ignore[method-assign]
 
 
 class TestAddRacesAProjectDelete:
@@ -718,6 +836,26 @@ def _every_write_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrit
         blocked.release.set()
 
 
+@contextmanager
+def _every_ref_transaction_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrite]:
+    """Stop a writer inside the git ref transaction, where _write_version holds the
+    record lock. Released on the way out, so a failing assertion does not leave the
+    writer waiting out its whole timeout."""
+    blocked = _ABlockedWrite(threading.Event(), threading.Event())
+    real_update_refs = _git.update_refs
+
+    def blocking_update_refs(root: Path, updates: list[_git.RefUpdate]) -> None:
+        blocked.entered.set()
+        blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
+        real_update_refs(root, updates)
+
+    monkeypatch.setattr(_git, "update_refs", blocking_update_refs)
+    try:
+        yield blocked
+    finally:
+        blocked.release.set()
+
+
 class TestVersionIdMatchesTheModelItWasReadWith:
     """The JSON adapter only. version_id comes from the record file's own mtime,
     read separately from the model - a caller must not see one write's model
@@ -733,7 +871,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
     ) -> None:
         held = _seeded(warehouses)
-        before = warehouses.networks.get_history(KEY)[0].version_id
+        before = warehouses.networks.list_versions(KEY)[0].version_id
 
         with (
             _every_version_info_held(monkeypatch) as blocked,
@@ -753,17 +891,17 @@ class TestVersionIdMatchesTheModelItWasReadWith:
         assert version.version.version_id == before
         assert version.network.components == ()
 
-    def test_get_history_is_not_raced_by_a_write(
+    def test_list_versions_is_not_raced_by_a_write(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
     ) -> None:
         held = _seeded(warehouses)
-        before = warehouses.networks.get_history(KEY)[0].version_id
+        before = warehouses.networks.list_versions(KEY)[0].version_id
 
         with (
             _every_version_info_held(monkeypatch) as blocked,
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
-            reading = pool.submit(warehouses.networks.get_history, KEY)
+            reading = pool.submit(warehouses.networks.list_versions, KEY)
             assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
             writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
             # An unguarded writer needs no lock here, so this is enough time for it to
@@ -780,7 +918,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
     ) -> None:
         held = _seeded(warehouses)
-        before = warehouses.networks.get_history(KEY)[0].version_id
+        before = warehouses.networks.list_versions(KEY)[0].version_id
 
         with (
             _every_version_info_held(monkeypatch) as blocked,

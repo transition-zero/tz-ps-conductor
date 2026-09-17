@@ -186,7 +186,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   results it does not hold. `RunAttempt.attempt_id` is that key, and the git adapter
   both claims a ref for it and writes it as an `Authoring-Attempt` commit trailer — the
   trailer is what keeps two attempts that fail the same way in the same second two
-  commits rather than one. A `NON_VERSIONED` adapter accepts `authored_by` and
+  commits rather than one. Becoming the current version is a further condition, not a
+  consequence of being versioned: it holds only when the record's current version is
+  still the parent the run read and the network's status is `SUCCEEDED`; a person's edit
+  in between, or a solve that did not succeed, leaves the version written and current
+  unmoved, without raising. A `NON_VERSIONED` adapter accepts `authored_by` and
   `parent_version_id` because the Protocol requires them and stores neither, the
   same rule `update` follows for `title` and `description`: its answer names no run and
   no parent, it validates no parent, and a replay rewrites the one version. Only the
@@ -306,21 +310,25 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   tied back to the input they answer for; `RunStore.submit` refuses one. Because the
   params are stored with the run, `Network.solve` and `Runner.solve` take them typed as
   JSON.
-- **A run authors a network version, and that version does not become the latest one.**
-  A solve reads one version and writes another. If a person edits the network while the
-  solve runs, their edit stays the current version, so the results cannot be appended to
-  the tip. `NetworkWarehouse.update` writes that version off its `authored_by` argument
-  and leaves the current one alone. The distinction rides on `authored_by: RunAttempt |
-  None`, a value object, rather than a `becomes_current` flag — a flag deciding whether
-  the tip moves is the boolean flag argument the coding rules refuse. Its
-  `parent_version_id` is required, not defaulted, when `authored_by` is given: a solve
-  always knows the version it read, and defaulting to the tip would attach the results
-  to the edit.
+- **A run authors a network version, and it becomes the current version only if it wins
+  the race for the tip.** `NetworkWarehouse.update` writes that version off its
+  `authored_by` argument. It becomes current when the record's current version is still
+  the parent the run read and the network's status is `SUCCEEDED`; when a person's edit
+  landed in between, or the solve did not succeed, the version is written off its parent
+  and current stays exactly where it was. Losing that race is ordinary, not a fault, and
+  does not raise: a solve that finished while someone edited still produced results, they
+  are just not the tip. Whether a write was authored by a run or by a person rests on
+  `authored_by: RunAttempt | None`, a value object, rather than on a `becomes_current`
+  flag — a flag deciding whether the tip moves is the boolean flag argument the coding
+  rules refuse. Its `parent_version_id` is required, not defaulted, when `authored_by` is
+  given: a solve always knows the version it read, and defaulting to the tip would attach
+  the results to whatever a person saved instead.
 
-  The git adapter writes the version ref and the run ref only, and moves no current ref.
-  The JSON adapter keeps one version, ignores `parent_version_id`, and replaces that
-  version, so a solve that raced an edit overwrites the edit. Keeping the edit needs a
-  second version, which is what `NON_VERSIONED` does not have.
+  The git adapter writes the version ref and the attempt ref always, and the current
+  ref only when the write wins its race. The JSON adapter keeps one version, ignores
+  `parent_version_id`, and replaces that version, so a solve that raced an edit overwrites
+  the edit. Keeping the edit as a version of its own needs genealogy, which is what
+  `NON_VERSIONED` does not have.
 - **The run-to-version edge is held on both sides, on purpose.**
   `VersionInfo.authoring_run_id` says which run wrote a version, and
   `Run.output_version_id` says which version a run wrote. Without the second, naming a
@@ -885,8 +893,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   genealogy is stored.
 - **A git warehouse writes a `JsonNetworkWarehouse`/`JsonProjectWarehouse` record on
   every write that moves current** — `_json_mirror.NetworkMirror`/`ProjectMirror`,
-  called from `_write_version` and `_commit_project` — never on `update` called with
-  `authored_by`, which deliberately leaves current alone. Git commits first; the mirror
+  called from `_write_version` and `_commit_project`. `update` called with `authored_by`
+  publishes one too when it wins its race to become current, and none when it loses it —
+  the mirror follows the tip, not the call that moved it. Git commits first; the mirror
   publish is held under the same record lock as the ref transaction that moved current,
   so a second writer reading the new tip and starting its own write still waits for the
   first writer to finish publishing, rather than racing to overwrite its mirror record.
@@ -1036,21 +1045,30 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   points to — the write's own new version — rather than only what delete actually meant
   to remove.
 
-  **`update` called with `authored_by` takes that lock too, even though it publishes no
-  mirror.** It moves no current ref, so nothing the mirror holds moves — but it does
-  write a version ref and an attempt ref, and those have to be settled against a delete
-  like anything else: unguarded, its existence check passes, a delete removes every ref
-  it found, and those two land afterwards, leaving a version and an attempt ref for a
-  record with no current ref. Nothing reads them until a network of the same name is
-  created again, which then reports a version authored by the incarnation that was
-  deleted, and answers a replayed publish with it. The lock is taken in
-  `_write_version`'s no-current branch, around a recheck of existence and the ref
-  transaction only — the commit itself stays outside it, exactly as the current-moving
-  branch already does, since a solve's publish can be writing a year of hourly results
-  and must not hold the record against an interactive edit while it does.
-  `_version_sha_of` stays outside as well, so a parent version a concurrent delete
-  removed still reports `VersionNotFoundError` rather than being reported as the
-  network's absence.
+  **`update` called with `authored_by` takes that same lock — there is no separate
+  no-current branch; `_write_version` takes it for every save.** A run-authored save
+  additionally rechecks existence under it, gated on `authoring_run_id is not None`,
+  because it writes a version ref and an attempt ref that have to be settled against a
+  delete like anything else: unguarded, its existence check passes, a delete removes
+  every ref it found, and those two land afterwards, leaving a version and an attempt ref
+  for a record with no current ref. Nothing reads them until a network of the same name
+  is created again, which then reports a version authored by the incarnation that was
+  deleted, and answers a replayed publish with it. Whether the save also moves current —
+  and so whether it publishes a mirror record — follows the race for the tip, not whether
+  `authored_by` was given: a run-authored save that wins moves current and publishes a
+  mirror record exactly as a person's save does, and one that loses does neither.
+
+  The lock wraps the ref transaction and, when the write advances current, the mirror
+  publish that follows it. The commit itself stays outside it, since a solve's publish
+  can be writing a year of hourly results and must not hold the record against an
+  interactive edit while it does — but that reasoning covers the commit, not everything
+  the lock now holds. An advancing write reads the version straight back from git before
+  publishing the mirror, rather than mirroring `save.network`: a solve's per-timestep
+  series reach the stored document through `add_solved_series` and never touch the
+  caller's model, so mirroring what was passed in would publish a solved network with
+  none of its series. `_version_sha_of` stays outside as well, so a parent version a
+  concurrent delete removed still reports `VersionNotFoundError` rather than being
+  reported as the network's absence.
 
   Both `delete()`s also remove the mirror record **before** deleting git's refs, not
   after. If the mirror removal fails, current stays exactly where it was, so the
@@ -1152,6 +1170,50 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   to the network's framework at type-check time: a bound naming one framework's classes
   would have to be declared in a class that imports both `Network` and that framework,
   and no package may do that.
+- **Versions are listed through one method with filters.** `list_versions` on
+  `NetworkWarehouse`, on `Project` and on `Network`, narrowed by `solved`, `status`,
+  `run_id` and `parent_version_id`. There is no `list_solves`: that is
+  `list_versions(solved=True)`, and a method per filter is what **One shape across all
+  of them** rules out.
+- **`solved` is provenance, `status` is content.** Who wrote the version, against whether
+  it holds results. They come apart both ways: an unedited copy of a solved version keeps
+  `SUCCEEDED` with no authoring run, because `clear_results` only fires on an edit, and a
+  failed attempt authors a version with no outputs. A read that wants results narrows on
+  `status` — which is also the only one of the two a `NON_VERSIONED` backend can answer.
+- **`get_results` takes no status and no version to address.** Results are what a
+  successful solve produced, so `SUCCEEDED` is the question rather than a knob on it, and
+  the only arguments are the ones that narrow the search — `run_id` and
+  `parent_version_id` on `Project`, nothing at all on `Network`. A version that went
+  another way is found with `list_versions(name, status=...)` and one version in
+  particular is read with `network_version(name, version_id=...)`; those are what they are
+  for, and having a second spelling on `get_results` put an output version and an input
+  version on one signature, where nothing tells a reader which is which.
+- **`Project` owns the by-name method; `Network` offers the self-named call over it.**
+  `Network.save` delegates to `Project.save_network`, `_store_before_solving` to
+  `file_network`, and `get_results`/`has_results`/`list_versions`/`get_latest` follow.
+- **A `Network` answers for the version it holds.** `solve` solves it and `save` writes
+  it, so `get_results` answers for it too: the solve that ran against it, or the version
+  itself when a solve wrote it. `list_versions` is the exception, because a history has
+  no version to scope to. Unscoped is `Project`'s job.
+
+  **That scope cannot be answered on a `NON_VERSIONED` backend**, which keeps one
+  version and no genealogy: the version it reports names no parent and carries no
+  authoring run, so neither half of the question can match. `network.get_results()`
+  there always raises `NetworkNotSolvedError` and `network.has_results()` is always
+  False, even straight after a successful solve. Results are read by name on that
+  backend — `project.get_results(name)`, which asks nothing of genealogy — which is why
+  `GET /results` answers where the `Network` call cannot. A fallback for a held version
+  carrying no genealogy was considered and rejected: on the git backend it would answer
+  with a solve of a *different* input, and telling the two apart needs the storage
+  contract to say whether a backend keeps genealogy.
+- **`NetworkNotSolvedError` is a composer error**, mapped by the HTTP layer to a 409
+  `network-not-solved`, because the composer is where "this network has no results" is
+  now decided. It carries the project, the network and the status that stands in place
+  of results; its `remedy` is Python-only, so the problem detail reads `summary`.
+- **A stale `Network` is refreshed by rebinding, not by mutating.** `get_latest` answers a
+  new object, so a read never silently drops unsaved edits.
+- **A `Network` carries the `VersionInfo` it was read at**, so a caller needing both the
+  model and its version metadata does not read twice.
 
 ## Naming
 
@@ -1241,7 +1303,7 @@ second call.
 
 Results follow the same rule, and this is what settles them. `Project.get_results(...)`
 answers a `Network` and raises when the network holds none, and `Project.has_results(...)`
-is the question form.
+is the question form. `Network` carries the same pair, scoped to the version it holds.
 
 ### One word for a guard
 

@@ -24,6 +24,7 @@ from tz_ps_composer.errors import (
     DuplicateComponentError,
     InvalidComponentAttributesError,
     InvalidConfigError,
+    NetworkNotSolvedError,
     ProjectMismatchError,
 )
 from tz_ps_composer.network import Network
@@ -48,6 +49,7 @@ __all__ = [
     "DuplicateComponentError",
     "InvalidComponentAttributesError",
     "InvalidConfigError",
+    "NetworkNotSolvedError",
     "ProjectMismatchError",
     "ComponentNotFoundError",
     "LastVersionError",

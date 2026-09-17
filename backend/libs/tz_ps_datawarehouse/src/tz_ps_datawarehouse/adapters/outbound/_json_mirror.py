@@ -2,8 +2,9 @@
 NON_VERSIONED adapters read - so switching ``storage.warehouse_kind`` away from GIT
 needs no separate step. Kept up to date by the git adapters, which write through this
 module on every call that moves current (``_insert``, ``update``, project ``create``,
-``update``, and the reserved-project materialize) and never on ``update`` called with
-``authored_by``, which deliberately leaves current alone.
+``update``, and the reserved-project materialize) and never on one that does not - an
+``update`` called with ``authored_by`` whose solve did not succeed, or whose results a
+person's save overtook.
 
 Dispatches by attempting the create/insert and falling back to update on
 ``AlreadyExistsError``, rather than trusting whatever the git side already knows about

@@ -381,6 +381,16 @@ def _(lifecycle_context: LifecycleContext, version: str, network: str, project: 
     )
 
 
+@then("the network body is the version the run authored")
+def _(lifecycle_context: LifecycleContext) -> None:
+    """Fetched without a ``version``, so this is the current version. It is the one the
+    run wrote only because a successful solve moves current forward."""
+    fetched = _body(lifecycle_context)["version_id"]
+    run = get(_client(lifecycle_context), f"/runs/{lifecycle_context.run_id}").json()
+    assert run["output_version_id"], run
+    assert fetched == run["output_version_id"], (fetched, run)
+
+
 @then(parsers.parse('the network reports status "{status}" and no metadata'))
 def _(lifecycle_context: LifecycleContext, status: str) -> None:
     body = _body(lifecycle_context)

@@ -44,11 +44,14 @@ from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    ExtendedFloat,
     NetworkKey,
     NetworkModel,
+    NetworkStatus,
     Parameter,
     ProjectModel,
     RunAttempt,
+    SeriesHandover,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -82,6 +85,51 @@ def _network(*, components: tuple[ComponentModel, ...] = ()) -> NetworkModel:
 
 def _bus(name: str) -> ComponentModel:
     return ComponentModel(name=name, component_type="Bus")
+
+
+_SOLVED = ComponentKey(name="gas", component_type="Generator")
+
+
+def _solvable(
+    *,
+    components: tuple[ComponentModel, ...] = (),
+    status: NetworkStatus = NetworkStatus.NOT_RUN,
+) -> NetworkModel:
+    """A network with the timesteps and the component a handover's series belong to."""
+    generator = ComponentModel(name=_SOLVED.name, component_type=_SOLVED.component_type)
+    network = _network(components=(generator, *components))
+    network.timesteps = ("t0", "t1", "t2")
+    network.status = status
+    return network
+
+
+def _handover(directory: Path, values: tuple[float, ...]) -> SeriesHandover:
+    """A directory of parquet in the shape a solver writes, without running one."""
+    import duckdb
+
+    directory.mkdir(parents=True, exist_ok=True)
+    rows = [
+        (_SOLVED.component_type, _SOLVED.name, "p", index, value)
+        for index, value in enumerate(values)
+    ]
+    with duckdb.connect() as connection:
+        connection.execute(
+            "CREATE TABLE handover (component_type VARCHAR, component_name VARCHAR, "
+            "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
+        )
+        connection.executemany("INSERT INTO handover VALUES (?, ?, ?, ?, ?)", rows)
+        connection.execute(
+            f"COPY (SELECT * FROM handover) TO '{(directory / 'solved.parquet').as_posix()}' "
+            "(FORMAT PARQUET)"
+        )
+    return SeriesHandover(location=directory)
+
+
+def _solved_values(network: NetworkModel) -> tuple[ExtendedFloat, ...] | None:
+    """What the solve wrote for the one component it wrote for, if anything."""
+    held = network.find_component(_SOLVED)
+    assert held is not None
+    return {each.attribute: each.values for each in held.parameters}.get("p")
 
 
 class TestTheImportLeavesItsSource:
@@ -125,14 +173,18 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
 
-    def test_a_run_authored_update_does_not_touch_the_json_record(self, tmp_path: Path) -> None:
+    def test_a_run_authored_update_that_did_not_succeed_leaves_the_json_record(
+        self, tmp_path: Path
+    ) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
         created = git.networks.add(_network(), "v1")
         before = JsonNetworkWarehouse(tmp_path).get_version(KEY).version.version_id
+        failed = _network(components=(_bus("solved"),))
+        failed.status = NetworkStatus.FAILED
 
         git.networks.update(
-            _network(components=(_bus("solved"),)),
+            failed,
             "run output",
             authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
             parent_version_id=created.version_id,
@@ -141,6 +193,48 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
         assert mirrored.network.components == ()
         assert mirrored.version.version_id == before
+
+    def test_a_successful_run_publishes_its_outputs_where_json_reads_them(
+        self, tmp_path: Path
+    ) -> None:
+        """The outputs, not the model the caller passed: a solve's per-timestep series
+        arrive as the parquet handover and reach only the stored document."""
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        created = git.networks.add(_solvable(), "v1")
+
+        git.networks.update(
+            _solvable(status=NetworkStatus.SUCCEEDED),
+            "run output",
+            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+            parent_version_id=created.version_id,
+            series=_handover(tmp_path / "handover", (1.5, 2.5, 3.5)),
+        )
+
+        mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
+        assert mirrored.network.status is NetworkStatus.SUCCEEDED
+        assert _solved_values(mirrored.network) == (1.5, 2.5, 3.5)
+
+    def test_a_successful_run_a_person_overtook_leaves_the_json_record(
+        self, tmp_path: Path
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        solved_from = git.networks.add(_solvable(), "v1")
+        git.networks.update(_solvable(components=(_bus("theirs"),)), "an edit while it ran")
+
+        git.networks.update(
+            _solvable(status=NetworkStatus.SUCCEEDED),
+            "run output",
+            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+            parent_version_id=solved_from.version_id,
+            series=_handover(tmp_path / "handover", (1.5, 2.5, 3.5)),
+        )
+
+        mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
+        assert [component.name for component in mirrored.network.components] == ["gas", "theirs"]
+        assert mirrored.network.status is NetworkStatus.NOT_RUN
+        assert _solved_values(mirrored.network) is None
 
     def test_deleting_a_network_removes_its_json_record(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -286,7 +380,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         reconstructed = GitJSONNetworkWarehouse(tmp_path)
 
-        assert len(reconstructed.get_history(KEY)) == 2
+        assert len(reconstructed.list_versions(KEY)) == 2
 
     def test_a_failed_mirror_removal_leaves_the_network_undeleted(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -389,7 +483,7 @@ class TestAMirrorRecordThatWentMissing:
 
         # Not three: a version ref left behind would read as history this record
         # never had, authored by the incarnation that was deleted.
-        assert len(back.networks.get_history(KEY)) == 1
+        assert len(back.networks.list_versions(KEY)) == 1
 
     def test_a_project_deleted_on_json_is_removed_from_git(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -541,7 +635,7 @@ class TestAMirrorRecordThatWentMissing:
         _git_pair(tmp_path)
         back = _git_pair(tmp_path)
 
-        assert len(back.networks.get_history(KEY)) == 1
+        assert len(back.networks.list_versions(KEY)) == 1
 
     def test_a_mirror_update_that_failed_is_republished(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -578,7 +672,7 @@ class TestAMirrorRecordThatWentMissing:
 
         back = _git_pair(tmp_path)
 
-        assert len(back.networks.get_history(KEY)) == 2
+        assert len(back.networks.list_versions(KEY)) == 2
         assert [c.name for c in back.networks.get_version(KEY).network.components] == ["v2"]
 
     def test_an_edit_made_under_non_versioned_still_wins_over_a_stale_marker(

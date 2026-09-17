@@ -336,3 +336,6 @@ maintainability_report.md
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# superpowers scratch: ledgers, briefs and review packages
+/.superpowers
