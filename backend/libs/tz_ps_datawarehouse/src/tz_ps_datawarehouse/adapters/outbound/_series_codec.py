@@ -27,7 +27,6 @@ _LENGTH = "length"
 _VALUES = "values"
 _PARAMETERS = "parameters"
 
-
 _COLUMN_TYPES = {
     "component_type": "VARCHAR",
     "component_name": "VARCHAR",

@@ -286,7 +286,7 @@ result into the output handover, through `tz_ps_testing.solved_handover`.
 `tests/test_durable_solve.py` needs two changes beyond a constructor call, and neither is
 an assertion about behaviour:
 
-- Its fake warehouse refused `update`. The publish calls `update_from_handover` after
+- Its fake warehouse refused `update`. The publish calls `update` with a handover after
   stack position 4, so the fake refused a method the publish no longer calls.
 - `test_the_handover_is_deleted` names the directory a handover sits in. Section 5 moves
   it, so the test names the new one through `StorageConfig.object_store_path`.

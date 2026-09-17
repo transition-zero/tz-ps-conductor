@@ -192,7 +192,7 @@ class TestAFailedPublish:
             def __getattr__(self, name: str) -> object:
                 return getattr(real, name)
 
-            def update_from_handover(self, *args: object, **kwargs: object) -> object:
+            def update(self, *args: object, **kwargs: object) -> object:
                 raise OSError("no space left on device")
 
         runner.worker._networks = _Refusing()  # type: ignore[assignment]

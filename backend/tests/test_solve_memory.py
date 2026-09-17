@@ -183,6 +183,10 @@ def stored_year(tmp_path: Path) -> NetworkRef:
 def test_a_year_of_hourly_values_is_solved_within_the_bound(
     runner: Runner, stored_year: NetworkRef
 ) -> None:
+    # DuckDB's one-time import allocates, and the writers below import it lazily. Warmed
+    # before the trace starts, or the bound would depend on what ran in this worker first.
+    import duckdb  # noqa: F401
+
     tracemalloc.start()
     try:
         run_id = runner.solve(stored_year, {})
