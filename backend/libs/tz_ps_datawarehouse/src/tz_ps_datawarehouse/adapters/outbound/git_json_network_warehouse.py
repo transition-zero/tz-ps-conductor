@@ -155,9 +155,9 @@ class _Written(NamedTuple):
 
 
 @dataclass(frozen=True)
-class _Write:
-    """What one ``update`` call was asked to write. The parent it builds on is not here:
-    each caller resolves that differently."""
+class _WriteRequest:
+    """The parent version this write builds on is not here: each caller resolves it
+    differently."""
 
     key: NetworkKey
     content: NetworkModel | NetworkHandover | None
@@ -523,44 +523,50 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         authored_by: RunAttempt | None = None,
     ) -> VersionInfo:
         validate_run_facts(content, status, parent_version_id, authored_by)
-        asked = _Write(key, content, status, title, description, authored_by)
+        write_request = _WriteRequest(key, content, status, title, description, authored_by)
         if authored_by is None:
-            return self._appended_by_a_person(asked, parent_version_id)
-        return self._appended_by_a_run(asked, parent_version_id, authored_by)
+            return self._appended_by_a_person(write_request, parent_version_id)
+        return self._appended_by_a_run(write_request, parent_version_id, authored_by)
 
-    def _appended_by_a_person(self, asked: _Write, parent_version_id: VersionId) -> VersionInfo:
-        guard = self._tip_guard_for(asked.key)
-        parent_sha = self._parent_sha_under(asked.key, guard, parent_version_id)
-        written = self._written_version(asked, parent_sha, guard)
-        self._log_the_write(asked.key, written, asked.authored_by)
+    def _appended_by_a_person(
+        self, write_request: _WriteRequest, parent_version_id: VersionId
+    ) -> VersionInfo:
+        guard = self._tip_guard_for(write_request.key)
+        parent_sha = self._parent_sha_under(write_request.key, guard, parent_version_id)
+        written = self._written_version(write_request, parent_sha, guard)
+        self._log_the_write(write_request.key, written, write_request.authored_by)
         return written.info
 
     def _appended_by_a_run(
-        self, asked: _Write, parent_version_id: VersionId, authored_by: RunAttempt
+        self, write_request: _WriteRequest, parent_version_id: VersionId, authored_by: RunAttempt
     ) -> VersionInfo:
-        if not self.exists(asked.key):
-            log_and_raise(logger, NetworkNotFoundError(asked.key))
+        if not self.exists(write_request.key):
+            log_and_raise(logger, NetworkNotFoundError(write_request.key))
         already = self._version_this_attempt_wrote(authored_by.attempt_id)
         if already is not None:
             logger.info(
                 "attempt %s already authored a version; writing nothing", authored_by.attempt_id
             )
             return already
-        parent_sha = self._version_sha_of(asked.key, parent_version_id)
-        guard = self._advance_from(asked.key, parent_sha)
-        written = self._written_version_once(asked, parent_sha, guard, authored_by)
-        self._log_the_write(asked.key, written, authored_by)
+        parent_sha = self._version_sha_of(write_request.key, parent_version_id)
+        guard = self._advance_from(write_request.key, parent_sha)
+        written = self._written_version_once(write_request, parent_sha, guard, authored_by)
+        self._log_the_write(write_request.key, written, authored_by)
         return written.info
 
     def _written_version_once(
-        self, asked: _Write, parent_sha: str, guard: _TipGuard, authored_by: RunAttempt
+        self,
+        write_request: _WriteRequest,
+        parent_sha: str,
+        guard: _TipGuard,
+        authored_by: RunAttempt,
     ) -> _Written:
         """The lookup above runs before the per-network lock, so two replays of one
         attempt both read no version and both try to create the attempt ref unborn. The
         second loses the ref update; read the ref again rather than report a failure.
         """
         try:
-            return self._written_version(asked, parent_sha, guard)
+            return self._written_version(write_request, parent_sha, guard)
         except GitCommandError:
             written = self._version_this_attempt_wrote(authored_by.attempt_id)
             if written is None:
@@ -582,61 +588,67 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             GitJSONNetworkWarehouse.network_current_ref(project, name), parent_sha, required=False
         )
 
-    def _written_version(self, asked: _Write, parent_sha: str, current: _TipGuard) -> _Written:
+    def _written_version(
+        self, write_request: _WriteRequest, parent_sha: str, current: _TipGuard
+    ) -> _Written:
         """The new version, as a commit.
 
         The parent's parquet stays unpacked for the whole write: the commit tree and the
         mirror each copy from it, and the mirror is written last.
         """
-        _, name = _segments_for(asked.key)
-        document = self._document_for(asked, name, parent_sha)
+        _, name = _segments_for(write_request.key)
+        document = self._document_for(write_request, name, parent_sha)
         with TemporaryDirectory() as scratch:
             save = _Save(
                 document,
-                asked.title,
-                asked.description,
+                write_request.title,
+                write_request.description,
                 parent_sha,
                 current=current,
-                authoring_run_id=asked.run_id,
-                attempt_id=asked.attempt_id,
-                handover=self._handover_reader_in(asked),
-                carried_from=self._carried_from(asked, document, parent_sha, Path(scratch)),
+                authoring_run_id=write_request.run_id,
+                attempt_id=write_request.attempt_id,
+                handover=self._handover_reader_in(write_request),
+                carried_from=self._carried_from(write_request, document, parent_sha, Path(scratch)),
             )
-            return self._write_version(asked.key, save)
+            return self._write_version(write_request.key, save)
 
-    def _document_for(self, asked: _Write, name_segment: str, parent_sha: str) -> dict[str, Any]:
+    def _document_for(
+        self, write_request: _WriteRequest, name_segment: str, parent_sha: str
+    ) -> dict[str, Any]:
         """What the new version holds, as a stored network document. Only a whole model
         builds a NetworkModel; the other two forms read the parent's own document."""
-        document = self._content_document(asked, name_segment, parent_sha)
-        if asked.status is not None:
-            document[_STATUS] = asked.status.value
+        document = self._content_document(write_request, name_segment, parent_sha)
+        if write_request.status is not None:
+            document[_STATUS] = write_request.status.value
         return document
 
     def _content_document(
-        self, asked: _Write, name_segment: str, parent_sha: str
+        self, write_request: _WriteRequest, name_segment: str, parent_sha: str
     ) -> dict[str, Any]:
-        content = asked.content
+        content = write_request.content
         if isinstance(content, NetworkModel):
             return dict(
-                build_network_as_written(asked.key, content, asked.status).model_dump(mode="json")
+                build_network_as_written(
+                    write_request.key, content, write_request.status
+                ).model_dump(mode="json")
             )
         parent = self._document_at(name_segment, parent_sha)
         if content is None:
             return document_without_results(parent)
         return build_authored_document(parent, read_topology(content))
 
-    def _handover_reader_in(self, asked: _Write) -> HandoverReader | None:
-        if not isinstance(asked.content, NetworkHandover):
+    def _handover_reader_in(self, write_request: _WriteRequest) -> HandoverReader | None:
+        if not isinstance(write_request.content, NetworkHandover):
             return None
-        return HandoverReader.of(asked.content, self._limits, self._max_inline_length)
+        return HandoverReader.of(write_request.content, self._limits, self._max_inline_length)
 
     def _carried_from(
-        self, asked: _Write, document: dict[str, Any], parent_sha: str, scratch: Path
+        self, write_request: _WriteRequest, document: dict[str, Any], parent_sha: str, scratch: Path
     ) -> SeriesDataset | None:
         """The parent version's parquet, unpacked from its commit, narrowed to the
         partitions the new document still names. A whole model holds every number it
         names, so it carries nothing forward."""
-        if isinstance(asked.content, NetworkModel):
+        if isinstance(write_request.content, NetworkModel):
             return None
         return _git.series_extracted_to(
             self._root,
