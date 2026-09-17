@@ -97,11 +97,12 @@ def _solved_topology(
     metadata: dict[str, Any],
     timesteps: tuple[str, ...],
     statics: list[dict[str, Any]],
+    framework_name: str,
 ) -> dict[str, Any]:
     return {
         "name": "baseline",
         "project_name": "acme",
-        "framework_name": "pypsa",
+        "framework_name": framework_name,
         "status": status.value,
         "metadata": metadata,
         "timesteps": list(timesteps),
@@ -120,6 +121,7 @@ def _build_solved_handover(
     statics: list[dict[str, Any]] | None = None,
     store: InMemoryObjectStore | None = None,
     prefix: str = "handover/job-1/0/output",
+    framework_name: str = "pypsa",
 ) -> SolvedFixture:
     """The output handover a solve writes, without running one."""
     import duckdb
@@ -131,7 +133,7 @@ def _build_solved_handover(
         topology=ObjectKey(f"{prefix}/topology.json"),
         series=ObjectKey(f"{prefix}/series.parquet"),
     )
-    document = _solved_topology(status, metadata or {}, timesteps, statics or [])
+    document = _solved_topology(status, metadata or {}, timesteps, statics or [], framework_name)
     with handover.open_topology_for_write() as stream:
         stream.write(json.dumps(document).encode("utf-8"))
     rows = [

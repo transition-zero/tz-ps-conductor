@@ -1262,18 +1262,33 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   so a crashed solve never leaves a half-written parquet object that reads as a whole
   one. A plain stream cannot hold that rule, because `with` closes a file object on the
   way out of an exception too. A read needs no such thing.
-- **A write through `ObjectStoreFileSystem` commits on close, and does not carry the
+- **A write through the fsspec bridge commits on close, and does not carry the
   atomic-write rule.** fsspec gives `close` no exception state, and DuckDB closes the
   handle from its own runtime with no Python exception in flight, so the bridge cannot
   tell a finished write from an abandoned one: a `COPY` that raises part-way leaves an
   object that `exists` reports as present. A caller that writes through DuckDB must
   `discard` the key when its own write raises. The direct `open_for_write` path is
-  unaffected and still leaves the object untouched. `ObjectStoreFileSystem` is one
-  `fsspec` filesystem written against the port, so it serves every adapter and names
-  none. Register it on a connection and name an object `objectstore://<key>`.
+  unaffected and still leaves the object untouched.
+- **The bridge serves only the modes an object store write can hold.** `HandoverFileSystem`
+  accepts `rb` and `wb` and refuses every other mode. `open_for_write` replaces, so `ab`
+  would truncate rather than append and `xb` would replace rather than refuse an object
+  already there; answering either with a replacement is the wrong operation, not a
+  near-enough one.
+- **`_WriteThroughStream` reports the capability its wrapped stream has.**
+  `WritableBinaryStream` promises `write` and `close` and nothing else, so `seekable()`
+  answers from the stream rather than asserting `True`, and `seek` and `tell` raise
+  `io.UnsupportedOperation` when it cannot. A local file answers `True` and both pass
+  through; a streaming upload to a remote store answers `False` and both refuse, which is
+  the failure the port intends rather than an `AttributeError` from a cast.
+- **A dependency that a main path always reaches is a runtime dependency, not an extra.**
+  An extra is for an adapter a contract never imports, which is what `sqlite` is on
+  `tz-ps-datawarehouse`: nothing reaches the SQLite job store unless a deployment asks for
+  it. The series codec runs on every warehouse write, so `duckdb` sits in `dependencies`.
+  Behind an extra it made two Protocol methods raise `ModuleNotFoundError` on the bare
+  distribution, which reads to a caller as a broken contract rather than a missing option.
 - **The fsspec bridge is its own distribution, `tz_ps_duckdb_filesystem`, and not part
   of the port.** It implements no Protocol: it subclasses fsspec's `AbstractFileSystem`
-  so DuckDB can resolve an `objectstore://` URL, which makes it a consumer-side adapter
+  so DuckDB can resolve a `handover://` URL, which makes it a consumer-side adapter
   and not a contract. Keeping it in `tz_ps_ports` would make `fsspec` a runtime
   dependency of every library that wants a Protocol alone. It takes a layers row of its
   own, directly above `tz_ps_ports`, because the warehouse and the solver both reach it
@@ -1340,8 +1355,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   hands it over.** `path.open("rb")` answers `SeekableBinaryStream` and `path.open("wb")`
   answers `WritableBinaryStream`, under mypy strict, and the conformance suite drives both
   through DuckDB. The write stream does have `seek` and `tell`, which is what
-  `ObjectStoreFileSystem` casts to and calls; the Protocol promises neither, and widening
-  it would close off a streaming upload for every later adapter.
+  `_WriteThroughStream` passes through when it finds them; the Protocol promises neither,
+  and widening it would close off a streaming upload for every later adapter.
 - **`LocalObjectStore` validates that a key resolves under its root, and a listing skips
   a key it would refuse.** `ObjectKey` already refuses `.`, `..`, a backslash and an empty
   segment, so a check on the text alone finds nothing new. A symbolic link inside the root
@@ -1421,15 +1436,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   one stored version and writes that version's two objects; it answers nothing.
 - **DuckDB reaches a handover by two fixed names, so no key leaves it.**
   `tz_ps_duckdb_filesystem.HandoverFileSystem` is bound to one `NetworkHandover` and serves
-  `handover://topology` and `handover://series` and nothing else. An `objectstore://` URL
-  holds a key, and a handover gives out neither its keys nor its store, so that route is
-  closed to it. Register one on the connection and name the object by its fixed path.
-  `ObjectStoreFileSystem` stays for a caller that does hold a store.
+  `handover://topology` and `handover://series` and nothing else. Register one on the
+  connection and name the object by its fixed path. It is the only filesystem this
+  distribution ships: a key-addressed one would need a URL carrying the key, and a
+  handover gives out neither its keys nor its store, so it served no caller and went.
 - **`NetworkHandover.discard` removes both objects and raises nothing.** A write through
-  either filesystem commits when its stream closes, whether or not the caller's work
-  succeeded, so a caller whose write raises has to take the half-written objects back out.
-  It cannot name a key to do that, which is why the call sits on the handover.
-  `JsonNetworkWarehouse._written_handover` is the first caller that holds the rule.
+  the bridge commits when its stream closes, whether or not the caller's work succeeded,
+  so a caller whose write raises has to take the half-written objects back out. It cannot
+  name a key to do that, which is why the call sits on the handover.
+  `JsonNetworkWarehouse.write_handover` is the first caller that holds the rule.
 - **How a run's version is authored from a parent and a handover is the warehouse's rule.**
   `adapters/outbound/_authored_document.build_authored_document` is the document form of
   `tz_ps_runner.fold.apply_results`: the parent's parameters with its outputs dropped, plus

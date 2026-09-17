@@ -10,7 +10,7 @@ from shutil import rmtree
 from typing import TYPE_CHECKING, Any
 
 from tz_ps_duckdb_filesystem import SERIES, HandoverFileSystem
-from tz_ps_models import SERIES_COLUMNS
+from tz_ps_models import SERIES_COLUMNS, list_component_keys
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
@@ -27,7 +27,6 @@ _LENGTH = "length"
 _VALUES = "values"
 _PARAMETERS = "parameters"
 
-_COMPONENTS = "components"
 
 _COLUMN_TYPES = {
     "component_type": "VARCHAR",
@@ -171,11 +170,13 @@ class MisindexedSeriesError(ValueError):
     timesteps. Its own type so an adapter can report the handover as corrupt.
     """
 
-    def __init__(self, identity: SeriesIdentity, rows: int, distinct: int, highest: int) -> None:
+    def __init__(
+        self, identity: SeriesIdentity, rows: int, distinct: int, lowest: int, highest: int
+    ) -> None:
         component_type, component_name, attribute = identity
         super().__init__(
             f"series {attribute!r} of {component_type} {component_name!r} holds {rows} "
-            f"row(s) over {distinct} distinct timestep index(es), the highest being "
+            f"row(s) over {distinct} distinct timestep index(es), running {lowest} to "
             f"{highest}; a handover series must hold 0 to {rows - 1} once each"
         )
         self.identity = identity
@@ -417,7 +418,7 @@ class HandoverReader:
         with _connected(self.limits, self.handover) as connection:
             found = connection.execute(
                 f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*), "
-                "count(DISTINCT timestep_index), max(timestep_index) "
+                "count(DISTINCT timestep_index), min(timestep_index), max(timestep_index) "
                 f"FROM read_parquet({_sql_literal(SERIES)}) "
                 "GROUP BY ALL"
             ).fetchall()
@@ -441,10 +442,12 @@ class HandoverReader:
 
 
 def _checked_length(row: Sequence[Any]) -> tuple[SeriesIdentity, int]:
-    component_type, component_name, attribute, rows, distinct, highest = row
+    component_type, component_name, attribute, rows, distinct, lowest, highest = row
     identity = (str(component_type), str(component_name), str(attribute))
-    if int(distinct) != int(rows) or int(highest) != int(rows) - 1:
-        raise MisindexedSeriesError(identity, int(rows), int(distinct), int(highest))
+    # The lowest index needs its own check: -1, 0, 2 holds three rows over three distinct
+    # indexes whose highest is 2, and values_of would answer those values as 0, 1, 2.
+    if int(distinct) != int(rows) or int(lowest) != 0 or int(highest) != int(rows) - 1:
+        raise MisindexedSeriesError(identity, int(rows), int(distinct), int(lowest), int(highest))
     return identity, int(rows)
 
 
@@ -466,10 +469,25 @@ def add_handover_series(split: SplitDocument, handover: HandoverReader | None) -
         parameters.append(_handover_parameter(identity, length, inline.get(identity)))
     return SplitDocument(
         document,
-        split.rows,
+        _without_the_rows(split.rows, set(lengths)),
         HandoverSelection(handover.handover, claimed),
         [identity for identity in split.carried if identity not in lengths],
     )
+
+
+def _without_the_rows(rows: list[Row], supplied: set[SeriesIdentity]) -> list[Row]:
+    """The rows of every series the handover does not replace.
+
+    ``split_long_series`` has already taken each over-limit inline series out of the
+    document and into ``rows``, so leaving one here writes both its old numbers and the
+    handover's into one parquet, under a document declaring a single length.
+    """
+    return [row for row in rows if _identity_of_row(row) not in supplied]
+
+
+def _identity_of_row(row: Row) -> SeriesIdentity:
+    component_type, component_name, attribute, _, _ = row
+    return (component_type, component_name, attribute)
 
 
 def _only_for_components_the_parent_holds(
@@ -477,10 +495,7 @@ def _only_for_components_the_parent_holds(
 ) -> dict[SeriesIdentity, int]:
     """An edit can remove or rename a component while the solve runs. A parameter naming
     a component the document no longer holds saves and then fails to load."""
-    held = {
-        (str(component.get("component_type", "")), str(component.get("name", "")))
-        for component in document.get(_COMPONENTS) or []
-    }
+    held = list_component_keys(document)
     return {
         identity: length
         for identity, length in lengths.items()

@@ -7,6 +7,7 @@ only thing the warehouse needs to tell a parent version's results from its input
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -142,6 +143,13 @@ def _published(
         parent_version_id=parent,
         authored_by=RunAttempt(run_id=RUN, attempt_id=attempt),
     )
+
+
+def _rewrite_the_status(handover: NetworkHandover, status: str) -> None:
+    document = read_topology(handover)
+    document["status"] = status
+    with handover.open_topology_for_write() as stream:
+        stream.write(json.dumps(document).encode("utf-8"))
 
 
 def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...] | None:
@@ -317,6 +325,47 @@ class TestAuthoringTheVersionASolveProduced:
 
         read = stored.get_version(KEY, version_id=info.version_id).network
         assert read.metadata == {"objective": 1234.5}
+
+    def test_a_status_the_handover_invented_is_refused_before_anything_is_written(
+        self,
+        stored: JsonNetworkWarehouse,
+        framework: Framework,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # The stored version is replaced and the parent's series swept before the status
+        # would otherwise be read, so an unknown one must not get that far.
+        solved = build_solved_handover()
+        _rewrite_the_status(solved.handover, "a status no enum holds")
+        current = stored.get_version(KEY).version.version_id
+
+        with pytest.raises(ValueError):
+            _published(stored, solved.handover, current)
+
+        assert stored.get_version(KEY).version.version_id == current
+
+    def test_an_output_for_a_component_the_parent_dropped_is_not_published(
+        self,
+        stored: JsonNetworkWarehouse,
+        framework: Framework,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # An edit can remove a component while the solve runs, so the handover names one
+        # the parent has not got. _restore_parameters raises on such a parameter, so
+        # publishing it makes every later read of the version fail.
+        stale = {
+            "component_type": "generator",
+            "component_name": "a_generator_that_went_away",
+            "attribute": "p",
+            "values": [7.0],
+            "form": "inline",
+        }
+        solved = build_solved_handover(statics=[stale], framework_name=FRAMEWORK)
+
+        info = _published(stored, solved.handover, stored.get_version(KEY).version.version_id)
+
+        read = stored.get_version(KEY, version_id=info.version_id).network
+        assert read.find_component_type("generator") is not None
+        assert [component.name for component in read.components] == ["gas"]
 
     def test_a_failed_publish_leaves_the_handover_where_it_was(
         self,

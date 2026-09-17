@@ -1,9 +1,18 @@
 """An fsspec filesystem over one NetworkHandover, so DuckDB reads and writes its two
 objects without ever seeing a key.
 
-A handover holds its keys privately, so the ``objectstore://`` route cannot address one.
-This filesystem is bound to a single handover and serves exactly two fixed paths, which
-is what lets a caller name an object in SQL while holding neither the key nor the store.
+A handover holds its keys privately, so no URL carrying a key can address one. This
+filesystem is bound to a single handover and serves exactly two fixed paths, which is
+what lets a caller name an object in SQL while holding neither the key nor the store.
+
+Register one on a connection, then name the object by its fixed path::
+
+    connection.register_filesystem(HandoverFileSystem(handover))
+    connection.execute(f"COPY (SELECT * FROM series) TO '{SERIES}' (FORMAT PARQUET)")
+    connection.execute(f"SELECT count(*) FROM read_parquet('{SERIES}')")
+
+One connection serves one handover. Registering a second replaces the first, because
+fsspec keys a filesystem on its protocol and both answer ``handover``.
 """
 
 from __future__ import annotations
@@ -26,15 +35,17 @@ _TOPOLOGY_PATH = "topology"
 
 _SERIES_PATH = "series"
 
-_WRITE_MODES = frozenset({"wb", "bw", "ab", "ba", "xb", "bx", "wb+", "ab+", "xb+"})
+_READ_MODE = frozenset({"rb", "br"})
+
+_WRITE_MODE = frozenset({"wb", "bw"})
 
 _FROM_THE_END = 2
 
 
 class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
     """A write through this filesystem commits when the stream closes, whether or not the
-    caller's work succeeded, exactly as ``ObjectStoreFileSystem`` does. A caller whose
-    write raises must discard the handover's objects itself.
+    caller's work succeeded, because fsspec hands ``close`` no exception state. A caller
+    whose write raises must discard the handover's objects itself.
     """
 
     # fsspec ships no py.typed marker, so AbstractFileSystem types as Any here.
@@ -50,9 +61,15 @@ class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
 
     def _open(self, path: str, mode: str = "rb", **settings: Any) -> Any:
         name = self._strip_protocol(path)
-        if mode in _WRITE_MODES:
+        if mode in _WRITE_MODE:
             return _WriteThroughStream(self._opened_for_write(name))
-        return self._opened_for_read(name)
+        if mode in _READ_MODE:
+            return self._opened_for_read(name)
+        raise ValueError(
+            f"a handover serves {sorted(_READ_MODE | _WRITE_MODE)}, not {mode!r}: "
+            "an object store write replaces the object, so it can neither append nor "
+            "refuse an object that is already there"
+        )
 
     def _opened_for_read(self, name: str) -> Any:
         try:

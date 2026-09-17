@@ -257,12 +257,40 @@ def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
     assert named == {("Generator", "gas")}
 
 
-@pytest.mark.parametrize("indexes", [(0, 2), (0, 0)])
+def test_a_long_series_the_handover_replaces_leaves_no_rows_behind(
+    store: InMemoryObjectStore,
+) -> None:
+    # split_long_series has already taken this series out of the document and into rows.
+    # Leaving them there writes the old numbers and the handover's into one parquet,
+    # under a document declaring a single length.
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+        SplitDocument,
+        add_handover_series,
+    )
+
+    document: dict[str, Any] = {
+        "name": "n",
+        "components": [{"component_type": "Generator", "name": "gas"}],
+        "parameters": [],
+    }
+    stale = [("Generator", "gas", "p", index, 9.0) for index in range(2)]
+    other = [("Generator", "gas", "q", 0, 9.0)]
+    handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
+    reader = _Lengths(handover, {("Generator", "gas", "p"): 2})
+
+    split = add_handover_series(SplitDocument(document, [*stale, *other], None, []), reader)
+
+    assert split.rows == other
+
+
+@pytest.mark.parametrize("indexes", [(0, 2), (0, 0), (-1, 1), (-2, -1)])
 def test_a_handover_series_with_bad_timestep_indexes_is_refused(
     store: InMemoryObjectStore, indexes: tuple[int, ...], tmp_path: Path
 ) -> None:
-    # lengths() counts rows and values_of() drops the index, so a gap or a duplicate
-    # would answer a dense two-value series whose values sit at the wrong timesteps.
+    # lengths() counts rows and values_of() drops the index, so a gap, a duplicate or an
+    # index below zero would answer a dense two-value series whose values sit at the wrong
+    # timesteps. (-1, 1) holds two distinct indexes whose highest is 1, so only the lowest
+    # tells it apart from a sound series.
     import duckdb
     from tz_ps_datawarehouse.adapters.outbound._series_codec import (
         HandoverReader,

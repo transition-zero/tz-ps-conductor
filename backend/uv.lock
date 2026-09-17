@@ -3010,7 +3010,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
-    { name = "tz-ps-datawarehouse", extra = ["parquet", "sqlite"] },
+    { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
     { name = "tz-ps-durable-runner" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-runner" },
@@ -3062,7 +3062,7 @@ registry = [
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
-    { name = "tz-ps-datawarehouse", extras = ["sqlite", "parquet"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_pypsa" },
@@ -3107,6 +3107,7 @@ name = "tz-ps-datawarehouse"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_datawarehouse" }
 dependencies = [
+    { name = "duckdb" },
     { name = "filelock" },
     { name = "pydantic" },
     { name = "tz-ps-duckdb-filesystem" },
@@ -3115,9 +3116,6 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-parquet = [
-    { name = "duckdb" },
-]
 sqlite = [
     { name = "alembic" },
     { name = "sqlalchemy" },
@@ -3125,14 +3123,14 @@ sqlite = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "tz-ps-datawarehouse", extra = ["parquet", "sqlite"] },
+    { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
     { name = "tz-ps-testing" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "alembic", marker = "extra == 'sqlite'", specifier = ">=1.19.1" },
-    { name = "duckdb", marker = "extra == 'parquet'", specifier = ">=1.1" },
+    { name = "duckdb", specifier = ">=1.1" },
     { name = "filelock", specifier = ">=3.13" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "sqlalchemy", marker = "extra == 'sqlite'", specifier = ">=2" },
@@ -3140,11 +3138,11 @@ requires-dist = [
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]
-provides-extras = ["sqlite", "parquet"]
+provides-extras = ["sqlite"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "tz-ps-datawarehouse", extras = ["sqlite", "parquet"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 
@@ -3384,7 +3382,7 @@ source = { editable = "libs/tz_ps_testing" }
 dependencies = [
     { name = "duckdb" },
     { name = "pytest" },
-    { name = "tz-ps-datawarehouse", extra = ["parquet", "sqlite"] },
+    { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
     { name = "tz-ps-duckdb-filesystem" },
     { name = "tz-ps-durable-runner" },
     { name = "tz-ps-ports" },
@@ -3395,7 +3393,7 @@ dependencies = [
 requires-dist = [
     { name = "duckdb", specifier = ">=1.1" },
     { name = "pytest", specifier = ">=8" },
-    { name = "tz-ps-datawarehouse", extras = ["sqlite", "parquet"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },

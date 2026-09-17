@@ -44,7 +44,7 @@ fail after this change, and #214 says that this is correct.
 | `document_without_results` | `tz_ps_models` | Drops the parent version's outputs. |
 | `ObjectStore` | `tz_ps_ports` | Reads and writes each handover object. |
 | `NetworkHandover` | `tz_ps_ports` | The pair of objects that one solve reads or writes. |
-| `ObjectStoreFileSystem` | `tz_ps_duckdb_filesystem` | The pattern that `HandoverFileSystem` follows. |
+| `ObjectStoreFileSystem` | `tz_ps_duckdb_filesystem` | The pattern that `HandoverFileSystem` follows, and which this part deletes: it served no caller once a handover hid its keys. |
 | `InMemoryObjectStore` | `tz_ps_testing` | The store that every test here uses. |
 
 ## 4. Decisions

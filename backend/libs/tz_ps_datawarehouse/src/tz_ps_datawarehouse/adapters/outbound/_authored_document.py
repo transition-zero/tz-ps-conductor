@@ -12,7 +12,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from tz_ps_models import document_without_results, list_output_parameters
+from tz_ps_models import (
+    NetworkStatus,
+    document_without_results,
+    list_component_keys,
+    list_output_parameters,
+)
 
 _PARAMETERS = "parameters"
 
@@ -35,11 +40,28 @@ def build_authored_document(parent: Mapping[str, Any], solved: Mapping[str, Any]
     network's own, which no later edit would take back out.
     """
     document = document_without_results(parent)
-    document[_PARAMETERS] = [*document[_PARAMETERS], *list_output_parameters(solved)]
+    kept = _outputs_the_parent_can_hold(document, solved)
+    document[_PARAMETERS] = [*document[_PARAMETERS], *kept]
     document[_METADATA] = dict(solved.get(_METADATA) or {})
-    document[_STATUS] = solved[_STATUS]
+    # Parsed before the write, not after it: _write_document replaces the stored version
+    # and sweeps the parent's series, and a status nothing reads back would commit first.
+    document[_STATUS] = NetworkStatus(solved[_STATUS]).value
     document[_TIMESTEPS] = _timesteps_of(parent, solved)
     return document
+
+
+def _outputs_the_parent_can_hold(
+    document: Mapping[str, Any], solved: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """An edit can remove or rename a component while the solve runs. A parameter naming
+    a component the parent no longer holds saves and then fails every later read."""
+    held = list_component_keys(document)
+    return [
+        parameter
+        for parameter in list_output_parameters(solved)
+        if (str(parameter.get("component_type", "")), str(parameter.get("component_name", "")))
+        in held
+    ]
 
 
 def _timesteps_of(parent: Mapping[str, Any], solved: Mapping[str, Any]) -> list[Any]:

@@ -902,6 +902,19 @@ def list_output_parameters(document: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def list_component_keys(document: Mapping[str, Any]) -> set[tuple[str, str]]:
+    """The component type and name of every component a stored network document holds.
+
+    ``NetworkModel._restore_parameters`` raises on a parameter naming a component the
+    document has not got, so a caller merging parameters from a second document has to
+    check them against this first.
+    """
+    return {
+        (str(component.get("component_type", "")), str(component.get("name", "")))
+        for component in document.get("components") or []
+    }
+
+
 def _framework_of(document: Mapping[str, Any]) -> Framework | None:
     """None when this deployment registers no such framework, which is what
     ``NetworkModel.find_component_type`` answers in the same case."""

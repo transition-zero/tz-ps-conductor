@@ -6,7 +6,11 @@ requires-python = ">=3.11,<3.14"
 # a correct one needs both a POSIX and a Windows code path.
 # tz-ps-duckdb-filesystem: DuckDB reads and writes a handover's parquet through it, so
 # nothing is staged on local disk.
+# duckdb: the series codec reads and writes every parquet through it, and _write_record
+# calls it on each write, so an extra would leave the bare distribution unable to store a
+# network. It reads and writes parquet on its own, so there is no pyarrow here.
 dependencies = [
+    "duckdb>=1.1",
     "filelock>=3.13",
     "pydantic>=2.7",
     "tz-ps-models",
@@ -18,13 +22,10 @@ dependencies = [
 # The SQLite job-store adapter. Contracts import nothing from here, so a consumer
 # that only needs a Protocol installs the bare distribution.
 sqlite = ["sqlalchemy>=2", "alembic>=1.19.1"]
-# Parquet series storage, claimed by the series codec that stores a long series as a
-# file. DuckDB reads and writes parquet on its own, so there is no pyarrow here.
-parquet = ["duckdb>=1.1"]
 
 [dependency-groups]
-# Its own tests exercise both driver-backed adapters, so they need the drivers back.
-dev = ["tz-ps-datawarehouse[sqlite,parquet]", "tz-ps-testing"]
+# Its own tests exercise the driver-backed job store, so they need that driver back.
+dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
 
 [build-system]
 requires = ["hatchling"]

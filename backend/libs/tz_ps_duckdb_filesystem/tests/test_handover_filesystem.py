@@ -155,3 +155,60 @@ def test_opening_a_missing_object_reads_as_an_absent_file(store: _Store) -> None
 
     with pytest.raises(FileNotFoundError):
         filesystem._open("handover://series", "rb")
+
+
+class _ForwardOnlyStream(io.RawIOBase):
+    """A write stream that promises only what ``WritableBinaryStream`` declares, which is
+    what a streaming upload to a remote store can offer."""
+
+    def __init__(self) -> None:
+        self.written = bytearray()
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: object) -> int:
+        self.written.extend(bytes(data))  # type: ignore[arg-type]
+        return len(bytes(data))  # type: ignore[arg-type]
+
+
+class _ForwardOnlyStore(_Store):
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        stream = _ForwardOnlyStream()
+        yield stream  # type: ignore[misc]
+        self.objects[key] = bytes(stream.written)
+
+
+@pytest.mark.parametrize("mode", ["ab", "xb", "wb+", "rb+", "r+", "w"])
+def test_a_mode_the_handover_cannot_serve_is_refused(handover: NetworkHandover, mode: str) -> None:
+    # An object store write replaces, so append and exclusive-create cannot be honoured
+    # and must not be answered with a replacement.
+    filesystem = HandoverFileSystem(handover)
+
+    with pytest.raises(ValueError, match="a handover serves"):
+        filesystem._open(SERIES, mode=mode)
+
+
+def test_a_forward_only_write_stream_reports_that_it_cannot_seek() -> None:
+    handover = _handover(_ForwardOnlyStore())
+    filesystem = HandoverFileSystem(handover)
+
+    with filesystem._open(SERIES, mode="wb") as stream:
+        assert stream.seekable() is False
+        with pytest.raises(io.UnsupportedOperation):
+            stream.seek(0)
+        with pytest.raises(io.UnsupportedOperation):
+            stream.tell()
+
+
+def test_a_seekable_write_stream_still_seeks(handover: NetworkHandover) -> None:
+    # The local adapter hands out a real file object, and DuckDB's parquet writer is
+    # free to use it.
+    filesystem = HandoverFileSystem(handover)
+
+    with filesystem._open(SERIES, mode="wb") as stream:
+        stream.write(b"0123")
+
+        assert stream.seekable() is True
+        assert stream.tell() == 4
