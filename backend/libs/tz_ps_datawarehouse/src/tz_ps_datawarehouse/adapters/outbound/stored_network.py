@@ -22,12 +22,12 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     series_directory,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    HandoverReader,
     HandoverSelection,
     IncompleteSeriesError,
     Row,
     SeriesDataset,
-    SolvedHandover,
-    add_solved_series,
+    add_handover_series,
     holds_a_partition,
     restore_long_series,
     split_long_series,
@@ -59,11 +59,11 @@ def dump_document(
     document: dict[str, Any],
     created_at: datetime,
     max_inline_length: int | None = None,
-    handover: SolvedHandover | None = None,
+    handover: HandoverReader | None = None,
 ) -> SplitRecord:
     """The same split a ``StoredNetwork`` dump makes, for a caller holding the document
     itself: the warehouse authors a run's version without ever building the model."""
-    split = add_solved_series(split_long_series(document, max_inline_length), handover)
+    split = add_handover_series(split_long_series(document, max_inline_length), handover)
     payload: dict[str, Any] = {
         "created_at": created_at.isoformat(),
         "network": split.document,
@@ -79,7 +79,7 @@ class StoredNetwork:
     def dump(
         self,
         max_inline_length: int | None = None,
-        handover: SolvedHandover | None = None,
+        handover: HandoverReader | None = None,
     ) -> SplitRecord:
         return dump_document(
             self.network.model_dump(mode="json"), self.created_at, max_inline_length, handover

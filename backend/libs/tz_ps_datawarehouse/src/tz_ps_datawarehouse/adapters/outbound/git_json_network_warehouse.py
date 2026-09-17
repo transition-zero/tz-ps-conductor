@@ -60,8 +60,8 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
 )
 from tz_ps_datawarehouse.adapters.outbound._project_gate import git_project_exists, project_lock
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    SolvedHandover,
-    add_solved_series,
+    HandoverReader,
+    add_handover_series,
     split_long_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import summary_of
@@ -125,7 +125,7 @@ class _Save:
     attempt_id: str | None = None
     """The attempt that produced this version, which is what the replay ref names."""
 
-    handover: SolvedHandover | None = None
+    handover: HandoverReader | None = None
     """The parquet a solve wrote, which this version copies into its own layout."""
 
 
@@ -311,7 +311,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             advanced = self._point_refs_at(key, commit_sha, save)
             if advanced:
                 # What git stored, not ``save.network``: a solve's per-timestep series
-                # reach the document through ``add_solved_series`` and never the caller's
+                # reach the document through ``add_handover_series`` and never the caller's
                 # model, so mirroring what was passed in publishes a success with no
                 # outputs. Reads git alone, so it is safe under the mirror lock.
                 mtime_ns = self._mirror.put(
@@ -410,7 +410,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
 
     def _tree_for(self, name_segment: str, save: _Save) -> str:
-        split = add_solved_series(
+        split = add_handover_series(
             split_long_series(save.network.model_dump(mode="json"), self._max_inline_length),
             save.handover,
         )

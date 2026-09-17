@@ -1066,7 +1066,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   interactive edit while it does — but that reasoning covers the commit, not everything
   the lock now holds. An advancing write reads the version straight back from git before
   publishing the mirror, rather than mirroring `save.network`: a solve's per-timestep
-  series reach the stored document through `add_solved_series` and never touch the
+  series reach the stored document through `add_handover_series` and never touch the
   caller's model, so mirroring what was passed in would publish a solved network with
   none of its series. `_version_sha_of` stays outside as well, so a parent version a
   concurrent delete removed still reports `VersionNotFoundError` rather than being
@@ -1373,13 +1373,48 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   another write is about to use.
 - **An object store root is not created until the first write.** A store built for a root
   that does not exist reports every object absent and answers an empty listing.
-- **A run authors a version through `add_run_version`, and a person through `update`.**
-  Pull request #237 merged the two, because both took a `NetworkModel`. A run's publish no
-  longer does: it carries a `SolveOutput`, which holds the network key, the parent version,
-  the `RunAttempt` and the live output `NetworkHandover`. One method serving both would
-  take a model that is required for one caller and `None` for the other, which is the shape
-  #237 removed. `SolveOutput` refuses a `parent_version_id` of `LATEST` in its own
-  `__post_init__`, so the rule sits with the value and not in each adapter.
+- **`update` takes the new version's content in whichever form the caller has it.**
+  `content` is `NetworkModel | NetworkHandover | None`. A model is stored as it stands. A
+  handover names two objects in an object store, and the version is the parent carrying
+  that handover's outputs with the parent's own outputs dropped. None is the parent with
+  its outputs dropped and nothing added, which is how a solve that produced no results
+  reaches the network. The warehouse reads the parent itself for the second and third
+  forms, because only it already holds the parent. This keeps the one write API that #237
+  argued for: every arm appends a version, and how the content arrives is data.
+
+  **One method and not three.** A method per content form writes the current-version rule,
+  the one-version-per-attempt guard and the parent lookup once each per method, and a
+  caller then chooses by shape rather than by what it is doing. The union says the same
+  thing in the signature, where a type checker reads it.
+
+  **`status` is a parameter because a content of None carries no status of its own.** Given
+  with a model it wins over the model's own field, so a run publishing a model reports the
+  outcome it names rather than whatever the model was built with. Given with a handover it
+  wins over the handover's topology document, for the same reason. Left None the status
+  comes from the content.
+
+  **A call carrying neither content nor status asks for nothing**, and
+  `validate_run_facts` raises `ValueError`. That is what keeps the return `VersionInfo`
+  rather than `VersionInfo | None`: an impossible call must not weaken the type every real
+  caller reads.
+
+  **`key` is the caller's and never the content's.** A model handed to a solve carries
+  whatever names its caller held it under, so `build_network_as_written` stamps the key the
+  write names into the document that gets stored. Before this the runner renamed the model
+  in place before calling the warehouse, which put a storage rule in a caller.
+
+  **A handover may only arrive with `authored_by`**, which `validate_run_facts` also holds.
+  Only numbers handed over through the store can be a run's today. A person who uploads
+  bulk input series through a handover is a real future call with no caller, so the rule
+  stays until one arrives.
+
+- **The warehouse names no solve.** A handover is how bulk numbers arrive, and who produced
+  them is a `RunAttempt`. `HandoverReader` reads a handover's parquet and
+  `add_handover_series` appends it, which are the names the `The series nouns` table below
+  already gave and that no code had applied. The warehouse does still name a *run*, through
+  `RunAttempt` and `VersionInfo.authoring_run_id`, and that is deliberate: the run-to-version
+  edge is held on both sides on purpose. `StoredSeries`, the other name that table gives and
+  that no code applies, is still `SeriesDataset`.
 - **The warehouse writes an input handover with `write_handover(key, handover, version_id=)`,
   and never builds a key.** The caller owns where a handover sits, because the location
   comes from the job id and the attempt number and from nothing else. The warehouse reads
@@ -1547,12 +1582,16 @@ different step of that path. The qualifier says which step.
 | What a solve reads its input from and writes its output to | `NetworkHandover` | `tz_ps_ports` |
 | The directory a solve wrote and hands over | `SeriesHandover` | `tz_ps_models` |
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
+| A handover's parquet, as the warehouse reads it | `HandoverReader` | `tz_ps_datawarehouse` |
 | One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
 
 Each noun reuses a word this backend already uses. `SeriesHandover` is the handover that
 `HandoverSpace` and `HandoverSelection` name. `StoredSeries` matches `StoredNetwork`.
-`OutputSeries` matches the wire alias `OutputsByType`. `HandoverReader` reads a
-`SeriesHandover` on the warehouse side.
+`OutputSeries` matches the wire alias `OutputsByType`. `HandoverReader` reads the parquet
+that a `NetworkHandover` holds.
+
+**Two of these names are not in the code yet.** `StoredSeries` is `SeriesDataset` today.
+Apply the name with the next change that touches it, rather than writing a third one.
 
 `SeriesRemovalMode` (tz_ps_models) is not one of them. It carries no numbers and it sits at
 no step. It is the policy a caller picks when a field loses its series, so its name ends in
@@ -1575,7 +1614,7 @@ Do not name a type `...Set` unless it holds a set.
     two paths, so it is the property `StorageConfig.state_path`.
   - **Give it a verb.** Take this way when the call does more than a property may promise,
     which is a cheap read of what the object already holds. `SolveRun.status()` reaches the
-    run store and `SolvedHandover.lengths()` opens a DuckDB connection to run a query, so
+    run store and `HandoverReader.lengths()` opens a DuckDB connection to run a query, so
     both keep their brackets and take `get_` or `read_`.
 
   Applying this adds a `@property` where a noun-named method has none today, and that is

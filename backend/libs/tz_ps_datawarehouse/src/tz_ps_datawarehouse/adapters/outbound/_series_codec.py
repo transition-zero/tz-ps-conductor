@@ -304,8 +304,8 @@ def _wanted_handover_rows() -> str:
 
 
 @dataclass(frozen=True)
-class SolvedHandover:
-    """The parquet a solve wrote, as the warehouse reads it: one object in the object
+class HandoverReader:
+    """The parquet a handover holds, as the warehouse reads it: one object in the object
     store, read through the handover and never through a path."""
 
     handover: NetworkHandover
@@ -319,7 +319,7 @@ class SolvedHandover:
         handover: NetworkHandover | None,
         limits: DuckdbLimits,
         max_inline_length: int | None,
-    ) -> SolvedHandover | None:
+    ) -> HandoverReader | None:
         return None if handover is None else cls(handover, limits, max_inline_length)
 
     def lengths(self) -> dict[SeriesIdentity, int]:
@@ -347,8 +347,8 @@ class SolvedHandover:
         return held
 
 
-def add_solved_series(split: SplitDocument, handover: SolvedHandover | None) -> SplitDocument:
-    """Append what a solve wrote to the document, each series tagged with its form."""
+def add_handover_series(split: SplitDocument, handover: HandoverReader | None) -> SplitDocument:
+    """Append what a handover holds to the document, each series tagged with its form."""
     if handover is None:
         return split
     limit = (
@@ -363,11 +363,11 @@ def add_solved_series(split: SplitDocument, handover: SolvedHandover | None) -> 
     inline = handover.values_of(sorted(stays_here))
     parameters = document.setdefault(_PARAMETERS, [])
     for identity, length in lengths.items():
-        parameters.append(_solved_parameter(identity, length, inline.get(identity)))
+        parameters.append(_handover_parameter(identity, length, inline.get(identity)))
     return SplitDocument(document, split.rows, HandoverSelection(handover.handover, claimed))
 
 
-def _solved_parameter(
+def _handover_parameter(
     identity: SeriesIdentity, length: int, values: list[float] | None
 ) -> dict[str, Any]:
     component_type, component_name, attribute = identity

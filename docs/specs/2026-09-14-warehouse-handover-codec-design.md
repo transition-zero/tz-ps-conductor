@@ -53,23 +53,85 @@ Each decision below is a choice of convention. The repository records such a cho
 that nobody decides it again. Each one goes into the `Conventions` section of
 `backend/CLAUDE.md` with this work.
 
-**The user did not choose these. The prompt for this work said to continue without
-questions, so each decision states the option that this design rejected. A reviewer can
-reverse any of them.**
+Decisions 1 and 6 are the author's, taken after review. The rest were taken without them,
+because the prompt for this work said to continue without questions. Each decision states
+the option it rejected, so a reviewer can reverse any of them.
 
-### Decision 1: a run authors a version through `add_run_version`, not through `update`
+### Decision 1: one `update`, which takes the content in whichever form the caller has it
 
-`NetworkWarehouse` gets `add_run_version(output: SolveOutput) -> VersionInfo`. The
-`authored_by` and `series` arguments leave `update`, and `update` serves a person alone.
+```python
+def update(
+    self,
+    key: NetworkKey,
+    content: NetworkModel | NetworkHandover | None,
+    title: str,
+    *,
+    status: NetworkStatus | None = None,
+    description: str = "",
+    parent_version_id: VersionId = VersionId.LATEST,
+    authored_by: RunAttempt | None = None,
+) -> VersionInfo: ...
+```
 
-`SolveOutput` carries the network key, the parent version, the `RunAttempt` that authored
-the version, and the live output `NetworkHandover`. It carries no `NetworkModel`.
+`content` says where the new version's content comes from, in one of three forms.
 
-**Rejected: one `update` that takes an optional model.** Pull request #237 merged
-`add_run_version` into `update`, and the reason it gave was that both paths took a
-`NetworkModel`. That reason stops holding here. A person's save carries a model, and a
-run's publish carries two object keys. One method serving both would take a model that
-is `None` for one caller and required for the other, which is the shape #237 removed.
+| `content` | the new version holds |
+|---|---|
+| `NetworkModel` | this model, which replaces the parent's document |
+| `NetworkHandover` | the parent, carrying the handover's outputs, with the parent's own outputs dropped |
+| `None` | the parent with its outputs dropped, and nothing added |
+
+A caller that holds a whole network gives the model. A caller whose numbers are too many
+to hold gives the handover, and the warehouse reads the rest off the parent version,
+because only the warehouse already holds the parent. A caller whose solve produced nothing
+gives None and a status, which is how a failed attempt reaches the network.
+
+**`key` is a parameter, and it is always the caller's.** The model a solve was handed
+carries whatever names its caller held it under, so the identity has to come from the
+write and not from the content. Before this the runner assigned `project_name` and `name`
+onto the model just before calling the warehouse, which put a storage rule in a caller
+that could silently stop being applied. `build_network_as_written` now stamps the key
+inside the warehouse, and those two lines go. A handover needs the key for the same reason
+and has no field to carry it.
+
+**`status` is a parameter because a content of None carries no status of its own.** Given
+with a model or a handover it wins over what that content says about itself, so a run
+publishing either reports the outcome it names. Left None the status comes from the
+content: the model's own field, or the handover's topology document.
+
+**A call carrying neither content nor status asks for nothing, and raises `ValueError`.**
+That is what keeps the return `VersionInfo` rather than `VersionInfo | None`. Answering
+None would make every caller that can never receive it handle it, which is a worse trade
+than a runtime guard on a call nobody writes.
+
+**The preconditions live in one function, `validate_run_facts`, which both adapters call.**
+Three rules: a call with neither content nor status is refused; a `NetworkHandover` may
+only arrive with `authored_by`; and `authored_by` requires a named `parent_version_id`
+rather than `VersionId.LATEST`, because a solve always knows the version it read and the
+tip would be an edit made while it ran.
+
+**Rejected: a method per content form** (`update`, `update_from_handover`,
+`update_with_status`). It was the first shape this part took. Each method then repeats the
+parent lookup, the current-version rule and the one-version-per-attempt guard, so a change
+to any of those is a change in three places. A caller also picks by shape rather than by
+what it is doing. The union says the same thing in the signature, where a type checker
+reads it. Pull request #237 had already merged two write methods into one on the grounds
+that their differences were "data, not separate verbs"; that reasoning still holds, and
+only the form the content takes changed.
+
+**Rejected: a `HandoverSave` wrapper carrying `authored_by` inside it.** It makes the
+combination "a model authored by a run" unwritable, which is a real guard. It costs a type
+whose only job is to bundle three values that the adapter takes apart again, and it splits
+`authored_by` across two places once a model may also be authored. The guard it bought is
+narrower than it looks: a run's version is safe here because the current-version rule is a
+compare-and-swap on the parent the writer built on, not because of which method was
+called.
+
+**A person uploading bulk input series through a handover has no caller today.** Such a
+call would pass a handover with no `authored_by`, and `validate_run_facts` refuses it. The
+rule stays until that caller arrives, rather than being relaxed for a user that does not
+exist. The facade for it belongs on `tz_ps_composer.Network`, which already holds the key,
+the parent version and a warehouse binding.
 
 ### Decision 2: the warehouse writes an input handover through `write_handover`
 
@@ -152,7 +214,22 @@ warehouse and the solver, and it is not where a stored version lives. The git ad
 stores its parquet as blobs in a commit, and a version's partitions sit under the
 warehouse root.
 
-### Decision 6: the merge of a parent and a solve is the warehouse's rule
+### Decision 6: the warehouse names no solve
+
+Nothing in `tz_ps_datawarehouse` says "solve" after this part. A handover is how bulk
+numbers arrive, and who produced them is a `RunAttempt`. `HandoverReader` becomes
+`HandoverReader`, which is the name the `The series nouns` table in `backend/CLAUDE.md`
+already gives that type and which no code had applied; `add_handover_series` becomes
+`add_handover_series`.
+
+The warehouse still names a *run*, through `RunAttempt` and `VersionInfo.authoring_run_id`.
+That is deliberate and already written down: "The run-to-version edge is held on both
+sides, on purpose."
+
+`StoredSeries`, the other name that table gives and that no code applies, stays
+`SeriesDataset`. It is unrelated to this change.
+
+### Decision 7: the merge of a parent and a solve is the warehouse's rule
 
 `apply_results` (`tz_ps_runner/fold.py:18-49`) cannot move as it stands. It takes a
 `NetworkModel` and a `RunResult`, and the warehouse holds neither. Its document-level
@@ -181,9 +258,9 @@ keeps that rule private. This part makes the rule public as
 `Framework` a second time in the warehouse. The convention already says why: keeping the
 two forms of one rule in one file is what stops them drifting.
 
-### Decision 7: a `NON_VERSIONED` run version is authored onto the stored document
+### Decision 8: a `NON_VERSIONED` run version is authored onto the stored document
 
-`JsonNetworkWarehouse` keeps one version, so the parent that `add_run_version` reads is
+`JsonNetworkWarehouse` keeps one version, so the parent that a handover write reads is
 whatever is stored when the publish runs. An edit that a person made while the solve ran
 therefore keeps its components, and the results are written onto them.
 
@@ -200,7 +277,7 @@ parent, so nothing here contradicts the contract.
 `test_json_warehouse.py::TestAddAuthoredVersionReplacesTheOneVersion` is where the
 assertion moved, from `== []` to `== ["bus_1"]`.
 
-### Decision 8: the status of a run's version comes from the handover
+### Decision 9: the status of a run's version comes from the handover
 
 #208 §6 says the output handover's document holds "network metadata, status, timesteps,
 statics". So the solver writes the status, and the warehouse copies it. The warehouse
@@ -233,14 +310,14 @@ document held inline pass through Python, and each of those is at most
 ### Writing the version a run authored
 
 ```
-add_run_version(SolveOutput(...))
+update(key, handover, title, parent_version_id=..., authored_by=...)
   refuse a replay                   the attempt already authored a version
   read the parent document          payload_in(path)
   document_without_results(parent)  the parent's outputs go
   read the handover topology        json, through open_topology_for_read()
   build_authored_document(...)      the merge in decision 6
   split_long_series(merged, limit)  the adapter's own inline rule applies again
-  add_solved_series(split, ...)     each solved series tagged inline or parquet
+  add_handover_series(split, ...)   each solved series tagged inline or parquet
   SeriesDataset.write(...)          COPY (rows UNION ALL 'handover://series')
   atomic_write(document)
 ```
@@ -257,14 +334,14 @@ the warehouse commits.
 | `tz_ps_duckdb_filesystem/_write_through_stream.py` | new: the stream both filesystems write through |
 | `tz_ps_ports/network_handover.py` | `NetworkHandover.discard` |
 | `tz_ps_models/network.py` | `list_output_parameters(document)` |
-| `tz_ps_datawarehouse/warehouse.py` | `SolveOutput`, `add_run_version`, `write_handover`; `authored_by` and `series` leave `update` |
-| `adapters/outbound/_series_codec.py` | `SolvedHandover` and `HandoverSelection` address an object, not a directory; `_connected` registers a filesystem |
+| `tz_ps_datawarehouse/warehouse.py` | `write_handover`, `validate_run_facts`, `build_network_as_written`; `update` takes a key, a content in three forms and a status, and loses `series` |
+| `adapters/outbound/_series_codec.py` | `SolvedHandover` becomes `HandoverReader` and addresses an object, not a directory; `_connected` registers a filesystem |
 | `adapters/outbound/_handover_codec.py` | new: reads and writes a handover's two objects |
 | `adapters/outbound/_authored_document.py` | new: `build_authored_document` |
-| `adapters/outbound/json_network_warehouse.py` | the two new operations |
+| `adapters/outbound/json_network_warehouse.py` | `update` in all three content forms, and `write_handover` |
 | `adapters/outbound/stored_network.py` | `dump` follows the codec |
 | `adapters/outbound/_json_mirror.py` | follows `update`'s new signature |
-| `adapters/outbound/git_json_network_warehouse.py` | compiles against the new port and raises `NotImplementedError` for the two new operations, which stack position 5 fills in |
+| `adapters/outbound/git_json_network_warehouse.py` | compiles against the new port and raises `NotImplementedError` for a handover, for a status and for `write_handover`, which stack position 5 fills in |
 
 ## 7. Tests
 
@@ -273,7 +350,9 @@ the warehouse commits.
 - `max_inline_length=0` puts each series in the parquet object, and it leaves the
   constants and the curves in the document.
 - The version a run writes does not hold the outputs of the parent version.
-- A second `add_run_version` for one attempt answers the first version and writes nothing.
+- A second `update` for one attempt answers the first version and writes nothing.
+- A handover given with no `authored_by` is refused.
+- A call carrying neither content nor status is refused.
 - A failed publish leaves the handover in the object store, and a fork publishes it with
   no second solve.
 - `write_handover` writes both objects, and a solve reads back every input series.

@@ -63,7 +63,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     series_directory,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_gate import json_project_exists, project_lock
-from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesDataset, SolvedHandover
+from tz_ps_datawarehouse.adapters.outbound._series_codec import HandoverReader, SeriesDataset
 from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     SERIES_KEY,
     SplitRecord,
@@ -177,7 +177,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         path: Path,
         document: dict[str, Any],
         created_at: datetime,
-        handover: SolvedHandover | None = None,
+        handover: HandoverReader | None = None,
     ) -> None:
         """The same write, for a caller that holds the stored document and never builds
         a NetworkModel."""
@@ -254,7 +254,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         # The record's creation time is carried forward, not restamped.
         created_at = StoredNetwork.created_at_in(path)
         document = self._document_for(path, new)
-        self._write_document(path, document, created_at, self._solved_handover_in(new))
+        self._write_document(path, document, created_at, self._handover_reader_in(new))
         return self._version_info(path, created_at, NetworkStatus(document["status"]))
 
     def _document_for(self, path: Path, new: _NewVersion) -> dict[str, Any]:
@@ -275,10 +275,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             return document_without_results(parent)
         return build_authored_document(parent, read_topology(new.content))
 
-    def _solved_handover_in(self, new: _NewVersion) -> SolvedHandover | None:
+    def _handover_reader_in(self, new: _NewVersion) -> HandoverReader | None:
         if not isinstance(new.content, NetworkHandover):
             return None
-        return SolvedHandover.of(new.content, self._limits, self._max_inline_length)
+        return HandoverReader.of(new.content, self._limits, self._max_inline_length)
 
     def _log_the_write(
         self, key: NetworkKey, info: VersionInfo, authored_by: RunAttempt | None
