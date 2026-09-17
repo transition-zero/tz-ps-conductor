@@ -26,7 +26,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
-from tz_ps_datawarehouse.errors import NetworkNotFoundError, VersionNotFoundError
+from tz_ps_datawarehouse.errors import GitCommandError, NetworkNotFoundError, VersionNotFoundError
 from tz_ps_duckdb_filesystem import SERIES, HandoverFileSystem
 from tz_ps_models import (
     ComponentModel,
@@ -280,7 +280,7 @@ class TestWritingTheInputHandover:
             raise RuntimeError("the disk went away")
 
         monkeypatch.setattr(
-            git_json_network_warehouse, "write_handover", _fail_once_the_topology_is_written
+            git_json_network_warehouse, "write_both_objects", _fail_once_the_topology_is_written
         )
 
         with pytest.raises(RuntimeError):
@@ -395,3 +395,65 @@ class TestAHandoverThatNoRunAuthored:
                 "uploaded series",
                 parent_version_id=parent,
             )
+
+
+def test_a_replay_that_read_no_version_before_the_lock_returns_the_one_it_finds(
+    stored: GitJSONNetworkWarehouse,
+    framework: Framework,
+    build_solved_handover: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The attempt lookup runs before the per-network lock, so two replays of one attempt
+    # both read no version and both try to create the attempt ref unborn.
+    parent = stored.update(KEY, _input_network(LONG), "the input the solve reads")
+    solved = build_solved_handover({"p": (1.0, 2.0)}, component_type="generator")
+    first = _from_a_handover(stored, solved.handover, parent.version_id)
+    lookups = {"seen": 0}
+    real = GitJSONNetworkWarehouse._version_this_attempt_wrote
+
+    def _stale_once(self: GitJSONNetworkWarehouse, attempt_id: str) -> VersionInfo | None:
+        lookups["seen"] += 1
+        return None if lookups["seen"] == 1 else real(self, attempt_id)
+
+    monkeypatch.setattr(GitJSONNetworkWarehouse, "_version_this_attempt_wrote", _stale_once)
+
+    again = _from_a_handover(stored, solved.handover, parent.version_id)
+
+    assert again.version_id == first.version_id
+
+
+def test_an_authored_write_refuses_a_parent_deleted_while_it_ran(
+    stored: GitJSONNetworkWarehouse,
+    framework: Framework,
+    build_solved_handover: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A version's parent sha is read before the record lock is taken, so a version that
+    is neither current nor a parent is deletable right up to the moment the next authored
+    write creates its child ref. The no-op ref update on the parent is what catches it."""
+    person = stored.update(KEY, _input_network(LONG), "the input the solve reads")
+    first = _from_a_handover(
+        stored,
+        build_solved_handover({"p": (1.0, 2.0)}, component_type="generator").handover,
+        person.version_id,
+        attempt="attempt-one",
+    )
+    # The run took the current version, and the current one cannot be deleted. The edit
+    # branches off the input, so the run's version keeps no derived version either.
+    stored.update(
+        KEY, _input_network(LONG), "an edit after the solve", parent_version_id=person.version_id
+    )
+    solved = build_solved_handover({"p": (3.0, 4.0)}, component_type="generator")
+    real = GitJSONNetworkWarehouse._point_refs_at
+
+    def _delete_the_parent_first(
+        self: GitJSONNetworkWarehouse, key: NetworkKey, commit_sha: str, save: Any
+    ) -> None:
+        monkeypatch.undo()
+        stored.delete_version(KEY, first.version_id)
+        real(self, key, commit_sha, save)
+
+    monkeypatch.setattr(GitJSONNetworkWarehouse, "_point_refs_at", _delete_the_parent_first)
+
+    with pytest.raises(GitCommandError):
+        _from_a_handover(stored, solved.handover, first.version_id, attempt="attempt-two")

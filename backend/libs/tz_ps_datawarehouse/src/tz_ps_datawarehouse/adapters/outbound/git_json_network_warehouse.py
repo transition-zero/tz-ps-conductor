@@ -52,7 +52,10 @@ from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._authored_document import build_authored_document
 from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
-from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology, write_handover
+from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
+    read_topology,
+    write_both_objects,
+)
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
@@ -421,6 +424,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         ]
         if save.attempt_id is not None:
             updates.append(_git.RefUpdate(_attempt_ref(save.attempt_id), commit_sha, _git.UNBORN))
+        if save.parent_sha is not None:
+            # A no-op update, for the effect of its expected value: the parent's sha is
+            # read before the record lock is taken, so without this the parent's ref can
+            # go in between and the child would record a parent no read can resolve.
+            parent_ref = GitJSONNetworkWarehouse.network_version_ref(project, name, save.parent_sha)
+            updates.append(_git.RefUpdate(parent_ref, save.parent_sha, save.parent_sha))
         if advance:
             updates.append(_git.RefUpdate(save.current.ref, commit_sha, save.current.expected))
         return updates
@@ -539,9 +548,28 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             return already
         parent_sha = self._version_sha_of(asked.key, parent_version_id)
         guard = self._advance_from(asked.key, parent_sha)
-        written = self._written_version(asked, parent_sha, guard)
+        written = self._written_version_once(asked, parent_sha, guard, authored_by)
         self._log_the_write(asked.key, written, authored_by)
         return written.info
+
+    def _written_version_once(
+        self, asked: _Write, parent_sha: str, guard: _TipGuard, authored_by: RunAttempt
+    ) -> _Written:
+        """The lookup above runs before the per-network lock, so two replays of one
+        attempt both read no version and both try to create the attempt ref unborn. The
+        second loses the ref update; read the ref again rather than report a failure.
+        """
+        try:
+            return self._written_version(asked, parent_sha, guard)
+        except GitCommandError:
+            written = self._version_this_attempt_wrote(authored_by.attempt_id)
+            if written is None:
+                raise
+            logger.info(
+                "attempt %s authored a version while this call waited; writing nothing",
+                authored_by.attempt_id,
+            )
+            return _Written(written, advanced=False)
 
     def _advance_from(self, key: NetworkKey, parent_sha: str) -> _TipGuard:
         """What a run's save asks of the current ref: move from the version the run read.
@@ -561,9 +589,10 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         mirror each copy from it, and the mirror is written last.
         """
         _, name = _segments_for(asked.key)
+        document = self._document_for(asked, name, parent_sha)
         with TemporaryDirectory() as scratch:
             save = _Save(
-                self._document_for(asked, name, parent_sha),
+                document,
                 asked.title,
                 asked.description,
                 parent_sha,
@@ -571,7 +600,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 authoring_run_id=asked.run_id,
                 attempt_id=asked.attempt_id,
                 handover=self._handover_reader_in(asked),
-                carried_from=self._carried_from(asked, parent_sha, Path(scratch)),
+                carried_from=self._carried_from(asked, document, parent_sha, Path(scratch)),
             )
             return self._write_version(asked.key, save)
 
@@ -601,12 +630,21 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             return None
         return HandoverReader.of(asked.content, self._limits, self._max_inline_length)
 
-    def _carried_from(self, asked: _Write, parent_sha: str, scratch: Path) -> SeriesDataset | None:
-        """The parent version's parquet, unpacked from its commit. A whole model holds
-        every number it names, so it carries nothing forward."""
+    def _carried_from(
+        self, asked: _Write, document: dict[str, Any], parent_sha: str, scratch: Path
+    ) -> SeriesDataset | None:
+        """The parent version's parquet, unpacked from its commit, narrowed to the
+        partitions the new document still names. A whole model holds every number it
+        names, so it carries nothing forward."""
         if isinstance(asked.content, NetworkModel):
             return None
-        return _git.series_extracted_to(self._root, parent_sha, scratch, self._limits)
+        return _git.series_extracted_to(
+            self._root,
+            parent_sha,
+            scratch,
+            self._limits,
+            wanted=_partition_pairs_of(document),
+        )
 
     def _log_the_write(
         self, key: NetworkKey, written: _Written, authored_by: RunAttempt | None
@@ -642,7 +680,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         self, handover: NetworkHandover, document: dict[str, Any], stored: SeriesDataset
     ) -> None:
         try:
-            write_handover(handover, document, stored, self._limits)
+            write_both_objects(handover, document, stored, self._limits)
         except Exception:
             # The write commits when its stream closes, so what it left behind
             # reads as a whole object.
@@ -928,3 +966,13 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         keys = sorted(self._metadata_at(segment, sha).network_key for segment, sha in tips)
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
+
+
+def _partition_pairs_of(document: dict[str, Any]) -> set[tuple[str, str]]:
+    """The ``(component_type, attribute)`` pairs this document still names. A parent's
+    output partitions are absent from it, which is what stops the extraction copying
+    them only for ``SeriesDataset.write`` to leave them out again."""
+    return {
+        (str(parameter.get("component_type", "")), str(parameter.get("attribute", "")))
+        for parameter in document.get("parameters") or []
+    }

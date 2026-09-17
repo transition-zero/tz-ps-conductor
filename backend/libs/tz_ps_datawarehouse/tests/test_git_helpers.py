@@ -349,3 +349,15 @@ class TestTheStatusTrailer:
         assert parsed.status == "not_run"
         assert parsed.version_number == 4
         assert parsed.authoring_run_id == "R1"
+
+
+def test_series_extracted_to_leaves_out_a_partition_no_caller_wants(tmp_path: Path) -> None:
+    # A parent's output partitions are gone from the merged document, so extracting them
+    # costs a full disk copy for a dataset the write then leaves out again.
+    from tz_ps_datawarehouse.adapters.outbound._git import _partition_pair_of
+
+    assert _partition_pair_of("component_type=Generator/attribute=p/part-0.parquet") == (
+        "Generator",
+        "p",
+    )
+    assert _partition_pair_of("part-0.parquet") == ("", "")

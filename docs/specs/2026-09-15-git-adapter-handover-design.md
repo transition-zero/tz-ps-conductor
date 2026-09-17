@@ -7,11 +7,10 @@ Parent: [#208](https://github.com/transition-zero/tz-ps-composer/issues/208), st
 ## 1. The problem
 
 Stack position 4 moved `tz_ps_datawarehouse` onto the handover. It did that for the JSON
-adapter alone. `GitJSONNetworkWarehouse` holds two methods that raise
-`NotImplementedError`:
+adapter alone. `GitJSONNetworkWarehouse` raises `NotImplementedError` in two places:
 
-- `update_from_handover`, which appends a version whose numbers arrive through the object
-  store;
+- `update` for a content that is a `NetworkHandover` or None, where the numbers arrive
+  through the object store or where there are none at all;
 - `write_handover`, which puts one stored version into a handover, as the input a solve
   reads.
 
@@ -78,7 +77,7 @@ with TemporaryDirectory() as scratch:
     write_handover(handover, document, stored, self._limits)
 ```
 
-The adapter needs the same unpacking for `update_from_handover`, which copies the parent
+The adapter needs the same unpacking for a handover write, which copies the parent
 version's input series into the new commit. One helper, called from one place, used twice.
 
 **Rejected: `series_extracted_to` takes the handover and does both halves.** `_git.py`
@@ -220,9 +219,9 @@ the stored document held inline passes through Python, and each of those is at m
 ### Writing a version from an output handover
 
 ```
-update_from_handover(key, handover, title, parent_version_id, description, authored_by)
-  validate_authored_parent          a run must name the version it read
-  resolve the parent and the tip    a run's version moves no current ref
+update(key, handover, title, parent_version_id=..., authored_by=...)
+  validate_run_facts                a run must name the version it read
+  resolve the parent and the tip    the tip guard moves from the version the run read
   refuse a replay                   the attempt already authored a version
   read the parent document          _document_at at the parent commit
   read the handover topology        read_topology
@@ -282,10 +281,18 @@ Three sources meet in `SeriesDataset.write`, and the git adapter reaches all thr
 `test_concurrent_writes.py`, `test_git_helpers.py`, `test_git_logging.py`, and the `git`
 half of `test_network_warehouse_contract.py`.
 
-Several of them call `update(model, title, authored_by=...)`, which no longer exists. That
-call is setup and it moves to `update_from_handover`. #208 §11 gives the rule that
-separates the two: if an assertion must change, the behaviour changed, so stop and write
-down why.
+Several of them call `update(model, title, authored_by=...)`, whose signature moved. That
+call is setup and it becomes `update(key, handover, title, parent_version_id=...,
+authored_by=...)`. #208 §11 gives the rule that separates a setup change from a behaviour
+change: if an assertion must change, the behaviour changed, so stop and write down why.
+
+**One assertion does change, and this is why.** A run's version now takes the current
+version when the current version is still the one the run read, whatever the outcome of
+the solve. The earlier rule carried a second condition, that the status be `SUCCEEDED`.
+With it gone, a failed run that nobody overtook becomes the current version, so a plain
+read answers the failure. Earlier results stay reachable, because `Project.get_results`
+searches for the most recent version holding a successful solve rather than reading the
+current one.
 
 ### Which fails here, and is meant to
 

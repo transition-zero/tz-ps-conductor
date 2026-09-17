@@ -49,7 +49,10 @@ from tz_ps_ports import NetworkHandover
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._authored_document import build_authored_document
 from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
-from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology, write_handover
+from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
+    read_topology,
+    write_both_objects,
+)
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     SERIES_DIRECTORY,
     atomic_write,
@@ -328,7 +331,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             self._validate_version(path, key, version_id)
             payload = StoredNetwork.payload_in(path)
             try:
-                write_handover(
+                write_both_objects(
                     handover,
                     self._document_in(payload, path),
                     self._series_in(payload, path),

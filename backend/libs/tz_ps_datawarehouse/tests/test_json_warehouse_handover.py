@@ -232,7 +232,7 @@ class TestWritingTheInputHandover:
             raise RuntimeError("the disk went away")
 
         monkeypatch.setattr(
-            json_network_warehouse, "write_handover", _fail_once_the_topology_is_written
+            json_network_warehouse, "write_both_objects", _fail_once_the_topology_is_written
         )
 
         with pytest.raises(RuntimeError):

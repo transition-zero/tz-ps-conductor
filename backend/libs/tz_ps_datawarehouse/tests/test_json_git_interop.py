@@ -107,12 +107,14 @@ def _solvable(
 
 def _solved_handover(build_solved_handover: Callable[..., Any]) -> NetworkHandover:
     """The output handover a solve of ``_solvable()`` writes, without running one."""
-    return build_solved_handover(
+    solved = build_solved_handover(
         {"p": (1.5, 2.5, 3.5)},
         component=_SOLVED.name,
         component_type=_SOLVED.component_type,
         timesteps=("t0", "t1", "t2"),
-    ).handover
+    )
+    handover: NetworkHandover = solved.handover
+    return handover
 
 
 def _solved_values(network: NetworkModel) -> tuple[ExtendedFloat, ...] | None:

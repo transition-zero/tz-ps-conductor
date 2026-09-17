@@ -30,7 +30,7 @@ HANDOVER_INLINE_LIMIT = 0
 for a constant and for a curve, so both stay where they are."""
 
 
-def write_handover(
+def write_both_objects(
     handover: NetworkHandover,
     document: dict[str, Any],
     stored: SeriesDataset,

@@ -28,10 +28,10 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from pydantic import ValidationError
@@ -561,18 +561,38 @@ def network_in_commit(
 
 
 def series_extracted_to(
-    root: Path, commit_sha: str, scratch: Path, limits: DuckdbLimits
+    root: Path,
+    commit_sha: str,
+    scratch: Path,
+    limits: DuckdbLimits,
+    wanted: Collection[tuple[str, str]] | None = None,
 ) -> SeriesDataset:
     """Whatever this commit holds under the series directory, as files.
 
     git writes each blob straight to disk, so one partition never has to be held in
     memory, let alone all of them.
+
+    ``wanted`` holds the ``(component_type, attribute)`` pairs to extract, which is how a
+    caller avoids paying for the parent's output partitions when it has already dropped
+    them. A pair the caller supplies but the commit does not hold costs nothing, so a
+    superset is safe and a subset is not.
     """
     dataset = SeriesDataset(scratch / SERIES_DIRECTORY, limits)
     for path in list_paths_under(root, commit_sha, SERIES_DIRECTORY):
         relative = path[len(SERIES_DIRECTORY) + 1 :]
+        if wanted is not None and _partition_pair_of(relative) not in wanted:
+            continue
         extract_blob_to(root, commit_sha, path, dataset.path_for(relative))
     return dataset
+
+
+def _partition_pair_of(relative: str) -> tuple[str, str]:
+    """``component_type=Generator/attribute=p/part-0.parquet`` names one pair. A layout
+    that stops being hive-partitioned answers empty strings and so matches nothing."""
+    held = dict(
+        segment.split("=", 1) for segment in PurePosixPath(relative).parts if "=" in segment
+    )
+    return held.get("component_type", ""), held.get("attribute", "")
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
