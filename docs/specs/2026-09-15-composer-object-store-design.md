@@ -102,8 +102,10 @@ machine has. The composition root never gives `None`.
 
 DuckDB with no `memory_limit` takes approximately 80% of the memory of the machine, so a
 large query grows until the operating system stops the process. The warehouse already
-takes a limit of 1 GiB. The two sides now agree, and a deployment that raises one raises
-the other.
+takes a limit of 1 GiB, and the solver's default matches it. The two are separate
+settings: `ComputeConfig.memory_limit_bytes` and `StorageConfig.duckdb_memory_limit_bytes`
+load from separate sections and reach separate limit objects, so a deployment that raises
+one must raise the other.
 
 `None` stays on the port for two reasons. `Runner` builds a default `SolverRegistry` with
 `limits=None`, and a solver that sends its work to a service cannot hold a limit of this
@@ -112,6 +114,19 @@ process.
 ## 5. Where the object store root sits
 
 `StorageConfig` loses `handover_path()` and gains the property `object_store_path`:
+
+The directory changes with it. A handover used to sit at `<root>/handover/<job>/...`,
+written by a `HandoverSpace` that held a path. It sits at
+`<root>/objects/handover/<job>/...` now, because the space holds an object store rooted at
+`<root>/objects` and `handover` is the first segment of the key. An upgrade therefore
+abandons whatever `<root>/handover` holds, and nothing sweeps it: `job_ids()` reads the
+object store and never that directory.
+
+Nothing is lost by that. A handover holds one attempt's input and output, the runner
+writes the input for every attempt, and a recovered attempt re-solves rather than reading
+an output it did not write. So the old directory holds regenerable scratch data, and an
+operator may remove it after the upgrade. A migration that moved those objects into the
+new layout would carry the risk of a partly moved in-flight solve for no gain.
 
 ```python
 OBJECT_STORE_DIRECTORY = "objects"
