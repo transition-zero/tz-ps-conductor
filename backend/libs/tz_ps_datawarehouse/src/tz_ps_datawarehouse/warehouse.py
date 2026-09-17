@@ -240,11 +240,21 @@ class NetworkWarehouse(Protocol):
 
         ``authored_by`` marks a version a run produced. It is written off
         ``parent_version_id``, which must name a real version rather than being left at
-        ``VersionId.LATEST``. It becomes the current version when the record's current
-        version is still that parent and the version's status is ``SUCCEEDED``; when a
-        person saved in between, or the solve did not succeed, the version is written and
-        the current version stays where it was. Losing that race is not a fault and does
-        not raise: a solve that finished while someone edited still produced results.
+        ``VersionId.LATEST``.
+
+        **A version becomes the current version when the current version is still the one
+        its writer built on.** That is the whole rule, and the outcome of the solve does
+        not enter into it. A person's save raises VersionConflictError when the current
+        version moved first. A run's save does not raise: its version stays in history,
+        and the current version stays where the other writer put it. A solve that finished
+        while someone edited still produced results, and losing that race is not a fault.
+
+        A run that nobody overtook therefore takes the current version whether it
+        succeeded or not. After a failed run on a network nobody edited, a plain
+        ``get_version`` answers that failed version: it reports the failure and holds no
+        results, because a version written with no content drops the parent's outputs.
+        Earlier results stay reachable, because a results read searches for the most
+        recent version holding a successful solve rather than reading the current one.
 
         One version is written per ``authored_by.attempt_id``: a replayed publish
         answers with the version the first call wrote rather than appending a second,

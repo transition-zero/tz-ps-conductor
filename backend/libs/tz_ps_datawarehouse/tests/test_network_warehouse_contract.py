@@ -320,10 +320,14 @@ class TestAddAuthoredVersion:
 
 
 class TestASolveAdvancingTheCurrentVersion:
-    """A backend keeping one version has a fixed answer here rather than no answer: it
-    has nowhere to hold the version a solve did not advance to, so every write replaces
-    what is current. That is asserted, not skipped - a guarantee nobody asserts is one
-    that quietly stops holding."""
+    """A version becomes the current version when the current version is still the one
+    its writer built on. That is the whole rule: the outcome of the solve does not enter
+    into it.
+
+    A backend keeping one version has a fixed answer here rather than no answer: it has
+    nowhere to hold a version that did not advance, so every write replaces what is
+    current. That is asserted, not skipped - a guarantee nobody asserts is one that
+    quietly stops holding."""
 
     def _authored(
         self, stored: NetworkWarehouse, parent: VersionId, status: NetworkStatus, attempt: str
@@ -347,41 +351,30 @@ class TestASolveAdvancingTheCurrentVersion:
         if keeps_every_version:
             assert stored.get_record(KEY).current_version.authoring_run_id == RUN
 
-    def _assert_did_not_advance(
-        self,
-        stored: NetworkWarehouse,
-        keeps_every_version: bool,
-        first: VersionInfo,
-        written: VersionInfo,
-        status: NetworkStatus,
+    def _assert_advanced(
+        self, stored: NetworkWarehouse, written: VersionInfo, status: NetworkStatus
     ) -> None:
         current = stored.get_record(KEY).current_version
-        if keeps_every_version:
-            assert current.version_id == first.version_id
-            assert current.status is NetworkStatus.NOT_RUN
-        else:
-            # One version, which every write replaces, so there is no earlier version
-            # for current to have stayed at: the attempt is what is current.
-            assert current.version_id == written.version_id
-            assert current.status is status
+        assert current.version_id == written.version_id
+        assert current.status is status
 
-    def test_a_failed_solve_does_not(
+    def test_a_failed_solve_does_too(
         self, stored: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
+        """A failed solve asks for the current version on the same terms as a successful
+        one, and gets it when nobody edited during the solve. A plain read then reports
+        the failure, which is the honest answer; earlier results stay reachable, because
+        a results read searches for the most recent successful solve."""
         first = stored.list_versions(KEY)[-1]
         written = self._authored(stored, first.version_id, NetworkStatus.FAILED, ATTEMPT)
-        self._assert_did_not_advance(
-            stored, keeps_every_version, first, written, NetworkStatus.FAILED
-        )
+        self._assert_advanced(stored, written, NetworkStatus.FAILED)
 
-    def test_an_infeasible_solve_does_not(
+    def test_an_infeasible_solve_does_too(
         self, stored: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
         first = stored.list_versions(KEY)[-1]
         written = self._authored(stored, first.version_id, NetworkStatus.INFEASIBLE, ATTEMPT)
-        self._assert_did_not_advance(
-            stored, keeps_every_version, first, written, NetworkStatus.INFEASIBLE
-        )
+        self._assert_advanced(stored, written, NetworkStatus.INFEASIBLE)
 
     def test_a_person_saving_while_the_solve_ran_keeps_the_current_version(
         self, stored: NetworkWarehouse, keeps_every_version: bool

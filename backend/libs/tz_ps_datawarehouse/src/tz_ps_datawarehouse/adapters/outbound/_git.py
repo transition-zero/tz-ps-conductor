@@ -48,6 +48,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    CarriedSelection,
     SeriesDataset,
     SplitDocument,
     holds_a_partition,
@@ -300,7 +301,11 @@ SERIES_DIRECTORY = "series"
 
 
 def write_network_tree(
-    root: Path, name_segment: str, split: SplitDocument, limits: DuckdbLimits
+    root: Path,
+    name_segment: str,
+    split: SplitDocument,
+    limits: DuckdbLimits,
+    carried_from: SeriesDataset | None = None,
 ) -> str:
     """A version's document and every partition it names, as one tree.
 
@@ -316,7 +321,7 @@ def write_network_tree(
     entries = {f"{name_segment}.json": hash_object(root, content.encode("utf-8"))}
     with tempfile.TemporaryDirectory() as scratch:
         dataset = SeriesDataset(Path(scratch) / SERIES_DIRECTORY, limits)
-        dataset.write(split.rows, split.handover)
+        dataset.write(split.rows, split.handover, CarriedSelection.of(carried_from, split.carried))
         entries.update(
             {
                 f"{SERIES_DIRECTORY}/{dataset.relative_name_of(file)}": hash_file(root, file)

@@ -257,7 +257,7 @@ class TestAMirrorEditedOutsideGit:
 
         edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
         edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
-        JsonNetworkWarehouse(tmp_path).update(edited, "edited outside git")
+        JsonNetworkWarehouse(tmp_path).update(KEY, edited, "edited outside git")
 
         warehouse = GitJSONNetworkWarehouse(tmp_path)
         history = warehouse.list_versions(KEY)
@@ -395,7 +395,7 @@ class TestTheMigrationScanRacesALiveWriter:
             constructing = pool.submit(GitJSONNetworkWarehouse, tmp_path)
             assert entered.wait(timeout=5.0), "the scan did not reach its divergence check"
 
-            writing = pool.submit(warehouse.update, edited, "v2")
+            writing = pool.submit(warehouse.update, KEY, edited, "v2")
             assert not wait([writing], timeout=0.5).done, (
                 "the write proceeded while the scan held the record lock"
             )

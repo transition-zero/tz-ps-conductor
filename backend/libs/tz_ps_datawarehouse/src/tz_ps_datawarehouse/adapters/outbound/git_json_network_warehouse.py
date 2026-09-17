@@ -7,9 +7,9 @@ Git is the sole source of truth for content - every Protocol method reads
 via git plumbing. Every write that moves current also publishes it through
 ``_json_mirror.NetworkMirror`` into the same layout JsonNetworkWarehouse reads, so a
 network is readable there with no separate step; a write that does not move current -
-a run's version whose solve did not succeed, or one a person's save overtook - publishes
-nothing. Version metadata (title, description, parent) still lives only in the commit
-message and commit graph - the mirror carries none of it.
+a run's version a person's save overtook - publishes nothing. Version metadata (title,
+description, parent) still lives only in the commit message and commit graph - the
+mirror carries none of it.
 
 Construction reconciles the mirror in both directions: ``_git.ensure_repo`` imports a
 record written under NON_VERSIONED, and ``_reconcile_a_missing_mirror`` below settles
@@ -27,6 +27,7 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple
 
 from pydantic import ValidationError
@@ -43,12 +44,15 @@ from tz_ps_models import (
     RunAttempt,
     VersionId,
     VersionInfo,
+    document_without_results,
 )
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound._authored_document import build_authored_document
 from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
+from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology, write_handover
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
@@ -61,6 +65,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
 from tz_ps_datawarehouse.adapters.outbound._project_gate import git_project_exists, project_lock
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     HandoverReader,
+    SeriesDataset,
     add_handover_series,
     split_long_series,
 )
@@ -87,9 +92,8 @@ from tz_ps_datawarehouse.warehouse import (
 
 logger = logging.getLogger(__name__)
 
-_AWAITS_THE_GIT_HANDOVER = (
-    "the git adapter reads and writes a handover at stack position 5 of issue #208"
-)
+_STATUS = "status"
+"""The stored document's own status field, which every network document holds."""
 
 
 @dataclass(frozen=True)
@@ -109,15 +113,18 @@ class _TipGuard:
 
 @dataclass(frozen=True)
 class _Save:
-    network: NetworkModel
+    document: dict[str, Any]
+    """The version's content as a stored network document. Never a ``NetworkModel``: a
+    version authored from a handover never builds one, and both readers of this field
+    wanted a document anyway."""
+
     title: str
     description: str
     parent_sha: str | None
 
-    current: _TipGuard | None
-    """The tip update this save makes, or None for one that makes none: a run's version
-    whose solve did not succeed, which is written off the version the run read while the
-    latest version stays whatever a person last saved."""
+    current: _TipGuard
+    """The tip update this save asks for, and what the current ref must still hold to
+    be given it. Every save asks; whether losing is a fault is ``_TipGuard.required``."""
 
     authoring_run_id: str | None = None
     """The run that produced this version, or None when a person saved it."""
@@ -128,12 +135,46 @@ class _Save:
     handover: HandoverReader | None = None
     """The parquet a solve wrote, which this version copies into its own layout."""
 
+    carried_from: SeriesDataset | None = None
+    """The parent version's parquet, unpacked from its commit. A document read back out
+    of storage holds no values for a series it sent to parquet, so this version copies
+    those numbers across or it names numbers that nothing holds."""
+
+    @property
+    def status(self) -> str:
+        return str(self.document[_STATUS])
+
 
 class _Written(NamedTuple):
     info: VersionInfo
-
     advanced: bool
-    """Whether the current ref ended up pointing at this version."""
+    """Whether the current ref now points at this version."""
+
+
+@dataclass(frozen=True)
+class _Write:
+    """What one ``update`` call was asked to write. The parent it builds on is not here:
+    each caller resolves that differently."""
+
+    key: NetworkKey
+    content: NetworkModel | NetworkHandover | None
+    status: NetworkStatus | None
+    title: str
+    description: str
+    authored_by: RunAttempt | None = None
+
+    @property
+    def run_id(self) -> str | None:
+        return self.authored_by.run_id if self.authored_by is not None else None
+
+    @property
+    def attempt_id(self) -> str | None:
+        return self.authored_by.attempt_id if self.authored_by is not None else None
+
+
+def _named_version(version_id: VersionId) -> VersionId | None:
+    """``_commit_for`` reads None as the current version, which is what LATEST names."""
+    return None if version_id == VersionId.LATEST else version_id
 
 
 def _segments_for(key: NetworkKey) -> tuple[str, str]:
@@ -268,7 +309,9 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         version = self.get_version(key)
         commit_sha = str(version.version.version_id)
         mtime_ns = self._mirror.put(
-            version.network, created_at=_git.root_commit_date(self._root, commit_sha)
+            key,
+            version.network.model_dump(mode="json"),
+            created_at=_git.root_commit_date(self._root, commit_sha),
         )
         _git.record_mirror_publish(
             self._root, _git.network_mirror_ref(project, name), mtime_ns, commit_sha
@@ -310,13 +353,12 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             self._validate_what_this_builds_on(key, save)
             advanced = self._point_refs_at(key, commit_sha, save)
             if advanced:
-                # What git stored, not ``save.network``: a solve's per-timestep series
-                # reach the document through ``add_handover_series`` and never the caller's
-                # model, so mirroring what was passed in publishes a success with no
-                # outputs. Reads git alone, so it is safe under the mirror lock.
                 mtime_ns = self._mirror.put(
-                    self._network_at(name, commit_sha),
+                    key,
+                    save.document,
                     created_at=_git.root_commit_date(self._root, commit_sha),
+                    handover=save.handover,
+                    carried_from=save.carried_from,
                 )
                 _git.record_mirror_publish(
                     self._root, _git.network_mirror_ref(project, name), mtime_ns, commit_sha
@@ -349,17 +391,16 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             _git.update_refs(self._root, self._ref_updates_for(key, commit_sha, save))
         except GitCommandError:
             guard = save.current
-            if guard is not None and not guard.required and self._tip_moved(guard):
+            if not guard.required and self._tip_moved(guard):
                 # Someone saved while the solve ran. The results are still a version;
                 # they just do not become the current one.
                 _git.update_refs(
                     self._root, self._ref_updates_for(key, commit_sha, save, advance=False)
                 )
                 return False
-            if guard is not None:
-                self._validate_unmoved_tip(key, guard)
+            self._validate_unmoved_tip(key, guard)
             raise
-        return save.current is not None
+        return True
 
     def _ref_updates_for(
         self, key: NetworkKey, commit_sha: str, save: _Save, *, advance: bool = True
@@ -374,7 +415,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         ]
         if save.attempt_id is not None:
             updates.append(_git.RefUpdate(_attempt_ref(save.attempt_id), commit_sha, _git.UNBORN))
-        if save.current is not None and advance:
+        if advance:
             updates.append(_git.RefUpdate(save.current.ref, commit_sha, save.current.expected))
         return updates
 
@@ -405,16 +446,17 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             save.description,
             self._version_number_after(save.parent_sha),
             authoring_run_id=save.authoring_run_id,
-            status=save.network.status.value,
+            status=save.status,
             authoring_attempt_id=save.attempt_id,
         )
 
     def _tree_for(self, name_segment: str, save: _Save) -> str:
         split = add_handover_series(
-            split_long_series(save.network.model_dump(mode="json"), self._max_inline_length),
-            save.handover,
+            split_long_series(save.document, self._max_inline_length), save.handover
         )
-        return _git.write_network_tree(self._root, name_segment, split, self._limits)
+        return _git.write_network_tree(
+            self._root, name_segment, split, self._limits, save.carried_from
+        )
 
     def _version_number_after(self, parent_sha: str | None) -> int:
         if parent_sha is None:
@@ -442,7 +484,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         info = self._write_version(
             key,
             _Save(
-                network,
+                network.model_dump(mode="json"),
                 title,
                 description,
                 parent_sha=None,
@@ -466,93 +508,147 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         authored_by: RunAttempt | None = None,
     ) -> VersionInfo:
         validate_run_facts(content, status, parent_version_id, authored_by)
-        if not isinstance(content, NetworkModel):
-            raise NotImplementedError(_AWAITS_THE_GIT_HANDOVER)
-        network = build_network_as_written(key, content, status)
+        asked = _Write(key, content, status, title, description, authored_by)
         if authored_by is None:
-            return self._appended_by_a_person(key, network, title, description, parent_version_id)
-        return self._appended_by_a_run(
-            key, network, title, description, parent_version_id, authored_by
+            return self._appended_by_a_person(asked, parent_version_id)
+        return self._appended_by_a_run(asked, parent_version_id, authored_by)
+
+    def _appended_by_a_person(self, asked: _Write, parent_version_id: VersionId) -> VersionInfo:
+        guard = self._tip_guard_for(asked.key)
+        parent_sha = self._parent_sha_under(asked.key, guard, parent_version_id)
+        written = self._written_version(asked, parent_sha, guard)
+        self._log_the_write(asked.key, written, asked.authored_by)
+        return written.info
+
+    def _appended_by_a_run(
+        self, asked: _Write, parent_version_id: VersionId, authored_by: RunAttempt
+    ) -> VersionInfo:
+        if not self.exists(asked.key):
+            log_and_raise(logger, NetworkNotFoundError(asked.key))
+        already = self._version_this_attempt_wrote(authored_by.attempt_id)
+        if already is not None:
+            logger.info(
+                "attempt %s already authored a version; writing nothing", authored_by.attempt_id
+            )
+            return already
+        parent_sha = self._version_sha_of(asked.key, parent_version_id)
+        guard = self._advance_from(asked.key, parent_sha)
+        written = self._written_version(asked, parent_sha, guard)
+        self._log_the_write(asked.key, written, authored_by)
+        return written.info
+
+    def _advance_from(self, key: NetworkKey, parent_sha: str) -> _TipGuard:
+        """What a run's save asks of the current ref: move from the version the run read.
+
+        ``required=False``, because a person saving while the solve ran is ordinary. The
+        version is written either way, and only the current one is at stake.
+        """
+        project, name = _segments_for(key)
+        return _TipGuard(
+            GitJSONNetworkWarehouse.network_current_ref(project, name), parent_sha, required=False
+        )
+
+    def _written_version(self, asked: _Write, parent_sha: str, current: _TipGuard) -> _Written:
+        """The new version, as a commit.
+
+        The parent's parquet stays unpacked for the whole write: the commit tree and the
+        mirror each copy from it, and the mirror is written last.
+        """
+        _, name = _segments_for(asked.key)
+        with TemporaryDirectory() as scratch:
+            save = _Save(
+                self._document_for(asked, name, parent_sha),
+                asked.title,
+                asked.description,
+                parent_sha,
+                current=current,
+                authoring_run_id=asked.run_id,
+                attempt_id=asked.attempt_id,
+                handover=self._handover_reader_in(asked),
+                carried_from=self._carried_from(asked, parent_sha, Path(scratch)),
+            )
+            return self._write_version(asked.key, save)
+
+    def _document_for(self, asked: _Write, name_segment: str, parent_sha: str) -> dict[str, Any]:
+        """What the new version holds, as a stored network document. Only a whole model
+        builds a NetworkModel; the other two forms read the parent's own document."""
+        document = self._content_document(asked, name_segment, parent_sha)
+        if asked.status is not None:
+            document[_STATUS] = asked.status.value
+        return document
+
+    def _content_document(
+        self, asked: _Write, name_segment: str, parent_sha: str
+    ) -> dict[str, Any]:
+        content = asked.content
+        if isinstance(content, NetworkModel):
+            return dict(
+                build_network_as_written(asked.key, content, asked.status).model_dump(mode="json")
+            )
+        parent = self._document_at(name_segment, parent_sha)
+        if content is None:
+            return document_without_results(parent)
+        return build_authored_document(parent, read_topology(content))
+
+    def _handover_reader_in(self, asked: _Write) -> HandoverReader | None:
+        if not isinstance(asked.content, NetworkHandover):
+            return None
+        return HandoverReader.of(asked.content, self._limits, self._max_inline_length)
+
+    def _carried_from(self, asked: _Write, parent_sha: str, scratch: Path) -> SeriesDataset | None:
+        """The parent version's parquet, unpacked from its commit. A whole model holds
+        every number it names, so it carries nothing forward."""
+        if isinstance(asked.content, NetworkModel):
+            return None
+        return _git.series_extracted_to(self._root, parent_sha, scratch, self._limits)
+
+    def _log_the_write(
+        self, key: NetworkKey, written: _Written, authored_by: RunAttempt | None
+    ) -> None:
+        if authored_by is None:
+            logger.info(
+                "updated network %r (project %r) to version %d",
+                key.name,
+                key.project,
+                written.info.version_number,
+            )
+            return
+        logger.info(
+            "run %s authored version %d of network %r (project %r); current version %s",
+            authored_by.run_id,
+            written.info.version_number,
+            key.name,
+            key.project,
+            "advanced" if written.advanced else "unchanged",
         )
 
     def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
-        raise NotImplementedError(_AWAITS_THE_GIT_HANDOVER)
+        _, name = _segments_for(key)
+        commit_sha = self._commit_for(key, _named_version(version_id))
+        with TemporaryDirectory() as scratch:
+            stored = _git.series_extracted_to(self._root, commit_sha, Path(scratch), self._limits)
+            self._write_the_handover(handover, self._document_at(name, commit_sha), stored)
+        logger.debug("wrote the input handover for network %r (project %r)", key.name, key.project)
 
-    def _appended_by_a_person(
-        self,
-        key: NetworkKey,
-        network: NetworkModel,
-        title: str,
-        description: str,
-        parent_version_id: VersionId,
-    ) -> VersionInfo:
-        guard = self._tip_guard_for(key)
+    def _write_the_handover(
+        self, handover: NetworkHandover, document: dict[str, Any], stored: SeriesDataset
+    ) -> None:
+        try:
+            write_handover(handover, document, stored, self._limits)
+        except Exception:
+            # The write commits when its stream closes, so what it left behind
+            # reads as a whole object.
+            handover.discard()
+            raise
+
+    def _parent_sha_under(
+        self, key: NetworkKey, guard: _TipGuard, parent_version_id: VersionId
+    ) -> str:
         if parent_version_id == VersionId.LATEST:
-            parent_sha = guard.expected
-        else:
-            parent_sha = self._version_sha_of(key, parent_version_id)
-        info = self._write_version(
-            key, _Save(network, title, description, parent_sha, current=guard)
-        ).info
-        logger.info(
-            "updated network %r (project %r) to version %d",
-            key.name,
-            key.project,
-            info.version_number,
-        )
-        return info
-
-    def _appended_by_a_run(
-        self,
-        key: NetworkKey,
-        network: NetworkModel,
-        title: str,
-        description: str,
-        parent_version_id: VersionId,
-        authored_by: RunAttempt,
-    ) -> VersionInfo:
-        if not self.exists(key):
-            log_and_raise(logger, NetworkNotFoundError(key))
-        written = self._version_this_attempt_wrote(authored_by.attempt_id)
-        if written is not None:
-            logger.info(
-                "attempt %s already authored a version; writing nothing", authored_by.attempt_id
-            )
-            return written
-        parent_sha = self._version_sha_of(key, parent_version_id)
-        project, name = _segments_for(key)
-        advance = (
-            _TipGuard(
-                GitJSONNetworkWarehouse.network_current_ref(project, name),
-                parent_sha,
-                required=False,
-            )
-            if network.status is NetworkStatus.SUCCEEDED
-            else None
-        )
-        saved = self._write_version(
-            key,
-            _Save(
-                network,
-                title,
-                description,
-                parent_sha,
-                current=advance,
-                authoring_run_id=authored_by.run_id,
-                attempt_id=authored_by.attempt_id,
-            ),
-        )
-        logger.info(
-            "run %s authored version %d of network %r (project %r); current version %s",
-            authored_by.run_id,
-            saved.info.version_number,
-            key.name,
-            key.project,
-            "advanced" if saved.advanced else "unchanged",
-        )
-        return saved.info
+            return guard.expected
+        return self._version_sha_of(key, parent_version_id)
 
     def _version_this_attempt_wrote(self, attempt_id: str) -> VersionInfo | None:
         commit_sha = _git.resolve_ref(self._root, _attempt_ref(str(attempt_id)))

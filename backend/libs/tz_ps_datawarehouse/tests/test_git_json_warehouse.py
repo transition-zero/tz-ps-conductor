@@ -7,6 +7,7 @@ from a non-tip ancestor, and history surviving that).
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,7 @@ from tz_ps_models import (
     ProjectModel,
     RunAttempt,
     VersionId,
+    VersionInfo,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -344,7 +346,9 @@ class TestListVersions:
         with pytest.raises(NetworkNotFoundError):
             warehouse.list_versions(_network().network_key)
 
-    def test_solves_within_one_second_are_ordered_by_the_write(self, tmp_path: Path) -> None:
+    def test_solves_within_one_second_are_ordered_by_the_write(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
         warehouse = GitJSONNetworkWarehouse(tmp_path)
         projects = GitJSONProjectWarehouse(tmp_path, warehouse)
         projects.create(ProjectModel(name="acme"))
@@ -353,10 +357,10 @@ class TestListVersions:
         written = [
             warehouse.update(
                 KEY,
-                _solved(),
+                build_solved_handover().handover,
                 f"results of R{attempt}",
-                authored_by=RunAttempt(run_id=f"R{attempt}", attempt_id=f"J{attempt}"),
                 parent_version_id=read.version_id,
+                authored_by=RunAttempt(run_id=f"R{attempt}", attempt_id=f"J{attempt}"),
             )
             for attempt in range(1, 5)
         ]
@@ -690,49 +694,51 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
         warehouse.add(_network(), "create network")
         return warehouse
 
-    def test_the_edit_made_during_the_solve_stays_the_latest_version(self, tmp_path: Path) -> None:
+    def _authored(
+        self,
+        warehouse: GitJSONNetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        parent: VersionId,
+    ) -> VersionInfo:
+        return warehouse.update(
+            KEY,
+            build_solved_handover().handover,
+            "results of R1",
+            parent_version_id=parent,
+            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
+        )
+
+    def test_the_edit_made_during_the_solve_stays_the_latest_version(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
         warehouse = self._network_with_a_project(tmp_path)
         solved_input = warehouse.get_version(_network().network_key).version
 
         edit = warehouse.update(KEY, _network(), "add wind")
-        results = warehouse.update(
-            KEY,
-            _network(),
-            "results of R1",
-            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
-            parent_version_id=solved_input.version_id,
-        )
+        results = self._authored(warehouse, build_solved_handover, solved_input.version_id)
 
         current = warehouse.get_record(_network().network_key).current_version
         assert current.version_id == edit.version_id
         assert current.version_id != results.version_id
 
-    def test_the_authored_version_hangs_off_the_version_the_run_read(self, tmp_path: Path) -> None:
+    def test_the_authored_version_hangs_off_the_version_the_run_read(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
         warehouse = self._network_with_a_project(tmp_path)
         solved_input = warehouse.get_version(_network().network_key).version
         warehouse.update(KEY, _network(), "add wind")
 
-        results = warehouse.update(
-            KEY,
-            _network(),
-            "results of R1",
-            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
-            parent_version_id=solved_input.version_id,
-        )
+        results = self._authored(warehouse, build_solved_handover, solved_input.version_id)
 
         assert results.parent_version_id == solved_input.version_id
 
-    def test_the_history_holds_the_edit_and_the_results(self, tmp_path: Path) -> None:
+    def test_the_history_holds_the_edit_and_the_results(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
         warehouse = self._network_with_a_project(tmp_path)
         solved_input = warehouse.get_version(_network().network_key).version
         edit = warehouse.update(KEY, _network(), "add wind")
-        results = warehouse.update(
-            KEY,
-            _network(),
-            "results of R1",
-            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
-            parent_version_id=solved_input.version_id,
-        )
+        results = self._authored(warehouse, build_solved_handover, solved_input.version_id)
 
         history = {info.version_id for info in warehouse.list_versions(_network().network_key)}
         assert {edit.version_id, results.version_id} <= history
@@ -742,38 +748,55 @@ class TestTheAttemptRefGoesWithTheVersion:
     """An attempt ref is what answers a replayed publish. Left behind, it would answer
     with a version id no read can resolve."""
 
-    def _authored(self, root: Path, run: str = "R1") -> GitJSONNetworkWarehouse:
+    def _authored(
+        self,
+        root: Path,
+        build_solved_handover: Callable[..., Any],
+        run: str = "R1",
+    ) -> GitJSONNetworkWarehouse:
         warehouse = GitJSONNetworkWarehouse(root)
         projects = GitJSONProjectWarehouse(root, warehouse)
         projects.create(ProjectModel(name="acme"))
         first = warehouse.add(_network(), "create network")
         warehouse.update(
             KEY,
-            _network(),
+            build_solved_handover().handover,
             "results",
-            authored_by=RunAttempt(run_id=run, attempt_id="J1"),
             parent_version_id=first.version_id,
+            authored_by=RunAttempt(run_id=run, attempt_id="J1"),
         )
         return warehouse
 
     def _attempt_refs(self, root: Path) -> list[tuple[str, str]]:
         return _git.list_refs(root, GitJSONNetworkWarehouse.attempt_refs_prefix())
 
-    def test_a_publish_writes_one(self, tmp_path: Path) -> None:
-        self._authored(tmp_path)
+    def test_a_publish_writes_one(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        self._authored(tmp_path, build_solved_handover)
 
         assert len(self._attempt_refs(tmp_path)) == 1
 
-    def test_deleting_the_network_takes_it(self, tmp_path: Path) -> None:
-        warehouse = self._authored(tmp_path)
+    def test_deleting_the_network_takes_it(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        warehouse = self._authored(tmp_path, build_solved_handover)
 
         warehouse.delete(_network().network_key)
 
         assert self._attempt_refs(tmp_path) == []
 
-    def test_deleting_the_version_takes_it(self, tmp_path: Path) -> None:
-        warehouse = self._authored(tmp_path)
+    def test_deleting_the_version_takes_it(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        warehouse = self._authored(tmp_path, build_solved_handover)
         key = _network().network_key
+        # The publish took the current version, and the current one cannot be deleted.
+        # The edit branches off the input, so the run's version keeps no derived version.
+        created = warehouse.list_versions(key)[0]
+        warehouse.update(
+            KEY, _network(), "an edit after the solve", parent_version_id=created.version_id
+        )
         results = next(
             info for info in warehouse.list_versions(key) if info.authoring_run_id == "R1"
         )
