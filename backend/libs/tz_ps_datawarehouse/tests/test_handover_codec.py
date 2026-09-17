@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
@@ -255,7 +255,7 @@ def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
         },
     )
 
-    split = add_handover_series(SplitDocument(document, [], None, []), cast(Any, reader))
+    split = add_handover_series(SplitDocument(document, [], None, []), reader)
 
     named = {(p["component_type"], p["component_name"]) for p in split.document["parameters"]}
     assert named == {("Generator", "gas")}

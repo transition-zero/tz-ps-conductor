@@ -40,7 +40,7 @@ Stack position 4 left three pieces that this part uses without changing them.
 | Piece | Where | What this part does with it |
 | --- | --- | --- |
 | `build_authored_document` | `_authored_document.py` | Merges the parent version and the solved document. |
-| `_handover_codec.write_handover` | `_handover_codec.py` | Writes a handover's two objects from a document and a `SeriesDataset`. |
+| `_handover_codec.write_both_objects` | `_handover_codec.py` | Writes a handover's two objects from a document and a `SeriesDataset`. |
 | `HandoverReader`, `add_handover_series` | `_series_codec.py` | Reads a handover's parquet, and appends what it holds to a document. |
 
 It also left two rules that this part must hold.
@@ -74,7 +74,7 @@ file, through `run_git_into`, so no blob's bytes become a Python object.
 ```python
 with TemporaryDirectory() as scratch:
     stored = _git.series_extracted_to(self._root, commit_sha, Path(scratch), self._limits)
-    write_handover(handover, document, stored, self._limits)
+    write_both_objects(handover, document, stored, self._limits)
 ```
 
 The adapter needs the same unpacking for a handover write, which copies the parent
@@ -204,7 +204,7 @@ write_handover(key, handover, version_id)
   resolve the commit                _commit_for, so an unknown key or version raises
   read the stored document          _document_at, no NetworkModel built
   unpack the commit's parquet       series_extracted_to, into a temporary directory
-  write the handover                _handover_codec.write_handover
+  write the handover                _handover_codec.write_both_objects
   discard both objects on a raise   the write commits when its stream closes
 ```
 
