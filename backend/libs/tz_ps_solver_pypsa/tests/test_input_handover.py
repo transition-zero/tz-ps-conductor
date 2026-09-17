@@ -113,9 +113,12 @@ def test_a_field_the_solver_does_not_know_is_dropped() -> None:
         "invented_by_a_later_warehouse": "whatever",
     }
 
-    read = read_input_handover(
-        _handover_of(_document([constant, _PARQUET_TAGGED]), _LOAD_SERIES), None
-    )
+    # Solved, because the carrier attribute is an output: a document reporting `not_run`
+    # while it holds a solve's number is a state the model refuses to read back.
+    document = _document([constant, _PARQUET_TAGGED])
+    document["status"] = "succeeded"
+
+    read = read_input_handover(_handover_of(document, _LOAD_SERIES), None)
 
     assert read.network.generators.at["gen_1", "p_nom_opt"] == 500.0
 
