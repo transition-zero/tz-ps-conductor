@@ -47,7 +47,9 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse._logging import log_and_raise
-from tz_ps_datawarehouse.adapters.outbound._authored_document import build_authored_document
+from tz_ps_datawarehouse.adapters.outbound._authored_document import (
+    build_authored_document,
+)
 from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
