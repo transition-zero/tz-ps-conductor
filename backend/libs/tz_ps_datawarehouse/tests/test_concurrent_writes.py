@@ -179,10 +179,12 @@ class TestConcurrentWriters:
         release = threading.Event()
         real_put = NetworkMirror.put
 
-        def blocking_put(mirror: NetworkMirror, network: NetworkModel, *, created_at: Any) -> int:
+        def blocking_put(
+            mirror: NetworkMirror, key: NetworkKey, document: dict[str, Any], **written: Any
+        ) -> int:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            return real_put(mirror, network, created_at=created_at)
+            return real_put(mirror, key, document, **written)
 
         monkeypatch.setattr(NetworkMirror, "put", blocking_put)
 
@@ -276,11 +278,6 @@ class TestARunVersionRacesADelete:
     network that no longer has a current ref. Nothing reads them until a network of the
     same name is created again, which then reports a version authored by the incarnation
     that was deleted.
-
-    Both statuses, because they take different paths through the write: only a
-    SUCCEEDED solve carries a tip guard and tries to advance current, so a recheck
-    keyed on the guard's absence rather than on the save having a run would skip
-    exactly that case.
     """
 
     @pytest.fixture
@@ -288,17 +285,14 @@ class TestARunVersionRacesADelete:
         git_networks = GitJSONNetworkWarehouse(tmp_path)
         return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
 
-    @pytest.mark.parametrize("status", [NetworkStatus.NOT_RUN, NetworkStatus.SUCCEEDED])
     def test_a_run_version_racing_a_delete_leaves_nothing_behind(
         self,
         monkeypatch: pytest.MonkeyPatch,
         warehouses: Warehouses,
         tmp_path: Path,
-        status: NetworkStatus,
+        build_solved_handover: Callable[..., Any],
     ) -> None:
         held = _seeded(warehouses)
-        solved = _network("solved")
-        solved.status = status
         entered = threading.Event()
         release = threading.Event()
         real_delete_refs = _git.delete_refs
@@ -321,10 +315,11 @@ class TestARunVersionRacesADelete:
 
             publishing = pool.submit(
                 warehouses.networks.update,
-                solved,
+                KEY,
+                build_solved_handover().handover,
                 "run output",
-                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
                 parent_version_id=held,
+                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
             )
             assert at_the_lock.wait(timeout=_HELD_WRITE_SECONDS), (
                 "the run version did not reach the record lock"
@@ -415,6 +410,7 @@ class TestARunVersionRacesAParentDelete:
         ):
             publishing = pool.submit(
                 warehouses.networks.update,
+                KEY,
                 solved,
                 "run output",
                 authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),

@@ -10,7 +10,7 @@ import pytest
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     HANDOVER_INLINE_LIMIT,
     read_topology,
-    write_handover,
+    write_both_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesDataset,
@@ -113,7 +113,9 @@ class TestWritingAHandover:
     def test_the_topology_holds_the_document_without_its_series(
         self, handover: NetworkHandover, dataset: SeriesDataset, limits: DuckdbLimits
     ) -> None:
-        write_handover(handover, _document([_parameter("p_max_pu", [1.0, 2.0])]), dataset, limits)
+        write_both_objects(
+            handover, _document([_parameter("p_max_pu", [1.0, 2.0])]), dataset, limits
+        )
 
         written = read_topology(handover)
 
@@ -123,7 +125,9 @@ class TestWritingAHandover:
     def test_the_series_object_holds_every_number(
         self, handover: NetworkHandover, dataset: SeriesDataset, limits: DuckdbLimits
     ) -> None:
-        write_handover(handover, _document([_parameter("p_max_pu", [1.0, 2.0])]), dataset, limits)
+        write_both_objects(
+            handover, _document([_parameter("p_max_pu", [1.0, 2.0])]), dataset, limits
+        )
 
         assert _rows_in(handover, limits) == [
             ("Generator", "gas", "p_max_pu", 0, 1.0),
@@ -138,7 +142,7 @@ class TestWritingAHandover:
         document = _document([_parameter("p_set", [], form="parquet", length=3)])
         document["parameters"][0].pop("values")
 
-        write_handover(handover, document, dataset, limits)
+        write_both_objects(handover, document, dataset, limits)
 
         assert _rows_in(handover, limits) == [
             ("Generator", "gas", "p_set", 0, 0.0),
@@ -153,7 +157,7 @@ class TestWritingAHandover:
         stored = _parameter("p_set", [], form="parquet", length=1)
         stored.pop("values")
 
-        write_handover(
+        write_both_objects(
             handover, _document([stored, _parameter("p_max_pu", [1.0])]), dataset, limits
         )
 
@@ -169,7 +173,7 @@ class TestWritingAHandover:
         limits: DuckdbLimits,
         store: InMemoryObjectStore,
     ) -> None:
-        write_handover(handover, _document([]), dataset, limits)
+        write_both_objects(handover, _document([]), dataset, limits)
 
         assert store.exists(TOPOLOGY)
         assert store.exists(SERIES)
@@ -180,7 +184,7 @@ class TestWritingAHandover:
     ) -> None:
         document = _document([_parameter("p_max_pu", [1.0, 2.0])])
 
-        write_handover(handover, document, dataset, limits)
+        write_both_objects(handover, document, dataset, limits)
 
         assert document["parameters"][0]["values"] == [1.0, 2.0]
 
@@ -189,7 +193,7 @@ class TestDiscardingAHandover:
     def test_it_removes_both_objects(
         self, handover: NetworkHandover, dataset: SeriesDataset, limits: DuckdbLimits
     ) -> None:
-        write_handover(handover, _document([]), dataset, limits)
+        write_both_objects(handover, _document([]), dataset, limits)
 
         handover.discard()
 

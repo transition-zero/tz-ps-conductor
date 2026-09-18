@@ -312,19 +312,28 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   tied back to the input they answer for; `RunStore.submit` refuses one. Because the
   params are stored with the run, `Network.solve` and `Runner.solve` take them typed as
   JSON.
-- **A run authors a network version, and it becomes the current version only if it wins
-  the race for the tip.** `NetworkWarehouse.update` writes that version off its
-  `authored_by` argument. It becomes current when the record's current version is still
-  the parent the run read and the network's status is `SUCCEEDED`; when a person's edit
-  landed in between, or the solve did not succeed, the version is written off its parent
-  and current stays exactly where it was. Losing that race is ordinary, not a fault, and
-  does not raise: a solve that finished while someone edited still produced results, they
-  are just not the tip. Whether a write was authored by a run or by a person rests on
+- **A version becomes the current version when the current version is still the one its
+  writer built on.** That is the whole rule, and the outcome of the solve does not enter
+  into it. `NetworkWarehouse.update` writes a run's version off its `authored_by`
+  argument, and asks the current ref to move from the parent the run read. A person's
+  save raises `VersionConflictError` when the current version moved first. A run's save
+  does not raise: losing that race is ordinary, and a solve that finished while someone
+  edited still produced results, they are just not the tip.
+
+  Whether a write was authored by a run or by a person rests on
   `authored_by: RunAttempt | None`, a value object, rather than on a `becomes_current`
   flag — a flag deciding whether the tip moves is the boolean flag argument the coding
   rules refuse. Its `parent_version_id` is required, not defaulted, when `authored_by` is
   given: a solve always knows the version it read, and defaulting to the tip would attach
   the results to whatever a person saved instead.
+
+  **A run that nobody overtook takes the current version whether it succeeded or not.**
+  The earlier rule added a second condition, that the status be `SUCCEEDED`. It is gone.
+  After a failed run on a network nobody edited, a plain read answers that failed
+  version: status `FAILED`, and no results, because a version written with no content
+  drops the parent's outputs. Earlier results stay reachable, because
+  `Project.get_results` searches for the most recent version holding a successful solve
+  rather than reading the current one.
 
   The git adapter writes the version ref and the attempt ref always, and the current
   ref only when the write wins its race. The JSON adapter keeps one version, ignores
@@ -1444,7 +1453,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the bridge commits when its stream closes, whether or not the caller's work succeeded,
   so a caller whose write raises has to take the half-written objects back out. It cannot
   name a key to do that, which is why the call sits on the handover.
-  `JsonNetworkWarehouse.write_handover` is the first caller that holds the rule.
+  Both `write_handover` implementations hold the rule, in the adapter and not in the
+  codec: the adapter is what knows the whole operation failed, and a test that replaces
+  the codec still has to see the objects taken back out.
 - **How a run's version is authored from a parent and a handover is the warehouse's rule.**
   `adapters/outbound/_authored_document.build_authored_document` is the document form of
   `tz_ps_runner.fold.apply_results`: the parent's parameters with its outputs dropped, plus
@@ -1500,6 +1511,51 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   component's values for one attribute. There is no per-component file to leave in place,
   which is why this copies rather than shares. Sharing a whole untouched partition is
   possible and is not done here.
+
+- **The git adapter unpacks a commit before either handover operation reads it, and
+  `_git.py` stays git plumbing.** A version's parquet is a set of blobs in a commit, while
+  DuckDB reads ordinary files and a handover holds one parquet object. So the adapter opens
+  a temporary directory, calls `_git.series_extracted_to`, and then calls the codec.
+  `run_git_into` writes each blob straight to a file, so no partition becomes a Python
+  object. The same unpacking serves `update_from_handover`, which copies the parent
+  version's input series into the new commit, and it stays open across the whole write
+  because the commit tree and the mirror each copy from it.
+
+  **Do not materialise a version with `git checkout`.** `HEAD` is an unborn branch, every
+  ref sits under `refs/tz-ps-warehouse/` with one `current` per network, and each commit
+  holds one network's files at the top of its tree, so two checkouts would overwrite each
+  other. A checkout also writes git's index, which no write touches today. Materialising
+  the whole warehouse in one commit is a different storage design: it would rebuild a tree
+  holding every network on each write, make every writer contend on one ref, and leave a
+  run's version and a person's edit both wanting to be the next commit.
+
+- **`NetworkMirror.put` takes a document, so no write builds a `NetworkModel` for it.** A
+  handover write that names no run becomes the current version and therefore publishes the
+  mirror, and it holds a document and no model. The document form costs the path that did
+  hold a model nothing, because `StoredNetwork.dump` made the same document one call later.
+  `handover` and `carried_from` travel with it, because the mirror writes the same three
+  sources the version's own parquet is written from.
+
+  **No caller builds a `NetworkModel` for the mirror, the repair path included.**
+  `_publish_the_current_version` read the whole version, which put every stored number into
+  Python as a float and then dumped it straight back to a document the commit already held:
+  31 MB for ten generators over a year of hours, and it runs once per record needing repair
+  at construction. It now copies the commit's own document and unpacks the commit's own
+  parquet, in the shape a handover write already uses.
+  `test_the_backfill_decodes_no_partition` refuses `SeriesDataset.read`, which is the only
+  route a stored number takes into Python.
+
+- **The git adapter's `_Save` carries a document and never a `NetworkModel`.** Both readers
+  wanted a document: `_tree_for` dumped the model to JSON, and `_commit_network` read
+  `status.value` off it. The status now comes from `document["status"]`, which every
+  network document holds. `_Save.carried_from` is the parent version's unpacked parquet.
+  `TestAVersionIsStoredDeterministically` is what proves the stored bytes did not move.
+
+- **`CarriedSelection.of(dataset, identities)` builds the selection, beside
+  `HandoverReader.of`.** Two writers pair a `SplitDocument` with the parent's parquet, the
+  JSON adapter through `dump_document` and the git adapter through `write_network_tree`,
+  and the rule answers `None` for two separate reasons. It sits on the type rather than in
+  either writer.
 
 - **A handover's format is fixed and a stored version's is not.**
   `_handover_codec.HANDOVER_INLINE_LIMIT` is 0, so every series leaves the handover's

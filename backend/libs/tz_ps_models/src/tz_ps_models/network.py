@@ -888,7 +888,7 @@ def _refuse_a_parameter_without_its_identity(entry: Mapping[str, Any]) -> None:
             raise MalformedParameterError(f"a parameter entry is missing {key!r}")
 
 
-def list_output_parameters(document: Mapping[str, Any]) -> list[dict[str, Any]]:
+def list_output_parameters(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """The parameter entries of a stored network document that name an output.
 
     The complement of what ``document_without_results`` keeps. Each entry is the

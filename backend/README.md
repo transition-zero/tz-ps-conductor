@@ -71,11 +71,12 @@ rather than quietly storing less. Set it to `NON_VERSIONED` to opt out.
 `NON_VERSIONED` keeps one version instead. That matters once a network is solved. A solve
 writes its results as a new version hanging off the version it read. That version becomes
 the current model when the network is still on the version the solve started from; if
-someone edited it while the solve was running, or the solve did not succeed, the version
-is written off its parent and the edit stays the current model. `NON_VERSIONED` has no
-second version to put the results in: it replaces its one version whatever
-`parent_version_id` names, so a solve that raced an edit overwrites that edit — the risk
-the `GIT` default avoids.
+someone edited it while the solve was running, the version is written off its parent and
+the edit stays the current model. The outcome of the solve does not enter into it, so a
+run that failed and that nobody overtook also becomes the current model, reporting the
+failure and holding no results. `NON_VERSIONED` has no second version to put the results
+in: it replaces its one version whatever `parent_version_id` names, so a solve that raced
+an edit overwrites that edit — the risk the `GIT` default avoids.
 
 `GIT` also keeps every network's and project's current version mirrored in the
 `NON_VERSIONED` layout, so going back is just setting `warehouse_kind` to
@@ -83,10 +84,10 @@ the `GIT` default avoids.
 holds it.
 
 The mirror holds the current version, so it is written whenever a write moves it: every
-save a person makes, and every solve whose results become current. A solve that did not
-succeed, or that lost the race to an edit made while it ran, writes its version without
-moving the current one and so leaves the mirror where it was — which is what keeps the
-mirror and `NON_VERSIONED` agreeing about what the current version is.
+save a person makes, and every solve that becomes current. A solve that lost the race to
+an edit made while it ran writes its version without moving the current one, and so
+leaves the mirror where it was — which is what keeps the mirror and `NON_VERSIONED`
+agreeing about what the current version is.
 
 Coming back is not a merge, but the newest edit still wins. On every construction a git
 warehouse imports a network it has never seen, and for one it already holds, checks

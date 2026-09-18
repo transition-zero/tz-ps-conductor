@@ -72,6 +72,14 @@ class CarriedSelection:
     dataset: SeriesDataset
     identities: list[SeriesIdentity]
 
+    @classmethod
+    def of(
+        cls, dataset: SeriesDataset | None, identities: Sequence[SeriesIdentity]
+    ) -> CarriedSelection | None:
+        if dataset is None or not identities:
+            return None
+        return cls(dataset, list(identities))
+
 
 @dataclass(frozen=True)
 class SplitDocument:

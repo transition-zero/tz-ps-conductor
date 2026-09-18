@@ -156,7 +156,7 @@ non-versioned storage.
 The Protocol states this, and the contract suite asserts it against both backends. A
 guarantee nobody asserts is a guarantee that quietly stops holding.
 
-### A successful solve advances the current version
+### A solve advances the current version
 
 A run-authored version becomes the current version when the current version is still the
 one the run solved. When it is not — someone saved while the solve ran — the version is
@@ -175,13 +175,16 @@ simply does not advance. So the guard gains a disposition it does not have today
 with the version write, for the reason `update` already gives: checking and then writing
 is last-write-wins however each half is locked.
 
-Three cases do not advance:
+**The outcome of the solve is not part of the rule.** An earlier draft of this design
+added a second condition, that only a `SUCCEEDED` version advances, so that a failed
+attempt could not replace a person's model with an empty one. That condition is gone,
+because it makes a plain read lie: after an infeasible solve the current version would
+still report `NOT_RUN`, and nothing a person reads would say the solve ran at all. The
+honest answer is the failure. Earlier results stay reachable, because `get_results`
+searches for the most recent `SUCCEEDED` version rather than reading the current one.
 
-- **A solve that did not succeed.** Only `SUCCEEDED` advances. A failed or infeasible
-  attempt authors a version carrying its status and no outputs, and making that current
-  would replace a person's model with an empty one. The cost is that after an infeasible
-  solve the current version still reads `NOT_RUN`, and the run or `list_versions` is where
-  you see what happened.
+Two cases do not advance:
+
 - **A replayed publish.** `_appended_by_a_run` answers with the version the first call
   wrote and writes nothing; it must not move current either, or a redelivery would drag
   the current version back over an edit made since.
@@ -420,9 +423,9 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
   property worth pinning rather than leaving to be rediscovered as a bug.
 - **The existing HTTP scenarios** for `/results` stay green with no edit. That they do is
   the regression proof for the route rewrite.
-- **The contract suite covers the fast-forward** on both backends: a successful solve
-  advances current; one whose parent is no longer current does not; a failed and an
-  infeasible solve do not; a replayed publish moves nothing. The race — a person's save
+- **The contract suite covers the fast-forward** on both backends: a solve advances
+  current whatever its outcome; one whose parent is no longer current does not; a replayed
+  publish moves nothing. The race — a person's save
   landing between the solve reading and publishing — is the one worth a deliberate test,
   because it is the case the old blanket rule made unreachable.
 - **One scenario end to end**: solve a network and read it back without naming a version,
@@ -434,7 +437,8 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
 - The HTTP *schema*. No `operation_id`, response field, status code or problem slug moves,
   and `contracts/openapi` is unchanged. What a network endpoint *answers* does change once
   a solve advances the current version, which the section above says outright — that is
-  the point of the change, not a side effect of it.
+  the point of the change, not a side effect of it. A failed solve nobody overtook is read
+  back as a failure for the same reason.
 - `Runner.result`, `SolveRun.result()` and `RunResult`. A run-keyed read of results stays,
   and stays where the layers contract allows it to live.
 - Which version a solve writes, or that it is written off the version the run read. What
@@ -472,9 +476,9 @@ which is what makes `make -C backend openapi-check` the proof that it did not.
    the model and its version metadata does not read twice.
 8. **`NetworkNotSolvedError` is a composer error**, mapped by the HTTP layer, because the
    composer is where "this network has no results" is now decided.
-9. **A successful solve advances the current version when the current version is still the
-   one it solved.** Not a blanket refusal and not a blanket overwrite: a compare-and-set
-   whose failure is ordinary rather than a fault. Only `SUCCEEDED` advances, and a replay
-   advances nothing.
+9. **A solve advances the current version when the current version is still the one it
+   solved.** Not a blanket refusal and not a blanket overwrite: a compare-and-set whose
+   failure is ordinary rather than a fault. The outcome of the solve is not part of it, so
+   a failed solve nobody overtook is what a plain read answers. A replay advances nothing.
 10. **A stale `Network` is refreshed by rebinding, not by mutating.** `get_latest` answers
     a new object, so unsaved edits are never silently dropped by a read.

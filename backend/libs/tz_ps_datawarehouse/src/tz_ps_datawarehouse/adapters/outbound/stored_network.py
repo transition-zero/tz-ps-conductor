@@ -28,7 +28,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     IncompleteSeriesError,
     Row,
     SeriesDataset,
-    SplitDocument,
     add_handover_series,
     holds_a_partition,
     restore_long_series,
@@ -80,13 +79,9 @@ def dump_document(
         "created_at": created_at.isoformat(),
         "network": split.document,
     }
-    return SplitRecord(payload, split.rows, split.handover, _carried(split, carried_from))
-
-
-def _carried(split: SplitDocument, dataset: SeriesDataset | None) -> CarriedSelection | None:
-    if dataset is None or not split.carried:
-        return None
-    return CarriedSelection(dataset, split.carried)
+    return SplitRecord(
+        payload, split.rows, split.handover, CarriedSelection.of(carried_from, split.carried)
+    )
 
 
 @dataclass(frozen=True)

@@ -13,9 +13,10 @@ missing is reconciled the same way an edited one is
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from shutil import rmtree
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound import (
@@ -30,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     project_segment,
     series_directories,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_codec import Row, SeriesDataset
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJSONNetworkWarehouse,
 )
@@ -51,8 +53,8 @@ from tz_ps_models import (
     Parameter,
     ProjectModel,
     RunAttempt,
-    SeriesHandover,
 )
+from tz_ps_ports import NetworkHandover
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -103,26 +105,16 @@ def _solvable(
     return network
 
 
-def _handover(directory: Path, values: tuple[float, ...]) -> SeriesHandover:
-    """A directory of parquet in the shape a solver writes, without running one."""
-    import duckdb
-
-    directory.mkdir(parents=True, exist_ok=True)
-    rows = [
-        (_SOLVED.component_type, _SOLVED.name, "p", index, value)
-        for index, value in enumerate(values)
-    ]
-    with duckdb.connect() as connection:
-        connection.execute(
-            "CREATE TABLE handover (component_type VARCHAR, component_name VARCHAR, "
-            "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
-        )
-        connection.executemany("INSERT INTO handover VALUES (?, ?, ?, ?, ?)", rows)
-        connection.execute(
-            f"COPY (SELECT * FROM handover) TO '{(directory / 'solved.parquet').as_posix()}' "
-            "(FORMAT PARQUET)"
-        )
-    return SeriesHandover(location=directory)
+def _solved_handover(build_solved_handover: Callable[..., Any]) -> NetworkHandover:
+    """The output handover a solve of ``_solvable()`` writes, without running one."""
+    solved = build_solved_handover(
+        {"p": (1.5, 2.5, 3.5)},
+        component=_SOLVED.name,
+        component_type=_SOLVED.component_type,
+        timesteps=("t0", "t1", "t2"),
+    )
+    handover: NetworkHandover = solved.handover
+    return handover
 
 
 def _solved_values(network: NetworkModel) -> tuple[ExtendedFloat, ...] | None:
@@ -173,30 +165,30 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
 
-    def test_a_run_authored_update_that_did_not_succeed_leaves_the_json_record(
-        self, tmp_path: Path
-    ) -> None:
+    def test_a_run_that_did_not_succeed_still_moves_the_json_record(self, tmp_path: Path) -> None:
+        """A failed solve takes the current version on the same terms as a successful
+        one, so the mirror follows it there. What it publishes reports the failure and
+        holds no results."""
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
         created = git.networks.add(_network(), "v1")
         before = JsonNetworkWarehouse(tmp_path).get_version(KEY).version.version_id
-        failed = _network(components=(_bus("solved"),))
-        failed.status = NetworkStatus.FAILED
 
         git.networks.update(
-            failed.network_key,
-            failed,
+            KEY,
+            None,
             "run output",
-            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+            status=NetworkStatus.FAILED,
             parent_version_id=created.version_id,
+            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
         )
 
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
-        assert mirrored.network.components == ()
-        assert mirrored.version.version_id == before
+        assert mirrored.network.status is NetworkStatus.FAILED
+        assert mirrored.version.version_id != before
 
     def test_a_successful_run_publishes_its_outputs_where_json_reads_them(
-        self, tmp_path: Path
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
     ) -> None:
         """The outputs, not the model the caller passed: a solve's per-timestep series
         arrive as the parquet handover and reach only the stored document."""
@@ -206,11 +198,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         git.networks.update(
             KEY,
-            _solvable(status=NetworkStatus.SUCCEEDED),
+            _solved_handover(build_solved_handover),
             "run output",
             authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
             parent_version_id=created.version_id,
-            series=_handover(tmp_path / "handover", (1.5, 2.5, 3.5)),
         )
 
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
@@ -218,7 +209,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         assert _solved_values(mirrored.network) == (1.5, 2.5, 3.5)
 
     def test_a_successful_run_a_person_overtook_leaves_the_json_record(
-        self, tmp_path: Path
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
     ) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
@@ -227,11 +218,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         git.networks.update(
             KEY,
-            _solvable(status=NetworkStatus.SUCCEEDED),
+            _solved_handover(build_solved_handover),
             "run output",
             authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
             parent_version_id=solved_from.version_id,
-            series=_handover(tmp_path / "handover", (1.5, 2.5, 3.5)),
         )
 
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
@@ -691,7 +681,9 @@ class TestAMirrorRecordThatWentMissing:
         with pytest.raises(RuntimeError):
             git.networks.update(KEY, _network(components=(_bus("v2"),)), "v2")
         monkeypatch.undo()
-        JsonNetworkWarehouse(tmp_path).update(_network(components=(_bus("edited_here"),)), "direct")
+        JsonNetworkWarehouse(tmp_path).update(
+            KEY, _network(components=(_bus("edited_here"),)), "direct"
+        )
 
         back = _git_pair(tmp_path)
 
@@ -723,16 +715,7 @@ class TestAMirrorRecordThatWentMissing:
         assert json_projects.get("acme").description == "second"
 
     def test_a_long_series_survives_the_backfill(self, tmp_path: Path) -> None:
-        values = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
-        network = _network()
-        network.timesteps = tuple(f"t{index}" for index in range(len(values)))
-        generator = ComponentModel(name="gas", component_type="Generator")
-        network.add_or_replace(generator)
-        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
-        git = _git_pair(tmp_path)
-        git.projects.create(ProjectModel(name="acme"))
-        git.networks.add(network, "v1")
-        _strip_the_mirror(tmp_path, KEY)
+        values = _seed_a_long_series(tmp_path)
 
         _git_pair(tmp_path)
 
@@ -740,3 +723,39 @@ class TestAMirrorRecordThatWentMissing:
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         assert {each.attribute: each.values for each in held.parameters}["p"] == values
+
+    def test_the_backfill_decodes_no_partition(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`SeriesDataset.read` is the only route a stored number takes into Python, so
+        refusing it is what proves the backfill copies parquet to parquet. Reading the
+        version instead built a whole `NetworkModel`, which is 31 MB of floats for ten
+        generators over a year of hours."""
+        values = _seed_a_long_series(tmp_path)
+
+        def _refuse(dataset: SeriesDataset) -> Iterator[Row]:
+            raise AssertionError("a backfill must decode no partition")
+
+        monkeypatch.setattr(SeriesDataset, "read", _refuse)
+        _git_pair(tmp_path)
+        monkeypatch.undo()
+
+        stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        assert {each.attribute: each.values for each in held.parameters}["p"] == values
+
+
+def _seed_a_long_series(root: Path) -> tuple[float, ...]:
+    """A git record holding one series too long for its document, and no mirror."""
+    values = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(len(values)))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+    git = _git_pair(root)
+    git.projects.create(ProjectModel(name="acme"))
+    git.networks.add(network, "v1")
+    _strip_the_mirror(root, KEY)
+    return values

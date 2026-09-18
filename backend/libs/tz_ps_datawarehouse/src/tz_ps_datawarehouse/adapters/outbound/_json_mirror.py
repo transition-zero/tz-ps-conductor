@@ -1,16 +1,15 @@
 """A live filesystem mirror of "current", written in the JSON/parquet layout the
 NON_VERSIONED adapters read - so switching ``storage.warehouse_kind`` away from GIT
 needs no separate step. Kept up to date by the git adapters, which write through this
-module on every call that moves current (``_insert``, ``update``, project ``create``,
-``update``, and the reserved-project materialize) and never on one that does not - an
-``update`` called with ``authored_by`` whose solve did not succeed, or whose results a
-person's save overtook.
+module on every call that moves current (``_insert``, ``update`` in each of its content
+forms, project ``create``, ``update``, and the reserved-project materialize) and never on
+one that does not - a run's version whose results a person's save overtook.
 
-Dispatches by attempting the create/insert and falling back to update on
-``AlreadyExistsError``, rather than trusting whatever the git side already knows about
-insert vs update: a mirror record can be missing, or present, for reasons the git side
-has no way to see - a root older than this feature, a record removed out of band - and
-this makes a write self-heal instead of raising into an already-committed git write.
+``NetworkMirror.put`` writes whether or not a record is already there, rather than trusting
+whatever the git side knows about insert against update: a mirror record can be missing, or
+present, for reasons the git side has no way to see - a root older than this feature, a
+record removed out of band - and this makes a write self-heal instead of raising into an
+already-committed git write.
 
 Git commits first. A mirror write that then fails is left to raise: the caller sees
 the failure, and the version it already committed to git is not rolled back - a
@@ -25,19 +24,21 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+from tz_ps_models import NetworkKey, ProjectModel
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     network_record,
     project_record,
     record_lock,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_codec import HandoverReader, SeriesDataset
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
+from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
-    NetworkAlreadyExistsError,
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
@@ -64,21 +65,32 @@ class NetworkMirror:
         with record_lock(network_record(self._root, key.project, key.name)):
             yield
 
-    def put(self, network: NetworkModel, *, created_at: datetime) -> int:
-        """Call under ``held(network.network_key)``. ``created_at`` is the record's
-        own creation time (its root commit's date on the git side), used only if
-        this write turns out to be a fresh insert - an update carries the mirror's
-        already-stored value forward instead, the same rule JsonNetworkWarehouse
-        applies to every other caller.
+    def put(
+        self,
+        key: NetworkKey,
+        document: dict[str, Any],
+        *,
+        created_at: datetime,
+        handover: HandoverReader | None = None,
+        carried_from: SeriesDataset | None = None,
+    ) -> int:
+        """Call under ``held(key)``. ``created_at`` is the record's own creation time (its
+        root commit's date on the git side), used only if this write turns out to be a
+        fresh insert - an update carries the mirror's already-stored value forward instead,
+        the same rule JsonNetworkWarehouse applies to every other caller.
+
+        A document and not a `NetworkModel`, because a version authored from a handover
+        never builds one. ``handover`` and ``carried_from`` are where that version's
+        numbers are, and `dump_document` says what each holds.
 
         Returns the mirror's resulting mtime (as `JsonNetworkWarehouse` derives its
         own `version_id`), for the caller to record as this write's publish marker.
         """
-        try:
-            info = self._warehouse._insert(network, title="", created_at=created_at)
-        except NetworkAlreadyExistsError:
-            info = self._warehouse.update(network.network_key, network, "")
-        return int(info.version_id)
+        path = network_record(self._root, key.project, key.name)
+        with record_lock(path):
+            held = StoredNetwork.created_at_in(path) if path.exists() else created_at
+            self._warehouse._write_document(path, document, held, handover, carried_from)
+            return int(path.stat().st_mtime_ns)
 
     def remove(self, key: NetworkKey) -> None:
         """Call under ``held(key)``. A mirror record already absent is not a fault -
