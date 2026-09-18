@@ -379,8 +379,8 @@ class NetworkModel(NamedModel):
 
     def set_components(self, components: list[ComponentModel]) -> None:
         self._install_components(components)
-        # Not clear_results: the installed components are new, so the walk has to happen
-        # whatever the status says, and calling both would walk twice.
+        # Do not call clear_results here. Its guard skips the walk when the status reads
+        # NOT_RUN, and the arriving components can hold an output whatever the status says.
         self._clear_results_now()
 
     def _install_components(self, components: list[ComponentModel]) -> None:
@@ -463,18 +463,17 @@ class NetworkModel(NamedModel):
         """
         key = component.component_key
         result = self._components.get(key)
-        self._drop_outputs_of(component)
         self._components[key] = component
-        self.clear_results()
+        self.clear_results_including(component)
         return result
 
     # -- results ------------------------------------------------------------
 
     def clear_results_including(self, component: ComponentModel) -> None:
-        """Clear the results after a caller edits ``component`` in place.
+        """Clear the results, and drop ``component``'s outputs whatever the status says.
 
-        An in-place edit cannot change the status, so ``clear_results`` returns before
-        it looks at the component. Its outputs go whatever the status says.
+        ``clear_results`` returns before it looks at a component when the status already
+        reads NOT_RUN, so a component that arrives, or is edited, needs this instead.
         """
         self._drop_outputs_of(component)
         self.clear_results()
