@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime
 from typing import Any, Literal
 
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
-from tz_ps_models.errors import UnknownFrameworkError
+from tz_ps_models.errors import MalformedParameterError, UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
-from tz_ps_models.network import NetworkKey, NetworkModel
-from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueType
+from tz_ps_models.network import NetworkKey, NetworkModel, document_without_results
+from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind, ValueType
 from tz_ps_models.types import NetworkStatus
 
 # ---------------------------------------------------------------------------
@@ -736,6 +737,48 @@ def _attributes_of(network: NetworkModel) -> set[str]:
     return {parameter.attribute for parameter in network.parameters}
 
 
+def _generator_carrying_an_output() -> ComponentModel:
+    generator = ComponentModel(name="gas", component_type="generator")
+    capable = frozenset({"p", "p_max_pu"})
+    generator.set_parameter(Parameter(attribute="p_max_pu", values=(0.1, 0.2)), capable=capable)
+    generator.set_parameter(Parameter(attribute="p", values=(5.0, 6.0)), capable=capable)
+    return generator
+
+
+def _network_holding(representation: str) -> NetworkModel:
+    """Never solved, and holding the output through an edit the model does not see.
+
+    Every route that attaches a component now drops its outputs, so the output has to
+    arrive after the component is attached.
+    """
+    network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+    network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
+    held = network.find_component(_key("gas", "generator"))
+    assert held is not None
+    capable = frozenset({"p", "p_max_pu"})
+    if representation == "extra":
+        held.p_max_pu = 0.1
+        held.p = 5.0
+        return network
+    kind = ValueKind.SERIES if representation == "series" else ValueKind.CONSTANT
+    values = (0.1, 0.2) if kind is ValueKind.SERIES else (0.1,)
+    held.set_parameter(
+        Parameter(attribute="p_max_pu", value_kind=kind, values=values), capable=capable
+    )
+    held.set_parameter(
+        Parameter(attribute="p", value_kind=kind, values=(5.0, 6.0) if values[1:] else (5.0,)),
+        capable=capable,
+    )
+    return network
+
+
+def _document_claiming_it_never_ran() -> dict[str, Any]:
+    document = _solved_network().model_dump(mode="json")
+    document["status"] = NetworkStatus.NOT_RUN.value
+    document["metadata"] = {}
+    return document
+
+
 class TestClearResults:
     def test_an_output_parameter_is_dropped(self, solving_framework: Framework) -> None:
         network = _solved_network()
@@ -805,6 +848,27 @@ class TestClearResults:
         assert network.status is NetworkStatus.NOT_RUN
         assert network.metadata == {}
 
+    def test_setting_the_components_walks_them_once(self, solving_framework: Framework) -> None:
+        # The walk is what the early return exists to avoid, so a bulk replacement must
+        # not pay for it twice.
+        walks = 0
+
+        class _Counting(NetworkModel):
+            def _drop_every_output(self) -> None:
+                nonlocal walks
+                walks += 1
+                super()._drop_every_output()
+
+        network = _Counting(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+        network.status = NetworkStatus.SUCCEEDED
+        network.metadata = {"objective": 1234.5}
+
+        network.set_components([ComponentModel(name="gas", component_type="generator")])
+
+        assert walks == 1
+        assert network.status is NetworkStatus.NOT_RUN
+        assert network.metadata == {}
+
     def test_reading_a_solved_network_back_keeps_its_results(
         self, solving_framework: Framework
     ) -> None:
@@ -816,6 +880,75 @@ class TestClearResults:
 
         assert read.status is NetworkStatus.SUCCEEDED
         assert "p" in _attributes_of(read)
+
+    def test_an_arriving_component_leaves_its_outputs_behind(
+        self, solving_framework: Framework
+    ) -> None:
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+
+        network.add_or_replace(_generator_carrying_an_output())
+
+        assert _attributes_of(network) == {"p_max_pu"}
+
+    def test_components_set_at_once_leave_their_outputs_behind(
+        self, solving_framework: Framework
+    ) -> None:
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+
+        network.set_components([_generator_carrying_an_output()])
+
+        assert _attributes_of(network) == {"p_max_pu"}
+
+    def test_reading_a_document_that_claims_it_never_ran_drops_its_outputs(
+        self, solving_framework: Framework
+    ) -> None:
+        read = NetworkModel.model_validate(_document_claiming_it_never_ran())
+
+        assert _attributes_of(read) == {"p_max_pu"}
+
+    def test_an_output_kept_as_an_extra_goes_when_the_edit_is_declared(
+        self, solving_framework: Framework
+    ) -> None:
+        # A generic ComponentModel allows an extra, and an extra is not a parameter,
+        # so remove_series never reaches it.
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+        network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
+        held = network.find_component(_key("gas", "generator"))
+        assert held is not None
+        held.p = 5.0
+
+        network.clear_results_including(held)
+
+        assert held.model_extra == {}
+
+    def test_an_input_kept_as_an_extra_stays(self, solving_framework: Framework) -> None:
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+        network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
+        held = network.find_component(_key("gas", "generator"))
+        assert held is not None
+        held.p_max_pu = 0.5
+
+        network.clear_results_including(held)
+
+        assert held.model_extra == {"p_max_pu": 0.5}
+
+    def test_an_output_set_in_place_goes_when_the_edit_is_declared(
+        self, solving_framework: Framework
+    ) -> None:
+        # A constant is not a series, so series capability never barred this write.
+        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
+        network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
+        held = network.find_component(_key("gas", "generator"))
+        assert held is not None
+        capable = frozenset({"p_max_pu"})
+        held.set_parameter(Parameter(attribute="p_max_pu", values=(0.1, 0.2)), capable=capable)
+        held.set_parameter(
+            Parameter(attribute="p", value_kind=ValueKind.CONSTANT, values=(5.0,)), capable=capable
+        )
+
+        network.clear_results_including(held)
+
+        assert _attributes_of(network) == {"p_max_pu"}
 
 
 # ---------------------------------------------------------------------------
@@ -1310,3 +1443,138 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
 
     # And an attribute it states nothing for reads as None.
     assert network.find_value(_key("b1"), "unstated") is None
+
+
+# ---------------------------------------------------------------------------
+# document_without_results
+# ---------------------------------------------------------------------------
+
+
+def _attributes_in(document: dict[str, Any]) -> set[str]:
+    return {parameter["attribute"] for parameter in document["parameters"]}
+
+
+class TestDocumentWithoutResults:
+    def test_it_gives_what_clear_results_gives(self, solving_framework: Framework) -> None:
+        solved = _solved_network()
+        solved.metadata = {"objective": 1234.5}
+        cleared = _solved_network()
+        cleared.metadata = {"objective": 1234.5}
+        cleared.clear_results()
+
+        document = document_without_results(solved.model_dump(mode="json"))
+
+        assert document == cleared.model_dump(mode="json")
+
+    def test_it_gives_what_clear_results_gives_for_a_document_that_claims_it_never_ran(
+        self, solving_framework: Framework
+    ) -> None:
+        given = _document_claiming_it_never_ran()
+        cleared = NetworkModel.model_validate(given)
+        cleared.clear_results()
+
+        assert document_without_results(given) == cleared.model_dump(mode="json")
+
+    def test_an_output_parameter_goes(self, solving_framework: Framework) -> None:
+        document = document_without_results(_solved_network().model_dump(mode="json"))
+
+        assert "p" not in _attributes_in(document)
+
+    @pytest.mark.parametrize("refused", [123, 0, "", False, None, {"a": 1}])
+    def test_a_parameters_field_that_is_not_a_list_is_refused(
+        self, refused: object, solving_framework: Framework
+    ) -> None:
+        document = _solved_network().model_dump(mode="json")
+        document["parameters"] = refused
+
+        with pytest.raises(MalformedParameterError):
+            document_without_results(document)
+
+    @pytest.mark.parametrize("missing", ["component_type", "component_name"])
+    def test_a_parameter_entry_missing_its_identity_is_refused(
+        self, missing: str, solving_framework: Framework
+    ) -> None:
+        # The two keys NetworkModel._restore_parameters requires, and no more: the
+        # component checks the rest when a model reads the document.
+        document = _solved_network().model_dump(mode="json")
+        entry = {key: value for key, value in document["parameters"][0].items() if key != missing}
+        document["parameters"] = [entry]
+
+        with pytest.raises(MalformedParameterError, match=missing):
+            document_without_results(document)
+
+    def test_a_document_holding_no_parameters_field_is_read_as_empty(
+        self, solving_framework: Framework
+    ) -> None:
+        document = _solved_network().model_dump(mode="json")
+        del document["parameters"]
+
+        assert document_without_results(document)["parameters"] == []
+
+    def test_an_output_a_component_holds_as_an_extra_goes(
+        self, solving_framework: Framework
+    ) -> None:
+        document = _network_holding("extra").model_dump(mode="json")
+        assert document["components"][0]["p"] == 5.0
+
+        cleared = document_without_results(document)
+
+        assert "p" not in cleared["components"][0]
+        assert cleared["components"][0]["p_max_pu"] == 0.1
+
+    @pytest.mark.parametrize("representation", ["series", "constant", "extra"])
+    def test_the_two_paths_agree_however_the_component_carries_the_output(
+        self, representation: str, solving_framework: Framework
+    ) -> None:
+        # One case per way a component can carry a value, rather than per way we
+        # happened to think of. Every round of review so far found one more.
+        cleared = _network_holding(representation)
+        cleared.status = NetworkStatus.SUCCEEDED
+        cleared.clear_results()
+
+        given = _network_holding(representation).model_dump(mode="json")
+
+        document = document_without_results(given)
+
+        assert document == cleared.model_dump(mode="json")
+
+    def test_a_parameter_entry_that_is_not_a_mapping_is_refused(
+        self, solving_framework: Framework
+    ) -> None:
+        document = _solved_network().model_dump(mode="json")
+        document["parameters"] = [*document["parameters"], "not-a-mapping"]
+
+        with pytest.raises(MalformedParameterError, match="not-a-mapping"):
+            document_without_results(document)
+
+    def test_an_input_parameter_stays(self, solving_framework: Framework) -> None:
+        document = document_without_results(_solved_network().model_dump(mode="json"))
+
+        assert "p_max_pu" in _attributes_in(document)
+
+    def test_the_status_goes_back_to_not_run(self, solving_framework: Framework) -> None:
+        document = document_without_results(_solved_network().model_dump(mode="json"))
+
+        assert document["status"] == NetworkStatus.NOT_RUN.value
+
+    def test_the_network_level_metadata_goes_with_them(self, solving_framework: Framework) -> None:
+        solved = _solved_network()
+        solved.metadata = {"objective": 1234.5}
+
+        document = document_without_results(solved.model_dump(mode="json"))
+
+        assert document["metadata"] == {}
+
+    def test_an_unregistered_framework_keeps_every_parameter(self) -> None:
+        # No solving_framework fixture here, so the registry holds no framework at all.
+        document = document_without_results(_solved_network().model_dump(mode="json"))
+
+        assert _attributes_in(document) == {"p", "p_max_pu"}
+
+    def test_the_document_it_is_given_does_not_change(self, solving_framework: Framework) -> None:
+        given = _solved_network().model_dump(mode="json")
+        before = deepcopy(given)
+
+        document_without_results(given)
+
+        assert given == before

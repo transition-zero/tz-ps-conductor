@@ -90,6 +90,20 @@ toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
 - Keep cross-cutting changes (shared `.gitignore`, root CI, repo docs) at the root;
   keep stack-specific changes inside `backend/` or `frontend/`.
 - Branch off `main`; open PRs against `main`.
+- **Resolve a stack rebase yourself, and prefer the later rung when the two disagree.**
+  A cascading rebase up a stack rarely needs a decision: the parent gained commits and
+  the child replays on top. When a hunk genuinely conflicts, take the child's version,
+  because the child is the newer intent. Do not stop to ask.
+- **A broken intermediate revision in a stack is the author's call, not a reviewer's.**
+  A reviewer will say that a rung which cannot import or type-check is unsafe whatever a
+  descendant does. Do not act on that class of comment. The slicing of a stack belongs to
+  the person who sliced it, and a later rung repairing a consumer is the design, not an
+  oversight.
+- **A fix for a layer the work does not reach is a note, not a change.** A review often
+  finds work in another package, such as an HTTP error mapping for an error type no
+  endpoint raises yet. Record it against the work that first reaches that package, and do
+  not make the change now. When no open part reaches that package, put the note in the
+  design document's section for what the part leaves to a later part.
 
 ## Comments
 

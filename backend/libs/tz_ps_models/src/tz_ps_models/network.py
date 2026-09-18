@@ -29,7 +29,7 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
-from tz_ps_models.errors import ValueCountError, ValueKindError
+from tz_ps_models.errors import MalformedParameterError, ValueCountError, ValueKindError
 from tz_ps_models.framework import Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import (
@@ -298,6 +298,10 @@ class NetworkModel(NamedModel):
             raise TypeError("components must be a list or tuple")
 
         fw = get_framework_or_fallback(result.framework_name)
+        if result.status is NetworkStatus.NOT_RUN and not result.metadata:
+            # Before build_component, not after: a generated class forbids an extra, so
+            # an output in a raw body raises there rather than reaching the drop below.
+            raw_components = _raw_components_without_outputs(fw, raw_components)
         components: list[ComponentModel] = []
         for c in raw_components:
             if isinstance(c, ComponentModel):
@@ -318,6 +322,10 @@ class NetworkModel(NamedModel):
         # Restore series last, once the components they attach to exist, routing
         # each onto its owning component.
         result._restore_parameters(raw_parameters)
+        if result.status is NetworkStatus.NOT_RUN and not result.metadata:
+            # A document claiming it never ran must hold no output, or clear_results
+            # returns early and keeps one for ever.
+            result._drop_every_output()
 
         return result
 
@@ -371,7 +379,9 @@ class NetworkModel(NamedModel):
 
     def set_components(self, components: list[ComponentModel]) -> None:
         self._install_components(components)
-        self.clear_results()
+        # Do not call clear_results here. Its guard skips the walk when the status reads
+        # NOT_RUN, and the arriving components can hold an output whatever the status says.
+        self._clear_results_now()
 
     def _install_components(self, components: list[ComponentModel]) -> None:
         new_components: dict[ComponentKey, ComponentModel] = {
@@ -448,16 +458,25 @@ class NetworkModel(NamedModel):
 
         Returns the replaced component, or None. A series rides on its component,
         so replacing a component replaces its series with the replacement's own:
-        the replacement brings whatever series it carries, and the displaced
-        component's series go with it.
+        the replacement brings whatever input series it carries, its outputs go,
+        and the displaced component's series go with it.
         """
         key = component.component_key
         result = self._components.get(key)
         self._components[key] = component
-        self.clear_results()
+        self.clear_results_including(component)
         return result
 
     # -- results ------------------------------------------------------------
+
+    def clear_results_including(self, component: ComponentModel) -> None:
+        """Clear the results, and drop ``component``'s outputs whatever the status says.
+
+        ``clear_results`` returns before it looks at a component when the status already
+        reads NOT_RUN, so a component that arrives, or is edited, needs this instead.
+        """
+        self._drop_outputs_of(component)
+        self.clear_results()
 
     def clear_results(self) -> None:
         """Drop every value the last solve produced, and report as never run.
@@ -466,24 +485,28 @@ class NetworkModel(NamedModel):
         claiming results for inputs it no longer has. What counts as an output is
         asked of the ``ComponentType``, which is the one place that rule lives.
 
-        A solve records itself in the status and the metadata, so those two answer
-        for the outputs. A network that holds an output while its status reads
-        NOT_RUN cannot be reached through this API.
+        The guard keeps the cost of an edit constant: without it each of N edits
+        walks N components. Every path that brings an output in drops it itself, so
+        the guard never has to prove the network holds none.
         """
         if self.status is NetworkStatus.NOT_RUN and not self.metadata:
             return
-        for component in self._components.values():
-            self._drop_outputs_of(component)
+        self._clear_results_now()
+
+    def _clear_results_now(self) -> None:
+        self._drop_every_output()
         self.metadata = {}
         self.status = NetworkStatus.NOT_RUN
+
+    def _drop_every_output(self) -> None:
+        for component in self._components.values():
+            self._drop_outputs_of(component)
 
     def _drop_outputs_of(self, component: ComponentModel) -> None:
         component_type = self.find_component_type(component.component_type)
         if component_type is None:
             return
-        for parameter in component.parameters:
-            if component_type.is_output_attribute(parameter.attribute):
-                component.remove_series(parameter.attribute)
+        component.drop_outputs(component_type)
 
     def find_component_type(self, name: str) -> ComponentType | None:
         """The component type this network's framework declares under ``name``, or None.
@@ -772,6 +795,113 @@ class NetworkModel(NamedModel):
             for c in self._components.values()
             if NamedModel.normalise_name(c.component_type, type_label) == normalised_type
         ]
+
+
+def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
+    """A stored network document with the last solve's outputs taken out.
+
+    What ``NetworkModel.clear_results`` does, for a caller that holds the stored JSON
+    and never builds the model.
+    """
+    framework = _framework_of(document)
+    cleared = {
+        **document,
+        "parameters": _parameters_without_outputs(framework, document),
+        "metadata": {},
+        "status": NetworkStatus.NOT_RUN.value,
+    }
+    if "components" in document:
+        cleared["components"] = _components_without_outputs(framework, document["components"])
+    return cleared
+
+
+def _parameters_without_outputs(
+    framework: Framework | None, document: Mapping[str, Any]
+) -> list[Mapping[str, Any]]:
+    """Each kept entry is the caller's own dict, not a copy of it."""
+    return [
+        parameter
+        for parameter in _parameters_of(document)
+        if not _names_an_output(framework, parameter)
+    ]
+
+
+def _raw_components_without_outputs(framework: Framework, raw: Any) -> Any:
+    """The entries are still the document's own mappings here, and one of them may be a
+    ``ComponentModel`` a caller passed in, which carries no output to strip."""
+    if not isinstance(raw, (list, tuple)):
+        return raw
+    return [
+        _component_without_outputs(framework, entry) if isinstance(entry, Mapping) else entry
+        for entry in raw
+    ]
+
+
+def _components_without_outputs(
+    framework: Framework | None, components: Any
+) -> list[Mapping[str, Any]]:
+    """A generic component holds an output as a plain key in its own body, which the
+    document's parameters list does not name at all."""
+    if framework is None:
+        return list(components)
+    return [_component_without_outputs(framework, component) for component in components]
+
+
+def _component_without_outputs(
+    framework: Framework, component: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    component_type = framework.find_component_type(str(component.get("component_type", "")))
+    if component_type is None:
+        return component
+    return {
+        attribute: value
+        for attribute, value in component.items()
+        if not component_type.is_output_attribute(attribute)
+    }
+
+
+def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """This helper is the only boundary the field meets: the caller holds raw JSON, and
+    no pydantic model has read it. ``NetworkModel._restore_parameters`` holds the same
+    boundary for a document a model does read."""
+    if "parameters" not in document:
+        return []
+    entries = document["parameters"]
+    if not isinstance(entries, (list, tuple)):
+        raise MalformedParameterError(
+            f"the parameters field must be a list or a tuple, and it is a {type(entries).__name__}"
+        )
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            raise MalformedParameterError(
+                f"a parameter entry must be a mapping, and {entry!r} is a {type(entry).__name__}"
+            )
+        _refuse_a_parameter_without_its_identity(entry)
+    return list(entries)
+
+
+def _refuse_a_parameter_without_its_identity(entry: Mapping[str, Any]) -> None:
+    """The two keys ``NetworkModel._restore_parameters`` requires, and no more: the
+    component checks the rest when a model reads the document."""
+    for key in ("component_type", "component_name"):
+        if key not in entry:
+            raise MalformedParameterError(f"a parameter entry is missing {key!r}")
+
+
+def _framework_of(document: Mapping[str, Any]) -> Framework | None:
+    """None when this deployment registers no such framework, which is what
+    ``NetworkModel.find_component_type`` answers in the same case."""
+    name = str(document.get("framework_name", ""))
+    return Framework.get(name) if Framework.is_registered(name) else None
+
+
+def _names_an_output(framework: Framework | None, parameter: Mapping[str, Any]) -> bool:
+    if framework is None:
+        return False
+    component_type = framework.find_component_type(str(parameter.get("component_type", "")))
+    if component_type is None:
+        return False
+    return component_type.is_output_attribute(str(parameter.get("attribute", "")))
 
 
 class NetworkMetadata(BaseModel):
