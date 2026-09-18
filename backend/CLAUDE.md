@@ -1336,14 +1336,50 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   no limit and uses what the machine has. A one-argument factory means a later dependency
   changes no plugin's signature. This mirrors `FileLoader`, which states this package's
   other creation contract the same way.
-- **A solver derives each output key from `SolveRequest.solve_id` and the input keys, and
-  from nothing else.** A retried attempt then writes the objects its predecessor wrote,
-  and a replayed publish reads what the solve wrote. A uuid or a timestamp made inside the
-  solver breaks both. `solve_id` is in that function because `params` sits outside the
-  input handover, so one handover can serve two requests that ask for different things;
-  without it both writes address the same two objects. The caller owns `solve_id`, it
-  stays the same across every retry of one solve, and it differs between any two solves
-  that may write different results.
+- **The runner makes both of a solve's handovers, and a solver makes no key.**
+  `SolveRequest` carries `input_handover` and `output_handover`, so a solver never calls
+  `NetworkHandover.as_record()` and never joins a prefix. #208 §4 puts key-making first
+  among the runner's four jobs. The alternative — each plugin deriving the layout from
+  `solve_id` — is a rule nothing enforces: a plugin that derives a different layout does
+  not fail, it writes somewhere else, and the failure arrives later as an absent object.
+  The retry guarantee rides on `HandoverSpace`, which already derives a handover from the
+  job id and the attempt number and from nothing else, so a retried attempt is given the
+  handover its predecessor was given.
+
+  `solve_id` stays, and names this piece of work for a log and for a solver that submits
+  that work to a service. It no longer decides a key.
+
+  A consequence: `PyPSASolver` reads only `limits` off its `SolverDependencies`. A
+  handover holds its own store, so this solver needs no `ObjectStore` at all.
+  `SolverDependencies.object_store` stays on the port for a solver that stages an object
+  outside a handover.
+- **The objective and the solve time are network metadata, not an outcome.** A solver
+  writes them into the output document's `metadata` under the `tz_ps_models` names
+  `OBJECTIVE` and `SOLVE_TIME`. `build_authored_document` copies that mapping onto the
+  version the run authors and `tz_ps_runner.fold.results_of` reads it back as
+  `RunAttribute` values, so the read path finds them where it always did. The runner never
+  reads either number off the solve.
+- **A solver writes the status `succeeded` and no other.** A failed solve raises and
+  writes no handover, which is what `SolveAttempt.handover = None` means. A failed
+  attempt's version therefore cannot come from a handover, and the runner owns it.
+- **A solver reads a handover's series from the parquet object, never from the document.**
+  The warehouse writes the handover with the length limit at 0, so every series is in the
+  parquet and a document entry holding no `values` is residue. When a solver rebuilds a
+  `NetworkModel` from that document it keeps the fields `Parameter` declares
+  (`_input_handover._PARAMETER_FIELDS`) and drops the rest — an allow list, not a list of
+  the warehouse's tags to strip. A deny list would put the solver's correctness in the
+  warehouse's hands, which the forbidden-import contract exists to prevent, and it would
+  break on the day a tag is added.
+- **Sort before you reshape, and sort the column list the same way.** DuckDB turns a
+  handover's long table into pypsa's wide frames by reshaping one `fetchnumpy` array, per
+  #208 §9 decision 6: a `PIVOT` cannot spill to disk, so it fails under a memory limit
+  that a reshape holds inside, and polars was measured slower and larger. A reshape over
+  the parquet's physical — insertion — order puts one component's numbers in another's
+  column **and reports no error**, because `DISTINCT … ORDER BY` answers the lexical
+  order, where `gen_10` precedes `gen_2`. So `_wide_frames._values_of` carries
+  `ORDER BY timestep_index, component_name` and `_names_of` carries the matching
+  `ORDER BY component_name`; delete either and the other is wrong. A row count that is not
+  `components × timesteps` raises `RaggedSeriesError` rather than reshaping a ragged table.
 - **One distribution holds one object store backend, and names it.**
   `tz_ps_local_objectstore` holds `LocalObjectStore`, which keeps each object as a file
   under one root directory; an S3 or GCS adapter arrives as `tz_ps_s3_objectstore` or
