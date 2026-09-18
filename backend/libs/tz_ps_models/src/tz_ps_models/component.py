@@ -684,6 +684,26 @@ class ComponentModel(NamedModel):
         )
         return removed
 
+    def drop_outputs(self, component_type: ComponentType) -> None:
+        self._drop_output_parameters(component_type)
+        self._drop_output_extras(component_type)
+
+    def _drop_output_parameters(self, component_type: ComponentType) -> None:
+        for parameter in self.parameters:
+            if component_type.is_output_attribute(parameter.attribute):
+                self.remove_series(parameter.attribute)
+
+    def _drop_output_extras(self, component_type: ComponentType) -> None:
+        """A generated class forbids an extra, so only a generic component holds an
+        output here that ``remove_series`` cannot see."""
+        named = [
+            attribute
+            for attribute in self.model_extra or {}
+            if component_type.is_output_attribute(attribute)
+        ]
+        for attribute in named:
+            delattr(self, attribute)
+
     @property
     def parameters(self) -> tuple[Parameter, ...]:
         """Every parameter attached to this component, from both stores.

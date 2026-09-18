@@ -539,3 +539,48 @@ class TestListAttributeNames:
         component = _BusLike(name="b1", component_type="Bus", unmapped={"country": "DE"})
 
         assert component.list_attribute_names() == ["v_nom", "carrier"]
+
+
+def _generator_type() -> ComponentType:
+    return ComponentType(
+        name="Generator",
+        framework_name="pypsa",
+        list_name="generators",
+        parameter_types=(
+            _build_parameter_type("p", series_support=SeriesSupport.OPTIONAL, output_field=True),
+            _build_parameter_type("p_max_pu", series_support=SeriesSupport.OPTIONAL),
+        ),
+    )
+
+
+class TestDropOutputs:
+    def test_an_output_held_as_a_parameter_goes(self) -> None:
+        component = ComponentModel(name="gas", component_type="Generator")
+        component.set_parameter(
+            Parameter(attribute="p", values=(1.0, 2.0)), capable=frozenset({"p"})
+        )
+
+        component.drop_outputs(_generator_type())
+
+        assert component.find_parameter("p") is None
+
+    def test_an_output_held_as_an_extra_goes(self) -> None:
+        # An extra is not a parameter, so remove_series never reaches it.
+        component = ComponentModel(name="gas", component_type="Generator")
+        component.p = 5.0
+
+        component.drop_outputs(_generator_type())
+
+        assert component.model_extra == {}
+
+    def test_an_input_stays_in_either_store(self) -> None:
+        component = ComponentModel(name="gas", component_type="Generator")
+        component.p_max_pu = 0.5
+        component.set_parameter(
+            Parameter(attribute="marginal_cost", values=(3.0,), value_kind=ValueKind.CONSTANT)
+        )
+
+        component.drop_outputs(_generator_type())
+
+        assert component.model_extra == {"p_max_pu": 0.5}
+        assert component.find_parameter("marginal_cost") is not None

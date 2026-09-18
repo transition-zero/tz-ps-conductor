@@ -507,10 +507,7 @@ class NetworkModel(NamedModel):
         component_type = self.find_component_type(component.component_type)
         if component_type is None:
             return
-        for parameter in component.parameters:
-            if component_type.is_output_attribute(parameter.attribute):
-                component.remove_series(parameter.attribute)
-        _drop_output_extras_of(component, component_type)
+        component.drop_outputs(component_type)
 
     def find_component_type(self, name: str) -> ComponentType | None:
         """The component type this network's framework declares under ``name``, or None.
@@ -890,18 +887,6 @@ def _refuse_a_parameter_without_its_identity(entry: Mapping[str, Any]) -> None:
     for key in ("component_type", "component_name"):
         if key not in entry:
             raise MalformedParameterError(f"a parameter entry is missing {key!r}")
-
-
-def _drop_output_extras_of(component: ComponentModel, component_type: ComponentType) -> None:
-    """``ComponentModel`` allows an extra and a generated class forbids one, so only a
-    generic component reaches here holding an output that ``remove_series`` cannot see."""
-    named = [
-        attribute
-        for attribute in component.model_extra or {}
-        if component_type.is_output_attribute(attribute)
-    ]
-    for attribute in named:
-        delattr(component, attribute)
 
 
 def _framework_of(document: Mapping[str, Any]) -> Framework | None:
