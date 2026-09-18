@@ -105,6 +105,7 @@ mypy_path = [
     "libs/tz_ps_models/src",
     "libs/tz_ps_ports/src",
     "libs/tz_ps_duckdb_filesystem/src",
+    "libs/tz_ps_local_objectstore/src",
     "libs/tz_ps_runner/src",
     "libs/tz_ps_solver_pypsa/src",
     "libs/tz_ps_reader_pypsa/src",
@@ -140,6 +141,7 @@ root_packages = [
     "tz_ps_models",
     "tz_ps_ports",
     "tz_ps_duckdb_filesystem",
+    "tz_ps_local_objectstore",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
@@ -160,6 +162,7 @@ source_modules = [
     "tz_ps_models",
     "tz_ps_ports",
     "tz_ps_duckdb_filesystem",
+    "tz_ps_local_objectstore",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
@@ -190,6 +193,26 @@ forbidden_modules = ["tz_ps_datawarehouse.adapters"]
 # names an adapter directly.
 allow_indirect_imports = true
 
+# The same rule for the object store, which the layers contract cannot hold:
+# tz_ps_local_objectstore is a sibling of tz_ps_datawarehouse, so everything above that
+# row may import it. tz_ps_composer is absent because it is the composition root and is
+# the one place that may name an adapter.
+[[tool.importlinter.contracts]]
+name = "only the composition root names an object store adapter"
+type = "forbidden"
+source_modules = [
+    "tz_ps_http",
+    "tz_ps_runner",
+    "tz_ps_durable_runner",
+    "tz_ps_testing",
+    "tz_ps_solver_pypsa",
+    "tz_ps_reader_pypsa",
+]
+forbidden_modules = ["tz_ps_local_objectstore"]
+# tz_ps_http -> tz_ps_composer -> tz_ps_local_objectstore is the composition root's own
+# chain, and counts as an indirect import without this.
+allow_indirect_imports = true
+
 # A package may import the layers below it; `|` marks siblings that must not import
 # each other. Every root package must appear here; tests/test_import_contracts.py
 # fails if one is missing.
@@ -201,7 +224,7 @@ layers = [
     "tz_ps_http",
     "tz_ps_composer",
     "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_runner | tz_ps_durable_runner",
-    "tz_ps_pypsa | tz_ps_datawarehouse",
+    "tz_ps_pypsa | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
     "tz_ps_models",
@@ -273,6 +296,7 @@ source = [
     "tz_ps_models",
     "tz_ps_ports",
     "tz_ps_duckdb_filesystem",
+    "tz_ps_local_objectstore",
     "tz_ps_datawarehouse",
     "tz_ps_runner",
     "tz_ps_solver_pypsa",

@@ -1320,6 +1320,59 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   without it both writes address the same two objects. The caller owns `solve_id`, it
   stays the same across every retry of one solve, and it differs between any two solves
   that may write different results.
+- **One distribution holds one object store backend, and names it.**
+  `tz_ps_local_objectstore` holds `LocalObjectStore`, which keeps each object as a file
+  under one root directory; an S3 or GCS adapter arrives as `tz_ps_s3_objectstore` or
+  `tz_ps_gcs_objectstore`. This is not the extras pattern `tz_ps_datawarehouse` uses for
+  `sqlite` and `parquet`: an extra ships every adapter to every host and then chooses an
+  SDK at install time, so a host wanting S3 still installs the local adapter. The local
+  one needs the standard library alone, so the distribution carries no driver and the
+  package root re-exports the adapter. The layers contract puts it beside `tz_ps_pypsa`
+  and `tz_ps_datawarehouse`, so it may import the port and the models and nothing else.
+  Each new backend therefore costs a layers row, a `root_packages` entry, a coverage
+  source and a `mypy_path` entry.
+- **Only the composition root names an object store adapter.** Every package above the
+  adapter's layers row may import it, so the `only the composition root names an object
+  store adapter` import contract is what holds the rule. `tz_ps_composer` is the one
+  source module absent from it. `tz_ps_testing` is in it, which is why the shared fixtures
+  build an `InMemoryObjectStore` and a suite that needs a real one builds it itself.
+- **A real file object satisfies both stream Protocols, so the adapter opens one and
+  hands it over.** `path.open("rb")` answers `SeekableBinaryStream` and `path.open("wb")`
+  answers `WritableBinaryStream`, under mypy strict, and the conformance suite drives both
+  through DuckDB. The write stream does have `seek` and `tell`, which is what
+  `ObjectStoreFileSystem` casts to and calls; the Protocol promises neither, and widening
+  it would close off a streaming upload for every later adapter.
+- **`LocalObjectStore` validates that a key resolves under its root, and a listing skips
+  a key it would refuse.** `ObjectKey` already refuses `.`, `..`, a backslash and an empty
+  segment, so a check on the text alone finds nothing new. A symbolic link inside the root
+  is the one escape left, and only `Path.resolve` sees it. The root resolves once, in the
+  constructor; the joined path resolves for each key. `iterate_keys_below` therefore skips
+  a symbolic link as well, because a listing that answered a key the next read raises on
+  would strand the sweep that lists and then discards.
+- **A local write goes to a part file beside the object, and then `os.replace`.** The part
+  file is named `<object>.<32 hex>.part`, and a listing skips a name of that form. A rename
+  inside one directory is atomic and a copy is not. The listing filter is not tidiness: a
+  caller lists the store while a solve writes to it, so a key that reports as an object but
+  is not one is a key that the caller then deletes. The rename does not repeat after a
+  refusal; `_paths.atomic_write` waits one out because Windows refuses a rename while a
+  scanner holds the file, and the layers contract puts the two packages in one layer, so
+  this adapter cannot reach that helper.
+- **Every "no object here" reaches a caller as `ObjectNotFoundError`.** A local read maps
+  `FileNotFoundError`, `NotADirectoryError` and `IsADirectoryError` onto it and keeps the
+  cause, and `exists` asks `is_file`, so a directory at a key reads as absent. A caller
+  holds the Protocol and can only catch what the port declares. A write is not covered: a
+  key whose parent is a file raises `FileExistsError` from `mkdir`, and a key a directory
+  sits at raises `IsADirectoryError` from `os.replace`. No handover key is a prefix of
+  another, so nothing in this system reaches either.
+- **A local `discard` removes each directory it emptied, and never the root.** The number
+  of directories to try is the number of separators in the key, so the set holds each
+  directory between the root and the object and holds the root in no case. An `OSError`
+  stops the walk, which covers a directory that is not empty, one another process already
+  removed, and one this process may not write to. A `discard` of a key no object sits at
+  removes no directory, so a repeated discard after a crash cannot remove a directory
+  another write is about to use.
+- **An object store root is not created until the first write.** A store built for a root
+  that does not exist reports every object absent and answers an empty listing.
 
 ## Naming
 

@@ -1,0 +1,29 @@
+[project]
+name = "tz-ps-local-objectstore"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+# One object store backend, named in the distribution: LocalObjectStore needs the standard
+# library alone, so this carries no driver at all, and an S3 or GCS adapter arrives as its
+# own tz-ps-<backend>-objectstore rather than as an extra here.
+dependencies = ["tz-ps-models", "tz-ps-ports"]
+
+[dependency-groups]
+# The conformance suite this package's own tests subclass. It brings duckdb, which two of
+# its cases drive through ObjectStoreFileSystem.
+dev = ["tz-ps-testing"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_local_objectstore"]
+
+[tool.uv.sources]
+tz-ps-models = { workspace = true }
+tz-ps-ports = { workspace = true }
+tz-ps-testing = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]

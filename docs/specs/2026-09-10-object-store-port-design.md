@@ -31,7 +31,7 @@ Section 6 adds one dependency on `fsspec`, which is pure Python and requires not
 itself.
 
 No adapter is written here. `LocalObjectStore` is stack position 3, in a new distribution
-`tz_ps_objectstore`. The conformance suite and an in-memory fake are written here, before
+`tz_ps_local_objectstore`. The conformance suite and an in-memory fake are written here, before
 that adapter exists.
 
 ## 3. Decisions
@@ -457,7 +457,7 @@ layers contract permits the import, and the separation is true only because the 
 not declare the dependency. After #208 both sides read and write the same object store, and
 a direct import of the warehouse's series codec becomes an easy mistake.
 
-`tz_ps_objectstore` is not added here. It does not exist until stack position 3, and
+`tz_ps_local_objectstore` is not added here. It does not exist until stack position 3, and
 import-linter fails on a root package it cannot find.
 
 ### The proof #208 §11 asks for, and why it needs a probe
@@ -484,7 +484,7 @@ The proof therefore uses a temporary probe, which is never committed:
 and overrides one `object_store` fixture. Stack position 3 does that.
 
 `in_memory_object_store.py` holds `InMemoryObjectStore`. Stack positions 4 to 7 test
-against it, so neither the warehouse nor the solver needs `tz_ps_objectstore`, even in its
+against it, so neither the warehouse nor the solver needs `tz_ps_local_objectstore`, even in its
 own suite.
 
 The suite gains two cases for this revision:
