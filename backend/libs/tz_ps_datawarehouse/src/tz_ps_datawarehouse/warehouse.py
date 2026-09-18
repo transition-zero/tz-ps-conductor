@@ -22,7 +22,7 @@ stored body, which is where listing reads it from.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from tz_ps_models import (
     NetworkDiff,
@@ -34,10 +34,10 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunAttempt,
-    SeriesHandover,
     VersionId,
     VersionInfo,
 )
+from tz_ps_ports import NetworkHandover
 
 
 @dataclass(frozen=True)
@@ -47,21 +47,39 @@ class Warehouse:
 
 
 def validate_run_facts(
-    authored_by: RunAttempt | None,
+    content: NetworkModel | NetworkHandover | None,
+    status: NetworkStatus | None,
     parent_version_id: VersionId,
-    series: SeriesHandover | None,
+    authored_by: RunAttempt | None,
 ) -> None:
-    """The contract's own precondition, so both adapters refuse the same calls.
+    """The contract's own preconditions, so both adapters refuse the same calls.
 
     A ValueError, not a domain error: no HTTP request can provoke it, so it needs no
     Problem mapping.
     """
-    if authored_by is None:
-        if series is not None:
-            raise ValueError("series may only be given alongside authored_by")
-        return
-    if parent_version_id == VersionId.LATEST:
+    if content is None and status is None:
+        raise ValueError("an update must carry content, a status, or both")
+    if isinstance(content, NetworkHandover) and authored_by is None:
+        raise ValueError("a handover may only be given alongside authored_by")
+    if authored_by is not None and parent_version_id == VersionId.LATEST:
         raise ValueError("an authored version must name the parent_version_id its run read")
+
+
+def build_network_as_written(
+    key: NetworkKey, network: NetworkModel, status: NetworkStatus | None
+) -> NetworkModel:
+    """``network`` as the version this write stores: under ``key``, reporting ``status``.
+
+    ``key`` is the caller's and never the model's, because a model handed to a solve
+    carries whatever names its caller held it under. ``status`` is the caller's too, so a
+    write that names one overrides what the model says about itself.
+    """
+    changed: dict[str, Any] = {}
+    if network.network_key != key:
+        changed = {"project_name": key.project, "name": key.name}
+    if status is not None and network.status is not status:
+        changed["status"] = status
+    return network.model_copy(update=changed) if changed else network
 
 
 def select_versions(
@@ -174,15 +192,35 @@ class NetworkWarehouse(Protocol):
 
     def update(
         self,
-        network: NetworkModel,
+        key: NetworkKey,
+        content: NetworkModel | NetworkHandover | None,
         title: str,
         *,
+        status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         authored_by: RunAttempt | None = None,
-        series: SeriesHandover | None = None,
     ) -> VersionInfo:
         """Append a new version to an existing network record.
+
+        ``content`` says where the new version's content comes from, in one of three
+        forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
+        document. A ``NetworkHandover`` names two objects in an object store, and the
+        version is the parent carrying that handover's outputs with the parent's own
+        outputs dropped, so a version can never report the previous solve's numbers as
+        this one's; none of those numbers becomes a Python object, because an implementer
+        copies parquet to parquet. None is the parent with its outputs dropped and
+        nothing added, which is how a solve that produced no results reaches the network.
+        A handover may only be given alongside ``authored_by``, and a call giving neither
+        content nor ``status`` asks for nothing and raises ValueError.
+
+        ``key`` is the caller's and never the content's. A model handed to a solve carries
+        whatever names its caller held it under, so an implementer stamps ``key`` into the
+        document it stores rather than reading the identity off the model.
+
+        ``status`` is the status the new version reports, and it wins over a
+        ``NetworkModel``'s own status field. Left None the status comes from the content:
+        the model's own field, or the handover's topology document.
 
         ``parent_version_id`` selects which existing version this save branches from.
         Left at ``VersionId.LATEST`` it attaches to the current version, so the linear
@@ -203,7 +241,7 @@ class NetworkWarehouse(Protocol):
         ``authored_by`` marks a version a run produced. It is written off
         ``parent_version_id``, which must name a real version rather than being left at
         ``VersionId.LATEST``. It becomes the current version when the record's current
-        version is still that parent and the network's status is ``SUCCEEDED``; when a
+        version is still that parent and the version's status is ``SUCCEEDED``; when a
         person saved in between, or the solve did not succeed, the version is written and
         the current version stays where it was. Losing that race is not a fault and does
         not raise: a solve that finished while someone edited still produced results.
@@ -214,11 +252,6 @@ class NetworkWarehouse(Protocol):
         run — a failed attempt authors a version too, carrying its status and no
         outputs, so a guard keyed on the run would answer a retry with that empty
         version and the run would name results it does not hold.
-
-        ``series`` is where the solve wrote its bulk output, or None for a solver that
-        writes none. The location crosses this port, not the numbers: an implementer
-        reads the parquet itself and never asks the caller to materialise it. It may
-        only be given alongside ``authored_by``.
 
         An adapter with no version genealogy (``NON_VERSIONED``) accepts ``authored_by``
         and stores neither id — the same rule it follows for ``title``, ``description``
@@ -232,6 +265,27 @@ class NetworkWarehouse(Protocol):
         VersionConflictError when the record moved on while it was being prepared; an
         authored write does not, for the reason above — it keeps its version and leaves
         the current one where the other writer put it.
+        """
+        ...
+
+    def write_handover(
+        self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
+    ) -> None:
+        """Put one stored version into ``handover``, as the input a solve reads.
+
+        The handover holds the version's document with every series taken out, and one
+        parquet object holding each of those series. None of the numbers becomes a Python
+        object: an implementer copies parquet to parquet.
+
+        The caller owns where the handover sits, so an implementer must never build a
+        key. A write through a handover commits when its stream closes, so an
+        implementer whose own work then raises discards both objects itself.
+
+        Every parameter is required, and no string sits ahead of ``version_id``, so this
+        needs no keyword-only marker. ``update`` explains when one is earned.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
         """
         ...
 

@@ -138,17 +138,13 @@ class LocalSolveWorker:
         if run.network is None or run.network.version_id is None or attempt.solved is None:
             return Published(attempt.outcome, None)
         solved = attempt.solved
-        # The run says which stored network it answers for, and that is authoritative:
-        # the model handed to a solve carries whatever names its caller held it under.
-        solved.project_name = run.network.project
-        solved.name = run.network.name
         try:
             info = self._networks.update(
+                NetworkKey(project=run.network.project, name=run.network.name),
                 solved,
                 f"results of run {run.run_id}",
                 authored_by=RunAttempt(run_id=run.run_id, attempt_id=job_id),
                 parent_version_id=run.network.version_id,
-                series=attempt.series,
             )
         except (NetworkNotFoundError, VersionNotFoundError):
             logger.warning(

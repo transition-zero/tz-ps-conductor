@@ -223,7 +223,11 @@ class Project:
         if parent_version_id is None:
             return self._warehouse.networks.add(network.model, title, description=description)
         return self._warehouse.networks.update(
-            network.model, title, description=description, parent_version_id=parent_version_id
+            network.model.network_key,
+            network.model,
+            title,
+            description=description,
+            parent_version_id=parent_version_id,
         )
 
 

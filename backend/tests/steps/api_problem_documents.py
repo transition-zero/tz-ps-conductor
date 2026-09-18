@@ -31,12 +31,13 @@ from tz_ps_models import (
     OBJECTIVE,
     NetworkKey,
     NetworkModel,
+    NetworkStatus,
     NetworkVersion,
     RunAttempt,
-    SeriesHandover,
     VersionId,
     VersionInfo,
 )
+from tz_ps_ports import NetworkHandover
 
 from tests.steps.api_client import (
     NETWORK,
@@ -105,17 +106,16 @@ class _SupersededNetworks:
 
     def update(
         self,
-        network: NetworkModel,
+        key: NetworkKey,
+        content: NetworkModel | NetworkHandover | None,
         title: str,
         *,
+        status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         authored_by: RunAttempt | None = None,
-        series: SeriesHandover | None = None,
     ) -> VersionInfo:
-        raise VersionConflictError(
-            network.network_key, VersionId("the-version-read"), VersionId("the-version-now")
-        )
+        raise VersionConflictError(key, VersionId("the-version-read"), VersionId("the-version-now"))
 
 
 def _superseding_warehouse() -> Warehouse:

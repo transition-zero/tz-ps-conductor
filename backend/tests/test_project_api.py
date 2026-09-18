@@ -99,6 +99,7 @@ def test_the_refusal_reports_the_newest_version_not_the_current_one(
         status=NetworkStatus.FAILED,
     )
     get_warehouse().networks.update(
+        failed.network_key,
         failed,
         "results of run-9",
         parent_version_id=saved.version_id,

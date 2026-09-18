@@ -8,8 +8,8 @@ requires-python = ">=3.11,<3.14"
 dependencies = ["tz-ps-models", "tz-ps-ports"]
 
 [dependency-groups]
-# The conformance suite this package's own tests subclass. It brings duckdb, which two of
-# its cases drive through ObjectStoreFileSystem.
+# The conformance suite this package's own tests subclass. It brings duckdb, which one of
+# its cases drives through HandoverFileSystem.
 dev = ["tz-ps-testing"]
 
 [build-system]

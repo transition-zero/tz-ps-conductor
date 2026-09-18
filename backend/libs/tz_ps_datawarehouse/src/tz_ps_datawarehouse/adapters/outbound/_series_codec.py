@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from shutil import rmtree
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
-from tz_ps_models import SERIES_COLUMNS, SeriesHandover
+from tz_ps_duckdb_filesystem import SERIES, HandoverFileSystem
+from tz_ps_models import SERIES_COLUMNS, list_component_keys
+from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -25,6 +27,7 @@ _LENGTH = "length"
 _VALUES = "values"
 _PARAMETERS = "parameters"
 
+
 _COLUMN_TYPES = {
     "component_type": "VARCHAR",
     "component_name": "VARCHAR",
@@ -36,6 +39,11 @@ _COLUMN_TYPES = {
 _PARTITION_BY = ("component_type", "attribute")
 
 _IDENTITY_COLUMNS = ("component_type", "component_name", "attribute")
+
+_FROM_THE_HANDOVER = "wanted_from_the_handover"
+
+_FROM_THE_PARENT = "wanted_from_the_parent"
+"""Two selections can be live in one statement, so each names its own table."""
 
 _READ_CHUNK_ROWS = 100_000
 """Rows per fetch. Whole-result fetchall built about four times the memory of the
@@ -49,9 +57,19 @@ SeriesIdentity = tuple[str, str, str]
 
 @dataclass(frozen=True)
 class HandoverSelection:
-    """Where a solve wrote its bulk series, and which of them this version keeps there."""
+    """The handover a solve wrote, and which of its series this version keeps in
+    parquet."""
 
-    location: Path
+    handover: NetworkHandover
+    identities: list[SeriesIdentity]
+
+
+@dataclass(frozen=True)
+class CarriedSelection:
+    """The parquet of the version this document was authored from, and which of its
+    series the new version keeps."""
+
+    dataset: SeriesDataset
     identities: list[SeriesIdentity]
 
 
@@ -66,6 +84,11 @@ class SplitDocument:
     handover: HandoverSelection | None = None
     """What a solve wrote, which the version copies from parquet to parquet."""
 
+    carried: list[SeriesIdentity] = field(default_factory=list)
+    """Series the document already held in parquet before this split, so this split
+    produced no row for them. A new version must copy each one from the version the
+    document came from, or it names numbers that nothing holds."""
+
 
 def split_long_series(
     network: dict[str, Any], max_inline_length: int | None = None
@@ -74,12 +97,24 @@ def split_long_series(
     limit = DEFAULT_MAX_INLINE_SERIES_LENGTH if max_inline_length is None else max_inline_length
     document = deepcopy(network)
     rows: list[Row] = []
+    carried: list[SeriesIdentity] = []
     for parameter in document.get(_PARAMETERS, []):
-        _split_one(parameter, rows, limit)
-    return SplitDocument(document, rows)
+        _split_one(parameter, rows, carried, limit)
+    return SplitDocument(document, rows, carried=carried)
 
 
-def _split_one(parameter: dict[str, Any], rows: list[Row], max_inline_length: int) -> None:
+def _split_one(
+    parameter: dict[str, Any],
+    rows: list[Row],
+    carried: list[SeriesIdentity],
+    max_inline_length: int,
+) -> None:
+    if parameter.get(_FORM) == _PARQUET:
+        # A stored document holds none of this series' numbers, so counting what is here
+        # would find nothing and retag it inline. Its numbers live in the version this
+        # document came from, and the new version copies them across.
+        carried.append(_identity_of(parameter))
+        return
     values = parameter.get(_VALUES) or []
     if not _is_a_series(parameter) or len(values) <= max_inline_length:
         parameter[_FORM] = _INLINE
@@ -125,6 +160,26 @@ def holds_a_partition(document: dict[str, Any]) -> bool:
     return any(
         parameter.get(_FORM) == _PARQUET for parameter in document.get(_PARAMETERS, []) or []
     )
+
+
+class MisindexedSeriesError(ValueError):
+    """A handover series whose timestep indexes are not ``0`` to ``count - 1`` once each.
+
+    ``lengths`` counts the rows and ``values_of`` drops the index and orders by it, so a
+    gap or a duplicate would answer a dense series whose values sit at the wrong
+    timesteps. Its own type so an adapter can report the handover as corrupt.
+    """
+
+    def __init__(
+        self, identity: SeriesIdentity, rows: int, distinct: int, lowest: int, highest: int
+    ) -> None:
+        component_type, component_name, attribute = identity
+        super().__init__(
+            f"series {attribute!r} of {component_type} {component_name!r} holds {rows} "
+            f"row(s) over {distinct} distinct timestep index(es), running {lowest} to "
+            f"{highest}; a handover series must hold 0 to {rows - 1} once each"
+        )
+        self.identity = identity
 
 
 class IncompleteSeriesError(ValueError):
@@ -187,33 +242,39 @@ class SeriesDataset:
     location: Path
     limits: DuckdbLimits
 
-    def write(self, rows: Sequence[Row], handover: HandoverSelection | None = None) -> None:
-        """Replace whatever the location held with ``rows`` and the handover series
-        named by ``handover``.
+    def write(
+        self,
+        rows: Sequence[Row],
+        handover: HandoverSelection | None = None,
+        carried: CarriedSelection | None = None,
+    ) -> None:
+        """Replace whatever the location held with ``rows``, the handover series named by
+        ``handover``, and the series named by ``carried``.
 
         A version's partitions are written together, so a stale one left behind would be
-        read as part of this version. The handover's numbers go from its parquet to this
-        version's in one statement, so none of them becomes a Python object.
+        read as part of this version. Neither the handover's numbers nor the carried ones
+        become a Python object: each goes from its parquet to this version's in the one
+        statement below.
         """
         self.remove()
-        claimed = handover.identities if handover is not None else ()
-        if not rows and not claimed:
+        if not rows and not _identities_of(handover) and not _identities_of(carried):
             return
-        with _connected(self.limits) as connection:
-            connection.execute(f"CREATE TABLE series ({_column_declarations()})")
-            if rows:
-                connection.executemany(
-                    f"INSERT INTO series VALUES ({', '.join('?' * len(SERIES_COLUMNS))})",
-                    list(rows),
-                )
-            source = "SELECT * FROM series"
-            if handover is not None and claimed:
-                _declare_wanted(connection, claimed)
-                source = f"{source} UNION ALL BY NAME {_wanted_rows_at(handover.location)}"
+        source_of = handover.handover if handover is not None else None
+        with _connected(self.limits, source_of) as connection:
+            self._declare_rows(connection, rows)
             connection.execute(
-                f"COPY ({source}) TO {_sql_literal(self.location.as_posix())} "
+                f"COPY ({_every_source(connection, handover, carried)}) "
+                f"TO {_sql_literal(self.location.as_posix())} "
                 f"(FORMAT PARQUET, PARTITION_BY ({', '.join(_PARTITION_BY)}), "
                 "OVERWRITE_OR_IGNORE)"
+            )
+
+    def _declare_rows(self, connection: duckdb.DuckDBPyConnection, rows: Sequence[Row]) -> None:
+        connection.execute(f"CREATE TABLE series ({_column_declarations()})")
+        if rows:
+            connection.executemany(
+                f"INSERT INTO series VALUES ({', '.join('?' * len(SERIES_COLUMNS))})",
+                list(rows),
             )
 
     def read(self) -> Iterator[Row]:
@@ -262,42 +323,101 @@ def _column_declarations() -> str:
     return ", ".join(f"{name} {_COLUMN_TYPES[name]}" for name in SERIES_COLUMNS)
 
 
-def _connected(limits: DuckdbLimits) -> duckdb.DuckDBPyConnection:
+def _connected(
+    limits: DuckdbLimits, handover: NetworkHandover | None = None
+) -> duckdb.DuckDBPyConnection:
+    """``handover`` registers the filesystem that resolves ``handover://series``, so a
+    statement can name the handover's parquet without holding its key."""
     import duckdb
 
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
     connection = duckdb.connect()
     for setting, value in limits.settings():
         connection.execute(f"SET {setting}={_sql_literal(value)}")
+    if handover is not None:
+        connection.register_filesystem(HandoverFileSystem(handover))
     return connection
 
 
+def _identities_of(selection: HandoverSelection | CarriedSelection | None) -> list[SeriesIdentity]:
+    return list(selection.identities) if selection is not None else []
+
+
+def _every_source(
+    connection: duckdb.DuckDBPyConnection,
+    handover: HandoverSelection | None,
+    carried: CarriedSelection | None,
+) -> str:
+    """The rows this split took out of the document, plus each parquet the new version
+    copies from."""
+    parts = ["SELECT * FROM series"]
+    if _identities_of(handover):
+        assert handover is not None
+        _declare_wanted(connection, handover.identities, _FROM_THE_HANDOVER)
+        parts.append(_wanted_handover_rows(_FROM_THE_HANDOVER))
+    if _identities_of(carried):
+        assert carried is not None
+        _declare_wanted(connection, carried.identities, _FROM_THE_PARENT)
+        parts.append(_wanted_parent_rows(carried.dataset, _FROM_THE_PARENT))
+    return " UNION ALL BY NAME ".join(parts)
+
+
 def _declare_wanted(
-    connection: duckdb.DuckDBPyConnection, identities: Sequence[SeriesIdentity]
+    connection: duckdb.DuckDBPyConnection, identities: Sequence[SeriesIdentity], table: str
 ) -> None:
     """One row per series, so a query selects series rather than rows: about 12,500 for
     a year of hourly results, which is small enough to hold."""
     columns = ", ".join(f"{name} VARCHAR" for name in _IDENTITY_COLUMNS)
-    connection.execute(f"CREATE TABLE wanted ({columns})")
+    connection.execute(f"CREATE TABLE {table} ({columns})")
     connection.executemany(
-        f"INSERT INTO wanted VALUES ({', '.join('?' * len(_IDENTITY_COLUMNS))})",
+        f"INSERT INTO {table} VALUES ({', '.join('?' * len(_IDENTITY_COLUMNS))})",
         [list(identity) for identity in identities],
     )
 
 
-def _wanted_rows_at(location: Path) -> str:
+def _wanted_handover_rows(table: str) -> str:
     return (
         f"SELECT {', '.join(SERIES_COLUMNS)} "
-        f"FROM read_parquet({_sql_literal(f'{location.as_posix()}/*.parquet')}) "
-        f"SEMI JOIN wanted USING ({', '.join(_IDENTITY_COLUMNS)})"
+        f"FROM read_parquet({_sql_literal(SERIES)}) "
+        f"SEMI JOIN {table} USING ({', '.join(_IDENTITY_COLUMNS)})"
     )
 
 
-@dataclass(frozen=True)
-class SolvedHandover:
-    """The parquet a solve wrote, as the warehouse reads it."""
+def _wanted_parent_rows(dataset: SeriesDataset, table: str) -> str:
+    """``hive_partitioning`` because the component type and the attribute are in the
+    directory names, not in the files."""
+    partitions = _sql_literal(f"{dataset.location.as_posix()}/**/*.parquet")
+    return (
+        f"SELECT {', '.join(SERIES_COLUMNS)} "
+        f"FROM read_parquet({partitions}, hive_partitioning=true) "
+        f"SEMI JOIN {table} USING ({', '.join(_IDENTITY_COLUMNS)})"
+    )
 
-    location: Path
+
+class SeriesLengths(Protocol):
+    """What ``add_handover_series`` asks of a handover, which is less than
+    ``HandoverReader`` offers. An implementer must answer the same lengths every call:
+    the caller reads them once and tags the document from that answer."""
+
+    @property
+    def handover(self) -> NetworkHandover: ...
+
+    @property
+    def max_inline_length(self) -> int | None: ...
+
+    def lengths(self) -> dict[SeriesIdentity, int]: ...
+
+    def values_of(
+        self, identities: Sequence[SeriesIdentity]
+    ) -> dict[SeriesIdentity, list[float]]: ...
+
+
+@dataclass(frozen=True)
+class HandoverReader:
+    """The parquet a handover holds, as the warehouse reads it: one object in the object
+    store, read through the handover and never through a path."""
+
+    handover: NetworkHandover
     limits: DuckdbLimits
     max_inline_length: int | None = None
     """Which of these series are short enough to go back in the document."""
@@ -305,30 +425,33 @@ class SolvedHandover:
     @classmethod
     def of(
         cls,
-        series: SeriesHandover | None,
+        handover: NetworkHandover | None,
         limits: DuckdbLimits,
         max_inline_length: int | None,
-    ) -> SolvedHandover | None:
-        return None if series is None else cls(series.location, limits, max_inline_length)
+    ) -> HandoverReader | None:
+        return None if handover is None else cls(handover, limits, max_inline_length)
 
     def lengths(self) -> dict[SeriesIdentity, int]:
         """Without reading one of the numbers."""
-        with _connected(self.limits) as connection:
+        with _connected(self.limits, self.handover) as connection:
             found = connection.execute(
-                f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*) "
-                f"FROM read_parquet({_sql_literal(f'{self.location.as_posix()}/*.parquet')}) "
+                f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*), "
+                "count(DISTINCT timestep_index), min(timestep_index), max(timestep_index) "
+                f"FROM read_parquet({_sql_literal(SERIES)}) "
                 "GROUP BY ALL"
             ).fetchall()
-        return {(str(a), str(b), str(c)): int(length) for a, b, c, length in found}
+        return dict(_checked_length(row) for row in found)
 
     def values_of(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, list[float]]:
         """The numbers of the series that go back into the document, in timestep order."""
         if not identities:
             return {}
         held: dict[SeriesIdentity, list[float]] = {}
-        with _connected(self.limits) as connection:
-            _declare_wanted(connection, identities)
-            found = connection.execute(f"{_wanted_rows_at(self.location)} ORDER BY timestep_index")
+        with _connected(self.limits, self.handover) as connection:
+            _declare_wanted(connection, identities, _FROM_THE_HANDOVER)
+            found = connection.execute(
+                f"{_wanted_handover_rows(_FROM_THE_HANDOVER)} ORDER BY timestep_index"
+            )
             while chunk := found.fetchmany(_READ_CHUNK_ROWS):
                 for component_type, name, attribute, _, value in chunk:
                     identity = (str(component_type), str(name), str(attribute))
@@ -336,8 +459,18 @@ class SolvedHandover:
         return held
 
 
-def add_solved_series(split: SplitDocument, handover: SolvedHandover | None) -> SplitDocument:
-    """Append what a solve wrote to the document, each series tagged with its form."""
+def _checked_length(row: Sequence[Any]) -> tuple[SeriesIdentity, int]:
+    component_type, component_name, attribute, rows, distinct, lowest, highest = row
+    identity = (str(component_type), str(component_name), str(attribute))
+    # The lowest index needs its own check: -1, 0, 2 holds three rows over three distinct
+    # indexes whose highest is 2, and values_of would answer those values as 0, 1, 2.
+    if int(distinct) != int(rows) or int(lowest) != 0 or int(highest) != int(rows) - 1:
+        raise MisindexedSeriesError(identity, int(rows), int(distinct), int(lowest), int(highest))
+    return identity, int(rows)
+
+
+def add_handover_series(split: SplitDocument, handover: SeriesLengths | None) -> SplitDocument:
+    """Append what a handover holds to the document, each series tagged with its form."""
     if handover is None:
         return split
     limit = (
@@ -345,18 +478,65 @@ def add_solved_series(split: SplitDocument, handover: SolvedHandover | None) -> 
         if handover.max_inline_length is None
         else handover.max_inline_length
     )
-    document = deepcopy(split.document)
-    lengths = handover.lengths()
+    lengths = _only_for_components_the_parent_holds(split.document, handover.lengths())
+    document = _without_the_series(split.document, set(lengths))
     claimed = [identity for identity, length in lengths.items() if length > limit]
-    stays_here = set(lengths) - set(claimed)
-    inline = handover.values_of(sorted(stays_here))
+    inline = handover.values_of(sorted(set(lengths) - set(claimed)))
     parameters = document.setdefault(_PARAMETERS, [])
     for identity, length in lengths.items():
-        parameters.append(_solved_parameter(identity, length, inline.get(identity)))
-    return SplitDocument(document, split.rows, HandoverSelection(handover.location, claimed))
+        parameters.append(_handover_parameter(identity, length, inline.get(identity)))
+    return SplitDocument(
+        document,
+        _without_the_rows(split.rows, set(lengths)),
+        HandoverSelection(handover.handover, claimed),
+        [identity for identity in split.carried if identity not in lengths],
+    )
 
 
-def _solved_parameter(
+def _without_the_rows(rows: list[Row], supplied: set[SeriesIdentity]) -> list[Row]:
+    """The rows of every series the handover does not replace.
+
+    ``split_long_series`` has already taken each over-limit inline series out of the
+    document and into ``rows``, so leaving one here writes both its old numbers and the
+    handover's into one parquet, under a document declaring a single length.
+    """
+    return [row for row in rows if _identity_of_row(row) not in supplied]
+
+
+def _identity_of_row(row: Row) -> SeriesIdentity:
+    component_type, component_name, attribute, _, _ = row
+    return (component_type, component_name, attribute)
+
+
+def _only_for_components_the_parent_holds(
+    document: dict[str, Any], lengths: dict[SeriesIdentity, int]
+) -> dict[SeriesIdentity, int]:
+    """An edit can remove or rename a component while the solve runs. A parameter naming
+    a component the document no longer holds saves and then fails to load."""
+    held = list_component_keys(document)
+    return {
+        identity: length
+        for identity, length in lengths.items()
+        if (identity[0], identity[1]) in held
+    }
+
+
+def _without_the_series(document: dict[str, Any], supplied: set[SeriesIdentity]) -> dict[str, Any]:
+    """The handover's numbers replace whatever the parent held under the same name.
+
+    Left in place the document would hold two parameters of one identity, which saves and
+    then fails to load, and the new version would hold both sets of numbers.
+    """
+    copied = deepcopy(document)
+    copied[_PARAMETERS] = [
+        parameter
+        for parameter in copied.get(_PARAMETERS, []) or []
+        if _identity_of(parameter) not in supplied
+    ]
+    return copied
+
+
+def _handover_parameter(
     identity: SeriesIdentity, length: int, values: list[float] | None
 ) -> dict[str, Any]:
     component_type, component_name, attribute = identity

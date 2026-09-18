@@ -1066,7 +1066,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   interactive edit while it does — but that reasoning covers the commit, not everything
   the lock now holds. An advancing write reads the version straight back from git before
   publishing the mirror, rather than mirroring `save.network`: a solve's per-timestep
-  series reach the stored document through `add_solved_series` and never touch the
+  series reach the stored document through `add_handover_series` and never touch the
   caller's model, so mirroring what was passed in would publish a solved network with
   none of its series. `_version_sha_of` stays outside as well, so a parent version a
   concurrent delete removed still reports `VersionNotFoundError` rather than being
@@ -1262,18 +1262,33 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   so a crashed solve never leaves a half-written parquet object that reads as a whole
   one. A plain stream cannot hold that rule, because `with` closes a file object on the
   way out of an exception too. A read needs no such thing.
-- **A write through `ObjectStoreFileSystem` commits on close, and does not carry the
+- **A write through the fsspec bridge commits on close, and does not carry the
   atomic-write rule.** fsspec gives `close` no exception state, and DuckDB closes the
   handle from its own runtime with no Python exception in flight, so the bridge cannot
   tell a finished write from an abandoned one: a `COPY` that raises part-way leaves an
   object that `exists` reports as present. A caller that writes through DuckDB must
   `discard` the key when its own write raises. The direct `open_for_write` path is
-  unaffected and still leaves the object untouched. `ObjectStoreFileSystem` is one
-  `fsspec` filesystem written against the port, so it serves every adapter and names
-  none. Register it on a connection and name an object `objectstore://<key>`.
+  unaffected and still leaves the object untouched.
+- **The bridge serves only the modes an object store write can hold.** `HandoverFileSystem`
+  accepts `rb` and `wb` and refuses every other mode. `open_for_write` replaces, so `ab`
+  would truncate rather than append and `xb` would replace rather than refuse an object
+  already there; answering either with a replacement is the wrong operation, not a
+  near-enough one.
+- **`_WriteThroughStream` reports the capability its wrapped stream has.**
+  `WritableBinaryStream` promises `write` and `close` and nothing else, so `seekable()`
+  answers from the stream rather than asserting `True`, and `seek` and `tell` raise
+  `io.UnsupportedOperation` when it cannot. A local file answers `True` and both pass
+  through; a streaming upload to a remote store answers `False` and both refuse, which is
+  the failure the port intends rather than an `AttributeError` from a cast.
+- **A dependency that a main path always reaches is a runtime dependency, not an extra.**
+  An extra is for an adapter a contract never imports, which is what `sqlite` is on
+  `tz-ps-datawarehouse`: nothing reaches the SQLite job store unless a deployment asks for
+  it. The series codec runs on every warehouse write, so `duckdb` sits in `dependencies`.
+  Behind an extra it made two Protocol methods raise `ModuleNotFoundError` on the bare
+  distribution, which reads to a caller as a broken contract rather than a missing option.
 - **The fsspec bridge is its own distribution, `tz_ps_duckdb_filesystem`, and not part
   of the port.** It implements no Protocol: it subclasses fsspec's `AbstractFileSystem`
-  so DuckDB can resolve an `objectstore://` URL, which makes it a consumer-side adapter
+  so DuckDB can resolve a `handover://` URL, which makes it a consumer-side adapter
   and not a contract. Keeping it in `tz_ps_ports` would make `fsspec` a runtime
   dependency of every library that wants a Protocol alone. It takes a layers row of its
   own, directly above `tz_ps_ports`, because the warehouse and the solver both reach it
@@ -1340,8 +1355,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   hands it over.** `path.open("rb")` answers `SeekableBinaryStream` and `path.open("wb")`
   answers `WritableBinaryStream`, under mypy strict, and the conformance suite drives both
   through DuckDB. The write stream does have `seek` and `tell`, which is what
-  `ObjectStoreFileSystem` casts to and calls; the Protocol promises neither, and widening
-  it would close off a streaming upload for every later adapter.
+  `_WriteThroughStream` passes through when it finds them; the Protocol promises neither,
+  and widening it would close off a streaming upload for every later adapter.
 - **`LocalObjectStore` validates that a key resolves under its root, and a listing skips
   a key it would refuse.** `ObjectKey` already refuses `.`, `..`, a backslash and an empty
   segment, so a check on the text alone finds nothing new. A symbolic link inside the root
@@ -1373,6 +1388,130 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   another write is about to use.
 - **An object store root is not created until the first write.** A store built for a root
   that does not exist reports every object absent and answers an empty listing.
+- **`update` takes the new version's content in whichever form the caller has it.**
+  `content` is `NetworkModel | NetworkHandover | None`. A model is stored as it stands. A
+  handover names two objects in an object store, and the version is the parent carrying
+  that handover's outputs with the parent's own outputs dropped. None is the parent with
+  its outputs dropped and nothing added, which is how a solve that produced no results
+  reaches the network. The warehouse reads the parent itself for the second and third
+  forms, because only it already holds the parent. This keeps the one write API that #237
+  argued for: every arm appends a version, and how the content arrives is data.
+
+  **One method and not three.** A method per content form writes the current-version rule,
+  the one-version-per-attempt guard and the parent lookup once each per method, and a
+  caller then chooses by shape rather than by what it is doing. The union says the same
+  thing in the signature, where a type checker reads it.
+
+  **`status` is a parameter because a content of None carries no status of its own.** Given
+  with a model it wins over the model's own field, so a run publishing a model reports the
+  outcome it names rather than whatever the model was built with. Given with a handover it
+  wins over the handover's topology document, for the same reason. Left None the status
+  comes from the content.
+
+  **A call carrying neither content nor status asks for nothing**, and
+  `validate_run_facts` raises `ValueError`. That is what keeps the return `VersionInfo`
+  rather than `VersionInfo | None`: an impossible call must not weaken the type every real
+  caller reads.
+
+  **`key` is the caller's and never the content's.** A model handed to a solve carries
+  whatever names its caller held it under, so `build_network_as_written` stamps the key the
+  write names into the document that gets stored. Before this the runner renamed the model
+  in place before calling the warehouse, which put a storage rule in a caller.
+
+  **A handover may only arrive with `authored_by`**, which `validate_run_facts` also holds.
+  Only numbers handed over through the store can be a run's today. A person who uploads
+  bulk input series through a handover is a real future call with no caller, so the rule
+  stays until one arrives.
+
+- **The warehouse names no solve.** A handover is how bulk numbers arrive, and who produced
+  them is a `RunAttempt`. `HandoverReader` reads a handover's parquet and
+  `add_handover_series` appends it, which are the names the `The series nouns` table below
+  already gave and that no code had applied. The warehouse does still name a *run*, through
+  `RunAttempt` and `VersionInfo.authoring_run_id`, and that is deliberate: the run-to-version
+  edge is held on both sides on purpose. `StoredSeries`, the other name that table gives and
+  that no code applies, is still `SeriesDataset`.
+- **The warehouse writes an input handover with `write_handover(key, handover, version_id)`,
+  and never builds a key.** The caller owns where a handover sits, because the location
+  comes from the job id and the attempt number and from nothing else. The warehouse reads
+  one stored version and writes that version's two objects; it answers nothing.
+- **DuckDB reaches a handover by two fixed names, so no key leaves it.**
+  `tz_ps_duckdb_filesystem.HandoverFileSystem` is bound to one `NetworkHandover` and serves
+  `handover://topology` and `handover://series` and nothing else. Register one on the
+  connection and name the object by its fixed path. It is the only filesystem this
+  distribution ships: a key-addressed one would need a URL carrying the key, and a
+  handover gives out neither its keys nor its store, so it served no caller and went.
+- **`NetworkHandover.discard` removes both objects and raises nothing.** A write through
+  the bridge commits when its stream closes, whether or not the caller's work succeeded,
+  so a caller whose write raises has to take the half-written objects back out. It cannot
+  name a key to do that, which is why the call sits on the handover.
+  `JsonNetworkWarehouse.write_handover` is the first caller that holds the rule.
+- **How a run's version is authored from a parent and a handover is the warehouse's rule.**
+  `adapters/outbound/_authored_document.build_authored_document` is the document form of
+  `tz_ps_runner.fold.apply_results`: the parent's parameters with its outputs dropped, plus
+  the solved document's output parameters, the solved metadata and status, and the parent's
+  timesteps or the solved ones when the parent declares none. `tz_ps_models` keeps the two
+  halves it owns — `document_without_results` and `list_output_parameters`, which are
+  complements of each other — because what counts as an output is a fact about a network
+  document. No package above the warehouse needs the merge.
+- **The status of a run's version comes from the handover, never from an outcome.** #208 §6
+  puts the network metadata, the status, the timesteps and the statics in the output
+  handover's topology document, so the solver writes the status and the warehouse copies
+  it. The warehouse never sees an `Outcome` and cannot compute one.
+- **A `NON_VERSIONED` run version is authored onto the stored document, so an edit made
+  during the solve keeps its components.** The warehouse reads the parent from storage, and
+  this adapter keeps one version, so "the parent" is whatever is stored when the publish
+  runs. Before #208 the runner carried the whole solved `NetworkModel`, and the publish
+  overwrote the record with it, which silently destroyed that edit. Reproducing the old
+  answer needs that carry, which is the transfer #208 exists to delete. The cost is the
+  other way round: results can now be written onto inputs they do not answer for. Only the
+  git adapter reads the version the run actually named, so only it pairs the two correctly.
+- **A version's own parquet stays on local disk.** `SeriesDataset` keeps its `location:
+  Path`. The object store is the wire between the warehouse and the solver, and it is not
+  where a stored version lives: the git adapter stores its parquet as blobs in a commit,
+  and the JSON adapter stores partitions under the warehouse root.
+- **The split reads the `form` tag before it counts anything.** A stored document holds no
+  values for a series it sent to parquet: it holds `"form": "parquet"` and a `length`. Both
+  handover methods run `split_long_series` over such a document, so a split that counted
+  first would find nothing, retag the parameter `inline`, and leave a document claiming a
+  length it has no numbers for. A parameter that already says `parquet` keeps its tag and
+  its length, produces no row, and is named in `SplitDocument.carried`. The tag is the rule
+  and not a `length` with no `values` beside it: it is the field whose one job is to say
+  where a series lives, and `restore_long_series` already treats it as authoritative.
+
+- **A version authored from a stored document copies the parent's parquet, by name.**
+  `SplitDocument.carried` names series with no numbers anywhere in the new write.
+  `_write_record` writes a fresh partition directory and then discards the parent's, so the
+  write is the only moment they can cross. `SeriesDataset.write` takes a third source,
+  `CarriedSelection`, which joins the statement that already copies the handover's numbers
+  as one more `UNION ALL BY NAME` with a `SEMI JOIN`. Parquet to parquet, so no carried
+  number becomes a Python object.
+
+  **The caller supplies the parent's `SeriesDataset`; the codec never derives one.** Git
+  keeps its partitions as blobs in a commit rather than as a directory, so only the adapter
+  knows how to reach them.
+
+  **Never take the parent's directory whole.** It also holds the parent's own results,
+  which the merge deliberately dropped, and taking everything would restore numbers the
+  document no longer mentions. `add_handover_series` also drops a name the handover
+  supplies from both the carried list and the document: kept from both sides, the document
+  would hold one identity twice, which saves and then fails to load.
+
+  Partitions are keyed by component type and attribute alone, so one file holds every
+  component's values for one attribute. There is no per-component file to leave in place,
+  which is why this copies rather than shares. Sharing a whole untouched partition is
+  possible and is not done here.
+
+- **A handover's format is fixed and a stored version's is not.**
+  `_handover_codec.HANDOVER_INLINE_LIMIT` is 0, so every series leaves the handover's
+  document whatever its length, while `DEFAULT_MAX_INLINE_SERIES_LENGTH` still governs what
+  a stored version keeps inline. `split_long_series(document, 0)` does all of that split:
+  `_is_a_series` answers `False` for a constant and for a curve, so both stay in the
+  document. **Write no new code that splits a series** (#208 §6).
+- **Neither direction of a handover copy makes a Python object of a number.** The series a
+  version already keeps as parquet go from its partitions to the handover object in one
+  `COPY`, and the solved series come back the same way. Only a series the document held
+  inline passes through Python, and each of those is at most
+  `DEFAULT_MAX_INLINE_SERIES_LENGTH` long.
 
 ## Naming
 
@@ -1490,12 +1629,16 @@ different step of that path. The qualifier says which step.
 | What a solve reads its input from and writes its output to | `NetworkHandover` | `tz_ps_ports` |
 | The directory a solve wrote and hands over | `SeriesHandover` | `tz_ps_models` |
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
+| A handover's parquet, as the warehouse reads it | `HandoverReader` | `tz_ps_datawarehouse` |
 | One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
 
 Each noun reuses a word this backend already uses. `SeriesHandover` is the handover that
 `HandoverSpace` and `HandoverSelection` name. `StoredSeries` matches `StoredNetwork`.
-`OutputSeries` matches the wire alias `OutputsByType`. `HandoverReader` reads a
-`SeriesHandover` on the warehouse side.
+`OutputSeries` matches the wire alias `OutputsByType`. `HandoverReader` reads the parquet
+that a `NetworkHandover` holds.
+
+**Two of these names are not in the code yet.** `StoredSeries` is `SeriesDataset` today.
+Apply the name with the next change that touches it, rather than writing a third one.
 
 `SeriesRemovalMode` (tz_ps_models) is not one of them. It carries no numbers and it sits at
 no step. It is the policy a caller picks when a field loses its series, so its name ends in
@@ -1518,7 +1661,7 @@ Do not name a type `...Set` unless it holds a set.
     two paths, so it is the property `StorageConfig.state_path`.
   - **Give it a verb.** Take this way when the call does more than a property may promise,
     which is a cheap read of what the object already holds. `SolveRun.status()` reaches the
-    run store and `SolvedHandover.lengths()` opens a DuckDB connection to run a query, so
+    run store and `HandoverReader.lengths()` opens a DuckDB connection to run a query, so
     both keep their brackets and take `get_` or `read_`.
 
   Applying this adds a `@property` where a noun-named method has none today, and that is

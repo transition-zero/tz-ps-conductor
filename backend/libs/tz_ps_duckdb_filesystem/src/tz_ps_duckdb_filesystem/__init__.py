@@ -1,7 +1,17 @@
-"""The bridge from the ObjectStore port to DuckDB, through fsspec."""
+"""The bridge from a NetworkHandover to DuckDB, through fsspec."""
 
 from __future__ import annotations
 
-from tz_ps_duckdb_filesystem.object_store_filesystem import PROTOCOL, ObjectStoreFileSystem
+from tz_ps_duckdb_filesystem.handover_filesystem import (
+    PROTOCOL,
+    SERIES,
+    TOPOLOGY,
+    HandoverFileSystem,
+)
 
-__all__ = ["PROTOCOL", "ObjectStoreFileSystem"]
+__all__ = [
+    "PROTOCOL",
+    "HandoverFileSystem",
+    "TOPOLOGY",
+    "SERIES",
+]

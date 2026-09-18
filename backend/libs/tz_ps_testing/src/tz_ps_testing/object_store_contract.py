@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import duckdb
 import pytest
-from tz_ps_duckdb_filesystem import ObjectStoreFileSystem
+from tz_ps_duckdb_filesystem import SERIES as SERIES_URL
+from tz_ps_duckdb_filesystem import HandoverFileSystem
 from tz_ps_models import ObjectKey
-from tz_ps_ports import ObjectNotFoundError, ObjectStore
+from tz_ps_ports import NetworkHandover, ObjectNotFoundError, ObjectStore
 
 DOCUMENT = ObjectKey("handover/job-7/1/topology.json")
 
@@ -152,32 +153,19 @@ class ObjectStoreContract:
         self, object_store: ObjectStore
     ) -> None:
         """DuckDB reads through the stream and never through a path, so an adapter
-        whose stream does not seek fails here rather than inside a solve."""
+        whose stream does not seek fails here rather than inside a solve.
+
+        Driven through ``HandoverFileSystem``, which is the only bridge a shipped caller
+        registers. A glob is not covered, because a filesystem bound to two objects
+        cannot express one, so ``iterate_keys_under`` has no DuckDB case.
+        """
+        handover = NetworkHandover(object_store, topology=DOCUMENT, series=SERIES)
         connection = duckdb.connect()
-        connection.register_filesystem(ObjectStoreFileSystem(object_store))
+        connection.register_filesystem(HandoverFileSystem(handover))
         connection.execute("CREATE TABLE t AS SELECT i AS timestep_index FROM range(200000) tbl(i)")
 
-        connection.execute(f"COPY t TO 'objectstore://{SERIES}' (FORMAT parquet)")
-        found = connection.execute(
-            f"SELECT count(*) FROM read_parquet('objectstore://{SERIES}')"
-        ).fetchone()
+        connection.execute(f"COPY t TO {SERIES_URL!r} (FORMAT parquet)")
+        found = connection.execute(f"SELECT count(*) FROM read_parquet({SERIES_URL!r})").fetchone()
 
         assert found is not None
         assert found[0] == 200_000
-
-    def test_duckdb_globs_parquet_objects_through_the_store(
-        self, object_store: ObjectStore
-    ) -> None:
-        """A glob resolves through ``ls``, which fsspec leaves unimplemented."""
-        connection = duckdb.connect()
-        connection.register_filesystem(ObjectStoreFileSystem(object_store))
-        connection.execute("CREATE TABLE t AS SELECT i AS timestep_index FROM range(3) tbl(i)")
-        for key in ("run/1/series.parquet", "run/2/series.parquet"):
-            connection.execute(f"COPY t TO 'objectstore://{key}' (FORMAT parquet)")
-
-        found = connection.execute(
-            "SELECT count(*) FROM read_parquet('objectstore://run/*/series.parquet')"
-        ).fetchone()
-
-        assert found is not None
-        assert found[0] == 6

@@ -34,6 +34,8 @@ from tz_ps_models.network import (
     NetworkSummary,
     NetworkVersion,
     document_without_results,
+    list_component_keys,
+    list_output_parameters,
 )
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueType
@@ -63,6 +65,8 @@ __all__ = [
     "NetworkSummary",
     "NetworkVersion",
     "document_without_results",
+    "list_component_keys",
+    "list_output_parameters",
     "ProjectModel",
     "ComponentModel",
     "ComponentModelType",

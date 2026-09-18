@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -18,6 +21,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_models import NetworkStatus, ObjectKey
+from tz_ps_ports import NetworkHandover
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 
 @pytest.fixture(params=[SqliteRunStore])
@@ -75,3 +81,82 @@ def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
 @pytest.fixture()
 def keeps_every_version(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.keeps_every_version
+
+
+@dataclass(frozen=True)
+class SolvedFixture:
+    """What a solve left behind, as the warehouse is given it: one handover holding a
+    topology document and one parquet object."""
+
+    handover: NetworkHandover
+    store: InMemoryObjectStore
+
+
+def _solved_topology(
+    status: NetworkStatus,
+    metadata: dict[str, Any],
+    timesteps: tuple[str, ...],
+    statics: list[dict[str, Any]],
+    framework_name: str,
+) -> dict[str, Any]:
+    return {
+        "name": "baseline",
+        "project_name": "acme",
+        "framework_name": framework_name,
+        "status": status.value,
+        "metadata": metadata,
+        "timesteps": list(timesteps),
+        "parameters": statics,
+    }
+
+
+def _build_solved_handover(
+    series: dict[str, tuple[float, ...]] | None = None,
+    *,
+    component: str = "gas",
+    component_type: str = "Generator",
+    status: NetworkStatus = NetworkStatus.SUCCEEDED,
+    metadata: dict[str, Any] | None = None,
+    timesteps: tuple[str, ...] = (),
+    statics: list[dict[str, Any]] | None = None,
+    store: InMemoryObjectStore | None = None,
+    prefix: str = "handover/job-1/0/output",
+    framework_name: str = "pypsa",
+) -> SolvedFixture:
+    """The output handover a solve writes, without running one."""
+    import duckdb
+    from tz_ps_duckdb_filesystem import SERIES, HandoverFileSystem
+
+    held = store or InMemoryObjectStore()
+    handover = NetworkHandover(
+        held,
+        topology=ObjectKey(f"{prefix}/topology.json"),
+        series=ObjectKey(f"{prefix}/series.parquet"),
+    )
+    document = _solved_topology(status, metadata or {}, timesteps, statics or [], framework_name)
+    with handover.open_topology_for_write() as stream:
+        stream.write(json.dumps(document).encode("utf-8"))
+    rows = [
+        (component_type, component, attribute, index, value)
+        for attribute, values in (series or {}).items()
+        for index, value in enumerate(values)
+    ]
+    with duckdb.connect() as connection:
+        connection.register_filesystem(HandoverFileSystem(handover))
+        connection.execute(
+            "CREATE TABLE solved (component_type VARCHAR, component_name VARCHAR, "
+            "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
+        )
+        if rows:
+            connection.executemany("INSERT INTO solved VALUES (?, ?, ?, ?, ?)", rows)
+        connection.execute(f"COPY (SELECT * FROM solved) TO '{SERIES}' (FORMAT PARQUET)")
+    return SolvedFixture(handover, held)
+
+
+@pytest.fixture()
+def build_solved_handover() -> Callable[..., SolvedFixture]:
+    """The factory reaches a test as a fixture, because a test module cannot import
+    this conftest: ``--import-mode=importlib`` resolves every ``tests/`` directory to
+    the bare module ``tests``.
+    """
+    return _build_solved_handover

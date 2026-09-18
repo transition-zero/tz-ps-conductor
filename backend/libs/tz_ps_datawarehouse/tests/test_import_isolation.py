@@ -1,5 +1,5 @@
-"""Importing a contract must not pull a database driver: the runner depends on this
-package for Protocols alone, and drivers are opt-in extras."""
+"""Importing a contract must not load a database driver: the runner depends on this
+package for Protocols alone."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ import subprocess
 import sys
 import textwrap
 
-# sqlalchemy is the `sqlite` extra, duckdb the `parquet` one. Both are reachable from
-# an adapter, so checking only the first would miss a warehouse that pulls the second.
+# sqlalchemy arrives with the `sqlite` extra and duckdb is a plain dependency, so neither
+# is absent here: what this checks is that an adapter's import stays inside a function.
 DRIVERS = ("sqlalchemy", "duckdb")
 
 

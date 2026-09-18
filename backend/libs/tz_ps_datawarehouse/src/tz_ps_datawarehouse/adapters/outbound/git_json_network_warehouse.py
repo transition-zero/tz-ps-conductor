@@ -41,10 +41,10 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunAttempt,
-    SeriesHandover,
     VersionId,
     VersionInfo,
 )
+from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git
@@ -60,8 +60,8 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
 )
 from tz_ps_datawarehouse.adapters.outbound._project_gate import git_project_exists, project_lock
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    SolvedHandover,
-    add_solved_series,
+    HandoverReader,
+    add_handover_series,
     split_long_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import summary_of
@@ -78,9 +78,18 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.warehouse import NetworkWarehouse, select_versions, validate_run_facts
+from tz_ps_datawarehouse.warehouse import (
+    NetworkWarehouse,
+    build_network_as_written,
+    select_versions,
+    validate_run_facts,
+)
 
 logger = logging.getLogger(__name__)
+
+_AWAITS_THE_GIT_HANDOVER = (
+    "the git adapter reads and writes a handover at stack position 5 of issue #208"
+)
 
 
 @dataclass(frozen=True)
@@ -116,7 +125,7 @@ class _Save:
     attempt_id: str | None = None
     """The attempt that produced this version, which is what the replay ref names."""
 
-    handover: SolvedHandover | None = None
+    handover: HandoverReader | None = None
     """The parquet a solve wrote, which this version copies into its own layout."""
 
 
@@ -302,7 +311,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
             advanced = self._point_refs_at(key, commit_sha, save)
             if advanced:
                 # What git stored, not ``save.network``: a solve's per-timestep series
-                # reach the document through ``add_solved_series`` and never the caller's
+                # reach the document through ``add_handover_series`` and never the caller's
                 # model, so mirroring what was passed in publishes a success with no
                 # outputs. Reads git alone, so it is safe under the mirror lock.
                 mtime_ns = self._mirror.put(
@@ -401,7 +410,7 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         )
 
     def _tree_for(self, name_segment: str, save: _Save) -> str:
-        split = add_solved_series(
+        split = add_handover_series(
             split_long_series(save.network.model_dump(mode="json"), self._max_inline_length),
             save.handover,
         )
@@ -447,21 +456,29 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
 
     def update(
         self,
-        network: NetworkModel,
+        key: NetworkKey,
+        content: NetworkModel | NetworkHandover | None,
         title: str,
         *,
+        status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         authored_by: RunAttempt | None = None,
-        series: SeriesHandover | None = None,
     ) -> VersionInfo:
-        validate_run_facts(authored_by, parent_version_id, series)
-        key = network.network_key
+        validate_run_facts(content, status, parent_version_id, authored_by)
+        if not isinstance(content, NetworkModel):
+            raise NotImplementedError(_AWAITS_THE_GIT_HANDOVER)
+        network = build_network_as_written(key, content, status)
         if authored_by is None:
             return self._appended_by_a_person(key, network, title, description, parent_version_id)
         return self._appended_by_a_run(
-            key, network, title, description, parent_version_id, authored_by, series
+            key, network, title, description, parent_version_id, authored_by
         )
+
+    def write_handover(
+        self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
+    ) -> None:
+        raise NotImplementedError(_AWAITS_THE_GIT_HANDOVER)
 
     def _appended_by_a_person(
         self,
@@ -495,7 +512,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
         description: str,
         parent_version_id: VersionId,
         authored_by: RunAttempt,
-        series: SeriesHandover | None,
     ) -> VersionInfo:
         if not self.exists(key):
             log_and_raise(logger, NetworkNotFoundError(key))
@@ -526,7 +542,6 @@ class GitJSONNetworkWarehouse(NetworkWarehouse):
                 current=advance,
                 authoring_run_id=authored_by.run_id,
                 attempt_id=authored_by.attempt_id,
-                handover=SolvedHandover.of(series, self._limits, self._max_inline_length),
             ),
         )
         logger.info(

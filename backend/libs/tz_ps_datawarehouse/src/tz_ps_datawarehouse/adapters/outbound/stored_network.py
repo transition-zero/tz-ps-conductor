@@ -22,12 +22,14 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     series_directory,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    CarriedSelection,
+    HandoverReader,
     HandoverSelection,
     IncompleteSeriesError,
     Row,
     SeriesDataset,
-    SolvedHandover,
-    add_solved_series,
+    SplitDocument,
+    add_handover_series,
     holds_a_partition,
     restore_long_series,
     split_long_series,
@@ -49,10 +51,42 @@ class SplitRecord:
 
     handover: HandoverSelection | None = None
 
+    carried: CarriedSelection | None = None
+    """The parent version's parquet, and which of its series this version keeps. Without
+    it a version authored from a stored document names numbers that nothing holds."""
+
     def text(self, series_name: str) -> str:
         """The document as it is written, naming the directory that holds its
         partitions."""
         return json.dumps({**self.payload, SERIES_KEY: series_name}, indent=2) + "\n"
+
+
+def dump_document(
+    document: dict[str, Any],
+    created_at: datetime,
+    max_inline_length: int | None = None,
+    handover: HandoverReader | None = None,
+    carried_from: SeriesDataset | None = None,
+) -> SplitRecord:
+    """The same split a ``StoredNetwork`` dump makes, for a caller holding the document
+    itself: the warehouse authors a run's version without ever building the model.
+
+    ``carried_from`` is the parquet of the version ``document`` came from. A caller that
+    holds a fresh ``NetworkModel`` dump passes none, because such a document holds every
+    one of its numbers.
+    """
+    split = add_handover_series(split_long_series(document, max_inline_length), handover)
+    payload: dict[str, Any] = {
+        "created_at": created_at.isoformat(),
+        "network": split.document,
+    }
+    return SplitRecord(payload, split.rows, split.handover, _carried(split, carried_from))
+
+
+def _carried(split: SplitDocument, dataset: SeriesDataset | None) -> CarriedSelection | None:
+    if dataset is None or not split.carried:
+        return None
+    return CarriedSelection(dataset, split.carried)
 
 
 @dataclass(frozen=True)
@@ -63,16 +97,11 @@ class StoredNetwork:
     def dump(
         self,
         max_inline_length: int | None = None,
-        handover: SolvedHandover | None = None,
+        handover: HandoverReader | None = None,
     ) -> SplitRecord:
-        split = add_solved_series(
-            split_long_series(self.network.model_dump(mode="json"), max_inline_length), handover
+        return dump_document(
+            self.network.model_dump(mode="json"), self.created_at, max_inline_length, handover
         )
-        payload: dict[str, Any] = {
-            "created_at": self.created_at.isoformat(),
-            "network": split.document,
-        }
-        return SplitRecord(payload, split.rows, split.handover)
 
     @classmethod
     def load(cls, path: Path, limits: DuckdbLimits) -> StoredNetwork:

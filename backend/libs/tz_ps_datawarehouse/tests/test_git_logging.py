@@ -35,10 +35,13 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
     GitJSONProjectWarehouse,
 )
 from tz_ps_datawarehouse.errors import GitNotInstalledError
-from tz_ps_models import NetworkModel, ProjectModel, VersionId
+from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionId
 
 _NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse"
 _PROJECT_LOGGER = "tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse"
+
+
+KEY = NetworkKey(project="acme", name="baseline")
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
@@ -123,7 +126,7 @@ class TestNetworkErrorLogging:
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(VersionNotFoundError),
         ):
-            network_warehouse.update(_network(), "v2", parent_version_id=VersionId("nope"))
+            network_warehouse.update(KEY, _network(), "v2", parent_version_id=VersionId("nope"))
         _assert_warning_logged(caplog)
 
     def test_delete_version_last_version_logs_warning(
@@ -141,7 +144,7 @@ class TestNetworkErrorLogging:
         self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJSONNetworkWarehouse
     ) -> None:
         v1 = network_warehouse._insert(_network(), title="v1")
-        network_warehouse.update(_network(), "v2")
+        network_warehouse.update(KEY, _network(), "v2")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(VersionHasDerivedVersionsError),
@@ -234,8 +237,13 @@ class TestNoBareRaises:
     WARNING log, and the caplog spot-checks above wouldn't catch a
     regression in a raise site they don't happen to exercise."""
 
+    # A builtin carries no WARNING to lose and never reaches a transport, so the
+    # rule this checks does not reach one.
+    _NOT_A_DOMAIN_ERROR = frozenset({"NotImplementedError"})
+
     @pytest.mark.parametrize("module", [git_json_network_warehouse, git_json_project_warehouse])
     def test_no_bare_domain_error_raises(self, module: types.ModuleType) -> None:
         source = inspect.getsource(module)
-        bare_raises = re.findall(r"^\s*raise \w+Error\(", source, re.MULTILINE)
+        raised = re.findall(r"^\s*raise (\w+Error)\(", source, re.MULTILINE)
+        bare_raises = [name for name in raised if name not in self._NOT_A_DOMAIN_ERROR]
         assert bare_raises == []

@@ -60,3 +60,14 @@ class NetworkHandover:
 
     def open_series_for_write(self) -> AbstractContextManager[WritableBinaryStream]:
         return self._object_store.open_for_write(self._series)
+
+    def discard(self) -> None:
+        """Remove both objects, and raise nothing when either is already absent.
+
+        A write that goes through DuckDB commits when its stream closes, whether or not
+        the caller's work succeeded, so a caller whose write raises has to take the
+        half-written objects back out. It cannot name a key to do it, which is why this
+        sits here.
+        """
+        self._object_store.discard(self._topology)
+        self._object_store.discard(self._series)
