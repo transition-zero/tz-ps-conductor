@@ -45,7 +45,8 @@ class SolveRequest:
     solve_id: str
     """Names this piece of work, and the caller owns it. It must stay the same across
     every retry of one solve, and it must differ between any two solves that may write
-    different results. A run id serves; a uuid made per attempt does not."""
+    different results. A run id serves; a uuid made per attempt does not.
+    ``tz_ps_runner`` passes the run id."""
 
     params: Mapping[str, object]
     input_handover: NetworkHandover

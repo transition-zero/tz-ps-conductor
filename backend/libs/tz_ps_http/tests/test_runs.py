@@ -11,12 +11,12 @@ from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
     NetworkRef,
-    RunAttribute,
-    RunResult,
 )
-from tz_ps_ports import SolveFailure, SolveRequest
+from tz_ps_ports import NetworkHandover, SolveFailure, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_testing.fixtures import BuildDurableRunner
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.solved_handover import write_solved_handover
 
 from tz_ps_composer import Network, Project
 
@@ -38,23 +38,19 @@ class _StubSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        model = request.model
+    def solve(self, request: SolveRequest) -> NetworkHandover:
         if self._behaviour == "infeasible":
             raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "infeasible without a detail":
             raise SolveFailure(FailureReason.INFEASIBLE)
+        return write_solved_handover(request.output_handover, metadata=self._metadata())
+
+    def _metadata(self) -> dict[str, object]:
         if self._behaviour == "an unbounded objective":
-            return RunResult(
-                framework_name=model.framework_name,
-                attributes=(RunAttribute(name=OBJECTIVE, value="Infinity"),),
-            )
+            return {OBJECTIVE: "Infinity"}
         if self._behaviour == "no objective":
-            return RunResult(framework_name=model.framework_name)
-        return RunResult(
-            framework_name=model.framework_name,
-            attributes=(RunAttribute(name=OBJECTIVE, value=1.23),),
-        )
+            return {}
+        return {OBJECTIVE: 1.23}
 
 
 class _NoopExecutor:
@@ -63,7 +59,7 @@ class _NoopExecutor:
 
 
 def _build_solving_runner(build: BuildDurableRunner, behaviour: str = "ok") -> Runner:
-    solvers = SolverRegistry()
+    solvers = SolverRegistry(SolverDependencies(object_store=InMemoryObjectStore()))
     solvers.register(_StubSolver(behaviour))
     return build(solvers)
 
@@ -90,7 +86,7 @@ def noop_runner(run_store: DurableRunStore, warehouse: Warehouse, tmp_path: Path
         run_store=run_store,
         networks=warehouse.networks,
         executor=_NoopExecutor(),
-        handover=HandoverSpace.under(tmp_path / "handover"),
+        handover=HandoverSpace(InMemoryObjectStore()),
     )
 
 

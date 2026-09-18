@@ -15,45 +15,8 @@ from tz_ps_models.run_result import RunAttribute
 from tz_ps_models.types import ExtendedFloat
 
 
-def apply_results(network: NetworkModel, result: RunResult, outcome: Outcome) -> NetworkModel:
-    """A copy of the solved network carrying what the solve produced.
-
-    A copy, because the caller still holds the input: editing it under them would also
-    clear the results, since every edit the network owns does.
-    """
-    solved: NetworkModel = network.model_copy(deep=True)
-    # A previous solve's outputs stay in the copy, and the store appends every solved
-    # series rather than replacing one, so the document would carry the same parameter
-    # twice.
-    solved.clear_results()
-    for key, parameters in result.result_parameters.items():
-        component = solved.find_component(key)
-        declared = solved.find_component_type(key.component_type)
-        if component is None or declared is None:
-            continue
-        for parameter in parameters:
-            if not declared.is_output_attribute(parameter.attribute):
-                # A solver reads its results off frames carrying the inputs too. Written
-                # here an input would become the network's own, and clear_results only
-                # drops outputs, so no later edit would ever take it back out.
-                continue
-            # The capability check covers inputs; an output is not declared series-capable
-            # and is not a caller's to attach by hand.
-            component.set_parameter(parameter, check_capability=False)
-    solved.metadata = {attribute.name: attribute.value for attribute in result.attributes}
-    if not solved.timesteps:
-        # The solver chose the axis, because the network declared none. The version has
-        # to carry it, or the series it now holds index nothing.
-        solved.timesteps = result.timesteps
-    solved.status = status_of(outcome)
-    return solved
-
-
 def results_of(network: NetworkModel) -> RunResult:
-    """What a version a run authored reports as that run's results.
-
-    The inverse of ``apply_results``.
-    """
+    """What a version a run authored reports as that run's results."""
     return RunResult(
         framework_name=network.framework_name,
         timesteps=network.timesteps,

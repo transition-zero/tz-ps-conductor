@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Mapping
-from pathlib import Path
 
 from tz_ps_datawarehouse import NetworkWarehouse, RunStore
 from tz_ps_models import (
@@ -15,21 +14,13 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRef,
     Outcome,
-    RunAttribute,
-    RunResult,
 )
-from tz_ps_ports import SolveRequest, SolveTask
+from tz_ps_ports import NetworkHandover, ObjectStore, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, Runner, SolveRun
 from tz_ps_runner.worker import LocalSolveWorker
+from tz_ps_testing.solved_handover import write_solved_handover
 
 _AWAIT_TIMEOUT_SECONDS = 5.0
-
-
-def _solved(name: str) -> RunResult:
-    return RunResult(
-        framework_name="acme-fw",
-        attributes=(RunAttribute(name=OBJECTIVE, value=1.0),),
-    )
 
 
 class _Solver:
@@ -38,9 +29,8 @@ class _Solver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        model = request.model
-        return _solved(model.name)
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        return write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1.0})
 
 
 class _ThreadedExecutor:
@@ -82,14 +72,14 @@ def test_await_wakes_on_the_completion_event_without_polling(
     run_store: RunStore,
     networks: NetworkWarehouse,
     stored_network: NetworkRef,
-    tmp_path: Path,
+    handover_store: ObjectStore,
 ) -> None:
     executor = _ThreadedExecutor()
     runner = Runner(
         run_store=run_store,
         networks=networks,
         executor=executor,
-        handover=HandoverSpace.under(tmp_path / "handover"),
+        handover=HandoverSpace(handover_store),
     )
     executor.worker = runner.worker
     runner.solvers.register(_Solver())
@@ -109,7 +99,7 @@ def test_await_survives_the_completion_landing_on_another_replica(
     run_store: RunStore,
     networks: NetworkWarehouse,
     stored_network: NetworkRef,
-    tmp_path: Path,
+    handover_store: ObjectStore,
 ) -> None:
     # Two runners on one pair of stores stand in for two copies of the service
     # sharing a database. One copy submits the solve and awaits it; the "job done"
@@ -119,13 +109,13 @@ def test_await_survives_the_completion_landing_on_another_replica(
         run_store=run_store,
         networks=networks,
         executor=_RemoteQueueExecutor(),
-        handover=HandoverSpace.under(tmp_path / "handover"),
+        handover=HandoverSpace(handover_store),
     )
     notified = Runner(
         run_store=run_store,
         networks=networks,
         executor=_RemoteQueueExecutor(),
-        handover=HandoverSpace.under(tmp_path / "handover"),
+        handover=HandoverSpace(handover_store),
     )
 
     async def await_while_the_other_replica_is_notified() -> SolveRun:

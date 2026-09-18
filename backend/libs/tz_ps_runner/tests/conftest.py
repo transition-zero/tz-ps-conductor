@@ -6,7 +6,6 @@ across them picks up a different package's conftest.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -24,8 +23,9 @@ from tz_ps_models import (
     RecordResult,
     VersionId,
 )
-from tz_ps_ports import Executor
+from tz_ps_ports import Executor, ObjectStore
 from tz_ps_runner import HandoverSpace, Runner
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 
 class NullExecutor:
@@ -69,15 +69,20 @@ def runner_executor() -> Executor:
 
 
 @pytest.fixture
+def handover_store() -> ObjectStore:
+    return InMemoryObjectStore()
+
+
+@pytest.fixture
 def runner(
     run_store: RunStore,
     runner_executor: Executor,
     networks: NetworkWarehouse,
-    tmp_path: Path,
+    handover_store: ObjectStore,
 ) -> Runner:
     return Runner(
         run_store=run_store,
         networks=networks,
         executor=runner_executor,
-        handover=HandoverSpace.under(tmp_path / "handover"),
+        handover=HandoverSpace(handover_store),
     )

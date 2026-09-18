@@ -6,10 +6,10 @@ import importlib.metadata
 from collections.abc import Callable
 
 import pytest
-from tz_ps_models import RunResult
-from tz_ps_ports import SolveRequest
+from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry, UnknownSolverError
 from tz_ps_runner.registry import ENTRY_POINT_GROUP
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 
 class _Stub:
@@ -19,13 +19,16 @@ class _Stub:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        model = request.model
-        return RunResult(framework_name=model.framework_name)
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        return request.output_handover
+
+
+def _registry() -> SolverRegistry:
+    return SolverRegistry(SolverDependencies(object_store=InMemoryObjectStore()))
 
 
 def test_register_then_get_round_trips() -> None:
-    registry = SolverRegistry()
+    registry = _registry()
     solver = _Stub("pypsa")
 
     registry.register(solver)
@@ -34,7 +37,7 @@ def test_register_then_get_round_trips() -> None:
 
 
 def test_lookup_is_insensitive_to_case_and_whitespace() -> None:
-    registry = SolverRegistry()
+    registry = _registry()
     solver = _Stub("PyPSA")
 
     registry.register(solver)
@@ -44,11 +47,11 @@ def test_lookup_is_insensitive_to_case_and_whitespace() -> None:
 
 def test_get_unregistered_framework_raises() -> None:
     with pytest.raises(UnknownSolverError):
-        SolverRegistry().get("osemosys")
+        _registry().get("osemosys")
 
 
 def test_first_registration_wins() -> None:
-    registry = SolverRegistry()
+    registry = _registry()
     first = _Stub("pypsa")
     second = _Stub("pypsa")
 
@@ -60,13 +63,14 @@ def test_first_registration_wins() -> None:
 
 def test_a_solver_without_a_framework_is_rejected() -> None:
     with pytest.raises(TypeError, match="framework"):
-        SolverRegistry().register(_Stub(""))
+        _registry().register(_Stub(""))
 
 
 class _EntryPoint:
     """Stands in for an installed plugin's entry point.
 
-    The registry calls ``load()()``, so a healthy plugin loads to a zero-arg factory.
+    The registry calls ``load()(dependencies)``, so a healthy plugin loads to a
+    factory that takes one ``SolverDependencies``.
     """
 
     def __init__(self, name: str, load: Callable[[], object]) -> None:
@@ -77,9 +81,9 @@ class _EntryPoint:
         return self._load()
 
 
-def _loads_to_solver(framework: str) -> Callable[[], Callable[[], _Stub]]:
+def _loads_to_solver(framework: str) -> Callable[[], Callable[[SolverDependencies], _Stub]]:
     """A plugin that imports cleanly and advertises a solver for ``framework``."""
-    return lambda: lambda: _Stub(framework)
+    return lambda: lambda _dependencies: _Stub(framework)
 
 
 def _fails_to_import() -> object:
@@ -97,7 +101,7 @@ def _fake_entry_points(monkeypatch: pytest.MonkeyPatch, *entry_points: _EntryPoi
 def test_discovery_registers_installed_solvers(monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_entry_points(monkeypatch, _EntryPoint("pypsa", _loads_to_solver("pypsa")))
 
-    registry = SolverRegistry()
+    registry = _registry()
 
     assert registry.get("pypsa").framework == "pypsa"
 
@@ -110,7 +114,7 @@ def test_a_broken_plugin_does_not_take_the_others_down_with_it(
         _EntryPoint("broken", _fails_to_import),
         _EntryPoint("osemosys", _loads_to_solver("osemosys")),
     )
-    registry = SolverRegistry()
+    registry = _registry()
 
     assert registry.get("osemosys").framework == "osemosys"
 
@@ -126,7 +130,7 @@ def test_a_broken_plugin_does_not_permanently_disable_discovery(
         _EntryPoint("broken", _fails_to_import),
         _EntryPoint("osemosys", _loads_to_solver("osemosys")),
     )
-    registry = SolverRegistry()
+    registry = _registry()
 
     with pytest.raises(UnknownSolverError):
         registry.get("pypsa")
@@ -140,9 +144,35 @@ def test_a_pre_registered_solver_shadows_the_discovered_one(
     # First-wins is what lets a caller substitute a fake for an installed solver by
     # registering before the first get() triggers discovery.
     _fake_entry_points(monkeypatch, _EntryPoint("pypsa", _loads_to_solver("pypsa")))
-    registry = SolverRegistry()
+    registry = _registry()
     fake = _Stub("pypsa")
 
     registry.register(fake)
 
     assert registry.get("pypsa") is fake
+
+
+def test_a_plugin_is_created_with_the_dependencies_the_registry_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A runner hands a solver the work and never the machine it runs on, so this is
+    the only channel the object store and the compute limits travel down."""
+    seen: list[SolverDependencies] = []
+
+    def _factory() -> Callable[[SolverDependencies], _Stub]:
+        def _build(given: SolverDependencies) -> _Stub:
+            seen.append(given)
+            return _Stub("pypsa")
+
+        return _build
+
+    _fake_entry_points(monkeypatch, _EntryPoint("pypsa", _factory))
+    dependencies = SolverDependencies(object_store=InMemoryObjectStore())
+    registry = SolverRegistry(dependencies)
+
+    registry.discover()
+
+    # Identity, not equality: a registry that rebuilt the dependencies would pass an
+    # equality check and still hand each solver a different object store.
+    assert len(seen) == 1
+    assert seen[0] is dependencies

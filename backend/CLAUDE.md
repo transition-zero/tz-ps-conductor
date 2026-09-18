@@ -1362,6 +1362,53 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **A solver writes the status `succeeded` and no other.** A failed solve raises and
   writes no handover, which is what `SolveAttempt.handover = None` means. A failed
   attempt's version therefore cannot come from a handover, and the runner owns it.
+- **A failed attempt's version is `update` with a content of None and a status.** The
+  warehouse takes the status and reads the rest off the parent version, dropping that
+  version's outputs. A handover cannot serve, because there is none to read; a
+  `NetworkModel` cannot serve either, because the runner no longer holds one. The runner
+  must not write the failure handover itself instead: that teaches it the warehouse's
+  document format, which the forbidden-import contract exists to prevent, and it needs a
+  parquet writer, which is the DuckDB dependency this work takes out of `tz_ps_runner`.
+
+  **The runner names a status only there.** Where it has a handover, the solver already
+  wrote a status into the topology document and the warehouse copies it, so the publish
+  passes none and the document decides. `status` exists for the content that carries no
+  status of its own.
+- **One `_Write` value carries what a call to `update` was asked for.** The git adapter's
+  commit path, its one-version-per-attempt guard and its carry of the parent's parquet are
+  the same for all three content forms, so the content is a field on one value rather than
+  a strategy per form. `_document_for` is the single place the three forms differ.
+- **`HandoverSpace` answers one handover for each direction, through two methods.**
+  `input_handover_for(job_id, attempt)` and `output_handover_for(job_id, attempt)`. The
+  worker names each direction where it uses it, and the runner grows no type whose only
+  job is to hold two values that one call site takes apart again.
+  `live_handover_for(record)` is the way back from a checkpointed
+  `NetworkHandoverRecord`, so `HandoverSpace` stays the one holder of the object store in
+  this package. It holds no `DuckdbLimits`: a memory budget is a fact about the machine,
+  and it reaches a solver at creation, inside `SolverDependencies`.
+- **A direction is a key segment.** One attempt holds four objects, under
+  `handover/<job_id>/<attempt>/input/` and `handover/<job_id>/<attempt>/output/`, each as
+  `topology.json` and `series.parquet`. `handover` is a constant in `tz_ps_runner` and
+  nobody configures it. A direction is a segment rather than part of a filename, so a later
+  change that deletes the input once the solve has read it names one prefix and not two
+  keys. `discard` and `job_ids` scan a prefix, because an object store lists keys and never
+  directories, and `iterate_keys_under` matches a whole segment, so `handover/job-21` is
+  not under `handover/job-2`.
+- **`Runner` builds its default `SolverRegistry` from the store its `HandoverSpace`
+  holds.** `SolverDependencies.limits` then takes its default of `None`, which already
+  means "no budget, use what the machine has", so the default states the truth rather than
+  hiding a gap, and no existing `Runner(...)` call has to change. A deployment that wants a
+  budget passes a registry, and `tz_ps_composer` is the one caller that does.
+- **`SolveRequest.solve_id` is the run id, and the worker reads it.** A job is one attempt
+  at a run, so `task.job_id` would break the rule that the id stays the same across every
+  retry. The worker reads it through `JobLifecycle.run_for`, which costs one store read for
+  a piece of work that takes minutes to hours.
+- **The worker picks its solver from `get_summary`, never from `get_version`.**
+  `get_summary` reads the framework name off the stored document, and its contract forbids
+  an implementer from building a `NetworkModel`, extracting a series or decoding a
+  partition, so no input number becomes a Python object in this process. It raises the same
+  two errors the old `get_version` call caught, so the "this network is gone" outcome and
+  its detail do not change.
 - **A solver reads a handover's series from the parquet object, never from the document.**
   The warehouse writes the handover with the length limit at 0, so every series is in the
   parquet and a document entry holding no `values` is residue. When a solver rebuilds a
@@ -1553,9 +1600,9 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   DuckDB reads ordinary files and a handover holds one parquet object. So the adapter opens
   a temporary directory, calls `_git.series_extracted_to`, and then calls the codec.
   `run_git_into` writes each blob straight to a file, so no partition becomes a Python
-  object. The same unpacking serves `update_from_handover`, which copies the parent
-  version's input series into the new commit, and it stays open across the whole write
-  because the commit tree and the mirror each copy from it.
+  object. The same unpacking serves a handover write, which copies the parent version's
+  input series into the new commit, and it stays open across the whole write because the
+  commit tree and the mirror each copy from it.
 
   **Do not materialise a version with `git checkout`.** `HEAD` is an unborn branch, every
   ref sits under `refs/tz-ps-warehouse/` with one `current` per network, and each commit

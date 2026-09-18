@@ -775,3 +775,77 @@ class TestListVersionsDecodesNoPartition:
         found = stored.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
 
         assert [each.status for each in found] == [NetworkStatus.SUCCEEDED]
+
+
+class TestAVersionThatReportsAStatusAndHoldsNoResults:
+    """A failed attempt authors a version, and a failed solve writes no handover. Its
+    content is None: the parent with its outputs dropped, and nothing added."""
+
+    def _with_status(
+        self,
+        stored: NetworkWarehouse,
+        parent: VersionId,
+        status: NetworkStatus = NetworkStatus.INFEASIBLE,
+        *,
+        attempt: str = ATTEMPT,
+    ) -> VersionInfo:
+        return stored.update(
+            KEY,
+            None,
+            "results",
+            status=status,
+            parent_version_id=parent,
+            authored_by=RunAttempt(run_id=RUN, attempt_id=attempt),
+        )
+
+    def test_the_version_reports_the_status_it_was_written_with(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        info = self._with_status(stored, stored.get_version(KEY).version.version_id)
+
+        assert info.status is NetworkStatus.INFEASIBLE
+
+    def test_the_stored_network_reports_it_too(self, stored: NetworkWarehouse) -> None:
+        info = self._with_status(stored, stored.get_version(KEY).version.version_id)
+
+        assert stored.get_version(KEY, version_id=info.version_id).network.status is (
+            NetworkStatus.INFEASIBLE
+        )
+
+    def test_it_reports_none_of_the_parents_metadata(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        """The parent is a version an earlier attempt succeeded at, so it reports an
+        objective. This one failed and produced no numbers to report."""
+        solved = build_solved_handover(status=NetworkStatus.SUCCEEDED, metadata={"objective": 1.5})
+        succeeded = _published(stored, solved.handover, stored.get_version(KEY).version.version_id)
+
+        failed = self._with_status(stored, succeeded.version_id, attempt="job-2")
+
+        assert stored.get_version(KEY, version_id=failed.version_id).network.metadata == {}
+
+    def test_a_replayed_publish_answers_the_version_the_first_call_wrote(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        if not keeps_every_version:
+            pytest.skip("an adapter with no genealogy rewrites its one version")
+        parent = stored.get_version(KEY).version.version_id
+
+        first = self._with_status(stored, parent)
+        again = self._with_status(stored, parent)
+
+        assert again.version_id == first.version_id
+
+    def test_an_authored_version_must_name_its_parent(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(ValueError, match="must name the parent_version_id"):
+            self._with_status(stored, VersionId.LATEST)
+
+    def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            networks.update(
+                KEY,
+                None,
+                "results",
+                status=NetworkStatus.FAILED,
+                parent_version_id=VersionId("v1"),
+            )

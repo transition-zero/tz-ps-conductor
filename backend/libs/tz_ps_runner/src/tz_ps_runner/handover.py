@@ -1,47 +1,68 @@
 from __future__ import annotations
 
 import logging
-import shutil
 from dataclasses import dataclass
-from pathlib import Path
 
-from tz_ps_datawarehouse import DuckdbLimits, RunStore
-from tz_ps_ports import SeriesDestination
+from tz_ps_datawarehouse import RunStore
+from tz_ps_models import ObjectKey
+from tz_ps_ports import NetworkHandover, NetworkHandoverRecord, ObjectStore
 
 logger = logging.getLogger(__name__)
+
+HANDOVER_PREFIX = "handover"
+
+_SEPARATOR = "/"
+
+_JOB_SEGMENT = 1
+
+_TOPOLOGY = "topology.json"
+
+_SERIES = "series.parquet"
 
 
 @dataclass(frozen=True)
 class HandoverSpace:
-    """One directory per job attempt, under the storage root.
+    """One key prefix per job attempt, under the object store.
 
-    The location is derived from the job id and the attempt number and from nothing
-    else. A uuid or a timestamp in the path would make a replayed publish read a
-    directory the solve never wrote to, which is also why this is not a temporary
-    directory: it has to outlive the process that wrote it.
+    Every key is derived from the job id and the attempt number and from nothing else.
+    A uuid or a timestamp would make a replayed publish read an object the solve never
+    wrote to, which is also why these are not temporary: they have to outlive the
+    process that wrote them.
     """
 
-    root: Path
-    limits: DuckdbLimits
+    object_store: ObjectStore
 
-    @classmethod
-    def under(cls, root: Path) -> HandoverSpace:
-        return cls(root, DuckdbLimits.under(root))
+    def input_handover_for(self, job_id: str, attempt: int) -> NetworkHandover:
+        return self._handover_under(f"{_prefix_for(job_id)}/{attempt}/input")
 
-    def destination_for(self, job_id: str, attempt: int) -> SeriesDestination:
-        return SeriesDestination(
-            location=self.root / str(job_id) / str(attempt),
-            memory_limit_bytes=self.limits.memory_limit_bytes,
-            temp_directory=self.limits.temp_directory,
-        )
+    def output_handover_for(self, job_id: str, attempt: int) -> NetworkHandover:
+        return self._handover_under(f"{_prefix_for(job_id)}/{attempt}/output")
+
+    def live_handover_for(self, record: NetworkHandoverRecord) -> NetworkHandover:
+        return NetworkHandover.from_record(record, self.object_store)
 
     def discard(self, job_id: str) -> None:
-        shutil.rmtree(self.root / str(job_id), ignore_errors=True)
+        # Read the listing whole first: the loop deletes what the iterator walks.
+        for key in list(self.object_store.iterate_keys_under(ObjectKey(_prefix_for(job_id)))):
+            self.object_store.discard(key)
 
     def job_ids(self) -> list[str]:
-        if not self.root.is_dir():
-            return []
-        return sorted(each.name for each in self.root.iterdir() if each.is_dir())
+        # iterate_keys_under answers a key at the prefix as well as under it, and an
+        # object stored at "handover" itself names no job.
+        keys = self.object_store.iterate_keys_under(ObjectKey(HANDOVER_PREFIX))
+        segments = (key.split(_SEPARATOR) for key in keys)
+        return sorted({held[_JOB_SEGMENT] for held in segments if len(held) > _JOB_SEGMENT})
+
+    def _handover_under(self, prefix: str) -> NetworkHandover:
+        return NetworkHandover(
+            self.object_store,
+            topology=ObjectKey(f"{prefix}{_SEPARATOR}{_TOPOLOGY}"),
+            series=ObjectKey(f"{prefix}{_SEPARATOR}{_SERIES}"),
+        )
+
+
+def _prefix_for(job_id: str) -> str:
+    return f"{HANDOVER_PREFIX}{_SEPARATOR}{job_id}"
 
 
 def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]:

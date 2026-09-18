@@ -1,9 +1,10 @@
 """The solver registry — discovers and holds one Solver per framework.
 
-``discover`` loads the classes advertised in the ``tz_ps_runner.solvers``
-entry-point group and registers each under its declared ``framework`` — so
-installing a solver package is all it takes. Binding is by-installation only; a
-per-framework config layer would be an additive growth path leaving this unchanged.
+``discover`` loads the factory advertised in the ``tz_ps_runner.solvers``
+entry-point group, calls it with the one ``SolverDependencies`` this registry holds,
+and registers each solver under its declared ``framework`` — so installing a solver
+package is all it takes. Binding is by-installation only; a per-framework config layer
+would be an additive growth path leaving this unchanged.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import importlib.metadata
 import logging
 
 from tz_ps_models import NamedModel
-from tz_ps_ports import Solver
+from tz_ps_ports import Solver, SolverDependencies, SolverFactory
 
 from tz_ps_runner.errors import UnknownSolverError
 
@@ -22,7 +23,8 @@ logger = logging.getLogger(__name__)
 
 
 class SolverRegistry:
-    def __init__(self) -> None:
+    def __init__(self, dependencies: SolverDependencies) -> None:
+        self._dependencies = dependencies
         self._by_framework: dict[str, Solver] = {}
         self._discovered = False
 
@@ -56,7 +58,8 @@ class SolverRegistry:
             return
         for entry_point in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
             try:
-                self.register(entry_point.load()())
+                factory: SolverFactory = entry_point.load()
+                self.register(factory(self._dependencies))
             except Exception:
                 logger.exception("skipping solver plugin %r", entry_point.name)
         self._discovered = True
