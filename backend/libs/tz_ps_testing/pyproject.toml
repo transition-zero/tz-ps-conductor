@@ -5,11 +5,14 @@ requires-python = ">=3.11,<3.14"
 # Fixtures shared across the members' suites. Never a runtime dependency of anything:
 # a consumer puts it in its dev group.
 dependencies = [
+    "duckdb>=1.1",
     "pytest>=8",
     # Both extras: the fixtures build a run store (sqlite) and a warehouse, which
     # reaches duckdb once a series outgrows max_inline_series_length.
     "tz-ps-datawarehouse[sqlite,parquet]",
+    "tz-ps-duckdb-filesystem",
     "tz-ps-durable-runner",
+    "tz-ps-ports",
     "tz-ps-runner",
 ]
 
@@ -21,7 +24,9 @@ tz_ps_testing = "tz_ps_testing.fixtures"
 
 [tool.uv.sources]
 tz-ps-datawarehouse = { workspace = true }
+tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-durable-runner = { workspace = true }
+tz-ps-ports = { workspace = true }
 tz-ps-runner = { workspace = true }
 
 [build-system]

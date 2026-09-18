@@ -33,7 +33,9 @@ QUEUE_NAME = "tz-ps-solve"
 
 # Bump when a step is added, removed or reordered in run_solve, or when its parameters
 # change: recovery replays by step position and deserializes the recorded arguments.
-APPLICATION_VERSION = "3"
+# 4: SolveAttempt carries a NetworkHandoverRecord where it carried a NetworkModel and a
+# SeriesHandover, so a checkpoint written under 3 no longer matches what _publish reads.
+APPLICATION_VERSION = "4"
 
 _SUFFIX_LENGTH = 8
 

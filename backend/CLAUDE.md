@@ -241,18 +241,20 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   not faults. `DurableConfig` carries a second retry policy for the publish, because the
   first describes a licence server refusing a connection and this one describes a full
   disk.
-- **A solve hands its bulk series over as a file, and the location crosses the ports.**
+- **A solve hands its bulk series over through a `NetworkHandover`, and names no file.**
   A year of hourly results is about 110 million numbers, so none of them may become a
-  Python object on the way in. The solver writes plain parquet to the
-  `SeriesDestination` it is given and names it in `RunResult.series`; the warehouse
-  copies that parquet into the version's own layout with one DuckDB statement. Parquet
-  is the contract and a writer is not: `tz_ps_models.SERIES_COLUMNS` is the whole
-  agreement, and `tz_ps_solver_pypsa` choosing DuckDB binds that solver alone.
+  Python object in either direction. A solver reads the two streams of the input
+  handover it is given, and writes the two streams of the output handover it returns.
+  `RunResult` is no longer what `Solver.solve` answers: `Runner.result` answers one too,
+  and that read path fills `result_parameters` with one Python object per solved number,
+  so a type on both paths takes the weaker of the two rules. Parquet is still the
+  contract and a writer is not: `tz_ps_models.SERIES_COLUMNS` is the whole agreement,
+  and `tz_ps_solver_pypsa` choosing DuckDB binds that solver alone.
 
-  Values covering the whole horizon — `p_nom_opt` and its siblings — stay in
-  `RunResult.result_parameters` as constants. They have no snapshot axis and there are
-  a few thousand of them, so `fold.apply_results` still folds those onto the model. It
-  no longer sees a per-timestep value at all.
+  Values covering the whole horizon, `p_nom_opt` and its siblings, are constants and
+  stay in the handover's topology document. They have no snapshot axis and there are a
+  few thousand of them, so the publish path still folds those onto the model. It no
+  longer sees a per-timestep value at all.
 - **The handover is durable state, not a temporary directory.** It lives at
   `<root_path>/handover/<job_id>/<attempt>/`, derived from the job id and the attempt
   number and from nothing else: a uuid or a timestamp would make a replayed publish read
@@ -1242,6 +1244,82 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   component keeps a value: a parameter, which `remove_series` takes out, and a pydantic
   extra, which only `delattr` takes out. The network only resolves the `ComponentType`
   and hands it over, because a component cannot reach the framework.
+- **One `ObjectStore` reads and writes any object, addressed by key.** Every method
+  takes an `ObjectKey`, and there is no factory: a factory existed only to turn a key
+  into a single-object store, which a store that takes a key does not need. The
+  warehouse and the solver each receive a store and never an adapter; `tz_ps_composer`
+  is the only package that names one.
+- **A read answers `SeekableBinaryStream`, a write answers `WritableBinaryStream`, and
+  neither is a `BinaryIO`.** `BinaryIO` lists both `seek` and `write` among its members,
+  so a checker accepts a stream that declares a method and raises when a caller uses it.
+  They are two Protocols and not one, because a stream opened for reading declares
+  `write` and raises when it is called, so one Protocol covering both would promise at
+  the call site what it cannot deliver. A parquet reader jumps to the footer before it
+  reads a row group, so that failure reaches a solve rather than a test. The Protocol
+  narrows it; the conformance suite is what proves it per adapter.
+- **A write to an object store is a context manager; a read is not.**
+  `open_for_write()` changes the object only when the block exits without an exception,
+  so a crashed solve never leaves a half-written parquet object that reads as a whole
+  one. A plain stream cannot hold that rule, because `with` closes a file object on the
+  way out of an exception too. A read needs no such thing.
+- **A write through `ObjectStoreFileSystem` commits on close, and does not carry the
+  atomic-write rule.** fsspec gives `close` no exception state, and DuckDB closes the
+  handle from its own runtime with no Python exception in flight, so the bridge cannot
+  tell a finished write from an abandoned one: a `COPY` that raises part-way leaves an
+  object that `exists` reports as present. A caller that writes through DuckDB must
+  `discard` the key when its own write raises. The direct `open_for_write` path is
+  unaffected and still leaves the object untouched. `ObjectStoreFileSystem` is one
+  `fsspec` filesystem written against the port, so it serves every adapter and names
+  none. Register it on a connection and name an object `objectstore://<key>`.
+- **The fsspec bridge is its own distribution, `tz_ps_duckdb_filesystem`, and not part
+  of the port.** It implements no Protocol: it subclasses fsspec's `AbstractFileSystem`
+  so DuckDB can resolve an `objectstore://` URL, which makes it a consumer-side adapter
+  and not a contract. Keeping it in `tz_ps_ports` would make `fsspec` a runtime
+  dependency of every library that wants a Protocol alone. It takes a layers row of its
+  own, directly above `tz_ps_ports`, because the warehouse and the solver both reach it
+  and the layers contract forbids a sibling import. Do not fold it into an object store
+  distribution: it names no adapter, so an S3 adapter would then have to depend on the
+  local one.
+- **`ObjectStore.discard` removes and never raises.** The vocabulary reserves `delete_`
+  for a removal that raises when the object is absent. An object store repeats a delete
+  after a crash, so absence is not a fault here.
+- **A `NetworkHandover` holds one `ObjectStore` and two private keys, and gives out
+  neither.** Its format is fixed: the topology is JSON and the series are parquet,
+  whatever the size of the network. That fixes the wire between the warehouse and the
+  solver and not what git stores, where `DEFAULT_MAX_INLINE_SERIES_LENGTH` still governs
+  a short series.
+- **A handover crosses a checkpoint as a `NetworkHandoverRecord`.** `as_record` and
+  `from_record(record, object_store)` are the only code that reads a key or builds one,
+  so `SolveAttempt` carries a `NetworkHandoverRecord` and no id, never a live store. Do
+  not pickle the handover instead: the stored value would carry the storage root, so a
+  replay would inherit the dead process's storage rather than reading through its own,
+  and a pickle records the store class's import path, so renaming it breaks every
+  workflow in flight across that deploy.
+- **The composition root creates a solver through `SolverFactory`. No caller of `solve`
+  ever creates one.** `SolverRegistry` loads each solver from the `tz_ps_runner.solvers`
+  entry-point group and calls its factory once, giving it the one `SolverDependencies`
+  that `tz_ps_composer` built. That value holds an `ObjectStore` and an optional
+  `ComputeLimits`, and the runner passes neither: a runner hands a solver the work and
+  never the machine it runs on. Split by what a value is a fact about: `ComputeLimits` is
+  a fact about the machine and goes in at creation, and `SolveRequest` is a fact about
+  this piece of work and goes in with the call. A caller of `tz_ps_runner` must never need
+  to know a solver's memory limit. `ComputeLimits` names no DuckDB: it names a memory
+  budget and a spill directory, and the solver maps them onto DuckDB settings itself;
+  `spill_directory` is local scratch space and never a storage address. `limits` is
+  optional because a limit binds only a solve that runs in this process: a solver that
+  submits its work to a service takes `None`, since the service decides its own memory and
+  this process cannot enforce a number against it, and a local solver takes `None` to mean
+  no limit and uses what the machine has. A one-argument factory means a later dependency
+  changes no plugin's signature. This mirrors `FileLoader`, which states this package's
+  other creation contract the same way.
+- **A solver derives each output key from `SolveRequest.solve_id` and the input keys, and
+  from nothing else.** A retried attempt then writes the objects its predecessor wrote,
+  and a replayed publish reads what the solve wrote. A uuid or a timestamp made inside the
+  solver breaks both. `solve_id` is in that function because `params` sits outside the
+  input handover, so one handover can serve two requests that ask for different things;
+  without it both writes address the same two objects. The caller owns `solve_id`, it
+  stays the same across every retry of one solve, and it differs between any two solves
+  that may write different results.
 
 ## Naming
 
@@ -1257,9 +1335,11 @@ JSON key all stay until a decision moves them.
 | Verb | Means | When absent | Do not use for |
 | --- | --- | --- | --- |
 | `list_` | Every known member, as a `list` | empty list | a scalar; one member |
+| `iterate_` | Every known member, one at a time, as an `Iterator` | yields nothing | a set a caller always holds whole, which is `list_` |
 | `get_` | Fetch one existing thing by key | **raises** | a read that can answer nothing, which is `find_` |
 | `find_` | Fetch one thing by key | **returns `None`** | a lookup whose absence is a fault |
 | `read_` | Bytes, rows or fields from a named source | raises | an in-memory projection |
+| `open_` | A stream onto one named source, which the caller reads or writes through | raises on a read | a call that answers the content itself, which is `read_` |
 | `load_` | A whole model from a source, parsed and checked | raises | raw bytes, which is `read_` |
 | `parse_` | Text or a raw mapping into an object | raises | anything that touches a source |
 | `build_` | Assemble a new value or a wired object, in memory | no absent case | anything that writes to storage, which is `create_` |
@@ -1354,7 +1434,7 @@ different step of that path. The qualifier says which step.
 
 | Step | Noun | Package |
 | --- | --- | --- |
-| Where a solver writes its parquet | `SeriesDestination` | `tz_ps_ports` |
+| What a solve reads its input from and writes its output to | `NetworkHandover` | `tz_ps_ports` |
 | The directory a solve wrote and hands over | `SeriesHandover` | `tz_ps_models` |
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
 | One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |

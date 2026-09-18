@@ -13,6 +13,7 @@ if TYPE_CHECKING:
         ProjectWarehouse,
         Warehouse,
     )
+    from tz_ps_ports import ObjectStore
     from tz_ps_runner import Runner, SolverRegistry
 
 BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
@@ -29,6 +30,14 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))  # the Windows leg of the CI matrix
     return home
+
+
+@pytest.fixture
+def object_store() -> ObjectStore:
+    """The in-memory object store, so a suite gets it without naming an adapter."""
+    from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+
+    return InMemoryObjectStore()
 
 
 @pytest.fixture

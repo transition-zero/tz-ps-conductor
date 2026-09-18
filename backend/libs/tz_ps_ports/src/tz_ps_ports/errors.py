@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from tz_ps_models import FailureReason
+from tz_ps_models import FailureReason, ObjectKey
 
 
 class LoadFailureReason(StrEnum):
@@ -85,10 +85,42 @@ class SolveFailure(Exception):
 class TransientSolveError(Exception):
     """An environmental solve failure a Solver raises when a retry may succeed.
 
-    Keep the single ``detail`` argument: DBOS rebuilds a failed step's exception from
-    ``args`` on replay, and a constructor that stops matching would lose the retry count.
+    Keep the single ``detail`` argument: a durable adapter rebuilds a failed step's
+    exception from ``args`` on replay, and a constructor that stops matching would lose
+    the retry count.
     """
 
     def __init__(self, detail: str) -> None:
         super().__init__(detail)
         self.detail = detail
+
+
+class ObjectNotFoundError(Exception):
+    """No object sits at the key an ``ObjectStore`` was asked to read.
+
+    The key reaches ``Exception.__init__`` so that ``args`` matches the constructor, for
+    the reason ``TransientSolveError`` gives above: a rebuild from ``args`` that passed
+    the formatted message would put a string where the key belongs.
+    """
+
+    def __init__(self, key: ObjectKey) -> None:
+        super().__init__(key)
+        self.key = key
+
+    def __str__(self) -> str:
+        return f"no object at {str(self.key)!r}"
+
+
+class DuplicateHandoverKeyError(Exception):
+    """One key was given for both halves of a handover, so they address one object.
+
+    The key reaches ``Exception.__init__`` so that ``args`` matches the constructor, for
+    the reason ``TransientSolveError`` gives above.
+    """
+
+    def __init__(self, key: ObjectKey) -> None:
+        super().__init__(key)
+        self.key = key
+
+    def __str__(self) -> str:
+        return f"a handover's topology and series cannot both be {str(self.key)!r}"
