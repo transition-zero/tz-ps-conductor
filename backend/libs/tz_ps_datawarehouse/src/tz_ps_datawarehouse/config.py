@@ -22,7 +22,7 @@ hourly values, which is 8760."""
 
 DEFAULT_ROOT_PATH = "~/tz_ps_composer"
 STATE_DIRECTORY = "state"
-HANDOVER_DIRECTORY = "handover"
+OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
 
 
@@ -62,8 +62,10 @@ class StorageConfig(Config):
     def state_path(self) -> Path:
         return self.resolved_root_path() / STATE_DIRECTORY
 
-    def handover_path(self) -> Path:
-        return self.resolved_root_path() / HANDOVER_DIRECTORY
+    @property
+    def object_store_path(self) -> Path:
+        """Not the storage root itself: a key would then address the jobs database."""
+        return self.resolved_root_path() / OBJECT_STORE_DIRECTORY
 
     def jobs_url(self) -> str:
         return self.url_for(JOBS_DATABASE)

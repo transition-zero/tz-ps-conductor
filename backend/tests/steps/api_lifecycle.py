@@ -12,18 +12,17 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig
 from tz_ps_http.routes import runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
-from tz_ps_models import (
-    ComponentKey,
-    ExtendedFloat,
-    FailureReason,
-    NetworkModel,
-    NetworkRef,
-    Parameter,
-    RunAttribute,
-    RunResult,
+from tz_ps_models import FailureReason, NetworkRef
+from tz_ps_ports import (
+    NetworkHandover,
+    ObjectStore,
+    SolveFailure,
+    SolverDependencies,
+    SolveRequest,
+    SolveTask,
 )
-from tz_ps_ports import SolveFailure, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
+from tz_ps_testing.solved_handover import SeriesKey, write_solved_handover
 
 from tests.steps.api_client import (
     COUPLED_COMPONENTS,
@@ -46,7 +45,7 @@ from tests.steps.api_client import (
     post,
     store_dispatch_network,
 )
-from tz_ps_composer.dependencies import get_config, get_warehouse
+from tz_ps_composer.dependencies import build_object_store, get_config, get_warehouse
 
 
 @dataclass
@@ -77,7 +76,8 @@ def _body(context: LifecycleContext) -> Any:
     return context.response.json()
 
 
-SolvedResult = Callable[[NetworkModel], RunResult]
+SolvedResult = Callable[[NetworkHandover], NetworkHandover]
+"""Writes the output handover a scenario's solver reports."""
 
 
 class _StubSolver:
@@ -92,9 +92,8 @@ class _StubSolver:
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, request: SolveRequest) -> RunResult:
-        model = request.model
-        return self._solved(model)
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        return self._solved(request.output_handover)
 
 
 class _InlineExecutor:
@@ -116,10 +115,10 @@ class _InlineExecutor:
 
 
 def _stub_runner(run_store: DurableRunStore, solved: SolvedResult) -> Runner:
-    solvers = SolverRegistry()
+    store = _object_store()
+    solvers = SolverRegistry(SolverDependencies(store))
     solvers.register(_StubSolver(solved))
     executor = _InlineExecutor()
-    storage = get_config(StorageConfig)
     runner = Runner(
         run_store=run_store,
         # The same warehouse the app reads, so the version the solve authors is one a
@@ -127,72 +126,57 @@ def _stub_runner(run_store: DurableRunStore, solved: SolvedResult) -> Runner:
         networks=get_warehouse().networks,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(storage.handover_path(), storage.duckdb_limits()),
+        handover=HandoverSpace(store),
     )
     executor.bind(runner.worker)
     return runner
 
 
-Dispatch = Mapping[str, tuple[ExtendedFloat, ...]]
-"""Generator name to its p values, one per snapshot."""
+def _object_store() -> ObjectStore:
+    return build_object_store(get_config(StorageConfig))
 
 
-def _result(
-    model: NetworkModel,
-    generators: Dispatch | None = None,
-    timesteps: tuple[str, ...] = (SNAPSHOT,),
-) -> RunResult:
-    return RunResult(
-        framework_name=model.framework_name,
-        timesteps=timesteps,
-        attributes=(RunAttribute(name=RUN_OBJECTIVE, value=OBJECTIVE),),
-        result_parameters={
-            ComponentKey(component_type="Generator", name=name): (
-                Parameter(attribute="p", values=values),
-            )
-            for name, values in (generators or {}).items()
-        },
-    )
+Dispatch = Mapping[SeriesKey, tuple[float, ...]]
+"""One solved series each, keyed by component type, component name and attribute."""
 
 
-def _with_output(model: NetworkModel, name: str, value: str) -> RunResult:
-    return _result(model, {name: (_as_value(value),)})
+def _reporting(series: Dispatch, timesteps: tuple[str, ...] = (SNAPSHOT,)) -> SolvedResult:
+    def _write(handover: NetworkHandover) -> NetworkHandover:
+        return write_solved_handover(
+            handover,
+            metadata={RUN_OBJECTIVE: OBJECTIVE},
+            timesteps=timesteps,
+            series=series,
+        )
+
+    return _write
 
 
-def _as_value(text: str) -> ExtendedFloat:
-    """A scenario writes a non-finite value as the sentinel a solver would report."""
-    try:
-        return float(text)
-    except ValueError:
-        return text  # type: ignore[return-value]
+def _generator(name: str, attribute: str = "p") -> SeriesKey:
+    return ("Generator", name, attribute)
 
 
-def _with_series(
-    model: NetworkModel, name: str, values: tuple[ExtendedFloat, ...] = DISPATCH_PER_SNAPSHOT
-) -> RunResult:
+def _with_output(name: str, value: str) -> SolvedResult:
+    return _reporting({_generator(name): (float(value),)})
+
+
+def _with_series(name: str, values: tuple[float, ...] = DISPATCH_PER_SNAPSHOT) -> SolvedResult:
     """A solver reporting a value per snapshot, which the statics path cannot produce."""
-    return _result(model, {name: values}, SNAPSHOTS)
+    return _reporting({_generator(name): values}, SNAPSHOTS)
 
 
-def _with_an_input_reported(model: NetworkModel, name: str) -> RunResult:
+def _with_an_input_reported(name: str) -> SolvedResult:
     """A solver reads its results off frames that carry the inputs as well, so one can
     report p_max_pu beside the p it solved for."""
-    reported = _with_output(model, name, "30.0")
-    key = ComponentKey(component_type="Generator", name=name)
-    return reported.model_copy(
-        update={
-            "result_parameters": {
-                key: (
-                    *reported.result_parameters[key],
-                    Parameter(attribute="p_max_pu", values=(0.9,)),
-                )
-            }
-        }
-    )
+    return _reporting({_generator(name): (30.0,), _generator(name, "p_max_pu"): (0.9,)})
+
+
+def _with_an_undeclared_type(type_name: str) -> SolvedResult:
+    return _reporting({_generator("gas"): (30.0,), (type_name, "thing", "p"): (1.0,)})
 
 
 def _refusing(reason: FailureReason) -> SolvedResult:
-    def _refuse(model: NetworkModel) -> RunResult:
+    def _refuse(handover: NetworkHandover) -> NetworkHandover:
         raise SolveFailure(reason, detail="no feasible dispatch")
 
     return _refuse
@@ -219,7 +203,7 @@ def _(
     name: str,
     value: str,
 ) -> None:
-    _start_with_solver(lifecycle_context, run_store, lambda model: _with_output(model, name, value))
+    _start_with_solver(lifecycle_context, run_store, _with_output(name, value))
 
 
 @given(parsers.parse('a running API whose solver reports a p per snapshot for generator "{name}"'))
@@ -228,7 +212,7 @@ def _(
     run_store: DurableRunStore,
     name: str,
 ) -> None:
-    _start_with_solver(lifecycle_context, run_store, lambda model: _with_series(model, name))
+    _start_with_solver(lifecycle_context, run_store, _with_series(name))
 
 
 @given(
@@ -240,9 +224,7 @@ def _(
     name: str,
 ) -> None:
     gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
-    _start_with_solver(
-        lifecycle_context, run_store, lambda model: _with_series(model, name, gapped)
-    )
+    _start_with_solver(lifecycle_context, run_store, _with_series(name, gapped))
 
 
 @given(parsers.parse('a running API whose solver refuses the model as "{reason}"'))
@@ -260,9 +242,7 @@ def _(
     run_store: DurableRunStore,
     name: str,
 ) -> None:
-    _start_with_solver(
-        lifecycle_context, run_store, lambda model: _with_an_input_reported(model, name)
-    )
+    _start_with_solver(lifecycle_context, run_store, _with_an_input_reported(name))
 
 
 @given(parsers.parse('a running API whose solver reports a component of type "{type_name}"'))
@@ -271,19 +251,7 @@ def _(
     run_store: DurableRunStore,
     type_name: str,
 ) -> None:
-    def _solved(model: NetworkModel) -> RunResult:
-        reported = _with_output(model, "gas", "30.0")
-        undeclared = ComponentKey(component_type=type_name, name="thing")
-        return reported.model_copy(
-            update={
-                "result_parameters": {
-                    **reported.result_parameters,
-                    undeclared: (Parameter(attribute="p", values=(1.0,)),),
-                }
-            }
-        )
-
-    _start_with_solver(lifecycle_context, run_store, _solved)
+    _start_with_solver(lifecycle_context, run_store, _with_an_undeclared_type(type_name))
 
 
 @given(parsers.parse('project "{project}" holds network "{network}" with the dispatch components'))

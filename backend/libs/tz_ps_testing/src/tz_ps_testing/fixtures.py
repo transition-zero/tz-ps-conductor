@@ -95,8 +95,8 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
         shutdown,
         workflows_url,
     )
-    from tz_ps_local_objectstore import LocalObjectStore
     from tz_ps_runner import HandoverSpace, Runner
+    from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
     from tz_ps_composer.dependencies import get_warehouse
 
@@ -114,7 +114,9 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
             networks=get_warehouse().networks,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy(), config.storage_retry_policy()),
-            handover=HandoverSpace(LocalObjectStore(storage.handover_path())),
+            # The port, not an adapter: only tz_ps_composer may name one, and this
+            # runtime and its solver share one process, so a store in memory serves.
+            handover=HandoverSpace(InMemoryObjectStore()),
         )
         launch(
             DurableRuntime(

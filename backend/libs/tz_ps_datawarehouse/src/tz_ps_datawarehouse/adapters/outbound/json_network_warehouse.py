@@ -354,7 +354,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return document
 
     def _series_in(self, payload: dict[str, Any], path: Path) -> SeriesDataset:
-        """The parquet this version owns, which the document names."""
         name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
         return SeriesDataset(series_directory(path, name), self._limits)
 

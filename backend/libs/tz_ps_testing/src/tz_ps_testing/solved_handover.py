@@ -8,10 +8,14 @@ version by reading it.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from tz_ps_models import SERIES_COLUMNS, NetworkStatus
 from tz_ps_ports import NetworkHandover
+
+SeriesKey = tuple[str, str, str]
+"""Component type, component name and attribute: the identity of one solved series."""
 
 
 def write_solved_handover(
@@ -21,22 +25,18 @@ def write_solved_handover(
     metadata: dict[str, Any] | None = None,
     timesteps: tuple[str, ...] = (),
     statics: list[dict[str, Any]] | None = None,
-    series: dict[str, tuple[float, ...]] | None = None,
-    component: str = "gas",
-    component_type: str = "Generator",
+    series: Mapping[SeriesKey, Sequence[float]] | None = None,
 ) -> NetworkHandover:
     """Write both objects of ``handover`` and answer it, the way ``Solver.solve`` does."""
     _write_topology(handover, status, metadata or {}, timesteps, statics or [])
-    _write_series(handover, _rows_of(series or {}, component, component_type))
+    _write_series(handover, _rows_of(series or {}))
     return handover
 
 
-def _rows_of(
-    series: dict[str, tuple[float, ...]], component: str, component_type: str
-) -> list[tuple[Any, ...]]:
+def _rows_of(series: Mapping[SeriesKey, Sequence[float]]) -> list[tuple[Any, ...]]:
     return [
-        (component_type, component, attribute, index, value)
-        for attribute, values in series.items()
+        (*identity, index, value)
+        for identity, values in series.items()
         for index, value in enumerate(values)
     ]
 
@@ -62,7 +62,7 @@ def _write_series(handover: NetworkHandover, rows: list[tuple[Any, ...]]) -> Non
     # Imported inside the body: this package is a pytest11 plugin and loads for every
     # suite in the workspace, including ones with no duckdb dependency at all.
     import duckdb
-    from tz_ps_duckdb_filesystem import SERIES, HandoverFileSystem
+    from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES, HandoverFileSystem
 
     with duckdb.connect() as connection:
         connection.register_filesystem(HandoverFileSystem(handover))
@@ -73,4 +73,4 @@ def _write_series(handover: NetworkHandover, rows: list[tuple[Any, ...]]) -> Non
         if rows:
             placeholders = ", ".join("?" * len(SERIES_COLUMNS))
             connection.executemany(f"INSERT INTO solved VALUES ({placeholders})", rows)
-        connection.execute(f"COPY (SELECT * FROM solved) TO '{SERIES}' (FORMAT PARQUET)")
+        connection.execute(f"COPY (SELECT * FROM solved) TO '{SERIES}' ({PARQUET_COPY_OPTIONS})")

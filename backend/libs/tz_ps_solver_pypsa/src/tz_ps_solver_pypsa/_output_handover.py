@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from pandas import DataFrame
-from tz_ps_duckdb_filesystem import SERIES
+from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES
 from tz_ps_models import SERIES_COLUMNS
 from tz_ps_ports import ComputeLimits, NetworkHandover
 
@@ -46,7 +46,7 @@ def _write_series(connection: duckdb.DuckDBPyConnection, frames: tuple[SolvedFra
     for position, solved_frame in enumerate(frames):
         connection.register(_registered_name(position), _indexed(solved_frame.frame, index))
     connection.execute(
-        f"COPY ({_every_frame(frames, index)}) TO {sql_literal(SERIES)} (FORMAT PARQUET)"
+        f"COPY ({_every_frame(frames, index)}) TO {sql_literal(SERIES)} ({PARQUET_COPY_OPTIONS})"
     )
 
 

@@ -35,8 +35,6 @@ def test_it_refuses_a_key_that_is_not_one() -> None:
 
 
 def test_the_store_is_structural_and_needs_no_base_class() -> None:
-    """An adapter satisfies the port by shape, so no adapter imports it to subclass it."""
-
     class Adapter:
         def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream:
             return io.BytesIO(b"x")

@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from tz_ps_duckdb_filesystem import SERIES
+from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES
 from tz_ps_models import SERIES_COLUMNS
 from tz_ps_ports import NetworkHandover
 
@@ -51,8 +51,6 @@ def write_both_objects(
 
 
 def read_topology(handover: NetworkHandover) -> dict[str, Any]:
-    """The network document a solve wrote, holding its metadata, status, timesteps and
-    statics."""
     with handover.open_topology_for_read() as stream:
         loaded: dict[str, Any] = json.loads(stream.read().decode("utf-8"))
     return loaded
@@ -73,13 +71,11 @@ def _write_series(
                 f"INSERT INTO series VALUES ({', '.join('?' * len(SERIES_COLUMNS))})", rows
             )
         connection.execute(
-            f"COPY ({_every_series_in(stored)}) TO {_sql_literal(SERIES)} (FORMAT PARQUET)"
+            f"COPY ({_every_series_in(stored)}) TO {_sql_literal(SERIES)} ({PARQUET_COPY_OPTIONS})"
         )
 
 
 def _every_series_in(stored: SeriesDataset) -> str:
-    """The rows the document held inline, plus the ones the version already keeps as
-    parquet."""
     source = "SELECT * FROM series"
     if not stored.files():
         return source

@@ -16,6 +16,7 @@ from tz_ps_durable_runner import (
     shutdown,
     workflows_url,
 )
+from tz_ps_ports import ObjectStore
 from tz_ps_runner import (
     HandoverSpace,
     Runner,
@@ -27,6 +28,7 @@ from tz_ps_runner import (
 @dataclass(frozen=True)
 class DurableRunnerRequest:
     storage: StorageConfig
+    object_store: ObjectStore
     runs: DurableRunStore
     networks: NetworkWarehouse
     solvers: SolverRegistry
@@ -36,6 +38,7 @@ class DurableRunnerRequest:
 def start_durable_runner(request: DurableRunnerRequest) -> Runner:
     """Starting also fails whatever the previous process left with no workflow to run
     it, which is what a bump of the pinned application version leaves behind."""
+    handover = HandoverSpace(request.object_store)
     runner = Runner(
         run_store=request.runs,
         networks=request.networks,
@@ -45,7 +48,7 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
             request.config.retry_policy(),
             request.config.storage_retry_policy(),
         ),
-        handover=handover_space(request.storage),
+        handover=handover,
     )
     launch(
         DurableRuntime(
@@ -55,12 +58,8 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
         )
     )
     fail_stranded_jobs(request.runs, runner)
-    discard_orphan_handovers(handover_space(request.storage), request.runs)
+    discard_orphan_handovers(handover, request.runs)
     return runner
-
-
-def handover_space(storage: StorageConfig) -> HandoverSpace:
-    return HandoverSpace(storage.handover_path(), storage.duckdb_limits())
 
 
 def stop_durable_runner() -> None:

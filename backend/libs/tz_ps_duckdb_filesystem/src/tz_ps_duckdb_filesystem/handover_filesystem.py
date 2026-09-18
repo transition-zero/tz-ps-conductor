@@ -31,6 +31,21 @@ TOPOLOGY = f"{PROTOCOL}://topology"
 
 SERIES = f"{PROTOCOL}://series"
 
+PARQUET_COPY_OPTIONS = "FORMAT PARQUET, USE_TMP_FILE FALSE"
+"""The options every ``COPY ... TO`` through either filesystem here must carry.
+
+Left out, DuckDB writes ``tmp_<name>`` beside a target that already exists and renames
+it after. Neither filesystem here serves that name, so a retried attempt writing the
+key its predecessor wrote fails with an IO error instead of replacing the object.
+
+The cost of carrying it: a ``COPY`` that fails partway has already written into the
+target key, and ``close`` commits whatever it wrote because fsspec hands it no exception
+state. A caller's ``discard`` removes that partial object, and the object the key held
+before it with it. So a replayed attempt whose second solve fails loses the first
+solve's object. An object store with an atomic promotion would hold this, and this port
+has none.
+"""
+
 _TOPOLOGY_PATH = "topology"
 
 _SERIES_PATH = "series"
@@ -95,7 +110,7 @@ class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
         return name
 
     def info(self, path: str, **settings: Any) -> dict[str, Any]:
-        # No size on the port, so the seekable rule pays for itself a second time here.
+        # The port answers no size, so a seek to the end is what measures the object.
         name = self._strip_protocol(path)
         with self._opened_for_read(name) as stream:
             return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}

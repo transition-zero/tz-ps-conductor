@@ -77,8 +77,6 @@ class SolveOutcome:
 
 @dataclass(frozen=True)
 class SolvedNetwork:
-    """What one solve produced, before anything writes it down."""
-
     document: dict[str, Any]
     frames: tuple[SolvedFrame, ...]
 

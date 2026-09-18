@@ -51,8 +51,7 @@ def _reachable(annotation: Any, seen: set[Any]) -> set[Any]:
     """Every type an annotation names, following this backend's own types inwards.
 
     It walks tz_ps_models as well as tz_ps_ports: a field typed ``NetworkVersion``
-    carries a ``NetworkModel``, and stack position 7 is where that is the natural thing
-    to hand over.
+    carries a ``NetworkModel``.
     """
     if annotation in seen:
         return seen

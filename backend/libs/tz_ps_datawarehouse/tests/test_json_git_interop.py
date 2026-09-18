@@ -724,9 +724,7 @@ class TestAMirrorRecordThatWentMissing:
         assert held is not None
         assert {each.attribute: each.values for each in held.parameters}["p"] == values
 
-    def test_the_backfill_decodes_no_partition(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_the_backfill_decodes_no_partition(self, tmp_path: Path) -> None:
         """`SeriesDataset.read` is the only route a stored number takes into Python, so
         refusing it is what proves the backfill copies parquet to parquet. Reading the
         version instead built a whole `NetworkModel`, which is 31 MB of floats for ten
@@ -736,9 +734,11 @@ class TestAMirrorRecordThatWentMissing:
         def _refuse(dataset: SeriesDataset) -> Iterator[Row]:
             raise AssertionError("a backfill must decode no partition")
 
-        monkeypatch.setattr(SeriesDataset, "read", _refuse)
-        _git_pair(tmp_path)
-        monkeypatch.undo()
+        # Its own context, not the test's `monkeypatch`: `undo` on that one would also
+        # undo `clear_registry`, and the read below would then build a typed component.
+        with pytest.MonkeyPatch.context() as refusing:
+            refusing.setattr(SeriesDataset, "read", _refuse)
+            _git_pair(tmp_path)
 
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))

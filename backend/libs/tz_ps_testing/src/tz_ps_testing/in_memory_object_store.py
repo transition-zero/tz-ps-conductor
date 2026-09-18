@@ -1,8 +1,7 @@
 """An object store held in a dict, so a test never touches a disk or a bucket.
 
-Stack positions 4 to 7 test against this rather than against ``tz_ps_local_objectstore``,
-which is what keeps the warehouse and the solver from an import of an adapter even in
-their own suites.
+The warehouse's suite and the solver's suite test against this, so neither imports an
+object store adapter even in its own tests.
 """
 
 from __future__ import annotations
