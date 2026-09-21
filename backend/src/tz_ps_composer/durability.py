@@ -11,10 +11,10 @@ from tz_ps_durable_runner import (
     DbosExecutor,
     DurableConfig,
     DurableRuntime,
-    fail_stranded_jobs,
-    launch,
-    shutdown,
-    workflows_url,
+    build_workflows_url,
+    mark_stranded_jobs_failed,
+    start_durable_runtime,
+    stop_durable_runtime,
 )
 from tz_ps_ports import ObjectStore
 from tz_ps_runner import (
@@ -45,22 +45,22 @@ def start_durable_runner(request: DurableRunnerRequest) -> Runner:
         solvers=request.solvers,
         executor=DbosExecutor(
             request.runs,
-            request.config.retry_policy(),
-            request.config.storage_retry_policy(),
+            request.config.retry_policy,
+            request.config.storage_retry_policy,
         ),
         handover=handover,
     )
-    launch(
+    start_durable_runtime(
         DurableRuntime(
-            system_database_url=workflows_url(request.storage),
+            system_database_url=build_workflows_url(request.storage),
             work=runner.worker,
             config=request.config,
         )
     )
-    fail_stranded_jobs(request.runs, runner)
+    mark_stranded_jobs_failed(request.runs, runner)
     discard_orphan_handovers(handover, request.runs)
     return runner
 
 
 def stop_durable_runner() -> None:
-    shutdown()
+    stop_durable_runtime()

@@ -18,9 +18,9 @@ from tz_ps_durable_runner import (
     DbosExecutor,
     DurableConfig,
     DurableRuntime,
-    launch,
-    shutdown,
-    workflows_url,
+    build_workflows_url,
+    start_durable_runtime,
+    stop_durable_runtime,
 )
 from tz_ps_models import JobStatus
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
@@ -68,12 +68,12 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
             run_store=runs,
             networks=get_warehouse().networks,
             solvers=solvers,
-            executor=DbosExecutor(runs, config.retry_policy(), config.storage_retry_policy()),
+            executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
             handover=HandoverSpace(store),
         )
-        launch(
+        start_durable_runtime(
             DurableRuntime(
-                system_database_url=workflows_url(storage),
+                system_database_url=build_workflows_url(storage),
                 work=runner.worker,
                 config=config,
             )
@@ -81,7 +81,7 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         return runner
 
     yield _relaunch
-    shutdown()
+    stop_durable_runtime()
 
 
 def _wait_until(predicate: Callable[[], bool]) -> None:

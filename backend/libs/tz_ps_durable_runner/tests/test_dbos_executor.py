@@ -30,13 +30,13 @@ class RecordingDispatches(SqliteRunStore):
 
 
 def test_an_enqueued_solve_reaches_the_worker(
-    launch_durable: LaunchDurable,
+    start_durable: LaunchDurable,
     network: NetworkRef,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
     work = recording_work()
-    launch_durable(work)
+    start_durable(work)
 
     DbosExecutor(RecordingDispatches(jobs_url), _RETRIES, _RETRIES).submit_solve(
         "job-1", network, {"solver_name": "highs"}
@@ -49,13 +49,13 @@ def test_an_enqueued_solve_reaches_the_worker(
 
 
 def test_solve_returns_before_the_worker_finishes(
-    launch_durable: LaunchDurable,
+    start_durable: LaunchDurable,
     network: NetworkRef,
     blocking_work: WorkFactory,
     jobs_url: str,
 ) -> None:
     work = blocking_work()
-    launch_durable(work)
+    start_durable(work)
 
     DbosExecutor(RecordingDispatches(jobs_url), _RETRIES, _RETRIES).submit_solve(
         "job-2", network, {}
@@ -67,13 +67,13 @@ def test_solve_returns_before_the_worker_finishes(
 
 
 def test_the_workflow_id_is_recorded_and_distinct_from_the_job_id(
-    launch_durable: LaunchDurable,
+    start_durable: LaunchDurable,
     network: NetworkRef,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
     work = recording_work()
-    launch_durable(work)
+    start_durable(work)
     dispatches = RecordingDispatches(jobs_url)
 
     DbosExecutor(dispatches, _RETRIES, _RETRIES).submit_solve("job-3", network, {})
@@ -87,12 +87,12 @@ def test_the_workflow_id_is_recorded_and_distinct_from_the_job_id(
 
 
 def test_the_dispatch_is_recorded_before_the_workflow_is_enqueued(
-    launch_durable: LaunchDurable,
+    start_durable: LaunchDurable,
     network: NetworkRef,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
-    launch_durable(recording_work())
+    start_durable(recording_work())
 
     class FailingDispatches(SqliteRunStore):
         def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
@@ -106,12 +106,12 @@ def test_the_dispatch_is_recorded_before_the_workflow_is_enqueued(
 
 
 def test_a_job_another_dispatch_already_holds_is_not_enqueued(
-    launch_durable: LaunchDurable,
+    start_durable: LaunchDurable,
     network: NetworkRef,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
-    launch_durable(recording_work())
+    start_durable(recording_work())
 
     class ClaimedDispatches(RecordingDispatches):
         def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
@@ -126,13 +126,13 @@ def test_a_job_another_dispatch_already_holds_is_not_enqueued(
 
 
 def test_the_network_reference_survives_dbos_serialization(
-    launch_durable: LaunchDurable,
+    start_durable: LaunchDurable,
     network: NetworkRef,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
     work = recording_work()
-    launch_durable(work)
+    start_durable(work)
 
     DbosExecutor(RecordingDispatches(jobs_url), _RETRIES, _RETRIES).submit_solve(
         "job-4", network, {}
@@ -148,13 +148,13 @@ def test_the_network_reference_survives_dbos_serialization(
 
 
 def test_the_retry_policy_is_stored_with_the_workflow(
-    launch_durable: LaunchDurable,
+    start_durable: LaunchDurable,
     network: NetworkRef,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
     work = recording_work()
-    launch_durable(work)
+    start_durable(work)
     dispatches = RecordingDispatches(jobs_url)
 
     DbosExecutor(dispatches, _RETRIES, _RETRIES).submit_solve("job-5", network, {})

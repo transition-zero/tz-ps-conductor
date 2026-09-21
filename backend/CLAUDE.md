@@ -1124,7 +1124,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Durability is the only execution path:** `tz_ps_durable_runner` holds a DBOS
   `Executor` behind the existing ports, is the only package that declares `dbos`, and
   owns both its `durable` config section and the location of the DBOS system database
-  (`workflows_url`). See [Durable jobs](README.md#durable-jobs). Where the databases
+  (`build_workflows_url`). See [Durable jobs](README.md#durable-jobs). Where the databases
   live is a separate decision, owned by `tz_ps_datawarehouse.StorageConfig` (`storage`
   section, a single `root_path` for both the job store and DBOS's checkpoints; a caller
   needing its own database asks `url_for()` for the URL rather than composing the
@@ -1134,10 +1134,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   workflow only when its application version matches, and `runtime.py` pins that version
   rather than letting DBOS derive it from the workflow source — derived, any unrelated
   edit would strand every in-flight job. Recovery replays by step position, so adding,
-  removing or reordering a step in `run_solve` without bumping the constant would let a
+  removing or reordering a step in `solve_durably` without bumping the constant would let a
   recovered workflow read another step's recorded result. Bumping it strands whatever is
-  in flight at that moment; `fail_stranded_jobs` fails those rather than leaving them in
-  RUNNING for good. A parameter added to or removed from `run_solve` is the same class of
+  in flight at that moment; `mark_stranded_jobs_failed` fails those rather than leaving them in
+  RUNNING for good. A parameter added to or removed from `solve_durably` is the same class of
   change: recovery deserializes the recorded arguments, so a stored three-argument input
   replayed into a four-argument function is a `TypeError`.
 - **The retry loop lives in the workflow body, not in the step.** Each attempt is a
@@ -1739,7 +1739,8 @@ JSON key all stay until a decision moves them.
 | `open_` | A stream onto one named source, which the caller reads or writes through | raises on a read | a call that answers the content itself, which is `read_` |
 | `load_` | A whole model from a source, parsed and checked | raises | raw bytes, which is `read_` |
 | `parse_` | Text or a raw mapping into an object | raises | anything that touches a source |
-| `build_` | Assemble a new value or a wired object, in memory | no absent case | anything that writes to storage, which is `create_` |
+| `build_` | Assemble a new value or a wired object, in memory | no absent case | anything that writes to storage, which is `create_`; a number worked out by arithmetic, which is `calculate_` |
+| `calculate_` | Work a number out by arithmetic | no absent case | a number read from a source or looked up, which is `read_`, `get_` or `find_` |
 | `create_` | Write a new record to storage | raises when it exists | a value built in memory, which is `build_` |
 | `save_` | Write the whole current state of a record | creates it | a change to one field, which is `update_` |
 | `write_` | Persist bytes or an object to a named place | no absent case | an in-memory change, which is `set_` |
@@ -1762,6 +1763,8 @@ JSON key all stay until a decision moves them.
 | `hash_` | A digest | no absent case | a value a caller must read back |
 | `import_` | Ingest an external format into a domain model | raises | internal conversion |
 | `migrate_` | Move stored data to a newer layout | raises | a data change with no revision behind it |
+| `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
+| `stop_` | End a process-wide resource | returns, never raises | an in-memory slot, which is `clear_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
@@ -1771,7 +1774,7 @@ there is nothing that can be absent. The column answers one question only: what 
 does when the thing it names is not there. It does not say whether the call can fail for
 some other reason, and any call that touches the disk can still raise.
 
-Three notes on the table.
+Four notes on the table.
 
 - **`record` is also a noun here.** `NetworkRecord` and `_paths.record_lock` hold the noun.
   The verb row applies to a method that writes an outcome, such as
@@ -1783,6 +1786,10 @@ Three notes on the table.
 - **A domain verb is not in the table.** A name may use a domain verb when it names an
   action of the domain: `solve`, `publish`, `commit`, `submit`, `discover`. Every other
   verb must come from the table. **Adding a verb** below says what to do when none fits.
+- **`calculate_` says the brackets are earned.** A property promises a cheap read of what
+  the object already holds, so a number a reader could mistake for one must say that it is
+  worked out. `RetryPolicy.calculate_backoff_seconds(attempt)` raises a number to a power;
+  `RetryPolicy.backoff_seconds` is the field it starts from.
 
 ### Making a new thing: `build_`, `create_`, `add_`
 
