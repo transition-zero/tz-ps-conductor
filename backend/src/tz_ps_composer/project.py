@@ -4,6 +4,7 @@ through ``Project.using(warehouse)``."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from tz_ps_datawarehouse import NetworkNotFoundError, Warehouse
 from tz_ps_models import (
@@ -13,6 +14,7 @@ from tz_ps_models import (
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    ProjectRecord,
     VersionId,
     VersionInfo,
 )
@@ -23,12 +25,12 @@ from tz_ps_composer.network import Network
 
 
 class Project:
-    _model: ProjectModel
+    _record: ProjectRecord
     _warehouse: Warehouse
 
-    def __init__(self, model: ProjectModel, warehouse: Warehouse) -> None:
+    def __init__(self, record: ProjectRecord, warehouse: Warehouse) -> None:
         """Internal - use Project.create() or Project.get()."""
-        self._model = model
+        self._record = record
         self._warehouse = warehouse
 
     @classmethod
@@ -45,11 +47,30 @@ class Project:
 
     @property
     def name(self) -> str:
-        return self._model.name
+        return self._record.project.name
 
     @property
     def description(self) -> str:
-        return self._model.description
+        return self._record.project.description
+
+    @property
+    def created_at(self) -> datetime:
+        return self._record.created_at
+
+    @property
+    def updated_at(self) -> datetime:
+        return self._record.updated_at
+
+    def update_description(self, text: str) -> None:
+        """Raises ReservedProjectError for the unassigned project."""
+        self._record = self._warehouse.projects.update(
+            ProjectModel(name=self.name, description=text)
+        )
+
+    def delete(self) -> None:
+        """Raises ProjectHasNetworksError if any networks are still filed under it,
+        and ReservedProjectError for the unassigned project."""
+        self._warehouse.projects.delete(self.name)
 
     def list_networks(self) -> list[NetworkKey]:
         return self._warehouse.projects.list_networks(self.name)
@@ -234,9 +255,11 @@ class ProjectFactory:
     warehouse: Warehouse
 
     def create(self, name: str, description: str = "") -> Project:
-        model = ProjectModel(name=name, description=description)
-        self.warehouse.projects.create(model)
-        return Project(model, self.warehouse)
+        record = self.warehouse.projects.create(ProjectModel(name=name, description=description))
+        return Project(record, self.warehouse)
 
     def get(self, name: str) -> Project:
-        return Project(self.warehouse.projects.get(name).project, self.warehouse)
+        return Project(self.warehouse.projects.get(name), self.warehouse)
+
+    def list(self) -> list[ProjectRecord]:
+        return self.warehouse.projects.list()

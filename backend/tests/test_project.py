@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_datawarehouse import NetworkAlreadyExistsError, ProjectNotFoundError
+from tz_ps_datawarehouse import (
+    NetworkAlreadyExistsError,
+    ProjectNotFoundError,
+    ReservedProjectError,
+)
 from tz_ps_models import NetworkKey
 
+from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -125,3 +130,69 @@ class TestSaveNetwork:
         with pytest.raises(NetworkAlreadyExistsError):
             project.save_network(duplicate, title="v1 again")
         assert duplicate.project_name == "acme"
+
+
+class TestStamps:
+    def test_a_new_project_reports_matching_stamps(self) -> None:
+        # Arrange / Act
+        project = Project.create("acme", "2030 pathways")
+
+        # Assert
+        assert project.created_at == project.updated_at
+
+
+class TestUpdateDescription:
+    def test_it_changes_the_description_and_keeps_created_at(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        created_at = project.created_at
+
+        # Act
+        project.update_description("2035 pathways")
+
+        # Assert
+        assert project.description == "2035 pathways"
+        assert project.created_at == created_at
+        assert Project.get("acme").description == "2035 pathways"
+
+    def test_the_reserved_project_refuses_it(self) -> None:
+        # Arrange
+        project = Project.get("")
+
+        # Act / Assert
+        with pytest.raises(ReservedProjectError):
+            project.update_description("mine now")
+
+
+class TestDelete:
+    def test_a_deleted_project_is_gone(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+
+        # Act
+        project.delete()
+
+        # Assert
+        with pytest.raises(ProjectNotFoundError):
+            Project.get("acme")
+
+    def test_the_reserved_project_refuses_it(self) -> None:
+        # Arrange
+        project = Project.get("")
+
+        # Act / Assert
+        with pytest.raises(ReservedProjectError):
+            project.delete()
+
+
+class TestList:
+    def test_it_returns_every_project_by_name(self) -> None:
+        # Arrange
+        Project.create("zeta")
+        Project.create("alpha")
+
+        # Act
+        found = Project.using(get_warehouse()).list()
+
+        # Assert
+        assert [each.project.name for each in found if each.project.name] == ["alpha", "zeta"]
