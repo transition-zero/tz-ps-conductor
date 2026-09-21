@@ -60,13 +60,13 @@ class _NoopExecutor:
 
 def _build_solving_runner(build: BuildDurableRunner, behaviour: str = "ok") -> Runner:
     solvers = SolverRegistry(SolverDependencies(object_store=InMemoryObjectStore()))
-    solvers.register(_StubSolver(behaviour))
+    solvers.add_solver(_StubSolver(behaviour))
     return build(solvers)
 
 
 def _settle(runner: Runner, run_id: str) -> str:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    runner.completion_of(run_id).future.result(timeout=_TIMEOUT_SECONDS)
+    runner.build_attempt_completion(run_id).future.result(timeout=_TIMEOUT_SECONDS)
     return run_id
 
 

@@ -130,7 +130,7 @@ def _runner(root: Path) -> Runner:
 def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
     store = _object_store(root)
     solvers = SolverRegistry(SolverDependencies(store))
-    solvers.register(_Solver())
+    solvers.add_solver(_Solver())
     executor = _InlineExecutor()
     runner = Runner(
         run_store=run_store,
@@ -189,7 +189,7 @@ def _store_the_baseline() -> NetworkRef:
 def solved(tmp_path: Path) -> _Solved:
     baseline = _store_the_baseline()
     run_id = _runner(tmp_path).solve(baseline, {})
-    assert _runner(tmp_path).status(run_id) is JobStatus.SUCCEEDED
+    assert _runner(tmp_path).get_status(run_id) is JobStatus.SUCCEEDED
     return _Solved(tmp_path, baseline)
 
 
@@ -199,7 +199,7 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_objective(
     restarted = _runner(solved.root)
     run_id = restarted.list_runs()[0].run.run_id
 
-    assert restarted.result(run_id).attribute(OBJECTIVE) == 1500.0
+    assert restarted.get_result(run_id).attribute(OBJECTIVE) == 1500.0
 
 
 def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_parameters(
@@ -208,7 +208,7 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_parameters(
     restarted = _runner(solved.root)
     run_id = restarted.list_runs()[0].run.run_id
 
-    assert restarted.result(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
+    assert restarted.get_result(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
 
 
 def test_the_network_a_run_solved_survives_a_restart(solved: _Solved) -> None:
@@ -229,12 +229,12 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
     store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url)
     runner = _runner_storing_in(store, tmp_path)
     run_id = runner.solve(_store_the_baseline(), {})
-    assert runner.status(run_id) is JobStatus.RUNNING
+    assert runner.get_status(run_id) is JobStatus.RUNNING
 
-    runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.build_success())
+    runner.record_outcome(runner.get_latest_job(run_id).job_id, Outcome.build_success())
 
     restarted = _runner(tmp_path)
-    assert restarted.status(run_id) is JobStatus.SUCCEEDED
+    assert restarted.get_status(run_id) is JobStatus.SUCCEEDED
     assert restarted.get_run(run_id).finished_at is not None
     # The version was written before the record was attempted, so it survives the
     # failure. The run's pointer to it does not: a redelivery through the inbound seam
@@ -250,9 +250,9 @@ def test_a_repaired_run_still_serves_its_results(tmp_path: Path) -> None:
     store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url)
     runner = _runner_storing_in(store, tmp_path)
     run_id = runner.solve(_store_the_baseline(), {})
-    runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.build_success())
+    runner.record_outcome(runner.get_latest_job(run_id).job_id, Outcome.build_success())
 
-    read = _runner(tmp_path).result(run_id)
+    read = _runner(tmp_path).get_result(run_id)
 
     assert read.attribute(OBJECTIVE) == 1500.0
     assert read.result_parameters[_GAS][0].values == (30.0, 20.0)
@@ -265,7 +265,7 @@ def test_a_further_attempt_does_not_hide_the_results_the_run_holds(solved: _Solv
     run_id = restarted.list_runs()[0].run.run_id
     restarted.runs.create_job(run_id)
 
-    assert restarted.result(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
+    assert restarted.get_result(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
 
 
 def test_one_entry_per_solve_however_many_attempts_it_took(solved: _Solved) -> None:

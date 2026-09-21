@@ -117,7 +117,7 @@ class _InlineExecutor:
 def _stub_runner(run_store: DurableRunStore, solved: SolvedResult) -> Runner:
     store = _object_store()
     solvers = SolverRegistry(SolverDependencies(store))
-    solvers.register(_StubSolver(solved))
+    solvers.add_solver(_StubSolver(solved))
     executor = _InlineExecutor()
     runner = Runner(
         run_store=run_store,

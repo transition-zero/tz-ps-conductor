@@ -100,10 +100,12 @@ def test_a_durable_solve_succeeds(
 ) -> None:
     run_id = durable_runner.solve(stored_dispatch, {})
 
-    _wait_until(lambda: durable_runner.outcome(run_id) is not None)
+    _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
-    assert durable_runner.status(run_id) is JobStatus.SUCCEEDED, durable_runner.outcome(run_id)
-    result = durable_runner.result(run_id)
+    assert durable_runner.get_status(run_id) is JobStatus.SUCCEEDED, durable_runner.find_outcome(
+        run_id
+    )
+    result = durable_runner.get_result(run_id)
     assert isinstance(result, RunResult)
     dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
     assert values_of(dispatch, "p") == pytest.approx([500.0])
@@ -113,7 +115,7 @@ def test_the_run_record_outlives_the_runner(
     durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
 ) -> None:
     run_id = durable_runner.solve(stored_dispatch, {})
-    _wait_until(lambda: durable_runner.outcome(run_id) is not None)
+    _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
     # A store opened fresh against the same file is what a restarted process sees.
     reopened = SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url)
@@ -140,10 +142,12 @@ def test_a_time_resolved_solve_reads_back_one_value_per_snapshot(
 ) -> None:
     run_id = durable_runner.solve(stored_time_resolved, {})
 
-    _wait_until(lambda: durable_runner.outcome(run_id) is not None)
+    _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
-    assert durable_runner.status(run_id) is JobStatus.SUCCEEDED, durable_runner.outcome(run_id)
-    result = durable_runner.result(run_id)
+    assert durable_runner.get_status(run_id) is JobStatus.SUCCEEDED, durable_runner.find_outcome(
+        run_id
+    )
+    result = durable_runner.get_result(run_id)
     dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
     assert values_of(dispatch, "p") == pytest.approx([100.0, 200.0, 150.0])
     assert result.timesteps == ("2024-01-01", "2024-01-02", "2024-01-03")
@@ -201,7 +205,7 @@ class TestAFailedPublish:
     def _failed_run(self, runner: Runner, network: NetworkRef) -> str:
         stop_failing = self._refusing_warehouse(runner)
         run_id = runner.solve(network, {})
-        _wait_until(lambda: runner.outcome(run_id) is not None)
+        _wait_until(lambda: runner.find_outcome(run_id) is not None)
         stop_failing()
         return run_id
 
@@ -210,7 +214,7 @@ class TestAFailedPublish:
     ) -> None:
         run_id = self._failed_run(durable_runner, stored_dispatch)
 
-        outcome = durable_runner.outcome(run_id)
+        outcome = durable_runner.find_outcome(run_id)
         assert outcome is not None
         assert outcome.failure_reason is FailureReason.STORAGE_ERROR
 
@@ -219,6 +223,6 @@ class TestAFailedPublish:
     ) -> None:
         run_id = self._failed_run(durable_runner, stored_dispatch)
 
-        job_id = durable_runner.latest_attempt(run_id).job_id
+        job_id = durable_runner.get_latest_job(run_id).job_id
         handovers = StorageConfig(root_path=str(tmp_path)).object_store_path / "handover"
         _wait_until(lambda: not (handovers / job_id).exists())

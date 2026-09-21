@@ -3,7 +3,7 @@ so an interrupted solve is re-run on relaunch. Durable *state* is a separate cho
 made by whichever ``RunStore`` the composition root supplies.
 
 Job completion travels the runner's inbound seam (``mark_running`` /
-``update_job_status``), the same path a webhook or queue consumer would use.
+``record_outcome``), the same path a webhook or queue consumer would use.
 """
 
 from __future__ import annotations

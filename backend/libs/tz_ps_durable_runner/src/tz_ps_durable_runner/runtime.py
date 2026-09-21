@@ -46,7 +46,7 @@ class JobCompletion(Protocol):
     An implementer must apply the outcome *and* release whatever is waiting on it.
     """
 
-    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult: ...
+    def record_outcome(self, job_id: str, outcome: Outcome) -> RecordResult: ...
 
 
 @dataclass(frozen=True)

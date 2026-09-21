@@ -31,23 +31,23 @@ def test_register_then_get_round_trips() -> None:
     registry = _registry()
     solver = _Stub("pypsa")
 
-    registry.register(solver)
+    registry.add_solver(solver)
 
-    assert registry.get("pypsa") is solver
+    assert registry.get_solver("pypsa") is solver
 
 
 def test_lookup_is_insensitive_to_case_and_whitespace() -> None:
     registry = _registry()
     solver = _Stub("PyPSA")
 
-    registry.register(solver)
+    registry.add_solver(solver)
 
-    assert registry.get("  pypsa ") is solver
+    assert registry.get_solver("  pypsa ") is solver
 
 
 def test_get_unregistered_framework_raises() -> None:
     with pytest.raises(UnknownSolverError):
-        _registry().get("osemosys")
+        _registry().get_solver("osemosys")
 
 
 def test_first_registration_wins() -> None:
@@ -55,15 +55,15 @@ def test_first_registration_wins() -> None:
     first = _Stub("pypsa")
     second = _Stub("pypsa")
 
-    registry.register(first)
-    registry.register(second)
+    registry.add_solver(first)
+    registry.add_solver(second)
 
-    assert registry.get("pypsa") is first
+    assert registry.get_solver("pypsa") is first
 
 
 def test_a_solver_without_a_framework_is_rejected() -> None:
     with pytest.raises(TypeError, match="framework"):
-        _registry().register(_Stub(""))
+        _registry().add_solver(_Stub(""))
 
 
 class _EntryPoint:
@@ -103,7 +103,7 @@ def test_discovery_registers_installed_solvers(monkeypatch: pytest.MonkeyPatch) 
 
     registry = _registry()
 
-    assert registry.get("pypsa").framework == "pypsa"
+    assert registry.get_solver("pypsa").framework == "pypsa"
 
 
 def test_a_broken_plugin_does_not_take_the_others_down_with_it(
@@ -116,7 +116,7 @@ def test_a_broken_plugin_does_not_take_the_others_down_with_it(
     )
     registry = _registry()
 
-    assert registry.get("osemosys").framework == "osemosys"
+    assert registry.get_solver("osemosys").framework == "osemosys"
 
 
 def test_a_broken_plugin_does_not_permanently_disable_discovery(
@@ -133,9 +133,9 @@ def test_a_broken_plugin_does_not_permanently_disable_discovery(
     registry = _registry()
 
     with pytest.raises(UnknownSolverError):
-        registry.get("pypsa")
+        registry.get_solver("pypsa")
 
-    assert registry.get("osemosys").framework == "osemosys"
+    assert registry.get_solver("osemosys").framework == "osemosys"
 
 
 def test_a_pre_registered_solver_shadows_the_discovered_one(
@@ -147,9 +147,9 @@ def test_a_pre_registered_solver_shadows_the_discovered_one(
     registry = _registry()
     fake = _Stub("pypsa")
 
-    registry.register(fake)
+    registry.add_solver(fake)
 
-    assert registry.get("pypsa") is fake
+    assert registry.get_solver("pypsa") is fake
 
 
 def test_a_plugin_is_created_with_the_dependencies_the_registry_holds(

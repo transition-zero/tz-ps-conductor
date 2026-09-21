@@ -31,7 +31,7 @@ def fail_stranded_jobs(store: DurableRunStore, completion: JobCompletion) -> lis
         if _is_stranded(store, pending)
     ]
     for job_id in stranded:
-        completion.update_job_status(job_id, _stranded_outcome(job_id))
+        completion.record_outcome(job_id, _stranded_outcome(job_id))
     if stranded:
         logger.warning("failed %d stranded jobs: %s", len(stranded), stranded)
     return stranded

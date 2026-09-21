@@ -20,7 +20,7 @@ from tz_ps_models import (
     VersionInfo,
 )
 from tz_ps_runner import Runner
-from tz_ps_runner.fold import results_of
+from tz_ps_runner.fold import build_run_result
 
 from tz_ps_composer import Network, Project, get_runner, get_warehouse
 from tz_ps_composer.errors import NetworkNotSolvedError
@@ -297,7 +297,7 @@ def get_network_results(
         if stored.version.status is not NetworkStatus.SUCCEEDED:
             raise NetworkNotSolvedError(holder.name, name, stored.version.status.value)
         info, model = stored.version, stored.network
-    result = results_of(model)
+    result = build_run_result(model)
     return schemas.NetworkResults(
         version_id=info.version_id,
         authoring_run_id=info.authoring_run_id,
@@ -373,7 +373,7 @@ def create_run(
     network = _network_in(project, name, warehouse)
     submitted = network.solve(runner=runner, idempotency_key=idempotency_key)
     response.headers["Location"] = _path_of("runs", submitted.run_id)
-    return _to_run(runner.get_run(submitted.run_id), runner.latest_attempt(submitted.run_id))
+    return _to_run(runner.get_run(submitted.run_id), runner.get_latest_job(submitted.run_id))
 
 
 @router.get("/runs", operation_id="list_runs", response_model=list[schemas.Run], tags=["runs"])
@@ -389,7 +389,7 @@ def list_runs(runner: RunnerDep) -> list[schemas.Run]:
     tags=["runs"],
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
-    return _to_run(runner.get_run(run_id), runner.latest_attempt(run_id))
+    return _to_run(runner.get_run(run_id), runner.get_latest_job(run_id))
 
 
 @router.get(
@@ -400,7 +400,7 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     tags=["runs"],
 )
 def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResults:
-    result = runner.result(run_id)
+    result = runner.get_result(run_id)
     return schemas.RunResults(
         run_id=run_id,
         objective=objective_of(result, f"run {run_id!r}"),

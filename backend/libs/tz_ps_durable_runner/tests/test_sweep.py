@@ -18,7 +18,7 @@ class RecordingCompletion:
         self._store = store
         self.failed: list[str] = []
 
-    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult:
+    def record_outcome(self, job_id: str, outcome: Outcome) -> RecordResult:
         self.failed.append(job_id)
         return self._store.record_outcome(job_id, outcome)
 

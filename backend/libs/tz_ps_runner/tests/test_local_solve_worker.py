@@ -80,7 +80,7 @@ def _drive(runner: Runner, job_id: str, network: NetworkRef) -> None:
 
 
 def _run(runner: Runner, run_id: str, behaviour: str, network: NetworkRef) -> tuple[Outcome, str]:
-    runner.solvers.register(_Solver(behaviour))
+    runner.solvers.add_solver(_Solver(behaviour))
     job_id = runner.runs.create_job(run_id)
     _drive(runner, job_id, network)
     job = runner.runs.get_job(job_id)
@@ -146,7 +146,7 @@ def test_a_transient_failure_escapes_the_worker_and_records_no_outcome(
 ) -> None:
     # Recording here would make the job terminal and there would be nothing left to
     # retry.
-    runner.solvers.register(_Solver("transient"))
+    runner.solvers.add_solver(_Solver("transient"))
     job_id = runner.runs.create_job(run_id)
 
     with pytest.raises(TransientSolveError):
@@ -177,7 +177,7 @@ def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
         def solve(self, request: SolveRequest) -> NetworkHandover:
             raise malformed
 
-    runner.solvers.register(_Malformed())
+    runner.solvers.add_solver(_Malformed())
     job_id = runner.runs.create_job(run_id)
 
     _drive(runner, job_id, stored_network)
@@ -237,7 +237,7 @@ def test_a_handover_the_warehouse_refused_is_deleted_with_the_rest(
     handover_store: ObjectStore,
 ) -> None:
     runner, run_id, reference = run_against_an_unwritable_warehouse
-    runner.solvers.register(_Solver("ok"))
+    runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
 
     _drive(runner, job_id, reference)
@@ -259,7 +259,7 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
         handover=HandoverSpace(handover_store),
     )
     run_id = unreachable_run_store.submit(RunRequest(network=stored_network)).run_id
-    runner.solvers.register(_Solver("ok"))
+    runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
 
     _drive(runner, job_id, stored_network)  # must not raise
@@ -270,7 +270,7 @@ def test_marking_the_job_running_through_a_broken_store_is_a_storage_error(
 ) -> None:
     # Not an OSError: a git subprocess, DuckDB and SQLAlchemy each raise a type of their
     # own, and every one of them happens before the solver runs.
-    runner.solvers.register(_Solver("ok"))
+    runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
 
     def _refuse(_job_id: str) -> JobStatus:
@@ -287,11 +287,11 @@ def test_marking_the_job_running_through_a_broken_store_is_a_storage_error(
 def test_reading_the_run_before_the_solve_through_a_broken_store_is_a_storage_error(
     runner: Runner, run_id: str, stored_network: NetworkRef, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # run_for names the solve, so it is read before the request reaches the solver.
-    runner.solvers.register(_Solver("ok"))
+    # get_run_of_job names the solve, so it is read before the request reaches the solver.
+    runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
     calls = {"count": 0}
-    read = runner.run_for
+    read = runner.get_run_of_job
 
     def _refuse_the_first(job: str) -> Run:
         calls["count"] += 1
@@ -299,7 +299,7 @@ def test_reading_the_run_before_the_solve_through_a_broken_store_is_a_storage_er
             raise RuntimeError("the run table is gone")
         return read(job)
 
-    monkeypatch.setattr(runner, "run_for", _refuse_the_first)
+    monkeypatch.setattr(runner, "get_run_of_job", _refuse_the_first)
     _drive(runner, job_id, stored_network)
 
     outcome = runner.runs.get_job(job_id).outcome
@@ -310,13 +310,13 @@ def test_reading_the_run_before_the_solve_through_a_broken_store_is_a_storage_er
 def test_a_lifecycle_read_that_fails_is_recorded_rather_than_stranding_the_job(
     runner: Runner, run_id: str, stored_network: NetworkRef, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    runner.solvers.register(_Solver("ok"))
+    runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
 
     def _refuse(_job_id: str) -> Run:
         raise OSError("database is locked")
 
-    monkeypatch.setattr(runner, "run_for", _refuse)
+    monkeypatch.setattr(runner, "get_run_of_job", _refuse)
     _drive(runner, job_id, stored_network)
 
     outcome = runner.runs.get_job(job_id).outcome
@@ -343,7 +343,7 @@ def _solving_runner(
     run_store: DurableRunStore, networks: NetworkWarehouse, handover_store: ObjectStore
 ) -> Runner:
     solvers = SolverRegistry(SolverDependencies(object_store=handover_store))
-    solvers.register(_EmptySolver())
+    solvers.add_solver(_EmptySolver())
     executor = _InlineExecutor()
     runner = Runner(
         run_store=run_store,
@@ -468,7 +468,7 @@ class TestARecordedAttemptDoesNotGrowWithTheNetwork:
     def test_a_thousandfold_larger_input_records_the_same_size(
         self, runner: Runner, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        runner.solvers.register(_Solver("ok"))
+        runner.solvers.add_solver(_Solver("ok"))
 
         small = self._attempt_at(runner, self._pinned(networks, projects, "small", self._SMALL))
         large = self._attempt_at(runner, self._pinned(networks, projects, "large", self._LARGE))

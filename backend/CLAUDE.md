@@ -284,7 +284,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   solved output value is a parameter on a component, stored the way an input is, which is
   why nothing holds results separately. `Runner.result` reads the version
   `Run.output_version_id` names and projects it back through
-  `tz_ps_runner.fold.results_of`. Reading results
+  `tz_ps_runner.fold.build_run_result`. Reading results
   therefore needs the framework registered, because only a `ComponentType` can say which
   parameters are outputs. A run whose authored version has been deleted reports
   `UnknownResultError`, which is the 409 `results-expired`.
@@ -1356,7 +1356,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **The objective and the solve time are network metadata, not an outcome.** A solver
   writes them into the output document's `metadata` under the `tz_ps_models` names
   `OBJECTIVE` and `SOLVE_TIME`. `build_authored_document` copies that mapping onto the
-  version the run authors and `tz_ps_runner.fold.results_of` reads it back as
+  version the run authors and `tz_ps_runner.fold.build_run_result` reads it back as
   `RunAttribute` values, so the read path finds them where it always did. The runner never
   reads either number off the solve.
 - **A solver writes the status `succeeded` and no other.** A failed solve raises and
@@ -1379,10 +1379,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the same for all three content forms, so the content is a field on one value rather than
   a strategy per form. `_document_for` is the single place the three forms differ.
 - **`HandoverSpace` answers one handover for each direction, through two methods.**
-  `input_handover_for(job_id, attempt)` and `output_handover_for(job_id, attempt)`. The
+  `build_input_handover(job_id, attempt)` and `build_output_handover(job_id, attempt)`. The
   worker names each direction where it uses it, and the runner grows no type whose only
   job is to hold two values that one call site takes apart again.
-  `live_handover_for(record)` is the way back from a checkpointed
+  `build_handover_from_record(record)` is the way back from a checkpointed
   `NetworkHandoverRecord`, so `HandoverSpace` stays the one holder of the object store in
   this package. It holds no `DuckdbLimits`: a memory budget is a fact about the machine,
   and it reaches a solver at creation, inside `SolverDependencies`.

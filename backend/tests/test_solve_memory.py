@@ -157,7 +157,7 @@ def object_store(tmp_path: Path) -> ObjectStore:
 @pytest.fixture
 def runner(tmp_path: Path, object_store: ObjectStore) -> Runner:
     solvers = SolverRegistry(SolverDependencies(object_store))
-    solvers.register(_CopyingSolver())
+    solvers.add_solver(_CopyingSolver())
     executor = _InlineExecutor()
     built = Runner(
         run_store=SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url),
@@ -195,7 +195,7 @@ def test_a_year_of_hourly_values_is_solved_within_the_bound(
         tracemalloc.stop()
 
     # Without this a solve that failed early would allocate nothing and pass.
-    assert runner.status(run_id) is JobStatus.SUCCEEDED, runner.outcome(run_id)
+    assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
     assert peak < _BOUND, f"peak {peak} bytes, bound {_BOUND}"
 
 
