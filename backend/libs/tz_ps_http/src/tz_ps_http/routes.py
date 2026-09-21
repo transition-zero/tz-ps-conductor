@@ -72,7 +72,7 @@ router = APIRouter()
     description="Create a project. A network belongs to one, so this comes first.",
 )
 def create_project(body: schemas.ProjectCreate, warehouse: WarehouseDep) -> schemas.Project:
-    project = Project.using(warehouse).create(body.name, body.description)
+    project = Project.build_factory(warehouse).create_project(body.name, body.description)
     return schemas.Project(name=project.name, description=project.description)
 
 
@@ -97,7 +97,7 @@ def create_network(
 ) -> schemas.Network:
     # An unregistered framework's component types could not be validated.
     Framework.validate_framework_name(body.framework)
-    owner = Project.using(warehouse).get(project)
+    owner = Project.build_factory(warehouse).get_project(project)
     network = Network(name=body.name, framework=body.framework)
     info = owner.save_network(network, title="create network", description=_note_of(request))
     response.headers["Location"] = _path_of("projects", project, "networks", body.name)
@@ -113,7 +113,7 @@ def create_network(
     description="List the project's networks, newest first.",
 )
 def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
-    records = Project.using(warehouse).get(project).network_records()
+    records = Project.build_factory(warehouse).get_project(project).list_network_records()
     # By key first, so the newest-first sort below leaves ties in a defined order: git
     # dates a commit to the second, and two networks created together would otherwise
     # come back in whichever order the refs happened to be read.
@@ -132,11 +132,11 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
 def get_network(
     project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.Network:
-    holder = Project.using(warehouse).get(project)
+    holder = Project.build_factory(warehouse).get_project(project)
     # Two reads, because the body mixes the two levels: created_at belongs to the record
     # and never moves, while the status and the metadata belong to the version asked for.
-    record = holder.network_record(name)
-    summary = holder.network_summary(name, version_id=version)
+    record = holder.get_network_record(name)
+    summary = holder.get_network_summary(name, version_id=version)
     return schemas.Network(
         project=record.key.project,
         name=record.key.name,
@@ -159,7 +159,7 @@ def get_network(
 def list_network_versions(
     project: str, name: str, warehouse: WarehouseDep
 ) -> schemas.NetworkVersionPage:
-    history = Project.using(warehouse).get(project).list_versions(name)
+    history = Project.build_factory(warehouse).get_project(project).list_versions(name)
     return schemas.NetworkVersionPage(items=[_version_resource(each) for each in history])
 
 
@@ -222,7 +222,7 @@ def create_component(
     vocabulary = Vocabulary.of(network.framework_name)
     declared = vocabulary.component_type_for(component_type)
     _require_matching_type(declared, body.component_type)
-    component = network.add(declared.name, body.name, **body.attributes())
+    component = network.add_component_by_name(declared.name, body.name, **body.attributes())
     network.save(title=f"add {component_type} {body.name}", description=_note_of(request))
     response.headers["Location"] = _path_of(
         "projects", project, "networks", name, "components", component_type
@@ -246,7 +246,7 @@ def list_components(
 ) -> schemas.ComponentPage:
     network = _network_in(project, name, warehouse, version)
     vocabulary = Vocabulary.of(network.framework_name)
-    components = network.of_type(vocabulary.component_type_for(component_type).name)
+    components = network.list_components_of_type(vocabulary.component_type_for(component_type).name)
     return schemas.ComponentPage(items=[_component_body(each, vocabulary) for each in components])
 
 
@@ -286,14 +286,14 @@ def get_network_results(
     """With no ``version`` this reports the most recently solved version, which is the
     current one when nothing was saved after the solve.
     """
-    holder = Project.using(warehouse).get(project)
+    holder = Project.build_factory(warehouse).get_project(project)
     if version is None:
         network = holder.get_results(name)
         info = network.version_info
         assert info is not None  # loaded from storage, so it was read at a version
         model = network.model
     else:
-        stored = holder.network_version(name, version_id=version)
+        stored = holder.get_network_version(name, version_id=version)
         if stored.version.status is not NetworkStatus.SUCCEEDED:
             raise NetworkNotSolvedError(holder.name, name, stored.version.status.value)
         info, model = stored.version, stored.network
@@ -446,7 +446,11 @@ def _reason_of(outcome: Outcome) -> str:
 def _network_in(
     project: str, name: str, warehouse: Warehouse, version_id: VersionId | None = None
 ) -> Network:
-    return Project.using(warehouse).get(project).load_network(name, version_id=version_id)
+    return (
+        Project.build_factory(warehouse)
+        .get_project(project)
+        .load_network(name, version_id=version_id)
+    )
 
 
 def _note_of(request: Request) -> str:

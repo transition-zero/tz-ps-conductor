@@ -9,7 +9,7 @@ from tz_ps_http.app import create_app
 from tz_ps_http.routes import runner_dependency, warehouse_dependency
 from tz_ps_runner import Runner
 
-from tz_ps_composer.dependencies import get_warehouse, reset_dependencies
+from tz_ps_composer.dependencies import clear_dependencies, get_warehouse
 
 
 @pytest.fixture
@@ -37,4 +37,4 @@ def _release_the_ambient_runner() -> Iterator[None]:
     """DBOS is a process-wide singleton and the ambient runner always launches one, so
     a test that reaches for it would otherwise strand it and break the next suite."""
     yield
-    reset_dependencies()
+    clear_dependencies()

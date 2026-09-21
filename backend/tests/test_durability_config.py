@@ -8,12 +8,12 @@ from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_durable_runner import DurableConfig, build_workflows_url
 
-from tz_ps_composer.dependencies import ENV_VAR, get_config, reset_dependencies
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_config
 
 
 @pytest.fixture(autouse=True)
 def _drop_cached_config() -> None:
-    reset_dependencies()
+    clear_dependencies()
 
 
 def test_the_defaults_apply_when_no_section_is_configured(

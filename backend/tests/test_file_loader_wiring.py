@@ -63,7 +63,7 @@ def test_the_composer_still_resolves_it() -> None:
 class TestTheFrameworkIsNamedTheWayTheRestOfTheComposerNamesIt:
     """The framework's own name is `PyPSA`; its entry point is spelled `pypsa`.
 
-    `import_network` resolves a framework case-insensitively, so `import_file` has to
+    `import_network` resolves a framework case-insensitively, so `load_network_file` has to
     resolve its reader the same way or the typed `Framework` argument in its own
     signature can never work.
     """
@@ -85,7 +85,7 @@ class TestTheFrameworkIsNamedTheWayTheRestOfTheComposerNamesIt:
 
 
 class TestTheFrameworkObjectIsTheOneUsed:
-    """`import_file` takes a `Framework` or a name, and `import_network` beside it uses
+    """`load_network_file` takes a `Framework` or a name, and `import_network` beside it uses
     a supplied object as given. Reading the name off the object and passing that on
     sends the call back through the registry, so a caller's own instance is replaced by
     whichever one is registered under the same name.
@@ -112,6 +112,6 @@ class TestTheFrameworkObjectIsTheOneUsed:
         discover_frameworks()
         fixture = Path(__file__).parent / "fixtures" / "written_by_an_old_pypsa.nc"
 
-        network = Network.import_file(self._customised(), fixture)
+        network = Network.load_network_file(self._customised(), fixture)
 
         assert network.model.name == "from the supplied framework"

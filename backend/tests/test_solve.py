@@ -161,7 +161,7 @@ def test_an_edit_since_the_last_save_is_stored_before_it_is_solved(
     network = _network()
     first = _solved_ref(runner, _settled(network.solve(runner=runner)))
 
-    network.add("Bus", "b1")
+    network.add_component_by_name("Bus", "b1")
     second = _solved_ref(runner, _settled(network.solve(runner=runner)))
 
     solved = get_warehouse().networks.get_version(
@@ -235,7 +235,7 @@ def test_an_edit_since_the_last_save_is_stored_before_the_solve(
     _settled(n.solve(runner=runner))
     as_first_solved = n.version
 
-    n.add("Bus", "b0")
+    n.add_component_by_name("Bus", "b0")
     _settled(n.solve(runner=runner))
 
     assert n.version != as_first_solved

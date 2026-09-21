@@ -26,7 +26,7 @@ from tz_ps_runner import (
 
 
 @dataclass(frozen=True)
-class DurableRunnerRequest:
+class DurableRunnerDependencies:
     storage: StorageConfig
     object_store: ObjectStore
     runs: DurableRunStore
@@ -35,30 +35,30 @@ class DurableRunnerRequest:
     config: DurableConfig
 
 
-def start_durable_runner(request: DurableRunnerRequest) -> Runner:
+def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
     """Starting also fails whatever the previous process left with no workflow to run
     it, which is what a bump of the pinned application version leaves behind."""
-    handover = HandoverSpace(request.object_store)
+    handover = HandoverSpace(dependencies.object_store)
     runner = Runner(
-        run_store=request.runs,
-        networks=request.networks,
-        solvers=request.solvers,
+        run_store=dependencies.runs,
+        networks=dependencies.networks,
+        solvers=dependencies.solvers,
         executor=DbosExecutor(
-            request.runs,
-            request.config.retry_policy,
-            request.config.storage_retry_policy,
+            dependencies.runs,
+            dependencies.config.retry_policy,
+            dependencies.config.storage_retry_policy,
         ),
         handover=handover,
     )
     start_durable_runtime(
         DurableRuntime(
-            system_database_url=build_workflows_url(request.storage),
+            system_database_url=build_workflows_url(dependencies.storage),
             work=runner.worker,
-            config=request.config,
+            config=dependencies.config,
         )
     )
-    mark_stranded_jobs_failed(request.runs, runner)
-    discard_orphan_handovers(handover, request.runs)
+    mark_stranded_jobs_failed(dependencies.runs, runner)
+    discard_orphan_handovers(handover, dependencies.runs)
     return runner
 
 

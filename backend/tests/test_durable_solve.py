@@ -27,10 +27,10 @@ from tests.support.solved_values import values_of
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     build_runner,
+    clear_dependencies,
+    clear_runner,
     get_runner,
     get_warehouse,
-    reset_dependencies,
-    stop_runner,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -44,7 +44,7 @@ def durable_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
     yield build_runner()
 
-    stop_runner()
+    clear_runner()
 
 
 def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -59,7 +59,7 @@ def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
             }
         ),
     )
-    reset_dependencies()
+    clear_dependencies()
 
 
 @pytest.fixture
@@ -67,9 +67,9 @@ def dispatch_model() -> NetworkModel:
     """A bare model, not a ``Network``: the durable path is driven through the Runner
     rather than through Network's ambient one."""
     network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="example-1")
-    network.add("Bus", "zone_1")
-    network.add("Load", "load_1", bus="zone_1", p_set=500)
-    network.add("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
+    network.add_component_by_name("Bus", "zone_1")
+    network.add_component_by_name("Load", "load_1", bus="zone_1", p_set=500)
+    network.add_component_by_name("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
     return NetworkModel.model_validate(network.model_dump())
 
 
@@ -87,8 +87,8 @@ def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
     """A run reads a stored version and writes another, so the results of a solve are
     only readable when the network it solved is in the warehouse."""
     warehouse = get_warehouse()
-    projects = Project.using(warehouse)
-    projects.create("acme")
+    projects = Project.build_factory(warehouse)
+    projects.create_project("acme")
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
     version = warehouse.networks.add(filed, "create network")
@@ -126,7 +126,7 @@ def test_the_run_record_outlives_the_runner(
 @pytest.fixture
 def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
     warehouse = get_warehouse()
-    Project.using(warehouse).create("acme")
+    Project.build_factory(warehouse).create_project("acme")
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
     filed.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")
@@ -165,13 +165,13 @@ def test_stop_runner_releases_the_durable_runtime(
     _configure_storage(monkeypatch, tmp_path)
     get_runner()
 
-    stop_runner()
+    clear_runner()
     try:
         # DBOS may be constructed only once per process, so building a second runner
         # only works if the first one's runtime was genuinely destroyed.
         assert isinstance(get_runner(), Runner)
     finally:
-        stop_runner()
+        clear_runner()
 
 
 def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -185,7 +185,7 @@ def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_pat
         assert isinstance(runner.runs, SqliteRunStore)
         assert isinstance(runner.executor, DbosExecutor)
     finally:
-        stop_runner()
+        clear_runner()
 
 
 class TestAFailedPublish:

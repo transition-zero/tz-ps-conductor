@@ -622,7 +622,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   one client-side shape whether the schema or the framework refused the field.
 
   **A library error a transport cannot map is a 500.** Two boundaries hold the line.
-  `Network._create_component` turns the framework's `pydantic.ValidationError` into
+  `Network._build_component` turns the framework's `pydantic.ValidationError` into
   `InvalidComponentAttributesError`, carrying an `AttributeFailure` per field with the
   attribute path and no transport prefix — the composer does not know the attributes
   arrived in a request body. `Framework.get` and `is_registered` treat a name that is
@@ -678,7 +678,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   off the stored document), `get_record` for the record-level facts without the model,
   and `list_records` for those across a project. `get_summary` is what the network
   endpoint reads to report a status without building a whole model, through
-  `Project.network_summary`. An implementer may not build a `NetworkModel` or touch a
+  `Project.get_network_summary`. An implementer may not build a `NetworkModel` or touch a
   partition to answer it. There is no plain `get`: it returned a strict subset of `get_version`,
   so every implementer carried a method the port did not need. An adapter wanting the
   model alone internally — the git adapter's `diff`, which would otherwise pay a
@@ -733,19 +733,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   because a stored result has no component object to read names off.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
-  rather than a module-level instance. `reset_dependencies()` is the only way to start
+  rather than a module-level instance. `clear_dependencies()` is the only way to start
   over and exists for tests. A new dependency gets a `build_x()` and a `get_x()` there.
   The API builds them all in its FastAPI lifespan, so a bad config or an unopenable
   storage root stops the process starting rather than failing the first request that
   needs one; the warehouse goes first so an unopenable storage root stops startup
   before the runner recovers in-flight jobs against it.
   A dependency that starts something process-wide also gets a `stop_x()`, called from
-  the transport's shutdown path and from `reset_dependencies()` — `stop_runner()` is
+  the transport's shutdown path and from `clear_dependencies()` — `clear_runner()` is
   the only one so far.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A caller with its own
-  instance goes through a factory holding it — `Project.using(warehouse)` — rather than
+  instance goes through a factory holding it — `Project.build_factory(warehouse)` — rather than
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** Being a deployment
@@ -1165,8 +1165,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   keeps the key in a unique column, so a claim survives a restart and is shared by
   whatever shares the database, and that uniqueness — not a lock — is what settles two
   concurrent claims.
-- **Looking a component up by its class:** `network.get(Bus, "b1")` and
-  `network.of_type(Bus)` sit alongside the string forms as overloads, and return the
+- **Looking a component up by its class:** `network.find_component(Bus, "b1")` and
+  `network.list_components_of_type(Bus)` sit alongside the string forms as overloads, and return the
   concrete class. They match on `isinstance`, so a component stored as a plain
   `ComponentModel` is invisible to them; the string form still returns it. The write
   path follows the same rule: `remove_component` and `remove_component_if_present`
@@ -1196,12 +1196,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the only arguments are the ones that narrow the search — `run_id` and
   `parent_version_id` on `Project`, nothing at all on `Network`. A version that went
   another way is found with `list_versions(name, status=...)` and one version in
-  particular is read with `network_version(name, version_id=...)`; those are what they are
+  particular is read with `get_network_version(name, version_id=...)`; those are what they are
   for, and having a second spelling on `get_results` put an output version and an input
   version on one signature, where nothing tells a reader which is which.
 - **`Project` owns the by-name method; `Network` offers the self-named call over it.**
   `Network.save` delegates to `Project.save_network`, `_store_before_solving` to
-  `file_network`, and `get_results`/`has_results`/`list_versions`/`get_latest` follow.
+  `save_network_version`, and `get_results`/`has_results`/`list_versions`/
+  `get_current_network` follow.
 - **A `Network` answers for the version it holds.** `solve` solves it and `save` writes
   it, so `get_results` answers for it too: the solve that ran against it, or the version
   itself when a solve wrote it. `list_versions` is the exception, because a history has
@@ -1221,7 +1222,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `network-not-solved`, because the composer is where "this network has no results" is
   now decided. It carries the project, the network and the status that stands in place
   of results; its `remedy` is Python-only, so the problem detail reads `summary`.
-- **A stale `Network` is refreshed by rebinding, not by mutating.** `get_latest` answers a
+- **A stale `Network` is refreshed by rebinding, not by mutating.**
+  `get_current_network` answers a
   new object, so a read never silently drops unsaved edits.
 - **A `Network` carries the `VersionInfo` it was read at**, so a caller needing both the
   model and its version metadata does not read twice.
@@ -1667,7 +1669,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `tz_ps_composer.dependencies.build_object_store(storage)` answers a `LocalObjectStore`
   rooted at `StorageConfig.object_store_path`. Every other package holds the port. One
   store serves the whole process: `build_runner` builds it once and gives it to
-  `build_solvers` and to `DurableRunnerRequest`, and `start_durable_runner` builds one
+  `build_solvers` and to `DurableRunnerDependencies`, and `start_durable_runner` builds one
   `HandoverSpace` over it for the `Runner` and for `discard_orphan_handovers`.
 - **The object store root is `<root_path>/objects`, and `StorageConfig` owns it.**
   `handover_path()` is gone. `handover` is a key prefix that `tz_ps_runner` owns and that
@@ -1763,6 +1765,7 @@ JSON key all stay until a decision moves them.
 | `hash_` | A digest | no absent case | a value a caller must read back |
 | `import_` | Ingest an external format into a domain model | raises | internal conversion |
 | `migrate_` | Move stored data to a newer layout | raises | a data change with no revision behind it |
+| `configure_` | Apply settings to a process-wide resource | no absent case | a value a caller holds, which is `set_` |
 | `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
 | `stop_` | End a process-wide resource | returns, never raises | an in-memory slot, which is `clear_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |

@@ -24,11 +24,11 @@ from tz_ps_composer.dependencies import (
     build_object_store,
     build_runner,
     build_solver_dependencies,
+    clear_dependencies,
+    clear_runner,
     get_config,
     get_runner,
     get_warehouse,
-    reset_dependencies,
-    stop_runner,
 )
 from tz_ps_composer.errors import InvalidConfigError
 
@@ -45,7 +45,7 @@ def _use_config(
 ) -> None:
     """The reset is what makes the new file take effect."""
     monkeypatch.setenv(ENV_VAR, str(write_config(directory, sections)))
-    reset_dependencies()
+    clear_dependencies()
 
 
 def _redirect_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
@@ -56,7 +56,7 @@ def _redirect_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
 
 def _use_inline(monkeypatch: pytest.MonkeyPatch, sections: dict[str, object]) -> None:
     monkeypatch.setenv(ENV_VAR, json.dumps(sections))
-    reset_dependencies()
+    clear_dependencies()
 
 
 class TestGetConfig:
@@ -66,7 +66,7 @@ class TestGetConfig:
         # Home is redirected so the default ~/tz_ps_composer/config.json cannot exist.
         monkeypatch.delenv(ENV_VAR, raising=False)
         _redirect_home(monkeypatch, tmp_path)
-        reset_dependencies()
+        clear_dependencies()
 
         config = get_config(StorageConfig)
 
@@ -108,7 +108,7 @@ class TestGetConfig:
         write_config(default_directory, {"storage": {"root_path": str(tmp_path / "from-home")}})
         monkeypatch.delenv(ENV_VAR, raising=False)
         _redirect_home(monkeypatch, home)
-        reset_dependencies()
+        clear_dependencies()
 
         assert get_config(StorageConfig).resolved_root_path == tmp_path / "from-home"
 
@@ -128,7 +128,7 @@ class TestGetConfig:
         write_config(tmp_path, {"storage": {"root_path": "/second"}})
 
         assert get_config(StorageConfig).root_path == "/first"
-        reset_dependencies()
+        clear_dependencies()
         assert get_config(StorageConfig).root_path == "/second"
 
     def test_accepts_inline_json_in_the_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -169,7 +169,7 @@ class TestInvalidConfig:
 
     def test_rejects_a_path_that_cannot_be_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(ENV_VAR, "/nope/not-a-real-config.json")
-        reset_dependencies()
+        clear_dependencies()
 
         with pytest.raises(InvalidConfigError):
             get_config(StorageConfig)
@@ -180,7 +180,7 @@ class TestInvalidConfig:
         broken = tmp_path / "config.json"
         broken.write_text("{not valid json", encoding="utf-8")
         monkeypatch.setenv(ENV_VAR, str(broken))
-        reset_dependencies()
+        clear_dependencies()
 
         with pytest.raises(InvalidConfigError):
             get_config(StorageConfig)
@@ -189,7 +189,7 @@ class TestInvalidConfig:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
         monkeypatch.setenv(ENV_VAR, json.dumps(["just", "a", "list"]))
-        reset_dependencies()
+        clear_dependencies()
 
         with pytest.raises(InvalidConfigError):
             get_config(StorageConfig)
@@ -237,18 +237,18 @@ class TestGetRunner:
     def test_stop_runner_drops_the_memoised_runner(self) -> None:
         before = get_runner()
 
-        stop_runner()
+        clear_runner()
 
         assert get_runner() is not before
 
     def test_stop_runner_is_harmless_before_anything_is_built(self) -> None:
-        stop_runner()
+        clear_runner()
 
     def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
         before = get_runner()
         job_id = before.runs.submit(RunRequest()).job_id
 
-        reset_dependencies()
+        clear_dependencies()
 
         after = get_runner()
         assert after is not before
@@ -330,10 +330,14 @@ def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> 
     """
     import logging
 
-    from tz_ps_composer.logging_config import LoggingConfig, configure_logging, reset_for_tests
+    from tz_ps_composer.logging_config import (
+        LoggingConfig,
+        clear_logging_handlers,
+        configure_logging,
+    )
 
     log_file = tmp_path / "composer.log"
-    reset_for_tests()
+    clear_logging_handlers()
     try:
         configure_logging(
             LoggingConfig.model_validate(
@@ -350,7 +354,7 @@ def test_configured_logging_captures_every_package_that_logs(tmp_path: Path) -> 
                 handler.flush()
     finally:
         written = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
-        reset_for_tests()
+        clear_logging_handlers()
 
     assert "dropped 5 row(s)" in written
     assert "framework failed to load" in written
@@ -364,7 +368,7 @@ def test_every_package_that_logs_is_configured() -> None:
     """
     import subprocess
 
-    from tz_ps_composer.logging_config import _logger_names
+    from tz_ps_composer.logging_config import _list_logger_names
 
     backend = Path(__file__).resolve().parents[1]
     found = subprocess.run(
@@ -381,7 +385,7 @@ def test_every_package_that_logs_is_configured() -> None:
         parts = path.split("/")
         packages.add(parts[1])
 
-    uncovered = sorted(packages - set(_logger_names()))
+    uncovered = sorted(packages - set(_list_logger_names()))
     assert not uncovered, (
         f"{', '.join(uncovered)} log through getLogger(__name__) but are not "
         f"configured, so their records go to bare stderr instead of the sink."

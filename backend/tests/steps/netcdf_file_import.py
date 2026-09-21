@@ -105,7 +105,7 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
 def _import(context: NetcdfImportContext) -> None:
     assert context.path is not None
     try:
-        context.network = Network.import_file("pypsa", context.path)
+        context.network = Network.load_network_file("pypsa", context.path)
     except BaseException as exc:  # noqa: BLE001 - the scenarios assert on what was raised
         context.error = exc
 
@@ -134,8 +134,8 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     network = netcdf_import_context.network
     assert network is not None
-    assert len(network.of_type("Bus")) == 2
-    assert len(network.of_type("Generator")) == 1
+    assert len(network.list_components_of_type("Bus")) == 2
+    assert len(network.list_components_of_type("Generator")) == 1
 
 
 @then("the returned Network's version is None")
@@ -293,7 +293,7 @@ def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     network = netcdf_import_context.network
     assert network is not None
-    generator = network.get("Generator", "g0")
+    generator = network.find_component("Generator", "g0")
     assert generator is not None
     assert getattr(generator, "p_nom", None) == 400
 
@@ -302,7 +302,7 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     network = netcdf_import_context.network
     assert network is not None
-    generator = network.get("Generator", "g0")
+    generator = network.find_component("Generator", "g0")
     assert generator is not None
     curve = next(p for p in generator.parameters if p.attribute == "marginal_cost")
     assert curve.value_kind is ValueKind.CURVE

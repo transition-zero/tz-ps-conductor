@@ -8,15 +8,15 @@ import pytest
 from fastapi.testclient import TestClient
 from tz_ps_http.app import create_app
 
-from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 
 @pytest.fixture(autouse=True)
 def unbuilt_dependencies() -> Generator[None, None, None]:
     """These tests build the real ones, which are process-global."""
-    reset_dependencies()
+    clear_dependencies()
     yield
-    reset_dependencies()
+    clear_dependencies()
 
 
 def test_startup_builds_the_run_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -41,4 +41,4 @@ def test_a_storage_root_that_cannot_be_opened_stops_the_app_starting(
 
 def _store_state_under(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(root)}}))
-    reset_dependencies()
+    clear_dependencies()

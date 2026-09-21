@@ -39,9 +39,9 @@ from tz_ps_composer import (
     ProjectMismatchError,
     ProjectNotFoundError,
     VersionNotFoundError,
+    clear_runner,
     get_runner,
     get_warehouse,
-    stop_runner,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_http.correlation import CorrelationIdMiddleware, correlation_id_of
@@ -302,7 +302,7 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     # package, so a create-component request cannot arrive before the vocabulary exists.
     await asyncio.to_thread(get_runner)
     yield
-    await asyncio.to_thread(stop_runner)
+    await asyncio.to_thread(clear_runner)
 
 
 def create_app() -> FastAPI:

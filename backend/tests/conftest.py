@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import pytest
 
 from tz_ps_composer import logging_config
-from tz_ps_composer.dependencies import ENV_VAR, reset_dependencies
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 if TYPE_CHECKING:
     from tz_ps_models import VersionInfo
@@ -36,7 +36,7 @@ def _release_the_ambient_runner() -> Generator[None, None, None]:
     """DBOS is a process-wide singleton and the ambient runner always launches one, so
     a test that reaches for it would otherwise strand it and break the next suite."""
     yield
-    reset_dependencies()
+    clear_dependencies()
 
 
 @pytest.fixture
@@ -54,15 +54,15 @@ def isolated_dependencies(isolated_home: Path, monkeypatch: pytest.MonkeyPatch) 
     """The env var must be cleared, not just left to a test's own value: a developer
     running the suite locally may have it set for a real deployment."""
     monkeypatch.delenv(ENV_VAR, raising=False)
-    reset_dependencies()
+    clear_dependencies()
 
 
 @pytest.fixture(autouse=True)
 def reset_warehouse_logging() -> Generator[None, None, None]:
     """Fresh logging_config state and "tz_ps_datawarehouse" handlers per test."""
-    logging_config.reset_for_tests()
+    logging_config.clear_logging_handlers()
     yield
-    logging_config.reset_for_tests()
+    logging_config.clear_logging_handlers()
 
 
 def _make_registry_row(**overrides: str) -> dict[str, str]:
@@ -96,7 +96,7 @@ def solved_project() -> "Project":
     from tz_ps_composer.network import Network
     from tz_ps_composer.project import Project
 
-    project = Project.create("acme")
+    project = Project.create_project("acme")
     info = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
 
     solved = NetworkModel(
@@ -131,7 +131,7 @@ def twice_solved_project() -> TwiceSolvedNetwork:
     from tz_ps_composer.network import Network
     from tz_ps_composer.project import Project
 
-    project = Project.create("acme")
+    project = Project.create_project("acme")
     v1 = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
 
     solved_once = NetworkModel(

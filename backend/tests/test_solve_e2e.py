@@ -29,11 +29,11 @@ def dispatch_network() -> Network:
     Solving it dispatches ``gen_1`` to 500 MW to meet the load.
     """
     network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="example-1")
-    network.add("Bus", "zone_1")
-    network.add("Bus", "zone_2")
-    network.add("Load", "load_1", bus="zone_1", p_set=500)
-    network.add("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
-    network.add("Line", "line_1", bus0="zone_1", bus1="zone_2", x=0.01, s_nom=400)
+    network.add_component_by_name("Bus", "zone_1")
+    network.add_component_by_name("Bus", "zone_2")
+    network.add_component_by_name("Load", "load_1", bus="zone_1", p_set=500)
+    network.add_component_by_name("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
+    network.add_component_by_name("Line", "line_1", bus0="zone_1", bus1="zone_2", x=0.01, s_nom=400)
     return network
 
 

@@ -27,7 +27,7 @@ def test_list_versions_narrows_to_what_a_solve_wrote(solved_project: Project) ->
 
 def test_a_loaded_network_knows_the_version_it_was_read_at() -> None:
     # Arrange
-    project = Project.create("acme")
+    project = Project.create_project("acme")
     saved = project.save_network(Network("baseline", "acme-fw"), title="first")
 
     # Act

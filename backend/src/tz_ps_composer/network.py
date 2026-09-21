@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from tz_ps_composer.project import Project
 
 
-def _attribute_in(location: tuple[int | str, ...], component_type: str) -> str:
+def _build_attribute_path(location: tuple[int | str, ...], component_type: str) -> str:
     """The attribute pydantic reports, less the union tag it routed through: a
     discriminated union puts the concrete class name in front of the field."""
     parts = [str(part) for part in location if not isinstance(part, int)]
@@ -53,7 +53,7 @@ def _attribute_in(location: tuple[int | str, ...], component_type: str) -> str:
     return ".".join(parts)
 
 
-def _results_of_the_held_version(project: Project, name: str, info: VersionInfo) -> Network:
+def _get_results_of_the_held_version(project: Project, name: str, info: VersionInfo) -> Network:
     """The body of ``Network.get_results`` for a network that holds a version,
     module-level so the method reads as one statement beside the contract its docstring
     sets out."""
@@ -108,7 +108,7 @@ class Network:
         return result
 
     @classmethod
-    def import_file(cls, framework: Framework | str, path: Path | str) -> Network:
+    def load_network_file(cls, framework: Framework | str, path: Path | str) -> Network:
         """Read a network file into an unsaved Network. Nothing is persisted.
 
         The framework is passed on as given, so a caller's own instance does the
@@ -119,7 +119,7 @@ class Network:
         return cls.import_network(framework, get_file_loader(name)(path))
 
     @classmethod
-    def load_model(cls, obj: Any) -> Network:
+    def parse_model(cls, obj: Any) -> Network:
         """Load a Network model from the given object."""
         inner_model = NetworkModel.model_validate(obj)
         result = Network(name=inner_model.name, framework=inner_model.framework_name)
@@ -188,7 +188,7 @@ class Network:
                 "unsaved",
                 remedy="This network has never been saved, so nothing has solved it.",
             )
-        return _results_of_the_held_version(self.project, self.name, info)
+        return _get_results_of_the_held_version(self.project, self.name, info)
 
     def has_results(self) -> bool:
         """Whether ``get_results`` would answer, and so False on a NON_VERSIONED
@@ -214,7 +214,7 @@ class Network:
             return True
         return project.has_results(self.name, parent_version_id=info.version_id)
 
-    def get_latest(self) -> Network:
+    def get_current_network(self) -> Network:
         """This network at its current version, as a new object.
 
         A rebind rather than a reload: unsaved edits on the object in hand are not
@@ -236,11 +236,11 @@ class Network:
     def model(self) -> NetworkModel:
         return self._model
 
-    def _record_saved_version(self, info: VersionInfo) -> None:
+    def _set_saved_version(self, info: VersionInfo) -> None:
         self._version_info = info
         self._saved_document = self._model.model_dump_json()
 
-    def _bind_warehouse(self, warehouse: Warehouse) -> None:
+    def _set_warehouse(self, warehouse: Warehouse) -> None:
         self._warehouse = warehouse
 
     @property
@@ -259,7 +259,9 @@ class Network:
 
         # imports Network at module level, so importing Project here (rather
         # than at the top of this file) avoids a circular import.
-        return Project.using(self._warehouse or get_warehouse()).get(self.project_name)
+        return Project.build_factory(self._warehouse or get_warehouse()).get_project(
+            self.project_name
+        )
 
     @project.setter
     def project(self, project: Project) -> None:
@@ -296,17 +298,18 @@ class Network:
         """Set the framework via a Framework model."""
         self._model.framework = framework
 
-    def framework_is_registered(self) -> bool:
+    @property
+    def has_registered_framework(self) -> bool:
         return Framework.is_registered(self.framework_name)
 
-    def _create_component(
+    def _build_component(
         self, component_type: str, name: str, attributes: dict[str, object]
     ) -> ComponentModel:
         # Before the build, not after it: a type the framework does not declare is its
         # own error, and left to the build it arrives as a union-tag failure instead.
         self._validate_component_type(component_type)
-        if self.framework_is_registered():
-            component = self._validated_component(component_type, name, attributes)
+        if self.has_registered_framework:
+            component = self._require_validated_component(component_type, name, attributes)
         else:
             non_none_attributes = {k: v for k, v in attributes.items() if v is not None}
             # dict[str, Any] rather than the scalar union: mypy matches **kwargs
@@ -322,7 +325,7 @@ class Network:
             component = ComponentModel(component_type=component_type, name=name, **meta)
         return component
 
-    def _validated_component(
+    def _require_validated_component(
         self, component_type: str, name: str, attributes: dict[str, object]
     ) -> ComponentModel:
         """A framework validates with pydantic, whose ValidationError says nothing a
@@ -333,7 +336,7 @@ class Network:
             )
         except ValidationError as exc:
             failures = tuple(
-                AttributeFailure(_attribute_in(error["loc"], component_type), error["msg"])
+                AttributeFailure(_build_attribute_path(error["loc"], component_type), error["msg"])
                 for error in exc.errors()
             )
             raise InvalidComponentAttributesError(
@@ -358,26 +361,34 @@ class Network:
         self._model.set_components(components)
 
     @overload
-    def get(self, component_type: str, name: str) -> ComponentModel | None: ...
+    def find_component(self, component_type: str, name: str) -> ComponentModel | None: ...
 
     @overload
-    def get(
+    def find_component(
         self, component_type: type[ComponentModelType], name: str
     ) -> ComponentModelType | None: ...
 
-    def get(self, component_type: str | type[ComponentModel], name: str) -> ComponentModel | None:
+    def find_component(
+        self, component_type: str | type[ComponentModel], name: str
+    ) -> ComponentModel | None:
         """The component of that type and name, or None."""
         if isinstance(component_type, type):
             return self._model.find_component_of_class(component_type, name)
         return self._model.find_component(ComponentKey(component_type=component_type, name=name))
 
     @overload
-    def of_type(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
+    def list_components_of_type(
+        self, component_type: str | ComponentType
+    ) -> list[ComponentModel]: ...
 
     @overload
-    def of_type(self, component_type: type[ComponentModelType]) -> list[ComponentModelType]: ...
+    def list_components_of_type(
+        self, component_type: type[ComponentModelType]
+    ) -> list[ComponentModelType]: ...
 
-    def of_type(self, component_type: str | ComponentType | type[ComponentModel]) -> list[Any]:
+    def list_components_of_type(
+        self, component_type: str | ComponentType | type[ComponentModel]
+    ) -> list[Any]:
         """All components of one type, in insertion order."""
         return self._model.list_components_of_type(component_type)
 
@@ -401,13 +412,15 @@ class Network:
         # Edited in place, so clear_results alone would not look at this component.
         self._model.clear_results_including(component)
 
-    def add(self, component_type: str, name: str, **attributes: object) -> ComponentModel:
+    def add_component_by_name(
+        self, component_type: str, name: str, **attributes: object
+    ) -> ComponentModel:
         """Create, validate and attach a component.
 
         The payload is validated by the underlying frameworks.
         If the component is already in the network, raises ``ValueError``.
         """
-        component = self._create_component(component_type, name, attributes)
+        component = self._build_component(component_type, name, attributes)
         return self.add_component(component)
 
     def add_component(self, component: ComponentModelType) -> ComponentModelType:
@@ -427,14 +440,14 @@ class Network:
         self._model.add_or_replace(component)
         return component
 
-    def add_or_replace(
+    def add_or_replace_component_by_name(
         self, component_type: str, name: str, **attributes: object
     ) -> ComponentModel | None:
         """Create, validate and attach a component, replacing any existing one.
         If the component is already in the network, returns the replaced component.
         Otherwise, returns None.
         """
-        component = self._create_component(component_type, name, attributes)
+        component = self._build_component(component_type, name, attributes)
         return self.add_or_replace_component(component)
 
     def add_or_replace_component(self, component: ComponentModel) -> ComponentModel | None:
@@ -447,7 +460,7 @@ class Network:
         self._validate_component_type(component.component_type)
         return self._model.add_or_replace(component)
 
-    def remove(self, component_type: str, name: str) -> ComponentModel:
+    def remove_component_by_name(self, component_type: str, name: str) -> ComponentModel:
         """Detach and return the component of that type and name.
 
         Raises ``ValueError`` when absent — symmetric with the duplicate
@@ -455,12 +468,14 @@ class Network:
         be named by lines or generators here; referential integrity is
         registry/server-side work, as on add.
         """
-        result = self.remove_if_present(component_type, name)
+        result = self.remove_component_by_name_if_present(component_type, name)
         if result is None:
             raise ComponentNotFoundError(f"no component {name!r} of type {component_type!r}")
         return result
 
-    def remove_if_present(self, component_type: str, name: str) -> ComponentModel | None:
+    def remove_component_by_name_if_present(
+        self, component_type: str, name: str
+    ) -> ComponentModel | None:
         """Detach and return the component of that type and name.
 
         Note: No cross-reference cleanup: a removed bus may still
@@ -490,9 +505,10 @@ class Network:
         """Detach an attached component if present, or return None (the typed route).
 
         Present means the same key holds an instance of the component's own
-        class, matching what ``get`` and ``of_type`` report; one stored as a
-        different class is absent here too. A component already attached (e.g.
-        via the ``components`` setter, which bypasses type validation) is
+        class, matching what ``find_component`` and ``list_components_of_type``
+        report; one stored as a different class is absent here too. A component
+        already attached (e.g. via the ``components`` setter, which bypasses type
+        validation) is
         removable regardless of whether its type is declared. Only when the
         component isn't found does an undeclared type raise, to distinguish
         "invalid type" from a legitimate "not found".
@@ -544,12 +560,14 @@ class Network:
         count raises ValueCountError."""
         self._model.validate_values()
         if self.version is None or self._model.model_dump_json() != self._saved_document:
-            self._store_before_solving()
+            self._save_before_solving()
         resolved = runner or get_runner()
-        run_id = resolved.solve(self._network_ref(), params or {}, idempotency_key=idempotency_key)
+        run_id = resolved.solve(
+            self._build_network_ref(), params or {}, idempotency_key=idempotency_key
+        )
         return SolveRun(run_id, resolved)
 
-    def _store_before_solving(self) -> None:
+    def _save_before_solving(self) -> None:
         """A run's ``NetworkRef`` is the parent of the version its results become, so it
         has to name a version holding what was actually solved — which a network edited
         since its last save does not have, any more than one never saved at all.
@@ -561,12 +579,16 @@ class Network:
 
         warehouse = self._warehouse or get_warehouse()
         name = self.project_name or UNFILED_PROJECT
-        projects = Project.using(warehouse)
-        project = projects.get(name) if warehouse.projects.exists(name) else projects.create(name)
-        project.file_network(self, title="save before solving")
+        projects = Project.build_factory(warehouse)
+        project = (
+            projects.get_project(name)
+            if warehouse.projects.exists(name)
+            else projects.create_project(name)
+        )
+        project.save_network_version(self, title="save before solving")
 
-    def _network_ref(self) -> NetworkRef:
-        """``_store_before_solving`` runs first, so a solve always has a version to
+    def _build_network_ref(self) -> NetworkRef:
+        """``_save_before_solving`` runs first, so a solve always has a version to
         name."""
         version = self.version
         assert version is not None
