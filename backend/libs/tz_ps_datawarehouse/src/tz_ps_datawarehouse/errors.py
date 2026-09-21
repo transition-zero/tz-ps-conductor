@@ -76,6 +76,19 @@ class ProjectHasNetworksError(RuntimeError):
         self.network_count = network_count
 
 
+class ReservedProjectError(RuntimeError):
+    """Raised by update() and delete() for the reserved unassigned project.
+
+    A RuntimeError beside ProjectHasNetworksError rather than a KeyError: the
+    project is present — exists("") is True by definition — and the operation is
+    refused by what it is, not by a missing key.
+    """
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"project {name!r} is reserved and cannot be updated or deleted")
+        self.name = name
+
+
 class VersionHasDerivedVersionsError(RuntimeError):
     """Raised by delete_version() when other versions branch from this one.
 
