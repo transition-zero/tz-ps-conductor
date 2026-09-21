@@ -37,7 +37,7 @@ class LocalObjectStore:
         self._root = root.resolve()
 
     def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream:
-        path = self._build_path_for(key)
+        path = self._build_path(key)
         try:
             return path.open("rb")
         except (FileNotFoundError, NotADirectoryError, IsADirectoryError) as reason:
@@ -52,7 +52,7 @@ class LocalObjectStore:
 
     @contextmanager
     def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
-        path = self._build_path_for(key)
+        path = self._build_path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         part = path.with_name(f"{path.name}.{uuid4().hex}{_PART_SUFFIX}")
         try:
@@ -63,20 +63,20 @@ class LocalObjectStore:
             part.unlink(missing_ok=True)
 
     def exists(self, key: ObjectKey) -> bool:
-        return self._build_path_for(key).is_file()
+        return self._build_path(key).is_file()
 
     def discard(self, key: ObjectKey) -> None:
-        path = self._build_path_for(key)
+        path = self._build_path(key)
         if not path.is_file():
             return
         path.unlink(missing_ok=True)
         self._discard_the_directories_it_emptied(path, key.count(_SEPARATOR))
 
     def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
-        yield from sorted(self._iterate_keys_below(self._build_path_for(prefix)))
+        yield from sorted(self._iterate_keys_below(self._build_path(prefix)))
 
-    def _build_path_for(self, key: ObjectKey) -> Path:
-        _refuse_a_key_shaped_like_a_part_file(key)
+    def _build_path(self, key: ObjectKey) -> Path:
+        _validate_key_is_not_shaped_like_a_part_file(key)
         path = self._root.joinpath(*key.split(_SEPARATOR))
         self._validate_key_resolves_under_the_root(key, path)
         return path
@@ -88,11 +88,11 @@ class LocalObjectStore:
     def _iterate_keys_below(self, path: Path) -> Iterator[ObjectKey]:
         if path.is_file():
             if self._is_listable(path):
-                yield self._build_key_for(path)
+                yield self._build_key(path)
             return
         for each in path.rglob("*"):
             if each.is_file() and self._is_listable(each):
-                yield self._build_key_for(each)
+                yield self._build_key(each)
 
     def _is_listable(self, path: Path) -> bool:
         """A part file is a write in flight. A link out of the root names a key a read
@@ -101,7 +101,7 @@ class LocalObjectStore:
             return False
         return path.resolve().is_relative_to(self._root)
 
-    def _build_key_for(self, path: Path) -> ObjectKey:
+    def _build_key(self, path: Path) -> ObjectKey:
         return ObjectKey(path.relative_to(self._root).as_posix())
 
     def _discard_the_directories_it_emptied(self, path: Path, depth: int) -> None:
@@ -113,7 +113,7 @@ class LocalObjectStore:
                 return
 
 
-def _refuse_a_key_shaped_like_a_part_file(key: ObjectKey) -> None:
+def _validate_key_is_not_shaped_like_a_part_file(key: ObjectKey) -> None:
     """``open_for_write`` names its temporary file after the object, so a key of that
     shape would be written and read and never listed."""
     if _PART_NAME.search(key):

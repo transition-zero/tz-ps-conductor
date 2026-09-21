@@ -27,7 +27,7 @@ from tz_ps_models import (
 from tz_ps_models.parameter import ValueKind
 
 
-def export_pypsa_network(model: NetworkModel) -> pypsa.Network:
+def build_pypsa_network(model: NetworkModel) -> pypsa.Network:
     """Build a pypsa.Network from the canonical NetworkModel (the inverse of import)."""
     network = pypsa.Network()
     network.name = model.name
@@ -37,18 +37,18 @@ def export_pypsa_network(model: NetworkModel) -> pypsa.Network:
         network.set_snapshots(list(model.timesteps))
     for component in model.components:
         # metadata is a dynamic attribute bag; pypsa.add types each field individually.
-        network.add(component.component_type, component.name, **_inputs_of(component))
+        network.add(component.component_type, component.name, **_build_pypsa_arguments(component))
     return network
 
 
-def _inputs_of(component: ComponentModel) -> dict[str, Any]:
+def _build_pypsa_arguments(component: ComponentModel) -> dict[str, Any]:
     inputs: dict[str, Any] = dict(component.metadata)
     for parameter in component.parameters:
-        inputs[parameter.attribute] = _exported(parameter)
+        inputs[parameter.attribute] = _build_pypsa_value(parameter)
     return inputs
 
 
-def _exported(parameter: Parameter) -> Any:
+def _build_pypsa_value(parameter: Parameter) -> Any:
     """One parameter in the form `pypsa.Network.add` reads it back as.
 
     A curve must go as a mapping. Sent as a list of its y values, pypsa reads it
@@ -70,7 +70,7 @@ def _exported(parameter: Parameter) -> Any:
 
 
 @dataclass(frozen=True)
-class SolveOutcome:
+class SolveMeasurements:
     objective: float
     seconds: float
 
@@ -81,33 +81,33 @@ class SolvedNetwork:
     frames: tuple[SolvedFrame, ...]
 
 
-def extract_results(
-    model: NetworkModel, solved: pypsa.Network, outcome: SolveOutcome
+def build_solved_network(
+    model: NetworkModel, solved: pypsa.Network, outcome: SolveMeasurements
 ) -> SolvedNetwork:
     """Read back only what the solve produced, driven by the framework's output fields."""
-    declared_types = _component_types_by_name(model)
+    declared_types = _build_component_types_by_name(model)
     return SolvedNetwork(
-        document=_output_document(model, solved, declared_types, outcome),
-        frames=tuple(_solved_frames(declared_types, solved)),
+        document=_build_output_document(model, solved, declared_types, outcome),
+        frames=tuple(_build_solved_frames(declared_types, solved)),
     )
 
 
-def _output_document(
+def _build_output_document(
     model: NetworkModel,
     solved: pypsa.Network,
     declared_types: Mapping[str, ComponentType],
-    outcome: SolveOutcome,
+    outcome: SolveMeasurements,
 ) -> dict[str, Any]:
     return {
         "framework_name": model.framework_name,
         "status": NetworkStatus.SUCCEEDED.value,
         "metadata": {OBJECTIVE: outcome.objective, SOLVE_TIME: outcome.seconds},
         "timesteps": [str(snapshot) for snapshot in solved.snapshots],
-        "parameters": _static_parameters(model, solved, declared_types),
+        "parameters": _build_static_parameters(model, solved, declared_types),
     }
 
 
-def _static_parameters(
+def _build_static_parameters(
     model: NetworkModel,
     solved: pypsa.Network,
     declared_types: Mapping[str, ComponentType],
@@ -121,11 +121,11 @@ def _static_parameters(
             **parameter.model_dump(),
         }
         for component in model.components
-        for parameter in _whole_horizon_outputs(declared_types, solved, component)
+        for parameter in _build_whole_horizon_outputs(declared_types, solved, component)
     ]
 
 
-def _component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
+def _build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
     framework = Framework.get(model.framework_name)
     return {
         name: framework.require_component_type(name)
@@ -133,7 +133,7 @@ def _component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]
     }
 
 
-def _whole_horizon_outputs(
+def _build_whole_horizon_outputs(
     declared_types: Mapping[str, ComponentType],
     solved: pypsa.Network,
     component: ComponentModel,
@@ -145,12 +145,12 @@ def _whole_horizon_outputs(
     declared = declared_types[component.component_type]
     return tuple(
         Parameter(attribute=attribute, value_kind=ValueKind.CONSTANT, values=(value,))
-        for attribute in outputs_among(declared, static.columns)
+        for attribute in list_output_attributes(declared, static.columns)
         if (value := _as_number(static.at[component.name, attribute])) is not None
     )
 
 
-def outputs_among(component_type: ComponentType, attributes: Iterable[Any]) -> list[str]:
+def list_output_attributes(component_type: ComponentType, attributes: Iterable[Any]) -> list[str]:
     """The framework decides what an output is; a solver reporting an extra column is
     not enough to make one."""
     return [str(each) for each in attributes if component_type.is_output_attribute(str(each))]
@@ -166,12 +166,12 @@ class SolvedFrame:
     frame: DataFrame
 
 
-def _solved_frames(
+def _build_solved_frames(
     declared_types: Mapping[str, ComponentType], solved: pypsa.Network
 ) -> Iterator[SolvedFrame]:
     for name in sorted(declared_types):
         dynamic = solved.components[name].dynamic
-        for attribute in outputs_among(declared_types[name], dynamic):
+        for attribute in list_output_attributes(declared_types[name], dynamic):
             frame = dynamic[attribute]
             if not frame.empty:
                 yield SolvedFrame(name, attribute, frame)

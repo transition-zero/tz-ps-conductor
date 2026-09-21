@@ -22,7 +22,7 @@ def dataset(tmp_path: Path) -> StoredSeries:
     return StoredSeries(tmp_path / "series", DuckdbLimits.build_default(tmp_path))
 
 
-def _written(dataset: StoredSeries, rows: list[Row]) -> list[Row]:
+def _write_then_read(dataset: StoredSeries, rows: list[Row]) -> list[Row]:
     dataset.write(rows)
     return list(dataset.read())
 
@@ -203,7 +203,7 @@ class TestTheRoundTripAnAdapterMakes:
     ) -> None:
         split = build_split_document(_network(_parameter("p", _long())))
 
-        restored = build_restored_document(split.document, _written(dataset, split.rows))
+        restored = build_restored_document(split.document, _write_then_read(dataset, split.rows))
 
         assert restored["parameters"][0]["values"] == list(_long())
 
@@ -212,7 +212,7 @@ class TestTheRoundTripAnAdapterMakes:
             _network(_parameter("p", _long()), _parameter("p_max_pu", _short()))
         )
 
-        restored = build_restored_document(split.document, _written(dataset, split.rows))
+        restored = build_restored_document(split.document, _write_then_read(dataset, split.rows))
 
         by_attribute = {each["attribute"]: each["values"] for each in restored["parameters"]}
         assert by_attribute["p"] == list(_long())
@@ -224,7 +224,7 @@ class TestTheRoundTripAnAdapterMakes:
         values = tuple(float(each) for each in range(_READ_CHUNK_ROWS + 1))
         split = build_split_document(_network(_parameter("p", values)))
 
-        restored = build_restored_document(split.document, _written(dataset, split.rows))
+        restored = build_restored_document(split.document, _write_then_read(dataset, split.rows))
 
         assert restored["parameters"][0]["values"] == list(values)
 
@@ -255,7 +255,7 @@ class TestAgainstWhatANetworkActuallySerialises:
     def test_a_real_long_series_round_trips(self, dataset: StoredSeries) -> None:
         split = build_split_document(self._network_with(_long()))
 
-        restored = build_restored_document(split.document, _written(dataset, split.rows))
+        restored = build_restored_document(split.document, _write_then_read(dataset, split.rows))
 
         assert restored["parameters"][0]["values"] == list(_long())
 

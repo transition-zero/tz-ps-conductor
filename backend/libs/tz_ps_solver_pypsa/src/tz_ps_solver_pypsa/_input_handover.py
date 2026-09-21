@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, Any
 from tz_ps_models import NetworkModel
 from tz_ps_ports import NetworkHandover, SolveLimits
 
-from tz_ps_solver_pypsa._duckdb import connected
+from tz_ps_solver_pypsa._duckdb import open_connection
 from tz_ps_solver_pypsa._wide_frames import WideFrame, read_wide_frames
-from tz_ps_solver_pypsa.statics import export_pypsa_network
+from tz_ps_solver_pypsa.statics import build_pypsa_network
 
 if TYPE_CHECKING:
     import pypsa
@@ -49,15 +49,15 @@ class InputNetwork:
 def read_input_handover(handover: NetworkHandover, limits: SolveLimits | None) -> InputNetwork:
     """Both halves, because the document is read once and each half has a reader.
 
-    ``extract_results`` asks the model which attribute the framework calls an output, and
+    ``build_solved_network`` asks the model which attribute the framework calls an output, and
     only the pypsa network can be optimized.
     """
     document = _read_topology(handover)
-    model = NetworkModel.model_validate(_without_the_series(document))
-    network = export_pypsa_network(model)
-    with connected(handover, limits) as connection:
+    model = NetworkModel.model_validate(_build_document_without_series(document))
+    network = build_pypsa_network(model)
+    with open_connection(handover, limits) as connection:
         for wide in read_wide_frames(connection, list(document.get(_TIMESTEPS) or ())):
-            _attach(network, wide)
+            _add_series(network, wide)
     return InputNetwork(model, network)
 
 
@@ -67,18 +67,18 @@ def _read_topology(handover: NetworkHandover) -> dict[str, Any]:
     return loaded
 
 
-def _without_the_series(document: Mapping[str, Any]) -> dict[str, Any]:
+def _build_document_without_series(document: Mapping[str, Any]) -> dict[str, Any]:
     """Every series is in the parquet object, so an entry holding no values is residue."""
     entries: Iterable[Mapping[str, Any]] = document.get(_PARAMETERS) or ()
     return {
         **document,
-        _PARAMETERS: [_kept(entry) for entry in entries if entry.get(_VALUES)],
+        _PARAMETERS: [_build_kept_entry(entry) for entry in entries if entry.get(_VALUES)],
     }
 
 
-def _kept(entry: Mapping[str, Any]) -> dict[str, Any]:
+def _build_kept_entry(entry: Mapping[str, Any]) -> dict[str, Any]:
     return {name: entry[name] for name in _PARAMETER_FIELDS if name in entry}
 
 
-def _attach(network: pypsa.Network, wide: WideFrame) -> None:
+def _add_series(network: pypsa.Network, wide: WideFrame) -> None:
     network.components[wide.component_type].dynamic[wide.attribute] = wide.frame
