@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig
-from tz_ps_http.routes import runner_dependency
+from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import FailureReason, NetworkRef
 from tz_ps_ports import (
@@ -193,7 +193,7 @@ def _start_with_solver(
     solved: SolvedResult,
 ) -> None:
     runner = _stub_runner(run_store, solved)
-    context.client = build_client(context.stack, {runner_dependency: lambda: runner})
+    context.client = build_client(context.stack, {get_runner_dependency: lambda: runner})
 
 
 @given(parsers.parse('a running API whose solver reports generator "{name}" with a p of "{value}"'))

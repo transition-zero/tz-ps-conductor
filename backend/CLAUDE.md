@@ -603,7 +603,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   - `instance` is `urn:uuid:<uuid>`, the correlation id `CorrelationIdMiddleware` stamps
     on the request. Absolute and opaque, so it implies no `/requests/{id}` resource. The
     same id is logged with the failure and recorded in the description of any warehouse
-    version the request wrote, so a client quoting it reaches both. `correlation_id_of`
+    version the request wrote, so a client quoting it reaches both. `get_correlation_id`
     raises rather than minting one when the middleware did not run: a fresh id would put
     a different value on the wire from the one in the log, which is what the id exists to
     prevent. Each handler reads it once and passes it to both.
@@ -614,7 +614,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
   FastAPI's own failures — a body that fails validation, an unrouted path, a method the
   path does not serve, anything unmapped — do not pass through `_PROBLEM_BY_ERROR`, so
-  `create_app` registers a handler for each. Per-field validation failures go in an
+  `build_app` registers a handler for each. Per-field validation failures go in an
   `errors` extension member, one `FieldError` each; the `Error` schema stays open to
   extension members because RFC 9457 requires a client to ignore what it does not
   recognise. A `Problem` adds extension members with its `members` callable, which is
@@ -643,7 +643,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   A route documents its error responses with `problem_responses(...)`, which emits a
   `$ref` into `components/schemas`. FastAPI only files a schema there when a route names
   it as `model`, and that would file it under the route's own media type rather than
-  problem+json — so `create_app` wraps `app.openapi()` to add `problem_schemas()` itself.
+  problem+json — so `build_app` wraps `app.openapi()` to add `build_problem_schemas()` itself.
   Do not inline `Error.model_json_schema()` instead: it emits `#/$defs/...` references
   for anything `Error` names, and nothing resolves those in an OpenAPI document.
 
@@ -713,7 +713,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `Vocabulary` on a framework name: tests register stub frameworks against the same
   registry.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
-  `RunResult`'s result parameters into `SolvedSeries` values — url token, field,
+  `RunResult`'s result parameters into `OutputSeries` values — url token, field,
   component, one number per snapshot — and nests them into the wire mapping once, at
   the boundary. A parameter whose kind is `CONSTANT` covers the whole horizon and is
   repeated to the snapshot count. Only fields that are both `is_output_field` and
@@ -723,7 +723,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   by its sentinel string, because that sentinel is another package's guarantee. The component types are read
   through the framework the `RunResult` names, so a deployment that no longer registers
   it still reports the objective and the snapshots rather than failing the read. The
-  outputs mapping is keyed by the url token, which is why `SolvedSeries` names that
+  outputs mapping is keyed by the url token, which is why `OutputSeries` names that
   field rather than `component_type`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**
   `is_output_attribute` is a declared `is_output_field`, or a name matching

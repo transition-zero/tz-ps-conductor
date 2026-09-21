@@ -44,14 +44,14 @@ from tz_ps_composer import (
     get_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
-from tz_ps_http.correlation import CorrelationIdMiddleware, correlation_id_of
+from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
     AmbiguousComponentTypeError,
     ComponentTypeMismatchError,
     UnreportableObjectiveError,
 )
 from tz_ps_http.routes import router
-from tz_ps_http.schemas import PROBLEM_JSON, FieldError, problem_schemas
+from tz_ps_http.schemas import PROBLEM_JSON, FieldError, build_problem_schemas
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
 # exception message on the wire.
@@ -60,7 +60,7 @@ UNMAPPED_DETAIL = "the server could not complete the request"
 logger = logging.getLogger(__name__)
 
 
-def _detail_of(exc: Exception) -> str:
+def _build_detail(exc: Exception) -> str:
     # The warehouse errors subclass KeyError, whose __str__ is repr(args[0]); str(exc)
     # would quote and escape the message a second time on the wire.
     if isinstance(exc, KeyError) and exc.args:
@@ -124,21 +124,24 @@ def _storage_is_not_writable(_exc: Exception) -> str:
     return "the server cannot write to its storage"
 
 
-def _no_members(_exc: Exception) -> dict[str, Any]:
+def _build_no_members(_exc: Exception) -> dict[str, Any]:
     return {}
 
 
-def _named(attribute: str) -> tuple[str, ...]:
+def _build_attribute_location(attribute: str) -> tuple[str, ...]:
     """Empty where a framework refused the body rather than one field, which leaves the
     location as plain "body" instead of the "body." an empty segment would make."""
     return (attribute,) if attribute else ()
 
 
-def _failing_attributes(exc: Exception) -> dict[str, Any]:
+def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
     """The same `errors` member FastAPI's own validation handler writes."""
     failures = cast(InvalidComponentAttributesError, exc).failures
     errors = [
-        FieldError(location=_location_of(("body", *_named(each.attribute))), message=each.message)
+        FieldError(
+            location=_build_location(("body", *_build_attribute_location(each.attribute))),
+            message=each.message,
+        )
         for each in failures
     ]
     return {"errors": [each.model_dump() for each in errors]} if errors else {}
@@ -157,25 +160,25 @@ class Problem:
     status: int
     slug: str
     title: str
-    detail: Callable[[Exception], str] = field(default=_detail_of)
-    members: Callable[[Exception], dict[str, Any]] = field(default=_no_members)
+    detail: Callable[[Exception], str] = field(default=_build_detail)
+    members: Callable[[Exception], dict[str, Any]] = field(default=_build_no_members)
 
-    def handler(self) -> ExceptionHandler:
+    def build_handler(self) -> ExceptionHandler:
         async def handle(request: Request, exc: Exception) -> JSONResponse:
             return self.respond(request, self.detail(exc), **self.members(exc))
 
         return handle
 
     def respond(self, request: Request, detail: str, **members: Any) -> JSONResponse:
-        correlation_id = correlation_id_of(request)
+        correlation_id = get_correlation_id(request)
         self.log(detail, correlation_id)
-        return self.document(detail, correlation_id, **members)
+        return self.build_document(detail, correlation_id, **members)
 
     def log(self, detail: str, correlation_id: str) -> None:
         level = logging.ERROR if self.status >= 500 else logging.INFO
         logger.log(level, "%s %s: %s [urn:uuid:%s]", self.status, self.slug, detail, correlation_id)
 
-    def document(self, detail: str, correlation_id: str, **members: Any) -> JSONResponse:
+    def build_document(self, detail: str, correlation_id: str, **members: Any) -> JSONResponse:
         body = {
             "type": f"/problems/{self.slug}",
             "title": self.title,
@@ -214,7 +217,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         422,
         "invalid-component-attributes",
         "Invalid component attributes",
-        members=_failing_attributes,
+        members=_build_failing_attributes,
     ),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     # The body was well formed and the network it would make is not: a value whose
@@ -258,7 +261,7 @@ _PROBLEM_BY_STATUS = {
 async def _handle_invalid_request(request: Request, exc: Exception) -> JSONResponse:
     """Per-field failures go in an extension member rather than flattened into detail."""
     errors = [
-        FieldError(location=_location_of(error["loc"]), message=error["msg"])
+        FieldError(location=_build_location(error["loc"]), message=error["msg"])
         for error in cast(RequestValidationError, exc).errors()
     ]
     return VALIDATION_FAILED.respond(
@@ -266,7 +269,7 @@ async def _handle_invalid_request(request: Request, exc: Exception) -> JSONRespo
     )
 
 
-def _location_of(loc: tuple[Any, ...]) -> str:
+def _build_location(loc: tuple[Any, ...]) -> str:
     return ".".join(str(part) for part in loc)
 
 
@@ -278,11 +281,11 @@ async def _handle_http_exception(request: Request, exc: Exception) -> JSONRespon
 
 
 async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
-    correlation_id = correlation_id_of(request)
+    correlation_id = get_correlation_id(request)
     # exception() rather than INTERNAL_ERROR.log(): the traceback is the only record of
     # what actually failed, since the wire gets fixed wording.
     logger.exception("%s [urn:uuid:%s]", INTERNAL_ERROR.slug, correlation_id)
-    return INTERNAL_ERROR.document(UNMAPPED_DETAIL, correlation_id)
+    return INTERNAL_ERROR.build_document(UNMAPPED_DETAIL, correlation_id)
 
 
 @asynccontextmanager
@@ -305,24 +308,24 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     await asyncio.to_thread(clear_runner)
 
 
-def create_app() -> FastAPI:
+def build_app() -> FastAPI:
     app = FastAPI(
         title="TransitionZero Open Core API", version="0.1.0", lifespan=_build_dependencies
     )
     app.add_middleware(CorrelationIdMiddleware)
     app.include_router(router)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
-        app.add_exception_handler(error_type, problem.handler())
+        app.add_exception_handler(error_type, problem.build_handler())
     app.add_exception_handler(RequestValidationError, _handle_invalid_request)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
-    _describe_openapi(app)
+    _set_openapi_description(app)
     return app
 
 
-def _describe_openapi(app: FastAPI) -> None:
+def _set_openapi_description(app: FastAPI) -> None:
     describe = app.openapi
-    silent_about_validation = _operations_not_declaring_a_validation_response()
+    silent_about_validation = _list_operations_without_a_validation_response()
 
     def openapi() -> dict[str, Any]:
         document = describe()
@@ -330,14 +333,14 @@ def _describe_openapi(app: FastAPI) -> None:
         # FastAPI only files a schema under components when a route names it as
         # `model`, which would file it under the route's own media type; problem
         # documents are served as problem+json.
-        schemas.update(problem_schemas())
-        _drop_validation_responses(document, silent_about_validation)
+        schemas.update(build_problem_schemas())
+        _remove_validation_responses(document, silent_about_validation)
         return document
 
     app.openapi = openapi  # type: ignore[method-assign]
 
 
-def _operations_not_declaring_a_validation_response() -> set[str]:
+def _list_operations_without_a_validation_response() -> set[str]:
     """Read off the router rather than `app.routes`, which holds the included router
     itself rather than the routes in it."""
     return {
@@ -347,7 +350,7 @@ def _operations_not_declaring_a_validation_response() -> set[str]:
     }
 
 
-def _drop_validation_responses(document: dict[str, Any], operation_ids: set[str]) -> None:
+def _remove_validation_responses(document: dict[str, Any], operation_ids: set[str]) -> None:
     """FastAPI describes a 422 on every operation that takes a parameter at all, so an
     operation whose only parameters are path strings advertises one it cannot serve."""
     for path_item in document["paths"].values():
@@ -356,4 +359,4 @@ def _drop_validation_responses(document: dict[str, Any], operation_ids: set[str]
                 operation.get("responses", {}).pop("422", None)
 
 
-app = create_app()
+app = build_app()

@@ -9,14 +9,14 @@ from unittest.mock import MagicMock
 import pytest
 import tz_ps_http.__main__ as entrypoint
 from fastapi.testclient import TestClient
-from tz_ps_http.routes import runner_dependency, warehouse_dependency
+from tz_ps_http.routes import get_runner_dependency, get_warehouse_dependency
 
 from tz_ps_composer import get_runner, get_warehouse
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 
 def test_runner_dependency_returns_the_shared_runner() -> None:
-    assert runner_dependency() is get_runner()
+    assert get_runner_dependency() is get_runner()
 
 
 def test_the_runner_is_built_at_startup_and_released_at_shutdown(
@@ -29,7 +29,7 @@ def test_the_runner_is_built_at_startup_and_released_at_shutdown(
     monkeypatch.setattr(app_module, "get_runner", lambda: events.append("built"))
     monkeypatch.setattr(app_module, "clear_runner", lambda: events.append("released"))
 
-    with TestClient(app_module.create_app()):
+    with TestClient(app_module.build_app()):
         assert events == ["built"]
 
     assert events == ["built", "released"]
@@ -43,7 +43,7 @@ def test_the_runner_is_built_off_the_event_loop_thread(
     monkeypatch.setattr(app_module, "get_runner", lambda: loop_running.append(_is_loop_running()))
     monkeypatch.setattr(app_module, "clear_runner", lambda: loop_running.append(_is_loop_running()))
 
-    with TestClient(app_module.create_app()):
+    with TestClient(app_module.build_app()):
         pass
 
     # The DBOS calls the build makes refuse to run where a loop is running, which is
@@ -60,7 +60,7 @@ def _is_loop_running() -> bool:
 
 
 def test_warehouse_dependency_returns_the_shared_warehouse() -> None:
-    assert warehouse_dependency() is get_warehouse()
+    assert get_warehouse_dependency() is get_warehouse()
 
 
 def test_main_starts_uvicorn_on_the_configured_address(

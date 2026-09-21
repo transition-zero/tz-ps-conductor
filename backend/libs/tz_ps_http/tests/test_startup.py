@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from tz_ps_http.app import create_app
+from tz_ps_http.app import build_app
 
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
@@ -22,7 +22,7 @@ def unbuilt_dependencies() -> Generator[None, None, None]:
 def test_startup_builds_the_run_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _store_state_under(monkeypatch, tmp_path / "data")
 
-    with TestClient(create_app()):
+    with TestClient(build_app()):
         pass
 
     assert (tmp_path / "data" / "state" / "jobs.sqlite").is_file()
@@ -35,7 +35,7 @@ def test_a_storage_root_that_cannot_be_opened_stops_the_app_starting(
     blocked.write_text("", encoding="utf-8")
     _store_state_under(monkeypatch, blocked)
 
-    with pytest.raises(OSError), TestClient(create_app()):
+    with pytest.raises(OSError), TestClient(build_app()):
         pass
 
 
