@@ -6,6 +6,8 @@ anything both have to agree on, so neither drifts.
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from tz_ps_datawarehouse import (
     ProjectNotFoundError,
@@ -27,13 +29,14 @@ def test_create_stamps_both_times(projects: ProjectWarehouse) -> None:
 def test_update_moves_only_the_updated_stamp(projects: ProjectWarehouse) -> None:
     # Arrange
     created = projects.create(ProjectModel(name="acme"))
+    time.sleep(1.1)  # git dates a commit to the whole second
 
     # Act
     updated = projects.update(ProjectModel(name="acme", description="2035 pathways"))
 
     # Assert
     assert updated.created_at == created.created_at
-    assert updated.updated_at >= created.updated_at
+    assert updated.updated_at > created.updated_at
     assert updated.project.description == "2035 pathways"
 
 

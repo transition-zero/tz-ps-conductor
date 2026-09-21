@@ -299,6 +299,17 @@ Feature: Driving a solve over the HTTP API
     When the networks of "_unassigned" are listed
     Then the API answers 200
 
+  Scenario: A network filed under the reserved project is listed and addressable
+    Given a running API against an empty warehouse
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    Then the API answers 201
+    And the Location header reads "/projects/_unassigned/networks/baseline"
+    And the network body names project "_unassigned" and framework "pypsa"
+    When the networks of "_unassigned" are listed
+    Then the API answers 200
+    And the listing names network "baseline"
+    And the listing reports network "baseline" filed under project "_unassigned"
+
   Scenario: A project is created, read, described and deleted
     Given a running API against an empty warehouse
     When project "acme" is created
@@ -322,6 +333,11 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 409
     And the problem is a "project-has-networks"
 
+  Scenario: Creating a project named for the reserved token is refused
+    Given a running API against an empty warehouse
+    When project "_unassigned" is created
+    Then the API answers 422
+
   Scenario: The reserved project is readable but not writable
     Given a running API against an empty warehouse
     When project "_unassigned" is fetched
@@ -342,3 +358,13 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the listing reports 3 projects in total
     And the listing holds 2 projects
+
+  Scenario: The reserved project sorts under its HTTP token, not its stored name
+    Given a running API against an empty warehouse
+    When project "Zed" is created
+    And project "acme" is created
+    And project "_unassigned" is fetched
+    Then the API answers 200
+    When the first 10 projects are listed
+    Then the API answers 200
+    And the projects are listed as "Zed, _unassigned, acme"

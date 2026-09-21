@@ -7,6 +7,7 @@ from a non-tip ancestor, and history surviving that).
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -825,11 +826,12 @@ def test_a_project_record_derives_both_stamps_from_its_commits(tmp_path: Path) -
     networks = GitJSONNetworkWarehouse(tmp_path)
     warehouse = GitJSONProjectWarehouse(tmp_path, networks)
     created = warehouse.create(ProjectModel(name="acme"))
+    time.sleep(1.1)  # git dates a commit to the whole second
 
     # Act
     updated = warehouse.update(ProjectModel(name="acme", description="2035 pathways"))
 
     # Assert
     assert updated.created_at == created.created_at
-    assert updated.updated_at >= created.updated_at
+    assert updated.updated_at > created.updated_at
     assert warehouse.get("acme").project.description == "2035 pathways"

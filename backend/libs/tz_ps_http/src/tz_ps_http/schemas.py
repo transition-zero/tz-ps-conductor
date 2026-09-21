@@ -13,7 +13,12 @@ from pydantic import (
     model_validator,
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_models import NetworkRef, NetworkStatus, require_addressable_name
+from tz_ps_models import (
+    UNASSIGNED_PROJECT_TOKEN,
+    NetworkRef,
+    NetworkStatus,
+    require_addressable_name,
+)
 from tz_ps_models.values import MetadataValue
 
 PROBLEM_JSON = "application/problem+json"
@@ -84,8 +89,17 @@ AddressableName = Annotated[TrimmedName, AfterValidator(require_addressable_name
 names: a project and a network."""
 
 
+def _require_not_the_reserved_project_token(name: str) -> str:
+    if name == UNASSIGNED_PROJECT_TOKEN:
+        raise ValueError(f"name {name!r} is reserved for the unassigned project")
+    return name
+
+
+ProjectName = Annotated[AddressableName, AfterValidator(_require_not_the_reserved_project_token)]
+
+
 class ProjectCreate(BaseModel):
-    name: AddressableName
+    name: ProjectName
     description: str = ""
 
 

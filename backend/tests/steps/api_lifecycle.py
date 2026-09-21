@@ -339,6 +339,12 @@ def _(lifecycle_context: LifecycleContext, count: int) -> None:
     assert len(lifecycle_context.response.json()["items"]) == count
 
 
+@then(parsers.parse('the projects are listed as "{names}"'))
+def _(lifecycle_context: LifecycleContext, names: str) -> None:
+    listed = [item["name"] for item in _body(lifecycle_context)["items"]]
+    assert listed == names.split(", "), listed
+
+
 @when(parsers.parse('network "{network}" is created in "{project}" on the "{framework}" framework'))
 def _(lifecycle_context: LifecycleContext, network: str, project: str, framework: str) -> None:
     lifecycle_context.response = create_network(
@@ -622,6 +628,12 @@ def _(lifecycle_context: LifecycleContext, name: str, segment: str) -> None:
 @then(parsers.parse('the listing names network "{network}"'))
 def _(lifecycle_context: LifecycleContext, network: str) -> None:
     assert [item["name"] for item in _body(lifecycle_context)["items"]] == [network]
+
+
+@then(parsers.parse('the listing reports network "{network}" filed under project "{project}"'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    by_name = {item["name"]: item["project"] for item in _body(lifecycle_context)["items"]}
+    assert by_name[network] == project, by_name
 
 
 @then("the network reports the creation time it was created with")

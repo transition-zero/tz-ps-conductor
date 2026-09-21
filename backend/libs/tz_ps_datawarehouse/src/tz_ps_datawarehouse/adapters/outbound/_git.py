@@ -1015,6 +1015,7 @@ def _migrate_project_file(
                 if enveloped
                 else datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
             )
+            updated_at = datetime.fromisoformat(raw["updated_at"]) if enveloped else created_at
         except (
             UnicodeDecodeError,
             ValidationError,
@@ -1053,6 +1054,20 @@ def _migrate_project_file(
                 version_number=_MIGRATED_VERSION_NUMBER,
                 author_date=created_at,
             )
+            # updated_at reads off the tip commit's date, so a project described after
+            # it was made needs a second commit or the import would report it as never
+            # updated. Git dates a commit to the whole second, so skip it when the two
+            # stamps would land on the same second anyway.
+            if int(updated_at.timestamp()) != int(created_at.timestamp()):
+                commit_sha = _commit_project(
+                    root,
+                    segment,
+                    project,
+                    parent_sha=commit_sha,
+                    title=_GENERIC_PROJECT_TITLE,
+                    version_number=_MIGRATED_VERSION_NUMBER + 1,
+                    author_date=updated_at,
+                )
             logger.info("imported project %r", project.name)
         else:
             version_number = read_commit_metadata(root, current_sha).version_number + 1

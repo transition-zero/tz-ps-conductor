@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime
 from typing import Annotated
 from urllib.parse import quote
 
@@ -14,6 +15,7 @@ from tz_ps_models import (
     Job,
     JobStatus,
     NetworkRecord,
+    NetworkRef,
     NetworkStatus,
     Outcome,
     ProjectRecord,
@@ -110,7 +112,11 @@ def list_projects(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> schemas.ProjectPage:
-    records = Project.using(warehouse).list()
+    # Sorted by the HTTP token rather than the stored name, so the reserved project -
+    # stored under "" - lands where "_unassigned" sorts, not first.
+    records = sorted(
+        Project.using(warehouse).list(), key=lambda record: project_token(record.project.name)
+    )
     return schemas.ProjectPage(
         items=[_project_body(each) for each in records[offset : offset + limit]],
         total=len(records),
@@ -158,21 +164,26 @@ def delete_project(project: ProjectSegment, warehouse: WarehouseDep) -> None:
     Project.using(warehouse).get(project).delete()
 
 
-def _project_resource(project: Project) -> schemas.Project:
+def _project_schema(
+    name: str, description: str, created_at: datetime, updated_at: datetime
+) -> schemas.Project:
     return schemas.Project(
-        name=project_token(project.name),
-        description=project.description,
-        created_at=project.created_at,
-        updated_at=project.updated_at,
+        name=project_token(name),
+        description=description,
+        created_at=created_at,
+        updated_at=updated_at,
+    )
+
+
+def _project_resource(project: Project) -> schemas.Project:
+    return _project_schema(
+        project.name, project.description, project.created_at, project.updated_at
     )
 
 
 def _project_body(record: ProjectRecord) -> schemas.Project:
-    return schemas.Project(
-        name=project_token(record.project.name),
-        description=record.project.description,
-        created_at=record.created_at,
-        updated_at=record.updated_at,
+    return _project_schema(
+        record.project.name, record.project.description, record.created_at, record.updated_at
     )
 
 
@@ -200,7 +211,9 @@ def create_network(
     owner = Project.using(warehouse).get(project)
     network = Network(name=body.name, framework=body.framework)
     info = owner.save_network(network, title="create network", description=_note_of(request))
-    response.headers["Location"] = _path_of("projects", project, "networks", body.name)
+    response.headers["Location"] = _path_of(
+        "projects", project_token(project), "networks", body.name
+    )
     return _network_resource(_created_record(network, info))
 
 
@@ -238,7 +251,7 @@ def get_network(
     record = holder.network_record(name)
     summary = holder.network_summary(name, version_id=version)
     return schemas.Network(
-        project=record.key.project,
+        project=project_token(record.key.project),
         name=record.key.name,
         framework=record.framework_name,
         created_at=record.created_at,
@@ -278,7 +291,7 @@ def _version_resource(info: VersionInfo) -> schemas.NetworkVersion:
 
 def _network_resource(record: NetworkRecord) -> schemas.Network:
     return schemas.Network(
-        project=record.key.project,
+        project=project_token(record.key.project),
         name=record.key.name,
         framework=record.framework_name,
         created_at=record.created_at,
@@ -325,7 +338,7 @@ def create_component(
     component = network.add(declared.name, body.name, **body.attributes())
     network.save(title=f"add {component_type} {body.name}", description=_note_of(request))
     response.headers["Location"] = _path_of(
-        "projects", project, "networks", name, "components", component_type
+        "projects", project_token(project), "networks", name, "components", component_type
     )
     return _component_body(component, vocabulary)
 
@@ -522,9 +535,13 @@ def _to_run(run: Run, attempt: Job) -> schemas.Run:
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_error_of(attempt),
-        network=run.network,
+        network=_translated_network_ref(run.network),
         output_version_id=run.output_version_id,
     )
+
+
+def _translated_network_ref(ref: NetworkRef | None) -> NetworkRef | None:
+    return None if ref is None else ref.model_copy(update={"project": project_token(ref.project)})
 
 
 def _error_of(job: Job) -> str | None:

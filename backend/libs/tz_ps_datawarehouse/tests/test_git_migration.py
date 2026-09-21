@@ -152,11 +152,14 @@ class TestMigratesUnderTheOriginalNames:
         path = project_record(tmp_path, PROJECT)
         payload = json.loads(path.read_text(encoding="utf-8"))
         payload["created_at"] = "2024-01-01T00:00:00+00:00"
+        payload["updated_at"] = "2024-01-02T00:00:00+00:00"
         path.write_text(json.dumps(payload), encoding="utf-8")
 
         git_projects = GitJSONProjectWarehouse(tmp_path, GitJSONNetworkWarehouse(tmp_path))
 
-        assert git_projects.get(PROJECT).created_at == datetime(2024, 1, 1, tzinfo=UTC)
+        record = git_projects.get(PROJECT)
+        assert record.created_at == datetime(2024, 1, 1, tzinfo=UTC)
+        assert record.updated_at == datetime(2024, 1, 2, tzinfo=UTC)
 
     def test_a_name_that_needs_encoding_survives(self, tmp_path: Path) -> None:
         awkward = "a name\\with:everything*"
