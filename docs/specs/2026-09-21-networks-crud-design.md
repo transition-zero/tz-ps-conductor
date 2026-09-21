@@ -1,118 +1,59 @@
-# Full CRUD for Projects and Networks
+# Full CRUD for Networks
 
-Date: 2026-09-17
+Date: 2026-09-21
+
+Stage 2. Stage 1 is `2026-09-21-projects-crud-design.md`, which lands first and
+establishes the page envelope and the `_unassigned` path token this design assumes.
 
 ## Why
 
-The API serves a fraction of what the warehouse can already do. A project can be
-created and never listed, read, renamed-in-description or deleted; a network can be
-created, listed and read, but never replaced or deleted. The frontend generates its
+A network can be created, listed and read, but never replaced or deleted, and a
+version can be listed but never addressed or removed. The frontend generates its
 client from `contracts/openapi/core-api.yaml`, so every gap in the contract is a gap
 in the SPA.
 
-The persistence layer needs almost nothing: `ProjectWarehouse` and `NetworkWarehouse`
-already implement create, read, update, delete, list and per-version delete. This is
-mostly a surfacing exercise, plus two model simplifications that the surfacing makes
-unavoidable.
+`NetworkWarehouse` already implements create, read, update, delete, list and
+per-version delete. This is mostly a surfacing exercise, plus one model simplification
+that the surfacing makes unavoidable.
 
 ## Scope
 
-In: projects and networks, over HTTP and over the Python API, plus the model changes
-that make one honest resource body possible.
+In: networks and their versions, over HTTP and over the Python API, plus the model
+change that makes one honest resource body possible.
 
-Out: component CRUD, runs and solving, project or network rename, paging for
-component listings.
+Out: component CRUD, runs and solving, network rename, paging for component listings.
 
 ## What exists
 
 | Resource | Create | Read | Update | Delete | List |
 | --- | --- | --- | --- | --- | --- |
-| Project | `POST /projects` | — | — | — | — |
 | Network | `POST …/networks` | `GET …/{n}` | — | — | `GET …/networks` |
 | Version | side effect of a component write | `?version=` | n/a | — | `GET …/{n}/versions` |
 
-Six defects fall out of that asymmetry, and the design closes all of them:
+Five defects fall out of that asymmetry, and this design closes all of them:
 
-1. `POST /projects` answers 201 with no `Location`, because there is no
-   `GET /projects/{project}` to point at.
-2. `list_networks` and `get_network` return the same declared schema at different
+1. `list_networks` and `get_network` return the same declared schema at different
    fidelity: `_network_resource` never sets `metadata`, `get_network` does.
-3. `routes._created_record` synthesises a `NetworkRecord` that its own docstring
+2. `routes._created_record` synthesises a `NetworkRecord` that its own docstring
    admits is "only sound for a first version".
-4. `get_network` makes two warehouse reads to compose one body.
-5. Versions are addressable only through a query parameter.
-6. `ProjectHasNetworksError`, `LastVersionError`, `VersionHasDerivedVersionsError`
-   and `CurrentVersionCannotBeDeletedError` have no `Problem` mapping. Nothing
-   raises them today because no delete route exists; the moment one does they
-   become 500s.
+3. `get_network` makes two warehouse reads to compose one body.
+4. Versions are addressable only through a query parameter.
+5. `LastVersionError`, `VersionHasDerivedVersionsError` and
+   `CurrentVersionCannotBeDeletedError` have no `Problem` mapping. Nothing raises them
+   today because no delete route exists; the moment one does they become 500s.
 
 ## Sequencing
 
-Three pull requests, in order. Each is independently releasable.
+Two pull requests, in order, following PR A and PR B of the projects stage. Each is
+independently releasable.
 
-1. **Project timestamps.** Model and persistence only, no contract change.
-2. **Collapse `NetworkRecord` and `NetworkSummary`.** One contract change: `metadata`
-   leaves the network body.
-3. **The CRUD surface.** Everything else.
-
----
-
-# PR 1 — Project timestamps
-
-`ProjectModel` carries `name` and `description` and nothing else. A project listing
-in a UI wants to sort by recency, the way the network listing already sorts by
-`created_at`.
-
-## ProjectRecord
-
-Mirror `NetworkRecord`: a record type holds the stamps, and `ProjectModel` stays the
-write-side document that a caller constructs.
-
-```python
-class ProjectRecord(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    project: ProjectModel
-    created_at: datetime
-    updated_at: datetime
-```
-
-`ProjectWarehouse.get` and `.list` change to return `ProjectRecord` and
-`list[ProjectRecord]`. They are **changed**, not joined by a `get_record` /
-`list_records` pair — a pair would leave four near-duplicate reads on one port, which
-is the same smell PR 2 removes from `NetworkWarehouse`. `create` and `update` keep
-taking a `ProjectModel`: a caller never mints a timestamp.
-
-The nesting is for the Python side. The HTTP body flattens it, so a client sees
-`name` and `description` beside the two stamps rather than a `project` object.
-
-## Where the stamps come from
-
-Each adapter answers the way it already answers `NetworkRecord.created_at`:
-
-- **Git** (`GitJSONProjectWarehouse`) derives both from commit metadata —
-  `_git.root_commit_date` for `created_at`, the tip commit's author date for
-  `updated_at`. No stored field, nothing to migrate.
-- **JSON** (`JsonProjectWarehouse`) stores the project in an envelope alongside the
-  document, as `StoredNetwork` does for networks. `create` stamps both; `update`
-  moves `updated_at` only.
-
-## Migration
-
-Project files already on disk hold a bare `ProjectModel` with no envelope. The JSON
-adapter's read path treats a document with no envelope as a project whose `created_at`
-and `updated_at` are both the file's own mtime, and rewrites it into an envelope on
-the next `update`. An unreadable mtime is not a corrupt record.
-
-## Tests
-
-- `ProjectWarehouse` contract tests, run against both adapters, covering: create
-  stamps both; update moves `updated_at` and not `created_at`; a pre-envelope file
-  reads back with stamps rather than raising.
+- **PR C — collapse `NetworkRecord` and `NetworkSummary`.** One contract change:
+  `metadata` leaves the network body.
+- **PR D — the CRUD surface.** Everything else.
 
 ---
 
-# PR 2 — One network record type
+# PR C — One network record type
 
 ## The finding
 
@@ -186,7 +127,7 @@ implementer carried a method the port did not need." Once `metadata` is off it,
 `get_summary` is a strict subset of `get_record` in exactly that sense.
 
 `backend/CLAUDE.md` states the current shape — "`NetworkWarehouse` reads a network
-four ways and no more", naming `get_summary` and `NetworkSummary` — so PR 2 updates
+four ways and no more", naming `get_summary` and `NetworkSummary` — so PR C updates
 that paragraph to three. Leaving it would leave the written architecture describing a
 port that no longer exists.
 
@@ -216,7 +157,7 @@ has no caller at all.
 
 `backend/CLAUDE.md` now requires a method called with parentheses to carry a verb, and
 names this very method as its example: "`Project.get_network_record(name)` says the
-read that `Project.network_record(name)` hides." PR 2 is the change that touches both
+read that `Project.network_record(name)` hides." PR C is the change that touches both
 noun-named reads, so it renames them — `get_network_record` and `list_network_records`
 — rather than leaving the merged method under the spelling the rules call out.
 
@@ -235,18 +176,20 @@ noun-named reads, so it renames them — `get_network_record` and `list_network_
 
 ---
 
-# PR 3 — The CRUD surface
+# PR D — The CRUD surface
 
 ## Resources
 
 ```
-/projects
-/projects/{project}
 /projects/{project}/networks
 /projects/{project}/networks/{name}
 /projects/{project}/networks/{name}/versions
 /projects/{project}/networks/{name}/versions/{version_id}
 ```
+
+`{project}` resolves through the token dependency the projects stage installed, so
+`/projects/_unassigned/networks/{name}` addresses a network filed under the reserved
+unassigned project.
 
 The Problems column lists what is specific to each operation. On top of it, any
 endpoint that reads a stored record can answer 500 `stored-network-unreadable` for a
@@ -254,32 +197,6 @@ endpoint that reads a stored record can answer 500 `stored-network-unreadable` f
 `storage-unavailable`. `api_contract_conformance.feature` checks the published
 contract against the app in both directions, so the exact per-route list is settled
 when the routes are written, not here.
-
-### Projects
-
-| Method | Path | Success | Problems |
-| --- | --- | --- | --- |
-| `POST` | `/projects` | 201 + `Location` | 409, 422 |
-| `GET` | `/projects` | 200 | — |
-| `GET` | `/projects/{project}` | 200 | 404 |
-| `PATCH` | `/projects/{project}` | 200 | 404, 422 |
-| `DELETE` | `/projects/{project}` | 204 | 404, 409 |
-
-`PATCH`, not `PUT`. The only mutable field is `description` — `ProjectWarehouse.update`
-documents rename as out of scope, since the name is the record's identity. A `PUT`
-taking `{name, description}` would invite a rename the port cannot honour.
-
-```json
-{
-  "name": "acme",
-  "description": "2030 pathways",
-  "created_at": "2026-09-17T09:14:00Z",
-  "updated_at": "2026-09-17T11:02:00Z"
-}
-```
-
-No `network_count`: it would cost a network listing per project on every page of the
-project list. A client that wants one calls `GET …/networks?limit=1` and reads `total`.
 
 ### Networks
 
@@ -379,11 +296,6 @@ version from before a run finished is stale through no fault of its own. On the 
 side the answer to a conflict is `Network.get_latest`, which rebinds rather than
 mutating; over HTTP it is a re-`GET`.
 
-`PATCH /projects/{project}` carries no precondition, deliberately.
-`ProjectWarehouse.update` is documented as unguarded on both adapters — an in-place
-write with no version for a caller to hold — so an `If-Match` there would be a
-guarantee only one backend could keep.
-
 ### What the generated client can reach
 
 Two properties of the frontend SDK shape how this is used, and neither is a reason to
@@ -403,45 +315,34 @@ change the design:
 
 ## Paging
 
-`?limit=` (default 50, maximum 200) and `?offset=` (default 0) on `/projects`,
-`…/networks` and `…/versions`. Each page body gains three members:
+`?limit=` (default 50, maximum 200) and `?offset=` (default 0) on `…/networks` and
+`…/versions`, bringing both collections onto the envelope `/projects` already carries:
 
 ```json
 { "items": [], "total": 17, "limit": 50, "offset": 0 }
 ```
 
-Sort orders are the ones already in place: projects by name, networks newest first
-with `key` as the tiebreak, versions oldest first. Offset paging over a stable sort.
+Sort orders are the ones already in place: networks newest first with `key` as the
+tiebreak, versions oldest first. Offset paging over a stable sort.
 
 `ComponentPage` keeps its shape and its misleading name; renaming it is component work.
 
 ## Problem types
 
-Four of these are already-raised errors that would otherwise surface as 500s.
+Three of these are already-raised errors that would otherwise surface as 500s.
 
 | Slug | Status | Raised by |
 | --- | --- | --- |
-| `project-has-networks` | 409 | `ProjectHasNetworksError` |
 | `version-has-derived-versions` | 409 | `VersionHasDerivedVersionsError` |
 | `current-version` | 409 | `CurrentVersionCannotBeDeletedError` |
 | `last-version` | 409 | `LastVersionError` |
 | `precondition-failed` | 412 | `PreconditionFailedError` (new, in `tz_ps_http`) |
-
-`DELETE /projects/{project}` does not cascade. A project holding networks is 409
-`project-has-networks`, matching the port's own contract; the client deletes the
-networks first.
 
 ## Python API
 
 Routes stay thin translators. Every operation the API offers, a notebook offers.
 
 ```python
-ProjectFactory.list() -> list[ProjectRecord]
-
-project.created_at -> datetime
-project.updated_at -> datetime
-project.update_description(text: str) -> None
-project.delete() -> None
 project.delete_network(name: str) -> None
 project.delete_network_version(name: str, version_id: VersionId) -> None
 project.update_network(
@@ -463,23 +364,20 @@ parented on `network.version`. `file_network` has exactly one caller
 (`Network._store_before_solving`) and becomes `_file_network` rather than standing as
 a third public save method.
 
-Both new verbs come off the table in `backend/CLAUDE.md` rather than being coined.
-`update_` is "change something that already exists; raises when absent", which is
-exactly what each does — so `set_description` is wrong (`set_` is for an in-memory
-slot, and the table names storage as what not to use it for), and `replace_network`
-would mean adding a `replace_` row to the table to say something `update_` already
-says.
+`update_network` comes off the verb table in `backend/CLAUDE.md` rather than being
+coined. `update_` is "change something that already exists; raises when absent", which
+is exactly what it does — so `replace_network` would mean adding a `replace_` row to
+the table to say something `update_` already says.
 
 ## Tests
 
 Following `backend/CLAUDE.md`: interface-level, at the HTTP boundary and the Python
 API's public surface, not per function.
 
-- `api_lifecycle.feature` gains scenarios for: a project listed, read, described and
-  deleted; a project holding networks refusing deletion with `project-has-networks`;
-  a network replaced and read back at its new version; a replace of unchanged content
-  answering the same `version_id`; a stale `If-Match` answering 412; a network deleted
-  and then 404 on read; a version deleted; the current version refusing deletion.
+- `api_lifecycle.feature` gains scenarios for: a network replaced and read back at its
+  new version; a replace of unchanged content answering the same `version_id`; a stale
+  `If-Match` answering 412; a network deleted and then 404 on read; a version deleted;
+  the current version refusing deletion.
 - `api_contract_conformance.feature` needs no new scenarios — it already checks both
   directions, so the contract and the routes must land together.
 - Paging: one scenario per collection asserting `total` against a set larger than
@@ -489,7 +387,7 @@ API's public surface, not per function.
 
 ## Frontend follow-on
 
-Not part of these three PRs, but the reason for them: `pnpm generate-api` produces the
+Not part of these two PRs, but the reason for them: `pnpm generate-api` produces the
 hooks, the MSW handlers and the faker factories for every endpoint above as soon as
-the contract lands, so the SPA's project and network screens can be built and tested
-with no backend running.
+the contract lands, so the SPA's network screens can be built and tested with no
+backend running.
