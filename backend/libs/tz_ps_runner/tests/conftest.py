@@ -31,7 +31,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 class NullExecutor:
     """These suites drive ``runner.worker`` directly, so nothing needs dispatching."""
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         return None
 
 

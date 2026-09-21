@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from tz_ps_models import NetworkModel
-from tz_ps_ports import ComputeLimits, NetworkHandover
+from tz_ps_ports import NetworkHandover, SolveLimits
 
 from tz_ps_solver_pypsa._duckdb import connected
 from tz_ps_solver_pypsa._wide_frames import WideFrame, read_wide_frames
@@ -46,7 +46,7 @@ class InputNetwork:
     network: pypsa.Network
 
 
-def read_input_handover(handover: NetworkHandover, limits: ComputeLimits | None) -> InputNetwork:
+def read_input_handover(handover: NetworkHandover, limits: SolveLimits | None) -> InputNetwork:
     """Both halves, because the document is read once and each half has a reader.
 
     ``extract_results`` asks the model which attribute the framework calls an output, and

@@ -1313,7 +1313,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   solver and not what git stores, where `DEFAULT_MAX_INLINE_SERIES_LENGTH` still governs
   a short series.
 - **A handover crosses a checkpoint as a `NetworkHandoverRecord`.** `as_record` and
-  `from_record(record, object_store)` are the only code that reads a key or builds one,
+  `build_from_record(record, object_store)` are the only code that reads a key or builds one,
   so `SolveAttempt` carries a `NetworkHandoverRecord` and no id, never a live store. Do
   not pickle the handover instead: the stored value would carry the storage root, so a
   replay would inherit the dead process's storage rather than reading through its own,
@@ -1323,11 +1323,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   ever creates one.** `SolverRegistry` loads each solver from the `tz_ps_runner.solvers`
   entry-point group and calls its factory once, giving it the one `SolverDependencies`
   that `tz_ps_composer` built. That value holds an `ObjectStore` and an optional
-  `ComputeLimits`, and the runner passes neither: a runner hands a solver the work and
-  never the machine it runs on. Split by what a value is a fact about: `ComputeLimits` is
+  `SolveLimits`, and the runner passes neither: a runner hands a solver the work and
+  never the machine it runs on. Split by what a value is a fact about: `SolveLimits` is
   a fact about the machine and goes in at creation, and `SolveRequest` is a fact about
   this piece of work and goes in with the call. A caller of `tz_ps_runner` must never need
-  to know a solver's memory limit. `ComputeLimits` names no DuckDB: it names a memory
+  to know a solver's memory limit. `SolveLimits` names no DuckDB: it names a memory
   budget and a spill directory, and the solver maps them onto DuckDB settings itself;
   `spill_directory` is local scratch space and never a storage address. `limits` is
   optional because a limit binds only a solve that runs in this process: a solver that
@@ -1687,7 +1687,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   than importing its constant, so that a deployment can move one and not the other.
   `tz_ps_runner` was the other candidate and reads no config at all; the composition root
   is what reads config and what builds the value.
-- **The composition root always gives a solver a `ComputeLimits`, never `None`.** DuckDB
+- **The composition root always gives a solver a `SolveLimits`, never `None`.** DuckDB
   left alone takes about 80% of the machine, so a large query grows until the operating
   system stops the process. `None` stays on the port for the two cases that mean it:
   `Runner`'s default registry, and a solver that submits its work to a service.
@@ -1824,6 +1824,33 @@ neither. Name it for the value it answers.
 
 A pydantic validator takes the same word with a leading underscore. The underscore is what
 separates the two: a reader calls `validate_...`, and only pydantic calls `_validate_...`.
+
+### A preposition goes after the verb, never in front of it
+
+A call takes a verb from the table at the front of its name. A preposition can follow the
+verb and its object, and only when the preposition names the relation:
+`list_paths_under(root, commit)`, `iterate_keys_under(prefix)`, `get_run_of_job(job_id)`.
+
+A name that is a noun and a trailing preposition takes a verb. The preposition on its own
+says nothing about what the call does, or about what happens when the thing is absent:
+
+- `results_of(network)` becomes `build_run_result(network)`.
+- `values_of(identities)` becomes `read_values(identities)`.
+- `backoff_for(attempt)` becomes `build_backoff_seconds(attempt)`.
+- `network_record_at(root, project, name)` becomes
+  `build_network_record_path(root, project, name)`.
+
+`_at` is the word that fails hardest. One module used it for a path built from encoded
+segments and, fourteen lines later, for the segments pulled back out of a path. The two
+calls read the same and do the opposite. A leading verb separates them: the first is
+`build_`, and the second is `parse_`.
+
+### An error type ends in `Error`
+
+Every exception class takes the suffix `Error`. Do not spell it `Failure`, `Fault` or
+`Problem`. A reader who catches one type must not have to learn a second suffix to find
+the other. `SolveError` and `TransientSolveError` are the pair a solver author reads
+together, so they end in the same word.
 
 ### The series nouns
 

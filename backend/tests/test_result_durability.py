@@ -116,10 +116,10 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None, "no worker bound"
-        attempt = self._worker.compute(SolveTask(job_id, network, params, 1))
-        self._worker.record(job_id, self._worker.publish(job_id, attempt))
+        attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
+        self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
 
 
 def _runner(root: Path) -> Runner:

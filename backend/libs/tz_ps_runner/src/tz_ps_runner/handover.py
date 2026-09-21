@@ -39,7 +39,7 @@ class HandoverSpace:
         return self._handover_under(f"{_prefix_for(job_id)}/{attempt}/output")
 
     def live_handover_for(self, record: NetworkHandoverRecord) -> NetworkHandover:
-        return NetworkHandover.from_record(record, self.object_store)
+        return NetworkHandover.build_from_record(record, self.object_store)
 
     def discard(self, job_id: str) -> None:
         # Read the listing whole first: the loop deletes what the iterator walks.

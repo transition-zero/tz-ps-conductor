@@ -9,7 +9,7 @@ import numpy as np
 from pandas import DataFrame
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES
 from tz_ps_models import SERIES_COLUMNS
-from tz_ps_ports import ComputeLimits, NetworkHandover
+from tz_ps_ports import NetworkHandover, SolveLimits
 
 from tz_ps_solver_pypsa._duckdb import connected, sql_literal
 from tz_ps_solver_pypsa.statics import SolvedFrame, SolvedNetwork
@@ -29,7 +29,7 @@ it to discover which series the handover holds and does not ask whether it is th
 
 
 def write_output_handover(
-    handover: NetworkHandover, solved: SolvedNetwork, limits: ComputeLimits | None
+    handover: NetworkHandover, solved: SolvedNetwork, limits: SolveLimits | None
 ) -> None:
     _write_topology(handover, solved.document)
     with connected(handover, limits) as connection:

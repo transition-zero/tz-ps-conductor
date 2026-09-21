@@ -5,13 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tz_ps_duckdb_filesystem import HandoverFileSystem
-from tz_ps_ports import ComputeLimits, NetworkHandover
+from tz_ps_ports import NetworkHandover, SolveLimits
 
 if TYPE_CHECKING:
     import duckdb
 
 
-def connected(handover: NetworkHandover, limits: ComputeLimits | None) -> duckdb.DuckDBPyConnection:
+def connected(handover: NetworkHandover, limits: SolveLimits | None) -> duckdb.DuckDBPyConnection:
     """One connection bound to one handover, so a statement names ``handover://series``
     rather than a key."""
     import duckdb
@@ -27,7 +27,7 @@ def connected(handover: NetworkHandover, limits: ComputeLimits | None) -> duckdb
     return connection
 
 
-def _apply(connection: duckdb.DuckDBPyConnection, limits: ComputeLimits | None) -> None:
+def _apply(connection: duckdb.DuckDBPyConnection, limits: SolveLimits | None) -> None:
     if limits is None:
         return
     limits.spill_directory.mkdir(parents=True, exist_ok=True)

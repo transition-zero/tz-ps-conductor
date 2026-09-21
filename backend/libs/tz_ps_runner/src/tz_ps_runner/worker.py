@@ -33,7 +33,7 @@ from tz_ps_models import (
 from tz_ps_ports import (
     Published,
     SolveAttempt,
-    SolveFailure,
+    SolveError,
     Solver,
     SolveRequest,
     SolveTask,
@@ -57,7 +57,7 @@ def _storage_failure(exc: Exception) -> Outcome:
 
 
 class _StorageFailed(Exception):
-    """Raised where storage fails before any solver runs, so the guard in ``compute``
+    """Raised where storage fails before any solver runs, so the guard in ``solve``
     cannot mistake it for the solver's own failure."""
 
     def __init__(self, reason: Exception) -> None:
@@ -71,7 +71,7 @@ def _as_a_storage_failure() -> Iterator[None]:
     anything but a missing network is that storage failing.
 
     Not ``OSError`` alone: a git subprocess, DuckDB and SQLAlchemy each raise a type of
-    their own, and the guard in ``compute`` would report every one of them as the
+    their own, and the guard in ``solve`` would report every one of them as the
     solver's failure.
     """
     try:
@@ -144,7 +144,7 @@ class LocalSolveWorker:
         self._lifecycle = lifecycle
         self._handover = handover
 
-    def compute(self, task: SolveTask) -> SolveAttempt:
+    def solve(self, task: SolveTask) -> SolveAttempt:
         """Do not narrow the guard below to the failures a conforming solver raises. Only
         ``TransientSolveError`` may leave here; any other escape strands the job in
         RUNNING.
@@ -168,9 +168,9 @@ class LocalSolveWorker:
         except (NetworkNotFoundError, VersionNotFoundError):
             logger.warning("job %r reads a network that is no longer stored", task.job_id)
             return SolveAttempt(_no_network_outcome(task))
-        except SolveFailure as failure:
-            # A SolveFailure a non-conforming solver malformed is refused by Outcome, and
-            # the guard in compute turns that refusal into a solver error.
+        except SolveError as failure:
+            # A SolveError a non-conforming solver malformed is refused by Outcome, and
+            # the guard in solve turns that refusal into a solver error.
             return SolveAttempt(Outcome.build_failure(failure.reason, failure.detail))
 
     def _solved(self, task: SolveTask) -> SolveAttempt:
@@ -252,7 +252,7 @@ class LocalSolveWorker:
             authored_by=asked.author,
         )
 
-    def record(self, job_id: str, published: Published) -> None:
+    def record_outcome(self, job_id: str, published: Published) -> None:
         try:
             self._lifecycle.update_job_status(
                 job_id, published.outcome, output_version_id=published.output_version_id
@@ -262,13 +262,13 @@ class LocalSolveWorker:
         self._handover.discard(job_id)
 
     def _get_solver(self, framework: str) -> Solver:
-        # Translate every resolution failure into the one SolveFailure channel.
+        # Translate every resolution failure into the one SolveError channel.
         try:
             solver = self._solvers.get(framework)
         except UnknownSolverError as exc:
-            raise SolveFailure(FailureReason.NO_SOLVER_FOUND, detail=str(exc)) from exc
+            raise SolveError(FailureReason.NO_SOLVER_FOUND, detail=str(exc)) from exc
         if not solver.is_provisioned():
-            raise SolveFailure(
+            raise SolveError(
                 FailureReason.SOLVER_NOT_PROVISIONED,
                 detail=f"the {framework} solver runtime is not installed",
             )

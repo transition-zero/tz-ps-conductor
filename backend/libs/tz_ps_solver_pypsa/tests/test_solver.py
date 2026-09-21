@@ -22,7 +22,7 @@ from tz_ps_models.parameter import ValueKind
 from tz_ps_ports import (
     NetworkHandover,
     ObjectNotFoundError,
-    SolveFailure,
+    SolveError,
     SolverDependencies,
     SolveRequest,
     WritableBinaryStream,
@@ -326,7 +326,7 @@ def test_solve_reports_the_status_of_the_network_it_wrote() -> None:
 
 @requires_pypsa
 def test_solve_maps_an_infeasible_model_to_a_solve_failure() -> None:
-    with pytest.raises(SolveFailure) as raised:
+    with pytest.raises(SolveError) as raised:
         _solver().solve(_request_for(_single_bus_network(generator_capacity=100)))
 
     assert raised.value.reason is FailureReason.INFEASIBLE
@@ -337,7 +337,7 @@ def test_an_infeasible_solve_writes_nothing() -> None:
     """It raises before the write, so this is the cheap half of the discard rule."""
     request = _request_for(_single_bus_network(generator_capacity=100))
 
-    with pytest.raises(SolveFailure):
+    with pytest.raises(SolveError):
         _solver().solve(request)
 
     with pytest.raises(ObjectNotFoundError):

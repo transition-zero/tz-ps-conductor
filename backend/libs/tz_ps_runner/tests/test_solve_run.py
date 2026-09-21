@@ -40,7 +40,7 @@ class _ThreadedExecutor:
     def __init__(self) -> None:
         self.worker: LocalSolveWorker | None = None
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         worker = self.worker
         assert worker is not None
         threading.Thread(
@@ -49,14 +49,14 @@ class _ThreadedExecutor:
 
 
 def _drive(worker: LocalSolveWorker, task: SolveTask) -> None:
-    attempt = worker.compute(task)
-    worker.record(task.job_id, worker.publish(task.job_id, attempt))
+    attempt = worker.solve(task)
+    worker.record_outcome(task.job_id, worker.publish(task.job_id, attempt))
 
 
 class _RemoteQueueExecutor:
     """Accepts the job and computes nothing, as if the work went to a remote queue."""
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         pass
 
 

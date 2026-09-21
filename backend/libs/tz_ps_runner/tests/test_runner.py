@@ -35,7 +35,7 @@ class _RecordingExecutor:
         self._store = store
         self._lock = threading.Lock()
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         if self._store.record_dispatch(job_id, f"workflow-{job_id}") is not RecordResult.APPLIED:
             return
         with self._lock:

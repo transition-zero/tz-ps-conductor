@@ -12,7 +12,7 @@ from tz_ps_models import (
     FailureReason,
     NetworkRef,
 )
-from tz_ps_ports import NetworkHandover, SolveFailure, SolverDependencies, SolveRequest
+from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -40,9 +40,9 @@ class _StubSolver:
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         if self._behaviour == "infeasible":
-            raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
+            raise SolveError(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "infeasible without a detail":
-            raise SolveFailure(FailureReason.INFEASIBLE)
+            raise SolveError(FailureReason.INFEASIBLE)
         return write_solved_handover(request.output_handover, metadata=self._metadata())
 
     def _metadata(self) -> dict[str, object]:
@@ -54,7 +54,7 @@ class _StubSolver:
 
 
 class _NoopExecutor:
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         return None
 
 

@@ -25,7 +25,7 @@ class SolveAttempt(NamedTuple):
     handover: NetworkHandoverRecord | None = None
     """Where the solve wrote its work, as keys and never as a live store: an adapter
     writes this down and reads it back. ``None`` when a solve failed before it wrote
-    anything. A publish that runs again rebuilds the handover with ``from_record``."""
+    anything. A publish that runs again rebuilds the handover with ``build_from_record``."""
 
 
 class Published(NamedTuple):
@@ -40,7 +40,7 @@ class Published(NamedTuple):
 class SolveSteps(Protocol):
     """Satisfied structurally by ``tz_ps_runner.LocalSolveWorker``."""
 
-    def compute(self, task: SolveTask) -> SolveAttempt:
+    def solve(self, task: SolveTask) -> SolveAttempt:
         """Solve, and report the outcome rather than raising it.
 
         Raise ``TransientSolveError`` and nothing else: the caller owns that retry, and
@@ -52,6 +52,6 @@ class SolveSteps(Protocol):
         """Store the results, and report a storage failure rather than raising it."""
         ...
 
-    def record(self, job_id: str, published: Published) -> None:
+    def record_outcome(self, job_id: str, published: Published) -> None:
         """Report the outcome, and only then delete anything the publish still needs."""
         ...

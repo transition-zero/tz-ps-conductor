@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import ObjectKey
-from tz_ps_ports import ComputeLimits, NetworkHandover
+from tz_ps_ports import NetworkHandover, SolveLimits
 from tz_ps_solver_pypsa._duckdb import connected, sql_literal
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -17,8 +17,8 @@ def _handover() -> NetworkHandover:
     )
 
 
-def _limits(root: Path) -> ComputeLimits:
-    return ComputeLimits(memory_limit_bytes=536_870_912, spill_directory=root / "spill")
+def _limits(root: Path) -> SolveLimits:
+    return SolveLimits(memory_limit_bytes=536_870_912, spill_directory=root / "spill")
 
 
 def test_a_connection_applies_the_memory_budget(tmp_path: Path) -> None:

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from tz_ps_models import FailureReason
 from tz_ps_ports import (
     NetworkHandover,
-    SolveFailure,
+    SolveError,
     Solver,
     SolverDependencies,
     SolveRequest,
@@ -72,7 +72,7 @@ class PyPSASolver(Solver):
         """pypsa types the objective optional, so an absent one is a fault."""
         objective = pypsa_network.objective
         if objective is None:
-            raise SolveFailure(
+            raise SolveError(
                 FailureReason.SOLVER_ERROR, detail="pypsa solved but reported no objective"
             )
         return float(objective)
@@ -83,7 +83,7 @@ class PyPSASolver(Solver):
         started = time.monotonic()
         status, condition = pypsa_network.optimize(include_objective_constant=False)
         if status != _OPTIMAL_STATUS:
-            raise SolveFailure(
+            raise SolveError(
                 _failure_reason(condition), detail=f"pypsa solve {status}: {condition}"
             )
         return time.monotonic() - started

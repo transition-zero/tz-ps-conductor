@@ -10,7 +10,7 @@ from tz_ps_models import (
     Outcome,
     RecordResult,
 )
-from tz_ps_ports import Executor, SolveFailure, Solver
+from tz_ps_ports import Executor, SolveError, Solver
 
 from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
 from tz_ps_runner.handover import HandoverSpace, discard_orphan_handovers
@@ -27,7 +27,7 @@ __all__ = [
     "RecordResult",
     "FailureReason",
     "Outcome",
-    "SolveFailure",
+    "SolveError",
     "RunNotFinishedError",
     "UnknownSolverError",
     "Solver",

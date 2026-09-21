@@ -19,7 +19,7 @@ class DbosExecutor(Executor):
         self._retries = retries
         self._storage_retries = storage_retries
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         workflow_id = workflow_id_for(job_id)
         if self._dispatches.record_dispatch(job_id, workflow_id) is not RecordResult.APPLIED:
             # Another dispatch holds the job; enqueueing would run one job twice.

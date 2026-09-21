@@ -72,7 +72,7 @@ def test_a_record_reaches_the_same_two_objects() -> None:
     with _handover(store).open_series_for_write() as stream:
         stream.write(b"PAR1")
 
-    rebuilt = NetworkHandover.from_record(_handover(store).as_record(), store)
+    rebuilt = NetworkHandover.build_from_record(_handover(store).as_record(), store)
 
     with rebuilt.open_series_for_read() as stream:
         assert stream.read() == b"PAR1"
@@ -101,7 +101,7 @@ def test_a_handover_gives_out_no_key() -> None:
         "open_topology_for_write",
         "open_series_for_write",
         "as_record",
-        "from_record",
+        "build_from_record",
         "discard",
     }
 
@@ -117,4 +117,4 @@ def test_a_record_refuses_one_key_for_both_objects() -> None:
     record = NetworkHandoverRecord(topology=TOPOLOGY, series=TOPOLOGY)
 
     with pytest.raises(DuplicateHandoverKeyError):
-        NetworkHandover.from_record(record, _Store())
+        NetworkHandover.build_from_record(record, _Store())

@@ -16,7 +16,7 @@ from tz_ps_models import FailureReason, NetworkRef
 from tz_ps_ports import (
     NetworkHandover,
     ObjectStore,
-    SolveFailure,
+    SolveError,
     SolverDependencies,
     SolveRequest,
     SolveTask,
@@ -108,10 +108,10 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None, "no worker bound"
-        attempt = self._worker.compute(SolveTask(job_id, network, params, 1))
-        self._worker.record(job_id, self._worker.publish(job_id, attempt))
+        attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
+        self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
 
 
 def _stub_runner(run_store: DurableRunStore, solved: SolvedResult) -> Runner:
@@ -177,7 +177,7 @@ def _with_an_undeclared_type(type_name: str) -> SolvedResult:
 
 def _refusing(reason: FailureReason) -> SolvedResult:
     def _refuse(handover: NetworkHandover) -> NetworkHandover:
-        raise SolveFailure(reason, detail="no feasible dispatch")
+        raise SolveError(reason, detail="no feasible dispatch")
 
     return _refuse
 
