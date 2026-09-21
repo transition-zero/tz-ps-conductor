@@ -841,8 +841,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the path they store under — a filename for the JSON adapter, a ref path segment for
   the git one. The authoritative name is in the stored body, so listing reads bodies
   rather than paths. `_paths.project_segment` maps `""` to the reserved
-  `_unassigned`; every other name goes through the digest, so a project actually
-  named `_unassigned` cannot collide with it. Ports stay fixed, adapters conform.
+  `_unassigned`; `ProjectModel` refuses `_unassigned` as a project name, so nothing
+  can be stored under a name that collides with it. Ports stay fixed, adapters conform.
 - **A project or network name must fit in a URL path segment.**
   `require_addressable_name` (tz_ps_models `types.py`) refuses `/`, `?`, `#`, a control
   character, and the names `.` and `..`; `ProjectModel` and `NetworkModel` apply it, and
