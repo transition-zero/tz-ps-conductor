@@ -1,0 +1,98 @@
+"""What every ProjectWarehouse must do, run against each adapter.
+
+The per-adapter modules cover what only that adapter can do. What belongs here is
+anything both have to agree on, so neither drifts.
+"""
+
+from __future__ import annotations
+
+import pytest
+from tz_ps_datawarehouse import (
+    ProjectNotFoundError,
+    ProjectWarehouse,
+    ReservedProjectError,
+)
+from tz_ps_models import ProjectModel
+
+
+def test_create_stamps_both_times(projects: ProjectWarehouse) -> None:
+    # Arrange / Act
+    record = projects.create(ProjectModel(name="acme", description="2030 pathways"))
+
+    # Assert
+    assert record.project.name == "acme"
+    assert record.created_at == record.updated_at
+
+
+def test_update_moves_only_the_updated_stamp(projects: ProjectWarehouse) -> None:
+    # Arrange
+    created = projects.create(ProjectModel(name="acme"))
+
+    # Act
+    updated = projects.update(ProjectModel(name="acme", description="2035 pathways"))
+
+    # Assert
+    assert updated.created_at == created.created_at
+    assert updated.updated_at >= created.updated_at
+    assert updated.project.description == "2035 pathways"
+
+
+def test_get_reads_back_the_record(projects: ProjectWarehouse) -> None:
+    # Arrange
+    created = projects.create(ProjectModel(name="acme", description="2030 pathways"))
+
+    # Act
+    found = projects.get("acme")
+
+    # Assert
+    assert found.project == created.project
+    assert found.created_at == created.created_at
+
+
+def test_get_raises_for_an_absent_project(projects: ProjectWarehouse) -> None:
+    # Arrange / Act / Assert
+    with pytest.raises(ProjectNotFoundError):
+        projects.get("nope")
+
+
+def test_list_returns_records_sorted_by_name(projects: ProjectWarehouse) -> None:
+    # Arrange
+    projects.create(ProjectModel(name="zeta"))
+    projects.create(ProjectModel(name="alpha"))
+
+    # Act
+    found = projects.list()
+
+    # Assert
+    assert [each.project.name for each in found if each.project.name] == ["alpha", "zeta"]
+    assert all(each.created_at is not None for each in found)
+
+
+def test_the_reserved_project_refuses_update(projects: ProjectWarehouse) -> None:
+    # Arrange
+    projects.get("")
+
+    # Act / Assert
+    with pytest.raises(ReservedProjectError):
+        projects.update(ProjectModel(name="", description="mine now"))
+
+
+def test_the_reserved_project_refuses_deletion(projects: ProjectWarehouse) -> None:
+    # Arrange
+    projects.get("")
+
+    # Act / Assert
+    with pytest.raises(ReservedProjectError):
+        projects.delete("")
+
+
+def test_the_reserved_project_survives_a_refused_delete(projects: ProjectWarehouse) -> None:
+    # Arrange
+    projects.get("")
+
+    # Act
+    with pytest.raises(ReservedProjectError):
+        projects.delete("")
+
+    # Assert
+    assert projects.get("").project.name == ""

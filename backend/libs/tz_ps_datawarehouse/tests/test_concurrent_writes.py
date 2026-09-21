@@ -742,7 +742,7 @@ def _write_a_project(warehouses: Warehouses, marker: str) -> None:
 
 
 def _read_a_project(warehouses: Warehouses) -> str:
-    return warehouses.projects.get(PROJECT).description
+    return warehouses.projects.get(PROJECT).project.description
 
 
 _THE_TWO_RECORDS = {

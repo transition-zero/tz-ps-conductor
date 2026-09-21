@@ -239,4 +239,4 @@ class ProjectFactory:
         return Project(model, self.warehouse)
 
     def get(self, name: str) -> Project:
-        return Project(self.warehouse.projects.get(name), self.warehouse)
+        return Project(self.warehouse.projects.get(name).project, self.warehouse)

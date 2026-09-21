@@ -33,6 +33,7 @@ from tz_ps_models import (
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    ProjectRecord,
     RunAttempt,
     SeriesHandover,
     VersionId,
@@ -91,24 +92,32 @@ def select_versions(
 
 
 class ProjectWarehouse(Protocol):
-    def create(self, project: ProjectModel) -> None:
-        """Create a project record.
+    def create(self, project: ProjectModel) -> ProjectRecord:
+        """Create a project record, answering with the record written.
+
+        Answering with the record rather than None saves a read-after-write for a
+        caller that needs the stamps it just minted, as NetworkWarehouse.add does
+        with the version it wrote.
 
         Raises ProjectAlreadyExistsError if ``project.name`` already exists.
         """
         ...
 
-    def update(self, project: ProjectModel) -> None:
-        """Update an existing project record's description in place.
+    def update(self, project: ProjectModel) -> ProjectRecord:
+        """Update an existing project record's description in place, answering with
+        the record written.
 
         Only ``description`` changes; ``name`` is the record's identity, so
-        renaming is out of scope (create a new project instead).
+        renaming is out of scope (create a new project instead). ``created_at``
+        does not move.
 
-        Raises ProjectNotFoundError if ``project.name`` does not exist.
+        Raises ProjectNotFoundError if ``project.name`` does not exist. Raises
+        ReservedProjectError for the reserved unassigned project (the empty name):
+        it is not a record a caller owns, so it has no description to set.
         """
         ...
 
-    def get(self, name: str) -> ProjectModel:
+    def get(self, name: str) -> ProjectRecord:
         """Load a project record by name.
 
         Raises ProjectNotFoundError if absent.
@@ -122,6 +131,9 @@ class ProjectWarehouse(Protocol):
         if any networks still exist under this project — a concrete adapter
         is responsible for making that check itself; this Protocol makes no
         assumption about how it accesses NetworkWarehouse state.
+
+        Raises ReservedProjectError for the reserved unassigned project (the empty
+        name), which exists() reports as always present and so must not be removed.
         """
         ...
 
@@ -146,8 +158,8 @@ class ProjectWarehouse(Protocol):
         """
         ...
 
-    def list(self) -> list[ProjectModel]:
-        """All known project records: the authoritative registry of
+    def list(self) -> list[ProjectRecord]:
+        """All known project records, sorted by name: the authoritative registry of
         projects, independent of whether each currently has any networks.
         """
         ...

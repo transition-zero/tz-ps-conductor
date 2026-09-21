@@ -7,13 +7,15 @@ Shares its ``root`` with a JsonNetworkWarehouse passed in at construction
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel
+from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -32,6 +34,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    ReservedProjectError,
 )
 from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 
@@ -46,14 +49,16 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def _path_for(self, name: str) -> Path:
         return project_record(self._root, name)
 
-    def create(self, project: ProjectModel) -> None:
+    def create(self, project: ProjectModel) -> ProjectRecord:
         path = self._path_for(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.
         with record_lock(path):
             if path.exists():
                 log_and_raise(logger, ProjectAlreadyExistsError(project.name))
-            atomic_write(path, project.model_dump_json(indent=2) + "\n")
+            now = datetime.now(tz=UTC)
+            record = self._write(project, created_at=now, updated_at=now)
         logger.info("created project %r", project.name)
+        return record
 
     @contextmanager
     def _existing(self, name: str) -> Iterator[Path]:
@@ -66,12 +71,36 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 log_and_raise(logger, ProjectNotFoundError(name))
             yield path
 
-    def update(self, project: ProjectModel) -> None:
+    def update(self, project: ProjectModel) -> ProjectRecord:
+        if project.name == "":
+            log_and_raise(logger, ReservedProjectError(project.name))
         with self._existing(project.name) as path:
-            atomic_write(path, project.model_dump_json(indent=2) + "\n")
+            existing = self._read(path)
+            record = self._write(
+                project, created_at=existing.created_at, updated_at=datetime.now(tz=UTC)
+            )
         logger.info("updated project %r", project.name)
+        return record
 
-    def get(self, name: str) -> ProjectModel:
+    def _write(
+        self, project: ProjectModel, *, created_at: datetime, updated_at: datetime
+    ) -> ProjectRecord:
+        """The envelope write, with no reserved-project guard.
+
+        ProjectMirror publishes a git write through here, including the one that
+        brings the reserved project into existence, so the guard belongs on the
+        public methods above and not on this.
+        """
+        record = ProjectRecord(project=project, created_at=created_at, updated_at=updated_at)
+        payload = {
+            "created_at": created_at.isoformat(),
+            "updated_at": updated_at.isoformat(),
+            "project": project.model_dump(mode="json"),
+        }
+        atomic_write(self._path_for(project.name), json.dumps(payload, indent=2) + "\n")
+        return record
+
+    def get(self, name: str) -> ProjectRecord:
         path = self._path_for(name)
         with record_lock_if_present(path) as found:
             if found:
@@ -81,7 +110,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 log_and_raise(logger, ProjectNotFoundError(name))
         return self._materialize_unassigned(path)
 
-    def _materialize_unassigned(self, path: Path) -> ProjectModel:
+    def _materialize_unassigned(self, path: Path) -> ProjectRecord:
         # The reserved "unassigned" project always exists, so a first read writes it
         # rather than raising. The lookup is repeated under the lock: without it, a
         # create that landed since the caller's check loses its project to the blank
@@ -89,12 +118,12 @@ class JsonProjectWarehouse(ProjectWarehouse):
         with record_lock(path):
             if path.exists():
                 return self._read(path)
-            model = ProjectModel(name="")
-            atomic_write(path, model.model_dump_json(indent=2) + "\n")
+            now = datetime.now(tz=UTC)
+            record = self._write(ProjectModel(name=""), created_at=now, updated_at=now)
         logger.info("materialized the reserved unassigned project")
-        return model
+        return record
 
-    def _read(self, path: Path) -> ProjectModel:
+    def _read(self, path: Path) -> ProjectRecord:
         """Every read of a project file passes through here, so a read takes the lock
         here and no caller can forget it; one already holding it re-enters.
 
@@ -108,11 +137,35 @@ class JsonProjectWarehouse(ProjectWarehouse):
         """
         with record_lock(path):
             try:
-                return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
-            except (UnicodeDecodeError, ValidationError) as exc:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if "project" not in raw:
+                    # Written before projects carried stamps. The file's own mtime is
+                    # the only evidence of when it was touched, and is not corrupt for
+                    # being imprecise; the next update rewrites it into an envelope.
+                    stamped = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+                    return ProjectRecord(
+                        project=ProjectModel.model_validate(raw),
+                        created_at=stamped,
+                        updated_at=stamped,
+                    )
+                return ProjectRecord(
+                    project=ProjectModel.model_validate(raw["project"]),
+                    created_at=datetime.fromisoformat(raw["created_at"]),
+                    updated_at=datetime.fromisoformat(raw["updated_at"]),
+                )
+            except (
+                UnicodeDecodeError,
+                ValidationError,
+                json.JSONDecodeError,
+                KeyError,
+                TypeError,
+                ValueError,
+            ) as exc:
                 log_and_raise(logger, CorruptRecordError(path), exc)
 
     def delete(self, name: str) -> None:
+        if name == "":
+            log_and_raise(logger, ReservedProjectError(name))
         # JsonNetworkWarehouse.add and GitJSONNetworkWarehouse.add also nest a network
         # record lock inside a project's, reached through _insert. Anything that nests
         # the two must take the project lock first — with two sites taking the same
@@ -141,11 +194,11 @@ class JsonProjectWarehouse(ProjectWarehouse):
         name = require_existing_project(self.exists, project, log=logger)
         return self._networks.list_records(name)
 
-    def list(self) -> list[ProjectModel]:
+    def list(self) -> list[ProjectRecord]:
         if not self._root.is_dir():
             logger.debug("listed projects: 0 found (no root dir)")
             return []
-        projects = [self._read(file) for file in project_records(self._root)]
-        sorted_projects = sorted(projects, key=lambda project: project.name)
-        logger.debug("listed projects: %d found", len(sorted_projects))
-        return sorted_projects
+        records = [self._read(file) for file in project_records(self._root)]
+        sorted_records = sorted(records, key=lambda record: record.project.name)
+        logger.debug("listed projects: %d found", len(sorted_records))
+        return sorted_records

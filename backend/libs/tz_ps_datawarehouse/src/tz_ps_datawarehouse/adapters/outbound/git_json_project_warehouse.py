@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel
+from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import log_and_raise
 from tz_ps_datawarehouse.adapters.outbound import _git, _project_gate
@@ -40,6 +40,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    ReservedProjectError,
 )
 from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 
@@ -111,7 +112,7 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
                     self._carry_the_deletion_into_git(project, segment, refs.current)
 
     def _publish(self, project: ProjectModel, segment: str, commit_sha: str) -> None:
-        mtime_ns = self._mirror.put(project)
+        mtime_ns = self._mirror.put(self._record_at(segment, commit_sha))
         _git.record_mirror_publish(
             self._root, _git.project_mirror_ref(segment), mtime_ns, commit_sha
         )
@@ -157,7 +158,9 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
     def project_current_ref(cls, name_segment: str) -> str:
         return _project_gate.project_current_ref(name_segment)
 
-    def _commit_project(self, project: ProjectModel, *, title: str, expected: str | None) -> None:
+    def _commit_project(
+        self, project: ProjectModel, *, title: str, expected: str | None
+    ) -> ProjectRecord:
         """``expected`` is the sha the ref must still hold, or None to write unguarded.
 
         A create passes ``_git.UNBORN`` so a second creator is refused rather than
@@ -178,10 +181,12 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         with self._mirror.held(project.name):
             commit_sha = self._commit_onto(ref, tree_sha, title)
             self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")
-            mtime_ns = self._mirror.put(project)
+            record = self._record_at(segment, commit_sha)
+            mtime_ns = self._mirror.put(record)
             _git.record_mirror_publish(
                 self._root, _git.project_mirror_ref(segment), mtime_ns, commit_sha
             )
+        return record
 
     def _commit_onto(self, ref: str, tree_sha: str, title: str) -> str:
         parent_sha = _git.resolve_ref(self._root, ref)
@@ -211,14 +216,17 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         if found != expected and expected == _git.UNBORN:
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))
 
-    def create(self, project: ProjectModel) -> None:
+    def create(self, project: ProjectModel) -> ProjectRecord:
         ref = GitJSONProjectWarehouse.project_current_ref(project_segment(project.name))
         if _git.resolve_ref(self._root, ref) is not None:
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))
-        self._commit_project(project, title="Create project", expected=_git.UNBORN)
+        record = self._commit_project(project, title="Create project", expected=_git.UNBORN)
         logger.info("created project %r", project.name)
+        return record
 
-    def update(self, project: ProjectModel) -> None:
+    def update(self, project: ProjectModel) -> ProjectRecord:
+        if project.name == "":
+            log_and_raise(logger, ReservedProjectError(project.name))
         # The write itself is deliberately unguarded (see _commit_project), so this
         # existence check is the only thing standing between it and recreating a
         # project a concurrent delete just removed - held in the same lock
@@ -227,31 +235,42 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         with self._mirror.held(project.name):
             if _git.resolve_ref(self._root, ref) is None:
                 log_and_raise(logger, ProjectNotFoundError(project.name))
-            self._commit_project(project, title="Update project", expected=None)
+            record = self._commit_project(project, title="Update project", expected=None)
         logger.info("updated project %r", project.name)
+        return record
 
-    def get(self, name: str) -> ProjectModel:
+    def get(self, name: str) -> ProjectRecord:
         segment = project_segment(name)
         current_sha = _git.resolve_ref(
             self._root, GitJSONProjectWarehouse.project_current_ref(segment)
         )
         if current_sha is None:
             if name == "":
-                model = ProjectModel(name="")
                 # Unguarded: this is a read, and two readers racing to materialize the
                 # reserved project write the same body, so neither may be refused.
-                self._commit_project(model, title="Materialize unassigned project", expected=None)
+                record = self._commit_project(
+                    ProjectModel(name=""), title="Materialize unassigned project", expected=None
+                )
                 logger.info("materialized the reserved unassigned project")
-                return model
+                return record
             log_and_raise(logger, ProjectNotFoundError(name))
         logger.debug("read project %r", name)
-        return self._project_at(segment, current_sha)
+        return self._record_at(segment, current_sha)
 
     def _project_at(self, segment: str, commit_sha: str) -> ProjectModel:
         content = _git.read_blob_at_path(self._root, commit_sha, f"{segment}.json")
         return ProjectModel.model_validate_json(content)
 
+    def _record_at(self, segment: str, commit_sha: str) -> ProjectRecord:
+        return ProjectRecord(
+            project=self._project_at(segment, commit_sha),
+            created_at=_git.root_commit_date(self._root, commit_sha),
+            updated_at=_git.read_commit_metadata(self._root, commit_sha).created_at,
+        )
+
     def delete(self, name: str) -> None:
+        if name == "":
+            log_and_raise(logger, ReservedProjectError(name))
         # See GitJSONNetworkWarehouse.delete: held across the whole of this so a
         # concurrent create/update cannot move current in between this deciding
         # what to remove and this removing it.
@@ -289,13 +308,13 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
 
-    def list(self) -> list[ProjectModel]:
+    def list(self) -> list[ProjectRecord]:
         refs = _git.list_refs(self._root, GitJSONProjectWarehouse.projects_ref())
-        projects = []
+        records = []
         for ref, sha in refs:
             if not ref.endswith("/current"):
                 continue
-            projects.append(self._project_at(ref.split("/")[-2], sha))
-        sorted_projects = sorted(projects, key=lambda project: project.name)
-        logger.debug("listed projects: %d found", len(sorted_projects))
-        return sorted_projects
+            records.append(self._record_at(ref.split("/")[-2], sha))
+        sorted_records = sorted(records, key=lambda record: record.project.name)
+        logger.debug("listed projects: %d found", len(sorted_records))
+        return sorted_records

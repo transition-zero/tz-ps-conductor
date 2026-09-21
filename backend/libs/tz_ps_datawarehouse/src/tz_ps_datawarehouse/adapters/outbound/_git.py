@@ -1002,9 +1002,13 @@ def _migrate_project_file(
             return False
         try:
             # UnicodeDecodeError too: the read happens before any parsing, so a file
-            # that is not text at all fails there rather than in the validation.
-            project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
-        except (UnicodeDecodeError, ValidationError) as exc:
+            # that is not text at all fails there rather than in the validation. A
+            # file written before projects carried stamps holds a bare ProjectModel
+            # rather than the envelope, matching JsonProjectWarehouse._read.
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            body = raw["project"] if isinstance(raw, dict) and "project" in raw else raw
+            project = ProjectModel.model_validate(body)
+        except (UnicodeDecodeError, ValidationError, json.JSONDecodeError, TypeError) as exc:
             raise CorruptRecordError(path) from exc
         segment = project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"

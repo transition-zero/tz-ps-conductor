@@ -88,8 +88,8 @@ class TestAwkwardNames:
         warehouses.projects.create(ProjectModel(name=name, description="kept"))
 
         assert warehouses.projects.exists(name)
-        assert warehouses.projects.get(name).description == "kept"
-        assert [project.name for project in warehouses.projects.list()] == [name]
+        assert warehouses.projects.get(name).project.description == "kept"
+        assert [record.project.name for record in warehouses.projects.list()] == [name]
 
     def test_a_network_round_trips(self, warehouses: Warehouses, name: str) -> None:
         warehouses.projects.create(ProjectModel(name=HOLDER))
@@ -118,8 +118,8 @@ class TestReservedAndColliding:
         warehouses.projects.create(ProjectModel(name="acme", description="lower"))
         warehouses.projects.create(ProjectModel(name="Acme", description="upper"))
 
-        assert warehouses.projects.get("acme").description == "lower"
-        assert warehouses.projects.get("Acme").description == "upper"
+        assert warehouses.projects.get("acme").project.description == "lower"
+        assert warehouses.projects.get("Acme").project.description == "upper"
 
     def test_case_only_network_names_stay_separate(self, warehouses: Warehouses) -> None:
         warehouses.projects.create(ProjectModel(name=HOLDER))

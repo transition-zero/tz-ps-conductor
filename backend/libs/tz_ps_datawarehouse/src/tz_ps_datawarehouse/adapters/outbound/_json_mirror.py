@@ -26,7 +26,7 @@ from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+from tz_ps_models import NetworkKey, NetworkModel, ProjectRecord
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     network_record,
@@ -39,7 +39,6 @@ from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
-    ProjectAlreadyExistsError,
     ProjectNotFoundError,
 )
 
@@ -98,16 +97,20 @@ class ProjectMirror:
         with record_lock(project_record(self._root, name)):
             yield
 
-    def put(self, project: ProjectModel) -> int:
-        """Call under ``held(project.name)``. Returns the mirror's resulting mtime,
-        for the caller to record as this write's publish marker - JsonProjectWarehouse
-        has no version concept of its own to read one off, unlike NetworkMirror.put.
+    def put(self, record: ProjectRecord) -> int:
+        """Call under ``held(record.project.name)``. Returns the mirror's resulting
+        mtime, for the caller to record as this write's publish marker -
+        JsonProjectWarehouse has no version concept of its own to read one off,
+        unlike NetworkMirror.put.
+
+        Writes through the adapter's internal path, not its public create/update: the
+        reserved project's materialize publishes through here, and the public update
+        refuses it.
         """
-        try:
-            self._warehouse.create(project)
-        except ProjectAlreadyExistsError:
-            self._warehouse.update(project)
-        return project_record(self._root, project.name).stat().st_mtime_ns
+        self._warehouse._write(
+            record.project, created_at=record.created_at, updated_at=record.updated_at
+        )
+        return project_record(self._root, record.project.name).stat().st_mtime_ns
 
     def remove(self, name: str) -> None:
         """Call under ``held(name)``. See ``NetworkMirror.remove``."""
