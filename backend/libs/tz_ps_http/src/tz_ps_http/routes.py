@@ -7,6 +7,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from tz_ps_datawarehouse import Warehouse
 from tz_ps_models import (
+    UNASSIGNED_PROJECT_TOKEN,
     ComponentModel,
     ComponentType,
     Framework,
@@ -43,9 +44,25 @@ def version_asked_for(version: str | None = Query(default=None)) -> VersionId | 
     return VersionId(version) if version else None
 
 
+def project_named(project: str = Path()) -> str:
+    """The stored name for a `{project}` path segment.
+
+    `_unassigned` is the reserved project's HTTP identity; it is stored under the
+    empty name, which no path segment can carry. ProjectModel refuses the token as a
+    project name, so exactly one project answers to it.
+    """
+    return "" if project == UNASSIGNED_PROJECT_TOKEN else project
+
+
+def project_token(name: str) -> str:
+    """The path segment a project is addressed by: `project_named`'s inverse."""
+    return UNASSIGNED_PROJECT_TOKEN if name == "" else name
+
+
 RunnerDep = Annotated[Runner, Depends(runner_dependency)]
 WarehouseDep = Annotated[Warehouse, Depends(warehouse_dependency)]
 VersionQuery = Annotated[VersionId | None, Depends(version_asked_for)]
+ProjectSegment = Annotated[str, Depends(project_named)]
 
 # A header rather than a field in the request body to follow convention - other REST
 # APIs (Stripe, Square) take this approach, and there is an IETF draft for this header.
@@ -89,7 +106,7 @@ def create_project(body: schemas.ProjectCreate, warehouse: WarehouseDep) -> sche
     description="Create an empty network at version 1.",
 )
 def create_network(
-    project: str,
+    project: ProjectSegment,
     body: schemas.NetworkCreate,
     request: Request,
     response: Response,
@@ -112,7 +129,7 @@ def create_network(
     tags=["networks"],
     description="List the project's networks, newest first.",
 )
-def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
+def list_networks(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.NetworkPage:
     records = Project.using(warehouse).get(project).network_records()
     # By key first, so the newest-first sort below leaves ties in a defined order: git
     # dates a commit to the second, and two networks created together would otherwise
@@ -130,7 +147,7 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     tags=["networks"],
 )
 def get_network(
-    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+    project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.Network:
     holder = Project.using(warehouse).get(project)
     # Two reads, because the body mixes the two levels: created_at belongs to the record
@@ -157,7 +174,7 @@ def get_network(
     description="The network's versions, oldest first.",
 )
 def list_network_versions(
-    project: str, name: str, warehouse: WarehouseDep
+    project: ProjectSegment, name: str, warehouse: WarehouseDep
 ) -> schemas.NetworkVersionPage:
     history = Project.using(warehouse).get(project).list_versions(name)
     return schemas.NetworkVersionPage(items=[_version_resource(each) for each in history])
@@ -210,7 +227,7 @@ def _created_record(network: Network, info: VersionInfo) -> NetworkRecord:
     description="Append one component to the network and save a new version.",
 )
 def create_component(
-    project: str,
+    project: ProjectSegment,
     name: str,
     component_type: ComponentTypeSegment,
     body: schemas.ComponentCreate,
@@ -238,7 +255,7 @@ def create_component(
     tags=["components"],
 )
 def list_components(
-    project: str,
+    project: ProjectSegment,
     name: str,
     component_type: ComponentTypeSegment,
     warehouse: WarehouseDep,
@@ -259,7 +276,7 @@ def list_components(
     description="Every component of the network, grouped by the type that addresses it.",
 )
 def list_all_components(
-    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+    project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.NetworkComponents:
     network = _network_in(project, name, warehouse, version)
     vocabulary = Vocabulary.of(network.framework_name)
@@ -281,7 +298,7 @@ def list_all_components(
     description="What the solve that wrote this version produced.",
 )
 def get_network_results(
-    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+    project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.NetworkResults:
     """With no ``version`` this reports the most recently solved version, which is the
     current one when nothing was saved after the solve.
@@ -363,7 +380,7 @@ def _component_body(component: ComponentModel, vocabulary: Vocabulary) -> schema
     description="Submit a run for the stored network's latest version.",
 )
 def create_run(
-    project: str,
+    project: ProjectSegment,
     name: str,
     response: Response,
     runner: RunnerDep,

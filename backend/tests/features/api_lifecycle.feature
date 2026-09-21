@@ -293,3 +293,8 @@ Feature: Driving a solve over the HTTP API
     And the created body carries the maintenance attributes
     When the "generators" of "acme"/"baseline" are listed
     Then the listed generator carries the same maintenance attributes
+
+  Scenario: The reserved project is addressable by its token
+    Given a running API against an empty warehouse
+    When the networks of "_unassigned" are listed
+    Then the API answers 200
