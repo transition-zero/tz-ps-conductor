@@ -131,14 +131,14 @@ class JsonProjectWarehouse(ProjectWarehouse):
         adapter answers that for the same file (`_git._migrate_project_file`) and a
         record kind's two backends must not disagree about it. Wider than the network
         record's rule, where a body the model refuses stays a `ValidationError` and
-        only a parse failure is corrupt: `model_validate_json` reports a JSON syntax
-        error and a refused field as one exception, so telling them apart here would
-        mean reading pydantic's error types.
+        only a parse failure is corrupt: here a JSON syntax error, a malformed envelope
+        and a value the model refuses are all folded into `CorruptRecordError`
+        deliberately, since no caller needs to tell them apart.
         """
         with record_lock(path):
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
-                if "project" not in raw:
+                if not (isinstance(raw, dict) and "project" in raw):
                     # Written before projects carried stamps. The file's own mtime is
                     # the only evidence of when it was touched, and is not corrupt for
                     # being imprecise; the next update rewrites it into an envelope.
@@ -153,14 +153,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                     created_at=datetime.fromisoformat(raw["created_at"]),
                     updated_at=datetime.fromisoformat(raw["updated_at"]),
                 )
-            except (
-                UnicodeDecodeError,
-                ValidationError,
-                json.JSONDecodeError,
-                KeyError,
-                TypeError,
-                ValueError,
-            ) as exc:
+            except (ValidationError, ValueError, KeyError, TypeError) as exc:
                 log_and_raise(logger, CorruptRecordError(path), exc)
 
     def delete(self, name: str) -> None:

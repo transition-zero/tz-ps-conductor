@@ -57,15 +57,15 @@ def test_get_raises_for_an_absent_project(projects: ProjectWarehouse) -> None:
 
 def test_list_returns_records_sorted_by_name(projects: ProjectWarehouse) -> None:
     # Arrange
-    projects.create(ProjectModel(name="zeta"))
-    projects.create(ProjectModel(name="alpha"))
+    zeta = projects.create(ProjectModel(name="zeta"))
+    alpha = projects.create(ProjectModel(name="alpha"))
 
     # Act
-    found = projects.list()
+    found = [each for each in projects.list() if each.project.name]
 
     # Assert
-    assert [each.project.name for each in found if each.project.name] == ["alpha", "zeta"]
-    assert all(each.created_at is not None for each in found)
+    assert [each.project.name for each in found] == ["alpha", "zeta"]
+    assert [each.created_at for each in found] == [alpha.created_at, zeta.created_at]
 
 
 def test_the_reserved_project_refuses_update(projects: ProjectWarehouse) -> None:

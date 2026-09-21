@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -135,6 +136,27 @@ class TestMigratesUnderTheOriginalNames:
 
         assert projects.get(PROJECT).project.description == "seeded"
         assert projects.list_networks(PROJECT) == [KEY]
+
+    def test_the_projects_created_at_survives_migration_not_the_files_mtime(
+        self, tmp_path: Path
+    ) -> None:
+        # A project updated after creation leaves its file's mtime at the update
+        # time, not the creation time the envelope's created_at still names. Pinned
+        # to a whole second, matching _migrated_from_a_naive_timestamp: git's author
+        # date has no sub-second precision, so a microsecond-precision created_at
+        # would never round-trip through it exactly.
+        networks = JsonNetworkWarehouse(tmp_path)
+        projects = JsonProjectWarehouse(tmp_path, networks)
+        projects.create(ProjectModel(name=PROJECT))
+        projects.update(ProjectModel(name=PROJECT, description="v2"))
+        path = project_record(tmp_path, PROJECT)
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["created_at"] = "2024-01-01T00:00:00+00:00"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        git_projects = GitJSONProjectWarehouse(tmp_path, GitJSONNetworkWarehouse(tmp_path))
+
+        assert git_projects.get(PROJECT).created_at == datetime(2024, 1, 1, tzinfo=UTC)
 
     def test_a_name_that_needs_encoding_survives(self, tmp_path: Path) -> None:
         awkward = "a name\\with:everything*"

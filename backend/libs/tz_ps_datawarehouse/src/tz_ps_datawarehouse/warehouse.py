@@ -95,9 +95,8 @@ class ProjectWarehouse(Protocol):
     def create(self, project: ProjectModel) -> ProjectRecord:
         """Create a project record, answering with the record written.
 
-        Answering with the record rather than None saves a read-after-write for a
-        caller that needs the stamps it just minted, as NetworkWarehouse.add does
-        with the version it wrote.
+        The record saves a caller that needs the stamps it just minted a
+        read-after-write, as NetworkWarehouse.add does with the version it wrote.
 
         Raises ProjectAlreadyExistsError if ``project.name`` already exists.
         """

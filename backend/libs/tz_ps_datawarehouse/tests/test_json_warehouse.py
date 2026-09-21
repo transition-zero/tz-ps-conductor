@@ -888,10 +888,10 @@ class TestACorruptProjectRecord:
 
     A wider net than the *network* record's, deliberately. There, a body the model
     refuses stays a `ValidationError` and only a parse failure is a corrupt record -
-    see `TestCorruptRecord` above. `ProjectModel.model_validate_json` reports a JSON
-    syntax error and a refused field as the same exception, so separating them here
-    would mean reading pydantic's error types, and the git side already chose the
-    wider net for this record kind.
+    see `TestCorruptRecord` above. Here, a JSON syntax error, a malformed envelope and
+    a value the model refuses are all folded into `CorruptRecordError`, since no
+    caller needs to tell them apart, and the git side chose the same wider net for
+    this record kind.
     """
 
     def test_get_raises_on_a_file_that_is_not_utf8(
@@ -1124,9 +1124,11 @@ def test_an_update_rewrites_a_pre_envelope_file_into_an_envelope(tmp_path: Path)
     path = project_record(tmp_path, "acme")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(ProjectModel(name="acme").model_dump_json(indent=2) + "\n")
+    mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
 
     # Act
-    warehouse.update(ProjectModel(name="acme", description="2035 pathways"))
+    updated = warehouse.update(ProjectModel(name="acme", description="2035 pathways"))
 
     # Assert
     assert json.loads(path.read_text())["project"]["description"] == "2035 pathways"
+    assert updated.created_at == mtime
