@@ -89,9 +89,22 @@ class ProjectCreate(BaseModel):
     description: str = ""
 
 
+class ProjectUpdate(BaseModel):
+    description: str
+
+
 class Project(BaseModel):
     name: str
     description: str = ""
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectPage(BaseModel):
+    items: list[Project]
+    total: int
+    limit: int
+    offset: int
 
 
 class NetworkCreate(BaseModel):

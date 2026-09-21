@@ -298,3 +298,47 @@ Feature: Driving a solve over the HTTP API
     Given a running API against an empty warehouse
     When the networks of "_unassigned" are listed
     Then the API answers 200
+
+  Scenario: A project is created, read, described and deleted
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    Then the API answers 201
+    And the Location header reads "/projects/acme"
+    When project "acme" is fetched
+    Then the API answers 200
+    When project "acme" is described as "2030 pathways"
+    Then the API answers 200
+    And the project reports description "2030 pathways"
+    When project "acme" is deleted
+    Then the API answers 204
+    When project "acme" is fetched
+    Then the API answers 404
+
+  Scenario: A project holding networks refuses deletion
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And project "acme" is deleted
+    Then the API answers 409
+    And the problem is a "project-has-networks"
+
+  Scenario: The reserved project is readable but not writable
+    Given a running API against an empty warehouse
+    When project "_unassigned" is fetched
+    Then the API answers 200
+    When project "_unassigned" is described as "mine now"
+    Then the API answers 409
+    And the problem is a "reserved-project"
+    When project "_unassigned" is deleted
+    Then the API answers 409
+    And the problem is a "reserved-project"
+
+  Scenario: The project listing pages and reports a total
+    Given a running API against an empty warehouse
+    When project "alpha" is created
+    And project "beta" is created
+    And project "gamma" is created
+    And the first 2 projects are listed
+    Then the API answers 200
+    And the listing reports 3 projects in total
+    And the listing holds 2 projects

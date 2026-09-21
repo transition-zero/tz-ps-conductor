@@ -16,6 +16,7 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkStatus,
     Outcome,
+    ProjectRecord,
     Run,
     VersionId,
     VersionInfo,
@@ -88,9 +89,91 @@ router = APIRouter()
     tags=["projects"],
     description="Create a project. A network belongs to one, so this comes first.",
 )
-def create_project(body: schemas.ProjectCreate, warehouse: WarehouseDep) -> schemas.Project:
+def create_project(
+    body: schemas.ProjectCreate, response: Response, warehouse: WarehouseDep
+) -> schemas.Project:
     project = Project.using(warehouse).create(body.name, body.description)
-    return schemas.Project(name=project.name, description=project.description)
+    response.headers["Location"] = _path_of("projects", body.name)
+    return _project_resource(project)
+
+
+@router.get(
+    "/projects",
+    operation_id="list_projects",
+    response_model=schemas.ProjectPage,
+    responses=schemas.problem_responses(503),
+    tags=["projects"],
+    description="List the projects, by name.",
+)
+def list_projects(
+    warehouse: WarehouseDep,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> schemas.ProjectPage:
+    records = Project.using(warehouse).list()
+    return schemas.ProjectPage(
+        items=[_project_body(each) for each in records[offset : offset + limit]],
+        total=len(records),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/projects/{project}",
+    operation_id="get_project",
+    response_model=schemas.Project,
+    responses=schemas.problem_responses(404, 503),
+    tags=["projects"],
+)
+def get_project(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.Project:
+    return _project_resource(Project.using(warehouse).get(project))
+
+
+@router.patch(
+    "/projects/{project}",
+    operation_id="update_project",
+    response_model=schemas.Project,
+    responses=schemas.problem_responses(404, 409, 422, 503),
+    tags=["projects"],
+    description="Change a project's description. The name is its identity and cannot change.",
+)
+def update_project(
+    project: ProjectSegment, body: schemas.ProjectUpdate, warehouse: WarehouseDep
+) -> schemas.Project:
+    found = Project.using(warehouse).get(project)
+    found.update_description(body.description)
+    return _project_resource(found)
+
+
+@router.delete(
+    "/projects/{project}",
+    operation_id="delete_project",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=schemas.problem_responses(404, 409, 503),
+    tags=["projects"],
+    description="Delete a project. Refused while it still holds networks.",
+)
+def delete_project(project: ProjectSegment, warehouse: WarehouseDep) -> None:
+    Project.using(warehouse).get(project).delete()
+
+
+def _project_resource(project: Project) -> schemas.Project:
+    return schemas.Project(
+        name=project_token(project.name),
+        description=project.description,
+        created_at=project.created_at,
+        updated_at=project.updated_at,
+    )
+
+
+def _project_body(record: ProjectRecord) -> schemas.Project:
+    return schemas.Project(
+        name=project_token(record.project.name),
+        description=record.project.description,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
 
 
 # -- networks ----------------------------------------------------------------

@@ -39,6 +39,7 @@ from tests.steps.api_client import (
     components_url,
     create_network,
     create_project,
+    delete,
     get,
     network_url,
     networks_url,
@@ -294,6 +295,48 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 @when(parsers.parse('project "{name}" is created'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     lifecycle_context.response = create_project(_client(lifecycle_context), name)
+
+
+@when(parsers.parse('project "{name}" is fetched'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    lifecycle_context.response = get(_client(lifecycle_context), f"/projects/{name}")
+
+
+@when(parsers.parse('project "{name}" is described as "{description}"'))
+def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).patch(
+        f"/projects/{name}", json={"description": description}
+    )
+
+
+@when(parsers.parse('project "{name}" is deleted'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    lifecycle_context.response = delete(_client(lifecycle_context), f"/projects/{name}")
+
+
+@when(parsers.parse("the first {limit:d} projects are listed"))
+def _(lifecycle_context: LifecycleContext, limit: int) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"/projects?limit={limit}&offset=0"
+    )
+
+
+@then(parsers.parse('the project reports description "{description}"'))
+def _(lifecycle_context: LifecycleContext, description: str) -> None:
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.json()["description"] == description
+
+
+@then(parsers.parse("the listing reports {total:d} projects in total"))
+def _(lifecycle_context: LifecycleContext, total: int) -> None:
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.json()["total"] == total
+
+
+@then(parsers.parse("the listing holds {count:d} projects"))
+def _(lifecycle_context: LifecycleContext, count: int) -> None:
+    assert lifecycle_context.response is not None
+    assert len(lifecycle_context.response.json()["items"]) == count
 
 
 @when(parsers.parse('network "{network}" is created in "{project}" on the "{framework}" framework'))
