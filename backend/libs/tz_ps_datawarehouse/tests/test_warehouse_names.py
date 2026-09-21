@@ -2,8 +2,8 @@
 adapter, so this suite runs one name set against all of them.
 
 The names here are the ones a storage layer is tempted to reject or
-collapse: git-special characters, filesystem-special characters, case-only
-variants, and the reserved unassigned project's own segment.
+collapse: git-special characters, filesystem-special characters, and
+case-only variants.
 
 A project or network name must also fit in a URL path segment (see
 ``require_addressable_name``), so "/", "?", "#", "." and ".." are absent
@@ -114,26 +114,6 @@ class TestAwkwardNames:
 
 
 class TestReservedAndColliding:
-    def test_the_unassigned_project_is_distinct_from_one_named_after_its_segment(
-        self, warehouses: Warehouses
-    ) -> None:
-        warehouses.projects.create(ProjectModel(name="_unassigned", description="a real project"))
-
-        assert warehouses.projects.get("").description == ""
-        assert warehouses.projects.get("_unassigned").description == "a real project"
-
-    def test_creating_a_project_named_after_the_reserved_segment_is_not_a_conflict(
-        self, warehouses: Warehouses
-    ) -> None:
-        warehouses.projects.get("")
-
-        warehouses.projects.create(ProjectModel(name="_unassigned"))
-
-        assert sorted(project.name for project in warehouses.projects.list()) == [
-            "",
-            "_unassigned",
-        ]
-
     def test_case_only_project_names_stay_separate(self, warehouses: Warehouses) -> None:
         warehouses.projects.create(ProjectModel(name="acme", description="lower"))
         warehouses.projects.create(ProjectModel(name="Acme", description="upper"))

@@ -1,8 +1,14 @@
 from __future__ import annotations
 
-from pydantic import ConfigDict, field_validator
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from tz_ps_models.types import NamedModel, require_addressable_name
+
+UNASSIGNED_PROJECT_TOKEN = "_unassigned"
+"""The name HTTP addresses the reserved unassigned project by. Refused as a project
+name so exactly one project answers to it: the one stored under the empty name."""
 
 
 class ProjectModel(NamedModel):
@@ -30,4 +36,20 @@ class ProjectModel(NamedModel):
             if name.strip() == "":
                 raise ValueError("name must be non-empty")
             raise ValueError(f"name {name!r} has leading/trailing whitespace")
+        if name == UNASSIGNED_PROJECT_TOKEN:
+            raise ValueError(f"name {name!r} is reserved for the unassigned project")
         return require_addressable_name(name)
+
+
+class ProjectRecord(BaseModel):
+    """A stored project's record-level facts.
+
+    ``created_at`` belongs to the record and never moves; ``update`` moves
+    ``updated_at`` only.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: ProjectModel
+    created_at: datetime
+    updated_at: datetime
