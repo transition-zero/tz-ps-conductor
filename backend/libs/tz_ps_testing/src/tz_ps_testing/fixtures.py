@@ -55,7 +55,7 @@ def run_store(tmp_path: Path) -> DurableRunStore:
 
 
 @pytest.fixture
-def _tmp_warehouse(tmp_path: Path) -> Warehouse:
+def _temporary_warehouse(tmp_path: Path) -> Warehouse:
     from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_warehouse
 
     return build_warehouse(
@@ -64,22 +64,17 @@ def _tmp_warehouse(tmp_path: Path) -> Warehouse:
 
 
 @pytest.fixture
-def networks(_tmp_warehouse: Warehouse) -> NetworkWarehouse:
-    return _tmp_warehouse.networks
+def networks(_temporary_warehouse: Warehouse) -> NetworkWarehouse:
+    return _temporary_warehouse.networks
 
 
 @pytest.fixture
-def projects(_tmp_warehouse: Warehouse) -> ProjectWarehouse:
-    return _tmp_warehouse.projects
+def projects(_temporary_warehouse: Warehouse) -> ProjectWarehouse:
+    return _temporary_warehouse.projects
 
 
 @pytest.fixture
-def durable_state_path(tmp_path: Path) -> Path:
-    return tmp_path
-
-
-@pytest.fixture
-def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunner]:
+def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
     """Teardown is unconditional: DBOS is a process-wide singleton, so a leaked one
     breaks the next test.
     """
@@ -100,8 +95,8 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
 
     from tz_ps_composer.dependencies import get_warehouse
 
-    def _build(solvers: SolverRegistry) -> Runner:
-        storage = StorageConfig(root_path=str(durable_state_path))
+    def _build_runner(solvers: SolverRegistry) -> Runner:
+        storage = StorageConfig(root_path=str(tmp_path))
         runs = build_run_store(storage)
         config = DurableConfig(
             backoff_seconds=0.01,
@@ -127,5 +122,5 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
         )
         return runner
 
-    yield _build
+    yield _build_runner
     stop_durable_runtime()

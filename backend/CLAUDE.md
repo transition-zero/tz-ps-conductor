@@ -1908,6 +1908,11 @@ Do not name a type `...Set` unless it holds a set.
   the value belongs in the response body: a `computed_field` is part of the wire contract
   and changes `contracts/openapi`.
 
+- **A pytest fixture takes a noun name.** A test addresses a fixture by its parameter
+  name and never calls it, so it reads as a value: `isolated_home`, `object_store`,
+  `run_store`, `networks`, `projects`. A fixture that answers a callable takes a verb,
+  because the test does call that: `build_durable_runner`.
+
 ### A name must not abbreviate
 
 Write the whole word. Two short forms grew in this backend and neither is allowed: `pt`
