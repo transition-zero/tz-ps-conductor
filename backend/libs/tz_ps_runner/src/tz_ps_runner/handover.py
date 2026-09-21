@@ -69,7 +69,7 @@ def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]
     """Do not add an age to this test: what survives a crash is a handover whose
     workflow is still to be recovered, and a timer would delete it out from under the
     replay."""
-    orphans = [job_id for job_id in space.job_ids() if not store.job_exists(job_id)]
+    orphans = [job_id for job_id in space.job_ids() if not store.has_job(job_id)]
     for job_id in orphans:
         space.discard(job_id)
     if orphans:

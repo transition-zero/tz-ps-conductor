@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from tz_ps_datawarehouse.adapters.outbound import json_network_warehouse
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
-from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesDataset
+from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
@@ -507,10 +507,10 @@ class TestAParentThatKeepsItsNumbersInParquet:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         written: dict[str, Any] = {}
-        original = SeriesDataset.write
+        original = StoredSeries.write
 
         def _capture(
-            dataset: SeriesDataset,
+            dataset: StoredSeries,
             rows: Any,
             handover: Any = None,
             carried: Any = None,
@@ -519,7 +519,7 @@ class TestAParentThatKeepsItsNumbersInParquet:
             written["carried"] = carried
             original(dataset, rows, handover, carried)
 
-        monkeypatch.setattr(SeriesDataset, "write", _capture)
+        monkeypatch.setattr(StoredSeries, "write", _capture)
         solved = build_solved_handover(
             {"p": (5.0, 6.0)}, component="gas", component_type="generator"
         )

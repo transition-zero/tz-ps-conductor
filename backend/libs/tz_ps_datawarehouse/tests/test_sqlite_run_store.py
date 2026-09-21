@@ -76,7 +76,7 @@ def _explode(*args: object, **kwargs: object) -> None:
 
 @pytest.fixture
 def failing_job_insert(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sqlite_run_store, "_insert_job", _explode)
+    monkeypatch.setattr(sqlite_run_store, "_create_job_row", _explode)
 
 
 @pytest.mark.usefixtures("failing_job_insert")
@@ -97,7 +97,7 @@ def test_a_submission_retried_after_a_failed_one_is_dispatchable(
     replaying onto a claim with no job behind it."""
     store = SqliteRunStore(database_url)
     with monkeypatch.context() as failing:
-        failing.setattr(sqlite_run_store, "_insert_job", _explode)
+        failing.setattr(sqlite_run_store, "_create_job_row", _explode)
         with pytest.raises(OSError):
             store.submit(RunRequest(), idempotency_key="retry-me")
 
@@ -219,7 +219,7 @@ def test_the_database_file_is_created_under_a_missing_directory(tmp_path: Path) 
     assert store.get_job(store.create_job(RUN)).run_id == RUN
 
 
-def test_pending_dispatches_lists_only_non_terminal_jobs(run_store: DurableRunStore) -> None:
+def test_list_pending_dispatches_lists_only_non_terminal_jobs(run_store: DurableRunStore) -> None:
     submitted = run_store.create_job(RUN)
     running = run_store.create_job(RUN)
     run_store.mark_running(running)
@@ -228,13 +228,13 @@ def test_pending_dispatches_lists_only_non_terminal_jobs(run_store: DurableRunSt
     failed = run_store.create_job(RUN)
     run_store.record_outcome(failed, Outcome.build_failure(FailureReason.TIMED_OUT))
 
-    assert {job.job_id for job in run_store.pending_dispatches()} == {submitted, running}
+    assert {job.job_id for job in run_store.list_pending_dispatches()} == {submitted, running}
 
 
 def test_a_pending_job_has_no_workflow_until_it_is_dispatched(run_store: DurableRunStore) -> None:
     job_id = run_store.create_job(RUN)
 
-    assert [(job.job_id, job.workflow_id) for job in run_store.pending_dispatches()] == [
+    assert [(job.job_id, job.workflow_id) for job in run_store.list_pending_dispatches()] == [
         (job_id, None)
     ]
 
@@ -244,7 +244,7 @@ def test_a_recorded_dispatch_survives_reopening(database_url: str) -> None:
     job_id = store.create_job(RUN)
     store.record_dispatch(job_id, f"{job_id}:abcd1234")
 
-    reopened = SqliteRunStore(database_url).pending_dispatches()
+    reopened = SqliteRunStore(database_url).list_pending_dispatches()
     assert [job.workflow_id for job in reopened] == [f"{job_id}:abcd1234"]
 
 
@@ -262,7 +262,7 @@ def test_a_second_dispatch_is_refused_and_the_first_workflow_stands(
 
     assert run_store.record_dispatch(job_id, "second") is RecordResult.DUPLICATE
 
-    assert [job.workflow_id for job in run_store.pending_dispatches()] == ["first"]
+    assert [job.workflow_id for job in run_store.list_pending_dispatches()] == ["first"]
 
 
 def test_one_of_many_concurrent_dispatches_claims_the_job(run_store: DurableRunStore) -> None:
@@ -297,7 +297,7 @@ def test_concurrent_writers_do_not_lose_outcomes(run_store: DurableRunStore) -> 
     for thread in threads:
         thread.join()
 
-    assert run_store.pending_dispatches() == []
+    assert run_store.list_pending_dispatches() == []
     assert all(job.status is JobStatus.SUCCEEDED for job in run_store.list_jobs())
 
 

@@ -82,7 +82,7 @@ def build_network_as_written(
     return network.model_copy(update=changed) if changed else network
 
 
-def select_versions(
+def list_selected_versions(
     versions: list[VersionInfo],
     *,
     solved: bool | None = None,
@@ -324,7 +324,9 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
+    def build_diff(
+        self, network: NetworkModel, *, version_id: VersionId | None = None
+    ) -> NetworkDiff:
         """Diff ``network`` against a stored version of the same network_key:
         the latest by default, or a specific version_id.
 

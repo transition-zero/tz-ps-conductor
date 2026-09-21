@@ -31,9 +31,9 @@ def test_storage_defaults_to_one_root_for_both_databases(
 
     storage = get_config(StorageConfig)
 
-    assert storage.resolved_root_path() == Path(DEFAULT_ROOT_PATH).expanduser()
-    assert storage.jobs_url() != workflows_url(storage)
-    assert storage.jobs_url().startswith("sqlite:///")
+    assert storage.resolved_root_path == Path(DEFAULT_ROOT_PATH).expanduser()
+    assert storage.jobs_url != workflows_url(storage)
+    assert storage.jobs_url.startswith("sqlite:///")
     assert workflows_url(storage).startswith("sqlite:///")
     assert workflows_url(storage).endswith("/state/dbos.sqlite")
 
@@ -54,7 +54,7 @@ def test_moving_storage_moves_both_databases(monkeypatch: pytest.MonkeyPatch) ->
 
     storage = get_config(StorageConfig)
 
-    assert storage.jobs_url().startswith("sqlite:////tmp/elsewhere/state/")
+    assert storage.jobs_url.startswith("sqlite:////tmp/elsewhere/state/")
     assert workflows_url(storage).startswith("sqlite:////tmp/elsewhere/state/")
 
 

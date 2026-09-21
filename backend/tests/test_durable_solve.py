@@ -116,7 +116,7 @@ def test_the_run_record_outlives_the_runner(
     _wait_until(lambda: durable_runner.outcome(run_id) is not None)
 
     # A store opened fresh against the same file is what a restarted process sees.
-    reopened = SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url())
+    reopened = SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url)
 
     assert reopened.get(run_id).finished_at is not None
 

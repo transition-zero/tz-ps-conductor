@@ -82,7 +82,7 @@ class TestGetConfig:
             {"storage": {"root_path": str(tmp_path / "data")}},
         )
 
-        assert get_config(StorageConfig).resolved_root_path() == tmp_path / "data"
+        assert get_config(StorageConfig).resolved_root_path == tmp_path / "data"
 
     def test_a_key_nobody_wrote_falls_back_to_defaults(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -110,14 +110,14 @@ class TestGetConfig:
         _redirect_home(monkeypatch, home)
         reset_dependencies()
 
-        assert get_config(StorageConfig).resolved_root_path() == tmp_path / "from-home"
+        assert get_config(StorageConfig).resolved_root_path == tmp_path / "from-home"
 
     def test_expands_a_tilde_in_root_path(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
         _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "~/tz_ps_test"}})
 
-        assert get_config(StorageConfig).resolved_root_path() == Path.home() / "tz_ps_test"
+        assert get_config(StorageConfig).resolved_root_path == Path.home() / "tz_ps_test"
 
     def test_the_file_is_read_once_per_process(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -313,7 +313,7 @@ class TestStorageConfig:
     ) -> None:
         _use_config(monkeypatch, write_config, tmp_path, {"storage": {"root_path": "/data"}})
         config = get_config(StorageConfig)
-        assert config.jobs_url() == "sqlite:////data/state/jobs.sqlite"
+        assert config.jobs_url == "sqlite:////data/state/jobs.sqlite"
 
     def test_the_replaced_warehouse_key_is_refused_by_name(
         self, monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
@@ -513,7 +513,7 @@ class TestTheObjectStore:
         with store.open_for_write(ObjectKey("state/jobs.sqlite")) as stream:
             stream.write(b"not the database")
 
-        assert not (storage.state_path() / "jobs.sqlite").exists()
+        assert not (storage.state_path / "jobs.sqlite").exists()
 
 
 class TestTheSolverDependencies:

@@ -64,7 +64,7 @@ def main(state_dir: Path) -> None:
     store = build_object_store(storage)
     solvers = SolverRegistry(SolverDependencies(store))
     solvers.register(BlockingSolver(state_dir))
-    runs = SqliteRunStore(storage.jobs_url())
+    runs = SqliteRunStore(storage.jobs_url)
     config = DurableConfig()
     runner = Runner(
         run_store=runs,

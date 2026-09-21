@@ -39,17 +39,17 @@ def build_authored_document(parent: Mapping[str, Any], solved: Mapping[str, Any]
     network's own, which no later edit would take back out.
     """
     document = document_without_results(parent)
-    kept = _outputs_the_parent_can_hold(document, solved)
+    kept = _list_outputs_the_parent_can_hold(document, solved)
     document[_PARAMETERS] = [*document[_PARAMETERS], *kept]
     document[_METADATA] = dict(solved.get(_METADATA) or {})
     # Parsed before the write, not after it: _write_document replaces the stored version
     # and sweeps the parent's series, and a status nothing reads back would commit first.
     document[_STATUS] = NetworkStatus(solved[_STATUS]).value
-    document[_TIMESTEPS] = _timesteps_of(parent, solved)
+    document[_TIMESTEPS] = _build_timesteps(parent, solved)
     return document
 
 
-def _outputs_the_parent_can_hold(
+def _list_outputs_the_parent_can_hold(
     document: Mapping[str, Any], solved: Mapping[str, Any]
 ) -> list[Mapping[str, Any]]:
     """An edit can remove or rename a component while the solve runs. A parameter naming
@@ -63,7 +63,7 @@ def _outputs_the_parent_can_hold(
     ]
 
 
-def _timesteps_of(parent: Mapping[str, Any], solved: Mapping[str, Any]) -> list[Any]:
+def _build_timesteps(parent: Mapping[str, Any], solved: Mapping[str, Any]) -> list[Any]:
     """The solver chose the axis when the network declared none, and the version has to
     carry it or the series it now holds index nothing."""
     declared = list(parent.get(_TIMESTEPS) or [])

@@ -26,12 +26,12 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import json_network_warehouse
 from tz_ps_datawarehouse.adapters.outbound._paths import (
+    build_network_record_path,
+    build_project_record_path,
     discard_series_except,
-    network_record,
-    network_records,
-    project_record,
-    project_records,
-    series_directories,
+    list_network_record_paths,
+    list_project_record_paths,
+    list_series_directories,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
@@ -116,7 +116,11 @@ class TestProjectCreate:
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        files = [each for each in project_records(tmp_path) if each.parent.name.startswith("acme-")]
+        files = [
+            each
+            for each in list_project_record_paths(tmp_path)
+            if each.parent.name.startswith("acme-")
+        ]
         assert len(files) == 1
 
     def test_a_path_traversal_name_is_stored_inside_the_root(
@@ -126,7 +130,7 @@ class TestProjectCreate:
         # backslash traverses on Windows, so this is the traversal shape that survives.
         traversal = "..\\escape"
         project_warehouse.create(ProjectModel(name=traversal))
-        written = project_records(tmp_path)
+        written = list_project_record_paths(tmp_path)
         assert {file.parent.parent for file in written} == {tmp_path / "projects"}
         assert project_warehouse.get(traversal).name == traversal
 
@@ -247,7 +251,9 @@ class TestProjectGet:
         # the two cannot be interleaved from outside.
         project_warehouse.create(_project(name="", description="catch-all"))
 
-        materialized = project_warehouse._materialize_unassigned(project_warehouse._path_for(""))
+        materialized = project_warehouse._create_unassigned_project(
+            project_warehouse._build_record_path("")
+        )
 
         assert materialized.description == "catch-all"
 
@@ -416,7 +422,9 @@ class TestAdd:
         project_warehouse.create(_project())
         network_warehouse.add(_network(), "v1")
         files = [
-            each for each in network_records(tmp_path) if each.parent.name.startswith("baseline-")
+            each
+            for each in list_network_record_paths(tmp_path)
+            if each.parent.name.startswith("baseline-")
         ]
         assert len(files) == 1
 
@@ -556,7 +564,7 @@ class TestDiff:
     ) -> None:
         project_warehouse.create(_project())
         network_warehouse.add(_network(), "v1")
-        result = network_warehouse.diff(_network())
+        result = network_warehouse.build_diff(_network())
         assert result.framework_name_changed is False
         assert result.timesteps_changed is False
         assert result.added_components == ()
@@ -571,7 +579,7 @@ class TestDiff:
         incoming = _network()
         bus = ComponentModel(name="bus_1", component_type="Bus")
         incoming.set_components([bus])
-        result = network_warehouse.diff(incoming)
+        result = network_warehouse.build_diff(incoming)
         assert result.added_components == (bus,)
 
     def test_diff_against_a_superseded_version_raises(
@@ -581,11 +589,11 @@ class TestDiff:
         first = network_warehouse.add(_network(), "v1")
         network_warehouse.update(KEY, _network(), "v2")
         with pytest.raises(VersionNotFoundError):
-            network_warehouse.diff(_network(), version_id=first.version_id)
+            network_warehouse.build_diff(_network(), version_id=first.version_id)
 
     def test_diff_unknown_network_raises(self, network_warehouse: JsonNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
-            network_warehouse.diff(_network())
+            network_warehouse.build_diff(_network())
 
 
 class TestDelete:
@@ -778,7 +786,7 @@ class TestListing:
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
     ) -> None:
         # The on-disk segment for "" is an internal implementation detail
-        # (see _paths.project_segment) - it must never leak into a returned
+        # (see _paths.encode_project_segment) - it must never leak into a returned
         # NetworkKey.
         network_warehouse.add(_network(project="", name="a"), "v1")
         assert network_warehouse.list() == [NetworkKey(project="", name="a")]
@@ -791,7 +799,7 @@ def _stored_file(
 ) -> Path:
     project_warehouse.create(_project())
     network_warehouse.add(_network(), "v1")
-    return network_record(tmp_path, "acme", "baseline")
+    return build_network_record_path(tmp_path, "acme", "baseline")
 
 
 def _rewrite(path: Path, **fields: object) -> None:
@@ -807,7 +815,7 @@ class TestCorruptRecord:
         network_warehouse: JsonNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        broken = network_record(tmp_path, "acme", "broken")
+        broken = build_network_record_path(tmp_path, "acme", "broken")
         broken.parent.mkdir(parents=True)
         broken.write_text("{not valid json", encoding="utf-8")
         with pytest.raises(CorruptRecordError):
@@ -820,7 +828,7 @@ class TestCorruptRecord:
         network_warehouse: JsonNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
-        broken = network_record(tmp_path, "acme", "broken")
+        broken = build_network_record_path(tmp_path, "acme", "broken")
         broken.parent.mkdir(parents=True)
         broken.write_text('{"network": {}}', encoding="utf-8")
         with pytest.raises(CorruptRecordError):
@@ -834,7 +842,7 @@ class TestCorruptRecord:
     ) -> None:
         project_warehouse.create(_project())
         network_warehouse.add(_network(), "v1")
-        path = network_record(tmp_path, "acme", "baseline")
+        path = build_network_record_path(tmp_path, "acme", "baseline")
         path.write_text("{}", encoding="utf-8")
         with pytest.raises(CorruptRecordError):
             network_warehouse.get_version(_network().network_key)
@@ -849,7 +857,7 @@ class TestCorruptRecord:
         series as empty instead would lose every number without saying so."""
         project_warehouse.create(_project())
         network_warehouse.add(_network_with_a_long_series(), "v1")
-        discard_series_except(network_record(tmp_path, "acme", "baseline"), keep=None)
+        discard_series_except(build_network_record_path(tmp_path, "acme", "baseline"), keep=None)
 
         with pytest.raises(CorruptRecordError):
             network_warehouse.get_version(_network().network_key)
@@ -911,7 +919,7 @@ class TestACorruptProjectRecord:
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_record(tmp_path, "acme").write_bytes(b'{"name": "\xff\xfe"}')
+        build_project_record_path(tmp_path, "acme").write_bytes(b'{"name": "\xff\xfe"}')
 
         with pytest.raises(CorruptRecordError):
             project_warehouse.get("acme")
@@ -920,7 +928,7 @@ class TestACorruptProjectRecord:
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_record(tmp_path, "acme").write_text("{not valid json", encoding="utf-8")
+        build_project_record_path(tmp_path, "acme").write_text("{not valid json", encoding="utf-8")
 
         with pytest.raises(CorruptRecordError):
             project_warehouse.get("acme")
@@ -929,7 +937,7 @@ class TestACorruptProjectRecord:
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
-        project_record(tmp_path, "acme").write_text(
+        build_project_record_path(tmp_path, "acme").write_text(
             json.dumps({"description": "no name at all"}), encoding="utf-8"
         )
 
@@ -942,7 +950,7 @@ class TestACorruptProjectRecord:
         """Matching the network listing, which fails on one unreadable record rather
         than reporting the rest as the whole answer."""
         project_warehouse.create(_project())
-        project_record(tmp_path, "acme").write_text("{not valid json", encoding="utf-8")
+        build_project_record_path(tmp_path, "acme").write_text("{not valid json", encoding="utf-8")
 
         with pytest.raises(CorruptRecordError):
             project_warehouse.list()
@@ -1088,7 +1096,10 @@ class TestTheDocumentPublishesThePartitions:
 
         network_warehouse.update(KEY, _network_with_a_long_series(_long_values(1.0)), "v2")
 
-        assert len(series_directories(network_record(tmp_path, "acme", "baseline"))) == 1
+        assert (
+            len(list_series_directories(build_network_record_path(tmp_path, "acme", "baseline")))
+            == 1
+        )
 
     def test_a_document_that_fails_to_write_leaves_the_previous_numbers(
         self,
@@ -1105,7 +1116,7 @@ class TestTheDocumentPublishesThePartitions:
 
         # Its own context, so undoing it leaves the cleared framework registry alone.
         with pytest.MonkeyPatch.context() as refusing:
-            refusing.setattr(json_network_warehouse, "atomic_write", _refuse)
+            refusing.setattr(json_network_warehouse, "write_atomically", _refuse)
             with pytest.raises(OSError):
                 network_warehouse.update(
                     KEY, _network_with_a_long_series(_long_values(1000.0)), "v2"
@@ -1118,7 +1129,7 @@ def test_a_record_whose_network_block_lacks_an_identity_reports_corruption(tmp_p
     """`list` and `list_records` must agree on the same file: both read the record's
     identity off the raw document, and a record missing it is corrupt to either."""
     warehouse = JsonNetworkWarehouse(tmp_path)
-    record = network_record(tmp_path, "acme", "baseline")
+    record = build_network_record_path(tmp_path, "acme", "baseline")
     record.parent.mkdir(parents=True)
     record.write_text(
         json.dumps({"created_at": "2025-01-01T00:00:00", "network": {"name": "baseline"}}),

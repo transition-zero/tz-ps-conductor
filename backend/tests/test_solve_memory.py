@@ -160,7 +160,7 @@ def runner(tmp_path: Path, object_store: ObjectStore) -> Runner:
     solvers.register(_CopyingSolver())
     executor = _InlineExecutor()
     built = Runner(
-        run_store=SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url()),
+        run_store=SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url),
         networks=get_warehouse().networks,
         solvers=solvers,
         executor=executor,

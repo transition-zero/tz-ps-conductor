@@ -231,9 +231,9 @@ def test_get_job_raises_for_an_unknown_job(run_store: RunStore) -> None:
         run_store.get_job("nope")
 
 
-def test_job_exists_answers_without_raising(run_store: RunStore) -> None:
-    assert run_store.job_exists(run_store.create_job(RUN))
-    assert not run_store.job_exists("nope")
+def test_has_job_answers_without_raising(run_store: RunStore) -> None:
+    assert run_store.has_job(run_store.create_job(RUN))
+    assert not run_store.has_job("nope")
 
 
 def test_the_job_listing_is_empty_for_a_fresh_store(run_store: RunStore) -> None:
@@ -269,7 +269,7 @@ def test_a_retry_of_a_run_is_a_second_job(run_store: RunStore) -> None:
 def test_the_latest_job_is_the_run_s_only_attempt(run_store: RunStore) -> None:
     submission = run_store.submit(RunRequest())
 
-    assert run_store.latest_job(submission.run_id).job_id == submission.job_id
+    assert run_store.get_latest_job(submission.run_id).job_id == submission.job_id
 
 
 def test_the_latest_job_is_the_most_recent_attempt(run_store: RunStore) -> None:
@@ -277,12 +277,12 @@ def test_the_latest_job_is_the_most_recent_attempt(run_store: RunStore) -> None:
     run_store.create_job(submission.run_id)
     retried = run_store.create_job(submission.run_id)
 
-    assert run_store.latest_job(submission.run_id).job_id == retried
+    assert run_store.get_latest_job(submission.run_id).job_id == retried
 
 
 def test_the_latest_job_of_an_unknown_run_raises(run_store: RunStore) -> None:
     with pytest.raises(RunNotFoundError):
-        run_store.latest_job("nope")
+        run_store.get_latest_job("nope")
 
 
 def test_a_listed_run_carries_its_only_attempt(run_store: RunStore) -> None:

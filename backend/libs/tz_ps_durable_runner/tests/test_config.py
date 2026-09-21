@@ -55,5 +55,5 @@ def test_the_backoff_grows_by_the_rate() -> None:
 def test_the_workflows_database_is_separate_from_the_jobs_database() -> None:
     storage = StorageConfig(root_path="/tmp/example")
 
-    assert workflows_url(storage) != storage.jobs_url()
+    assert workflows_url(storage) != storage.jobs_url
     assert workflows_url(storage).endswith("dbos.sqlite")
