@@ -132,6 +132,20 @@ record a user owns, so it has no description to set.
 
 `ProjectWarehouse.delete` and `.update` gain the raise to their docstrings.
 
+The guard sits on the **public** methods only. `_json_mirror.ProjectMirror.put`
+publishes a git write into the JSON layout by calling `JsonProjectWarehouse.create`
+and falling back to `.update` — and the git adapter materializes the reserved project
+through that same path, so a guard inside the shared write would refuse the write that
+brings the reserved project into existence. The mirror is an adapter-internal
+collaborator rather than a port consumer, so it writes through an internal method that
+the guard does not cover.
+
+That internal method is also where the mirror's stamps come from. `ProjectMirror.put`
+currently re-creates the record through the public API, which would stamp it with the
+mirror write's own clock rather than the commit dates git derives its answer from —
+so the same project read back through the JSON adapter would report different times
+than through the git one. The mirror passes the stamps it is publishing.
+
 ## Tests
 
 `ProjectWarehouse` contract tests, run against both adapters, covering:
