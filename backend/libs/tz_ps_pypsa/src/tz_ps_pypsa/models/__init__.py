@@ -54,8 +54,7 @@ Component: TypeAlias = Annotated[
 _COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)
 
 
-def create_component(metadata: dict[str, Any]) -> ComponentModel:
-    """Factory method to make a typed PyPSA Component."""
+def parse_component(metadata: dict[str, Any]) -> ComponentModel:
     return _COMPONENT_ADAPTER.validate_python(metadata)
 
 

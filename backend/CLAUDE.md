@@ -1763,6 +1763,8 @@ JSON key all stay until a decision moves them.
 | `hash_` | A digest | no absent case | a value a caller must read back |
 | `import_` | Ingest an external format into a domain model | raises | internal conversion |
 | `migrate_` | Move stored data to a newer layout | raises | a data change with no revision behind it |
+| `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
+| `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
 there is nothing that can be absent. The column answers one question only: what the call

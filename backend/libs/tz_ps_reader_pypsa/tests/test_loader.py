@@ -441,11 +441,11 @@ class TestAGroupTheRegistryDoesNotName:
 
     @requires_pypsa
     def test_its_values_survive_the_import(self, tmp_path: Path) -> None:
-        from tz_ps_pypsa.statics import PyPSAMethods
+        from tz_ps_pypsa.statics import import_pypsa_network
         from tz_ps_reader_pypsa.loader import load_pypsa_network
 
         path = self._with_an_unknown_group(tmp_path)
-        model = PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
+        model = import_pypsa_network(load_pypsa_network(path))
 
         unknown = [c for c in model.components if c.component_type == "flywheels"]
         assert unknown, [c.component_type for c in model.components]
@@ -483,10 +483,10 @@ class TestWhichTypeRowWinsANameClash:
     @requires_pypsa
     def test_the_edited_row_is_the_one_kept(self) -> None:
         import pandas as pd
-        from tz_ps_pypsa.registry import standard_type_table
+        from tz_ps_pypsa.registry import build_standard_type_table
         from tz_ps_reader_pypsa._projection import _over_the_shipped_catalogue
 
-        shipped = standard_type_table("LineType")
+        shipped = build_standard_type_table("LineType")
         clashing = str(shipped.index[0])
         edited = pd.DataFrame({"r_per_length": [999.0]}, index=pd.Index([clashing]))
 
@@ -497,10 +497,10 @@ class TestWhichTypeRowWinsANameClash:
     @requires_pypsa
     def test_the_rows_the_file_left_out_are_still_there(self) -> None:
         import pandas as pd
-        from tz_ps_pypsa.registry import standard_type_table
+        from tz_ps_pypsa.registry import build_standard_type_table
         from tz_ps_reader_pypsa._projection import _over_the_shipped_catalogue
 
-        shipped = standard_type_table("LineType")
+        shipped = build_standard_type_table("LineType")
         edited = pd.DataFrame({"r_per_length": [999.0]}, index=pd.Index([str(shipped.index[0])]))
 
         combined = _over_the_shipped_catalogue("LineType", edited, _no_declared_defaults())
@@ -667,11 +667,11 @@ class TestIdentifiersWrittenAsCharacterArrays:
 
     @requires_pypsa
     def test_a_reference_still_finds_the_component_it_names(self, tmp_path: Path) -> None:
-        from tz_ps_pypsa.statics import PyPSAMethods
+        from tz_ps_pypsa.statics import import_pypsa_network
         from tz_ps_reader_pypsa.loader import load_pypsa_network
 
         path = self._file_with_character_identifiers(tmp_path)
-        model = PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
+        model = import_pypsa_network(load_pypsa_network(path))
 
         buses = {component.name for component in model.list_components_of_type("Bus")}
         generator = model.list_components_of_type("Generator")[0]
@@ -681,13 +681,13 @@ class TestIdentifiersWrittenAsCharacterArrays:
     @requires_pypsa
     def test_it_reads_the_same_as_the_framework_does(self, tmp_path: Path) -> None:
         import pypsa
-        from tz_ps_pypsa.statics import PyPSAMethods
+        from tz_ps_pypsa.statics import import_pypsa_network
         from tz_ps_reader_pypsa.loader import load_pypsa_network
 
         path = self._file_with_character_identifiers(tmp_path)
 
-        ours = PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
-        theirs = PyPSAMethods.import_pypsa_network(pypsa.Network(str(path)))
+        ours = import_pypsa_network(load_pypsa_network(path))
+        theirs = import_pypsa_network(pypsa.Network(str(path)))
 
         assert {(c.component_type, c.name) for c in ours.components} == {
             (c.component_type, c.name) for c in theirs.components

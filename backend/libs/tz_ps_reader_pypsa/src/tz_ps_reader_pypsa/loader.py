@@ -4,7 +4,7 @@ from pathlib import Path
 
 import xarray as xr
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
-from tz_ps_pypsa.registry import document
+from tz_ps_pypsa.registry import load_registry_document
 from tz_ps_pypsa.statics import STANDARD_TYPE_COMPONENTS
 
 from tz_ps_reader_pypsa._opening import open_dataset
@@ -15,7 +15,7 @@ _PYPSA_VERSION_ATTRIBUTE = "network_pypsa_version"
 
 def load_pypsa_network(path: Path | str) -> Network:
     with open_dataset(path) as dataset:
-        network = project(dataset, document())
+        network = project(dataset, load_registry_document())
         _refuse_a_silently_empty_read(dataset, network)
         return network
 

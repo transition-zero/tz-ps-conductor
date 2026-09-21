@@ -22,7 +22,7 @@ from typing import Any, Final
 NON_FINITE: Final = ("Infinity", "-Infinity", "NaN")
 
 UNSET: Final = object()
-"""Sentinel returned by :func:`interpret_default` when a field has no default."""
+"""Sentinel returned by :func:`parse_default` when a field has no default."""
 
 
 class FieldType(StrEnum):
@@ -71,7 +71,7 @@ class Attribute:
     status: Status
 
     @classmethod
-    def from_row(cls, row: dict[str, str]) -> Attribute:
+    def parse_row(cls, row: dict[str, str]) -> Attribute:
         """Parse a raw registry row; whitespace is normalised, vocabulary enforced.
 
         The ``.strip()`` calls absorb upstream data typos (PyPSA 1.3.0's
@@ -103,7 +103,7 @@ class Attribute:
         with **no** registry default is a genuine write-time requirement
         (e.g. ``name``, ``Generator.bus``).
         """
-        return self.status is Status.INPUT_REQUIRED and interpret_default(self.default) is UNSET
+        return self.status is Status.INPUT_REQUIRED and parse_default(self.default) is UNSET
 
 
 def parse_curve_fields(component: dict[str, Any], attributes: list[Attribute]) -> frozenset[str]:
@@ -177,7 +177,7 @@ def parse_attributes(stem: str, component: dict[str, Any]) -> list[Attribute]:
     attributes: list[Attribute] = []
     for row in component["attributes"]:
         try:
-            attribute = Attribute.from_row(row)
+            attribute = Attribute.parse_row(row)
         except KeyError as error:
             raise ValueError(
                 f"{stem}.{row.get('attribute', '?')}: registry row is missing column {error}."
@@ -196,8 +196,8 @@ def parse_attributes(stem: str, component: dict[str, Any]) -> list[Attribute]:
     return attributes
 
 
-def interpret_default(raw: str) -> object:
-    """Interpret a raw registry default value; returns UNSET when none applies."""
+def parse_default(raw: str) -> object:
+    """The registry default a raw cell names, or UNSET when it names none."""
     text = raw.strip()
     if text in {"", "n/a", "None"}:
         return UNSET

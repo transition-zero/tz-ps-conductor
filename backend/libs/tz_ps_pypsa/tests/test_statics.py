@@ -10,7 +10,7 @@ import pytest
 from tz_ps_models import ComponentKey, Framework, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus
-from tz_ps_pypsa.statics import classify_types
+from tz_ps_pypsa.statics import build_type_names_to_keep
 
 # Real PyPSA v1.3.0 standard type names, named once so a version rename is a
 # single-line change rather than a hunt across every fixture and assertion.
@@ -96,30 +96,30 @@ STANDARD = pd.DataFrame({"r_per_length": {STD_LINE: 0.642, STD_LINE_ALT: 0.306}}
 
 
 class TestClassifyTypes:
-    """Unit tests for the pure classify_types decision (issue #66 Examples)."""
+    """Unit tests for the pure build_type_names_to_keep decision (issue #66 Examples)."""
 
     def test_user_defined_and_referenced_is_stored(self) -> None:
         instance = pd.DataFrame({"r_per_length": {"my_hvdc_type": 0.01}})
-        keep = classify_types(instance, STANDARD, referenced_names={"my_hvdc_type"})
+        keep = build_type_names_to_keep(instance, STANDARD, referenced_names={"my_hvdc_type"})
         assert keep == {"my_hvdc_type"}
 
     def test_user_defined_but_unreferenced_is_stored(self) -> None:
         instance = pd.DataFrame({"r_per_length": {"my_unused_type": 0.05}})
-        assert classify_types(instance, STANDARD, set()) == {"my_unused_type"}
+        assert build_type_names_to_keep(instance, STANDARD, set()) == {"my_unused_type"}
 
     def test_standard_type_referenced_is_stored(self) -> None:
         instance = STANDARD.copy()
-        keep = classify_types(instance, STANDARD, referenced_names={STD_LINE})
+        keep = build_type_names_to_keep(instance, STANDARD, referenced_names={STD_LINE})
         assert STD_LINE in keep
 
     def test_edited_standard_type_is_stored_even_if_unreferenced(self) -> None:
         instance = STANDARD.copy()
         instance.loc[STD_LINE, "r_per_length"] = 999.0
-        assert classify_types(instance, STANDARD, set()) == {STD_LINE}
+        assert build_type_names_to_keep(instance, STANDARD, set()) == {STD_LINE}
 
     def test_unchanged_standard_type_is_not_stored(self) -> None:
         instance = STANDARD.copy()
-        assert classify_types(instance, STANDARD, set()) == set()
+        assert build_type_names_to_keep(instance, STANDARD, set()) == set()
 
     def test_nan_column_is_not_treated_as_an_edit(self) -> None:
         """A standard NaN column, matched by a NaN in the instance, is not an edit.
@@ -130,7 +130,7 @@ class TestClassifyTypes:
         """
         standard = pd.DataFrame({"c_per_length": {"T": float("nan")}})
         instance = pd.DataFrame({"c_per_length": {"T": float("nan")}})
-        assert classify_types(instance, standard, set()) == set()
+        assert build_type_names_to_keep(instance, standard, set()) == set()
 
     def test_edit_in_instance_only_column_is_detected(self) -> None:
         """A column present on the instance but not the standard reference is a
@@ -138,7 +138,7 @@ class TestClassifyTypes:
         must be kept, even though every shared column matches the standard."""
         standard = pd.DataFrame({"r_per_length": {"T": 0.5}})
         instance = pd.DataFrame({"r_per_length": {"T": 0.5}, "custom": {"T": 9.9}})
-        assert classify_types(instance, standard, set()) == {"T"}
+        assert build_type_names_to_keep(instance, standard, set()) == {"T"}
 
     def test_standard_only_column_is_not_a_phantom_edit(self) -> None:
         """A column the standard has but the instance lacks entirely is a schema
@@ -146,7 +146,7 @@ class TestClassifyTypes:
         must still be dropped, not retained as if edited."""
         standard = pd.DataFrame({"r_per_length": {"T": 0.5}, "references": {"T": "ref"}})
         instance = pd.DataFrame({"r_per_length": {"T": 0.5}})
-        assert classify_types(instance, standard, set()) == set()
+        assert build_type_names_to_keep(instance, standard, set()) == set()
 
 
 class TestFrameworkName:
@@ -338,9 +338,9 @@ def _catalogue_rows(component_type: str, column: str, names: list[str]) -> pd.Da
     says 0.194, so a row that is pristine read as edited the moment the real catalogue
     became authoritative.
     """
-    from tz_ps_pypsa.registry import standard_type_table
+    from tz_ps_pypsa.registry import build_standard_type_table
 
-    return standard_type_table(component_type).loc[names, [column]].copy()
+    return build_standard_type_table(component_type).loc[names, [column]].copy()
 
 
 _STD_LINE_TYPES = _catalogue_rows("LineType", "r_per_length", [STD_LINE, STD_LINE_ALT])
@@ -715,23 +715,23 @@ class TestTheStandardCatalogueComesFromTheRegistry:
         assert {c.name for c in model.components} == {"z1"}
 
     def test_the_catalogue_is_the_one_the_registry_carries(self) -> None:
-        from tz_ps_pypsa.registry import standard_type_table
+        from tz_ps_pypsa.registry import build_standard_type_table
 
-        table = standard_type_table("LineType")
+        table = build_standard_type_table("LineType")
 
         assert len(table) == 59
         assert "NAYY 4x50 SE" in table.index
 
     def test_a_type_the_catalogue_does_not_name_is_user_defined(self) -> None:
-        from tz_ps_pypsa.registry import standard_type_table
+        from tz_ps_pypsa.registry import build_standard_type_table
 
-        assert "my_hvdc_type" not in standard_type_table("LineType").index
+        assert "my_hvdc_type" not in build_standard_type_table("LineType").index
 
     def test_a_component_type_with_no_catalogue_answers_empty(self) -> None:
         # Only two component types have one, and asking about a third must not raise.
-        from tz_ps_pypsa.registry import standard_type_table
+        from tz_ps_pypsa.registry import build_standard_type_table
 
-        assert standard_type_table("Generator").empty
+        assert build_standard_type_table("Generator").empty
 
 
 class TestASpellingThatDiffersOnlyByCase:

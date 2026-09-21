@@ -153,7 +153,7 @@ class ComponentModel(NamedModel):
     base; a framework's generated models override it."""
 
     @classmethod
-    def _get_curve_base(cls, name: str) -> str:
+    def _normalise_curve_base(cls, name: str) -> str:
         """The attribute whose curve rules govern ``name``.
 
         A multi-port model overrides this to fold a suffixed name onto the
@@ -167,15 +167,15 @@ class ComponentModel(NamedModel):
 
     @classmethod
     def find_scaling_capacity(cls, name: str) -> str | None:
-        return cls.curve_scaled_by.get(cls._get_curve_base(name))
+        return cls.curve_scaled_by.get(cls._normalise_curve_base(name))
 
     @classmethod
     def has_one_sign_rule(cls, name: str) -> bool:
-        return cls._get_curve_base(name) in cls.curve_one_sign
+        return cls._normalise_curve_base(name) in cls.curve_one_sign
 
     @classmethod
     def can_hold_curve(cls, name: str) -> bool:
-        return cls._get_curve_base(name) in cls.curve_fields
+        return cls._normalise_curve_base(name) in cls.curve_fields
 
     @classmethod
     def can_hold_series(cls, name: str) -> bool:

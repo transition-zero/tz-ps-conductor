@@ -5,7 +5,7 @@ from typing import Any, NamedTuple
 
 import pandas as pd
 import xarray as xr
-from tz_ps_pypsa.registry import UNSET, interpret_default, standard_type_table
+from tz_ps_pypsa.registry import UNSET, build_standard_type_table, parse_default
 
 _SNAPSHOTS = "snapshots"
 _SNAPSHOT_LABELS = ("snapshot", "period", "timestep")
@@ -106,7 +106,7 @@ def _over_the_shipped_catalogue(
 ) -> pd.DataFrame:
     # Emptiness is judged by index: a row whose every value is default writes no
     # columns, and pandas calls a frame with rows and no columns empty.
-    shipped = standard_type_table(component_type)
+    shipped = build_standard_type_table(component_type)
     if shipped.index.empty or from_file.index.empty:
         return from_file if shipped.index.empty else shipped
     combined = pd.concat([from_file, shipped])
@@ -250,7 +250,7 @@ _TEXT_TYPES = frozenset({"string", "geometry"})
 
 def _default(row: dict[str, str]) -> Any:
     unset = "" if row.get("type") in _TEXT_TYPES else float("nan")
-    interpreted = interpret_default(row["default"])
+    interpreted = parse_default(row["default"])
     if interpreted is UNSET or interpreted == "NaN":
         return unset
     return interpreted

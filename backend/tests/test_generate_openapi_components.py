@@ -74,7 +74,7 @@ class TestBaseSchema:
         assert curve["minProperties"] == 2
 
     def test_piecewise_token_description_names_the_series_option(self, registry_row: Row) -> None:
-        attr = Attribute.from_row(registry_row(type="static or piecewise or series"))
+        attr = Attribute.parse_row(registry_row(type="static or piecewise or series"))
         assert "a per-timestep series is set separately" in gen._description(attr)
 
 

@@ -18,6 +18,8 @@ class Bus(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    list_name: ClassVar[str] = "buses"
+
     series_fields: ClassVar[frozenset[str]] = frozenset({"v_mag_pu_set"})
 
     name: str = Field(
@@ -91,7 +93,3 @@ class Bus(ComponentModel):
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )
-
-    @classmethod
-    def list_name(cls) -> str:
-        return "buses"

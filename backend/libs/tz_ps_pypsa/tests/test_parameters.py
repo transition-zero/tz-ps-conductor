@@ -10,9 +10,9 @@ from tz_ps_models.parameter import SeriesSupport, ValueType
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
 from tz_ps_pypsa.models import Bus, Generator, Line
 from tz_ps_pypsa.parameters import (
-    _model_class_for,
-    _value_type_for,
-    parameters_for_component_type,
+    _get_model_class,
+    _get_value_type,
+    list_parameter_types,
 )
 
 
@@ -23,15 +23,15 @@ def test_returns_the_component_types_generated_parameter_types() -> None:
     fw = PyPSAFramework()
     component_type = fw.require_component_type("Generator")
     result = fw.list_parameter_types(component_type)
-    assert [p.name for p in result] == [pt.name for pt in component_type.parameter_types]
+    assert [p.name for p in result] == [each.name for each in component_type.parameter_types]
 
 
 @pytest.mark.parametrize(
-    ("model_cls", "type_name"),
+    ("model_class", "type_name"),
     [(Bus, "Bus"), (Generator, "Generator"), (Line, "Line")],
 )
 def test_input_parameters_are_exactly_the_non_identity_model_fields(
-    model_cls: type[ComponentModel], type_name: str
+    model_class: type[ComponentModel], type_name: str
 ) -> None:
     # The projection adds solver outputs, so the full set is a superset of the
     # model fields - but its *input* half must match the model's fields exactly,
@@ -39,7 +39,7 @@ def test_input_parameters_are_exactly_the_non_identity_model_fields(
     fw = PyPSAFramework()
     result = fw.list_parameter_types(fw.require_component_type(type_name))
     input_names = {p.name for p in result if not p.is_output_field}
-    assert input_names == set(model_cls.model_fields) - {"name", "component_type", "unmapped"}
+    assert input_names == set(model_class.model_fields) - {"name", "component_type", "unmapped"}
 
 
 def test_includes_solver_outputs_flagged_as_output() -> None:
@@ -71,7 +71,7 @@ def test_falls_back_to_field_reflection_when_no_generated_parameter_types() -> N
     # derived by reflection, with capability unknown (defaults False).
     bare = ComponentType(name="Bus", framework_name=FRAMEWORK_NAME, list_name="buses")
     assert bare.parameter_types == ()
-    result = parameters_for_component_type(bare)
+    result = list_parameter_types(bare)
     assert {p.name for p in result} == set(Bus.model_fields) - {
         "name",
         "component_type",
@@ -85,7 +85,7 @@ def test_reflection_rejects_a_component_type_from_another_framework() -> None:
     # PyPSAFramework.list_parameter_types wrapper that also checks ownership.
     foreign = ComponentType(name="Bus", framework_name="pandapower", list_name="buses")
     with pytest.raises(ValueError, match=f"Invalid component type for {FRAMEWORK_NAME} framework"):
-        parameters_for_component_type(foreign)
+        list_parameter_types(foreign)
 
 
 def test_value_type_mapping_for_known_fields() -> None:
@@ -129,15 +129,15 @@ def test_list_parameter_types_string_lookup_is_case_insensitive() -> None:
     assert {p.name for p in by_name} == {p.name for p in by_type}
 
 
-def test_value_type_for_rejects_unmappable_annotation() -> None:
+def test_get_value_type_rejects_unmappable_annotation() -> None:
     with pytest.raises(ValueError, match="Cannot map annotation"):
-        _value_type_for(dict)
+        _get_value_type(dict)
 
 
-def test_model_class_for_rejects_a_component_type_with_no_generated_model() -> None:
+def test_get_model_class_rejects_a_component_type_with_no_generated_model() -> None:
     missing = ComponentType(name="NoSuchComponent", framework_name=FRAMEWORK_NAME, list_name="x")
     with pytest.raises(ValueError, match="No generated model for component type"):
-        _model_class_for(missing)
+        _get_model_class(missing)
 
 
 def test_pypsa_capability_still_comes_from_its_generated_registry() -> None:

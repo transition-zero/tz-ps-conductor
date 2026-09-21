@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 from tz_ps_models import ComponentKey
 from tz_ps_models.parameter import ValueKind
-from tz_ps_pypsa.statics import PyPSAMethods
+from tz_ps_pypsa.statics import import_pypsa_network
 
 SNAPS = pd.Index(["s0", "s1", "s2"])
 
@@ -52,7 +52,7 @@ def _network(groups: list[SimpleNamespace], snapshots: Any = SNAPS) -> SimpleNam
 
 
 def _import(network: Any) -> Any:
-    return PyPSAMethods.import_pypsa_network(network)
+    return import_pypsa_network(network)
 
 
 def _solar() -> ComponentKey:
@@ -227,7 +227,7 @@ class TestImportDynamics:
         # bumped independently. Naming the version the registry was generated from is
         # what lets an operator tell skew from a genuine registry gap - without it the
         # warning names the framework, which is the same either way.
-        from tz_ps_pypsa.registry import registry_version
+        from tz_ps_pypsa.registry import read_registry_version
 
         network = _network(
             [
@@ -243,7 +243,7 @@ class TestImportDynamics:
 
         reported = " ".join(record.getMessage() for record in caplog.records)
         assert "FutureThing" in reported
-        assert registry_version() in reported
+        assert read_registry_version() in reported
 
     def test_component_type_is_matched_case_insensitively(self) -> None:
         # a component type differing only in case resolves to the registry
@@ -523,7 +523,7 @@ class TestImportingACurveTheModelCannotHold:
         from tz_ps_models import ComponentKey, NetworkModel
         from tz_ps_pypsa import FRAMEWORK_NAME
         from tz_ps_pypsa.models import Generator
-        from tz_ps_pypsa.piecewise import _add_curve
+        from tz_ps_pypsa.piecewise import _set_curve
 
         generator = Generator(name="solar", bus="b", p_nom=100.0)
         model = NetworkModel(name="n", framework_name=FRAMEWORK_NAME, timesteps=("t0",))
@@ -531,7 +531,7 @@ class TestImportingACurveTheModelCannotHold:
         key = ComponentKey(component_type="Generator", name="solar")
 
         with caplog.at_level(logging.WARNING):
-            _add_curve(model, key, "p_max_pu", (0.0, 1.0), (0.0, 0.9))
+            _set_curve(model, key, "p_max_pu", (0.0, 1.0), (0.0, 0.9))
 
         assert generator.find_parameter("p_max_pu") is None
         assert "p_max_pu" in caplog.text
