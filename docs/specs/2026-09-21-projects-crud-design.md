@@ -50,7 +50,10 @@ name — where the network listing already sorts by `created_at`.
 
 Two pull requests, in order. Each is independently releasable.
 
-1. **PR A — project records.** Model and persistence only, no contract change.
+1. **PR A — project records.** Model and persistence only: no change to the published
+   contract. It does change the `ProjectWarehouse` port, so every consumer of
+   `get`/`list`/`create`/`update` moves with it in the same PR — `ProjectFactory`
+   included — rather than waiting for PR B.
 2. **PR B — the CRUD surface.** Routes, contract, Python API.
 
 ---
@@ -106,7 +109,10 @@ Each adapter answers the way it already answers `NetworkRecord.created_at`:
 Project files already on disk hold a bare `ProjectModel` with no envelope. The JSON
 adapter's read path treats a document with no envelope as a project whose `created_at`
 and `updated_at` are both the file's own mtime, and rewrites it into an envelope on
-the next `update`. An unreadable mtime is not a corrupt record.
+the next `update`. A file the adapter cannot read at all — `read_text` or the mtime
+`stat` failing — is a `CorruptRecordError` like any other unreadable record, not a
+project stamped with a fallback: the two adapters must not disagree about what an
+unreadable file raises.
 
 ## The reserved name
 
@@ -220,7 +226,10 @@ as unguarded on both adapters — an in-place write with no version for a caller
 
 ## Paging
 
-`?limit=` (default 50, maximum 200) and `?offset=` (default 0) on `/projects`. The
+`?limit=` (1 to 200, default 50) and `?offset=` (0 or more, default 0) on `/projects`.
+A value outside those bounds is 422 `validation-failed`, declared on the route and in
+the contract — the conformance suite compares the contract against the app's own
+description, so a status missing from both would pass unnoticed. The
 page body:
 
 ```json
@@ -285,6 +294,10 @@ slash, so it is not a shape the contract can publish.
 `DELETE /projects/{project}` does not cascade. A project holding networks is 409
 `project-has-networks`, matching the port's own contract; the client deletes the
 networks first.
+
+The reserved-project guard comes first. Deleting the unassigned project while it
+holds networks is 409 `reserved-project`, not `project-has-networks`: it is refused
+for what it is, and emptying it would not make the delete succeed.
 
 ## Python API
 
