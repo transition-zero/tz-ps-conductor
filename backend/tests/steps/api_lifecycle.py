@@ -314,6 +314,11 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
     lifecycle_context.response = delete(_client(lifecycle_context), f"/projects/{name}")
 
 
+@when(parsers.parse('the projects are listed with "{query}"'))
+def _(lifecycle_context: LifecycleContext, query: str) -> None:
+    lifecycle_context.response = get(_client(lifecycle_context), f"/projects?{query}")
+
+
 @when(parsers.parse("the first {limit:d} projects are listed"))
 def _(lifecycle_context: LifecycleContext, limit: int) -> None:
     lifecycle_context.response = get(

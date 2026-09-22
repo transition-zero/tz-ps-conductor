@@ -103,7 +103,7 @@ def create_project(
     "/projects",
     operation_id="list_projects",
     response_model=schemas.ProjectPage,
-    responses=schemas.problem_responses(503),
+    responses=schemas.problem_responses(422, 503),
     tags=["projects"],
     description="List the projects, by name.",
 )

@@ -476,6 +476,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProjectPage'}
+        '422':
+          description: A paging query outside its bounds.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:

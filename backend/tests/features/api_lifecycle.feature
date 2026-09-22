@@ -359,6 +359,25 @@ Feature: Driving a solve over the HTTP API
     And the listing reports 3 projects in total
     And the listing holds 2 projects
 
+  Scenario: The reserved project is refused for being reserved, not for holding networks
+    Given a running API against an empty warehouse
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    And project "_unassigned" is deleted
+    Then the API answers 409
+    And the problem is a "reserved-project"
+
+  Scenario Outline: A paging query outside its bounds is refused
+    Given a running API against an empty warehouse
+    When the projects are listed with "<query>"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+
+    Examples:
+      | query       |
+      | limit=0     |
+      | limit=201   |
+      | offset=-1   |
+
   Scenario: The reserved project sorts under its HTTP token, not its stored name
     Given a running API against an empty warehouse
     When project "Zed" is created

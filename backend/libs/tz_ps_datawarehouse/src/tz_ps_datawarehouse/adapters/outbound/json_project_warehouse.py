@@ -133,7 +133,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
         record's rule, where a body the model refuses stays a `ValidationError` and
         only a parse failure is corrupt: here a JSON syntax error, a malformed envelope
         and a value the model refuses are all folded into `CorruptRecordError`
-        deliberately, since no caller needs to tell them apart.
+        deliberately, since no caller needs to tell them apart. `OSError` joins them:
+        the pre-envelope path reads the file's mtime, so a file that cannot be opened
+        or stat'd reaches a caller as an unreadable record rather than as a 500.
         """
         with record_lock(path):
             try:
@@ -153,7 +155,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                     created_at=datetime.fromisoformat(raw["created_at"]),
                     updated_at=datetime.fromisoformat(raw["updated_at"]),
                 )
-            except (ValidationError, ValueError, KeyError, TypeError) as exc:
+            except (ValidationError, ValueError, KeyError, TypeError, OSError) as exc:
                 log_and_raise(logger, CorruptRecordError(path), exc)
 
     def delete(self, name: str) -> None:

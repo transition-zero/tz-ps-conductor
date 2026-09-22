@@ -894,6 +894,21 @@ class TestACorruptProjectRecord:
     this record kind.
     """
 
+    def test_get_raises_on_a_file_it_cannot_open(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        path = project_record(tmp_path, "acme")
+        path.chmod(0o000)
+
+        # Act / Assert
+        try:
+            with pytest.raises(CorruptRecordError):
+                project_warehouse.get("acme")
+        finally:
+            path.chmod(0o600)
+
     def test_get_raises_on_a_file_that_is_not_utf8(
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
