@@ -364,10 +364,27 @@ write lands only while that version is still current, and raises `VersionConflic
 otherwise. The route answers 412 for it; `Project.update_network` already promises the
 same error for the same reason.
 
-An adapter with no version genealogy cannot honour it. `NON_VERSIONED` raises rather
-than accepting a guarantee it will not keep: a silent downgrade would leave the 412
-reading as a concurrency check on a backend where it is not one, which is the defect
-this replaces.
+`expected_version_id` and `parent_version_id` answer different questions and are
+deliberately allowed to differ. `parent_version_id` chooses lineage — which version the
+new one descends from — and `expected_version_id` guards the tip. Given both, the write
+means "descend from X, but only while the tip is still Y", which is coherent: the port
+already documents that a save naming an older parent becomes current, so displacing Y
+with a child of X is a thing a caller can intend. The route never uses that freedom —
+it writes the version it checked, so the two are equal on every `PUT` — but the port
+keeps it, because a run authoring from the version it read has exactly this shape.
+A contract test covers the mismatched pair: the write lands while the tip is Y, and
+raises once the tip has moved, whatever `parent_version_id` names.
+
+An adapter with no version genealogy cannot honour it. `NON_VERSIONED` raises
+`PreconditionUnsupportedError` (new, in `tz_ps_datawarehouse`) rather than accepting a
+guarantee it will not keep: a silent downgrade would leave the 412 reading as a
+concurrency check on a backend where it is not one, which is the defect this replaces.
+
+Over HTTP that is **501 `precondition-unsupported`**, not 412. The two say different
+things and a client acts on them differently: 412 means the network moved, so re-read
+and retry; 501 means this deployment cannot answer the question at all, so stop sending
+the header. A route test pins it, because the alternative — an unmapped error — is the
+500 this whole section exists to avoid.
 
 `If-Match` on `PUT` only. `networks.delete` takes no version guard, so a conditional
 DELETE would be a promise the storage cannot keep.
@@ -421,6 +438,7 @@ Three of these are already-raised errors that would otherwise surface as 500s.
 | `current-version` | 409 | `CurrentVersionCannotBeDeletedError` |
 | `last-version` | 409 | `LastVersionError` |
 | `precondition-failed` | 412 | `PreconditionFailedError` (new, in `tz_ps_http`) |
+| `precondition-unsupported` | 501 | `PreconditionUnsupportedError` (new, in `tz_ps_datawarehouse`) |
 
 ## Python API
 
