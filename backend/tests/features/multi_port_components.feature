@@ -70,3 +70,35 @@ Feature: Building a component with more ports than the registry lists
       | payload    | verdict |
       | multi-port | accept  |
       | mistyped   | reject  |
+
+  # The framework's own list of attributes that may be set per timestep cannot
+  # name efficiency2, because the family has no upper bound. So the component's
+  # own answer counts alongside that list: a resolved list is incomplete for an
+  # expandable type, not a refusal.
+  Scenario: A per-timestep value is set on an extra port of a component already attached
+    Given a PyPSA network with buses "elec", "h2" and "heat"
+    And the network has 3 timesteps
+    And a link "electrolyser" already attached from "elec" to "h2" and on to "heat"
+    When a per-timestep efficiency2 is set on "electrolyser"
+    Then its efficiency2 is held as a series, one value per timestep
+
+  # The component widens the answer for a port and for nothing else, or the
+  # check would have stopped meaning anything.
+  Scenario: An attribute that is neither a port nor declared is still refused
+    Given a PyPSA network with buses "elec", "h2" and "heat"
+    And the network has 3 timesteps
+    And a link "electrolyser" already attached from "elec" to "h2" and on to "heat"
+    When a per-timestep marginal_cost2x is set on "electrolyser"
+    Then the write is refused as an attribute that cannot be set per timestep
+    And the refusal names the attribute "marginal_cost2x"
+
+  # rate2 grows from rate1 and not from an unsuffixed `rate`, while efficiency2
+  # grows from an unsuffixed `efficiency`. A port may be set per timestep
+  # exactly when the attribute it grew from may, so the two resolve differently
+  # and must both be checked.
+  Scenario: A process's extra port carries a value that varies over time
+    Given a PyPSA network with buses "gas", "elec" and "heat"
+    And the network has 3 timesteps
+    When a process "chp" is attached with a per-timestep rate2
+    Then the process is attached
+    And its rate2 is held as a series, one value per timestep

@@ -1,0 +1,362 @@
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Any
+
+import pandas as pd
+import pypsa
+import pytest
+import tz_ps_pypsa
+from pytest_bdd import given, parsers, then, when
+from tz_ps_models import ComponentModel, Parameter
+from tz_ps_models.parameter import ValueKind
+
+from tz_ps_composer.errors import InvalidComponentAttributesError
+from tz_ps_composer.network import Network
+
+# A curve's x axis is a second registry-declared attribute, not a fixed name:
+# marginal_cost and efficiency vary against p_pu, capital_cost against p_nom.
+_X_ATTRIBUTE = {"marginal_cost": "p_pu", "capital_cost": "p_nom", "efficiency": "p_pu"}
+
+
+@dataclass
+class CurveContext:
+    network: Network | None = None
+    pypsa_network: pypsa.Network | None = None
+    buses: tuple[str, str] = ("", "")
+    attached: ComponentModel | None = None
+    refusal: Exception | None = None
+    curve: tuple[tuple[float, ...], tuple[float, ...]] = ((), ())
+    # Curves to import, gathered before the When builds them into the real
+    # pypsa.Network's own piecewise store: attribute -> {component name: (x, y)}.
+    curve_entries: dict[str, dict[str, tuple[tuple[float, ...], tuple[float, ...]]]] = field(
+        default_factory=dict
+    )
+    log_records: list[logging.LogRecord] = field(default_factory=list)
+
+
+@pytest.fixture
+def curve_context() -> CurveContext:
+    return CurveContext()
+
+
+def _curve_payload(points: str) -> dict[str, float]:
+    # The x coordinate keeps its written spelling, string not float: "0" and
+    # "0.0" name the same breakpoint, and a Python float key would silently
+    # collapse the two before the write ever sees them.
+    pairs = (pair.strip().split(":") for pair in points.split(","))
+    return {x: float(y) for x, y in pairs}
+
+
+def _expected_curve(points: str) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    paired = sorted(
+        ((float(x), y) for x, y in _curve_payload(points).items()), key=lambda pair: pair[0]
+    )
+    return tuple(x for x, _ in paired), tuple(y for _, y in paired)
+
+
+def _attach(context: CurveContext, component_type: str, name: str, **attributes: Any) -> None:
+    assert context.network is not None
+    try:
+        context.attached = context.network.add(component_type, name, **attributes)
+    except Exception as refusal:  # noqa: BLE001 - the refusal is what a scenario asserts
+        context.refusal = refusal
+
+
+@given(parsers.parse('a PyPSA network with buses "{first}" and "{second}"'))
+def _(curve_context: CurveContext, first: str, second: str) -> None:
+    network = Network(name="curves", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.add("Bus", first)
+    network.add("Bus", second)
+    curve_context.network = network
+    curve_context.buses = (first, second)
+
+
+def _attach_with_curve(
+    curve_context: CurveContext, noun: str, name: str, attribute: str, points: str
+) -> None:
+    first, second = curve_context.buses
+    if noun == "link":
+        _attach(
+            curve_context,
+            "Link",
+            name,
+            bus0=first,
+            bus1=second,
+            **{attribute: _curve_payload(points)},
+        )
+    else:
+        _attach(
+            curve_context, noun.capitalize(), name, bus=first, **{attribute: _curve_payload(points)}
+        )
+
+
+@when(parsers.parse('a {noun:w} "{name}" is attached with an {attribute} curve of "{points}"'))
+@when(parsers.parse('a {noun:w} "{name}" is attached with a {attribute} curve of "{points}"'))
+def _(curve_context: CurveContext, noun: str, name: str, attribute: str, points: str) -> None:
+    _attach_with_curve(curve_context, noun, name, attribute, points)
+
+
+@then(parsers.parse('"{name}" is attached'))
+def _(curve_context: CurveContext, name: str) -> None:
+    assert curve_context.refusal is None, curve_context.refusal
+    assert curve_context.attached is not None
+    assert curve_context.attached.name == name
+
+
+@then(parsers.parse('its {attribute} is held as a curve through "{points}"'))
+def _(curve_context: CurveContext, attribute: str, points: str) -> None:
+    component = curve_context.attached
+    assert component is not None
+    parameter = component.find_parameter(attribute)
+    assert parameter is not None
+    x_values, values = _expected_curve(points)
+    assert parameter.x_values == x_values
+    assert tuple(parameter.values) == values
+
+
+@then(parsers.parse("its {attribute} holds no single value"))
+def _(curve_context: CurveContext, attribute: str) -> None:
+    component = curve_context.attached
+    assert component is not None
+    assert getattr(component, attribute) is None
+
+
+@when(parsers.parse('a {noun:w} is attached with a {attribute} curve of "{points}"'))
+def _(curve_context: CurveContext, noun: str, attribute: str, points: str) -> None:
+    first, _ = curve_context.buses
+    if noun == "generator":
+        _attach(
+            curve_context,
+            "Generator",
+            "candidate",
+            bus=first,
+            **{attribute: _curve_payload(points)},
+        )
+    else:
+        _attach(
+            curve_context, noun.capitalize(), "candidate", **{attribute: _curve_payload(points)}
+        )
+
+
+@then("the attach is refused as an attribute that takes no curve")
+def _(curve_context: CurveContext) -> None:
+    refusal = curve_context.refusal
+    assert isinstance(refusal, InvalidComponentAttributesError), refusal
+
+
+@then("the attach is refused as a breakpoint written twice")
+def _(curve_context: CurveContext) -> None:
+    refusal = curve_context.refusal
+    assert isinstance(refusal, InvalidComponentAttributesError), refusal
+    assert any("written twice" in failure.message for failure in refusal.failures)
+
+
+@then(parsers.parse('the refusal names the curve attribute "{attribute}"'))
+def _(curve_context: CurveContext, attribute: str) -> None:
+    refusal = curve_context.refusal
+    assert isinstance(refusal, InvalidComponentAttributesError), refusal
+    # A curve refusal is raised by a model-level validator, so pydantic reports
+    # it at loc=() and failures[0].attribute is empty; the name survives only
+    # in the message.
+    assert any(f"{attribute!r}" in failure.message for failure in refusal.failures)
+
+
+@given(parsers.parse("it has {count:d} timesteps"))
+def _(curve_context: CurveContext, count: int) -> None:
+    assert curve_context.network is not None
+    curve_context.network.timesteps = tuple(f"t{index}" for index in range(count))
+
+
+_DEFAULT_CURVE = ((0.0, 1.0), (0.5, 0.9))
+
+
+@given(parsers.parse('a link "{name}" already attached with an {attribute} curve'))
+def _(curve_context: CurveContext, name: str, attribute: str) -> None:
+    first, second = curve_context.buses
+    x_values, values = _DEFAULT_CURVE
+    _attach(
+        curve_context,
+        "Link",
+        name,
+        bus0=first,
+        bus1=second,
+        **{attribute: dict(zip(x_values, values, strict=True))},
+    )
+    curve_context.curve = _DEFAULT_CURVE
+
+
+@when(parsers.parse("a single {attribute} of {value:g} is written to it"))
+def _(curve_context: CurveContext, attribute: str, value: float) -> None:
+    network = curve_context.network
+    component = curve_context.attached
+    assert network is not None and component is not None
+    try:
+        network.set_parameter(
+            component,
+            Parameter(attribute=attribute, value_kind=ValueKind.CONSTANT, values=(value,)),
+        )
+    except Exception as refusal:  # noqa: BLE001 - the refusal is what a scenario asserts
+        curve_context.refusal = refusal
+
+
+@when(parsers.parse("a per-timestep {attribute} is written to it"))
+def _(curve_context: CurveContext, attribute: str) -> None:
+    network = curve_context.network
+    component = curve_context.attached
+    assert network is not None and component is not None
+    values = tuple(0.1 * (index + 1) for index in range(len(network.timesteps)))
+    try:
+        network.set_parameter(component, Parameter(attribute=attribute, values=values))
+    except Exception as refusal:  # noqa: BLE001 - the refusal is what a scenario asserts
+        curve_context.refusal = refusal
+
+
+@then("the write is refused because the attribute already holds a curve")
+def _(curve_context: CurveContext) -> None:
+    refusal = curve_context.refusal
+    assert isinstance(refusal, ValueError), refusal
+    assert not isinstance(refusal, InvalidComponentAttributesError), refusal
+    assert "already holds a curve" in str(refusal)
+
+
+@then(parsers.parse("its {attribute} is still the curve it held"))
+def _(curve_context: CurveContext, attribute: str) -> None:
+    component = curve_context.attached
+    assert component is not None
+    parameter = component.find_parameter(attribute)
+    assert parameter is not None
+    x_values, values = curve_context.curve
+    assert parameter.x_values == x_values
+    assert tuple(parameter.values) == values
+
+
+def _curve_pypsa_network(curve_context: CurveContext) -> pypsa.Network:
+    if curve_context.pypsa_network is None:
+        network = pypsa.Network(name="curve import")
+        network.add("Bus", "z1")
+        curve_context.pypsa_network = network
+    return curve_context.pypsa_network
+
+
+def _record_curve(
+    curve_context: CurveContext,
+    attribute: str,
+    name: str,
+    x_values: tuple[float, ...],
+    values: tuple[float, ...],
+) -> None:
+    network = _curve_pypsa_network(curve_context)
+    network.add("Generator", name, bus="z1", p_nom=100)
+    curve_context.curve_entries.setdefault(attribute, {})[name] = (x_values, values)
+
+
+@given(parsers.parse('a pypsa.Network whose generator "{name}" carries a {attribute} curve'))
+def _(curve_context: CurveContext, name: str, attribute: str) -> None:
+    _record_curve(curve_context, attribute, name, (0.0, 1.0), (0.0, 75.0))
+
+
+@given(
+    parsers.parse(
+        'a pypsa.Network whose generator "{name}" carries a {attribute} curve '
+        "of {count:d} breakpoints"
+    )
+)
+@given(
+    parsers.parse('whose generator "{name}" carries a {attribute} curve of {count:d} breakpoints')
+)
+def _(curve_context: CurveContext, name: str, attribute: str, count: int) -> None:
+    x_values = tuple(float(index) for index in range(count))
+    values = tuple(float(10 * (index + 1)) for index in range(count))
+    _record_curve(curve_context, attribute, name, x_values, values)
+
+
+@when("that network is imported")
+def _(curve_context: CurveContext, caplog: pytest.LogCaptureFixture) -> None:
+    pypsa_network = curve_context.pypsa_network
+    assert pypsa_network is not None
+    for attribute, curves in curve_context.curve_entries.items():
+        x_attribute = _X_ATTRIBUTE[attribute]
+        columns = [pair for name in curves for pair in ((name, x_attribute), (name, attribute))]
+        length = max(len(xs) for xs, _ in curves.values())
+        rows = []
+        for row in range(length):
+            cells: list[float] = []
+            for xs, ys in curves.values():
+                cells += [xs[row], ys[row]] if row < len(xs) else [float("nan"), float("nan")]
+            rows.append(cells)
+        frame = pd.DataFrame(
+            rows,
+            index=pd.Index(range(length), name="breakpoint"),
+            columns=pd.MultiIndex.from_tuples(columns, names=["name", "attribute"]),
+        )
+        pypsa_network.components["Generator"].piecewise[attribute] = frame
+    curve_context.network = Network.import_network(tz_ps_pypsa.FRAMEWORK_NAME, pypsa_network)
+    curve_context.log_records = list(caplog.records)
+
+
+@then(parsers.parse('"{name}" holds the {attribute} curve it was given'))
+def _(curve_context: CurveContext, name: str, attribute: str) -> None:
+    network = curve_context.network
+    assert network is not None
+    component = network.get("Generator", name)
+    assert component is not None
+    parameter = component.find_parameter(attribute)
+    assert parameter is not None
+    x_values, values = curve_context.curve_entries[attribute][name]
+    assert parameter.x_values == x_values
+    assert tuple(parameter.values) == values
+
+
+@then(parsers.parse('"{name}" reports no single {attribute}'))
+def _(curve_context: CurveContext, name: str, attribute: str) -> None:
+    network = curve_context.network
+    assert network is not None
+    component = network.get("Generator", name)
+    assert component is not None
+    assert getattr(component, attribute) is None
+
+
+@then(parsers.parse('"{name}" holds a {attribute} curve of {count:d} breakpoints'))
+def _(curve_context: CurveContext, name: str, attribute: str, count: int) -> None:
+    network = curve_context.network
+    assert network is not None
+    component = network.get("Generator", name)
+    assert component is not None
+    parameter = component.find_parameter(attribute)
+    assert parameter is not None
+    assert len(parameter.x_values) == count
+
+
+@given(
+    parsers.parse(
+        'a pypsa.Network whose generator "{name}" carries a {attribute} curve that does not rise'
+    )
+)
+def _(curve_context: CurveContext, name: str, attribute: str) -> None:
+    # Not sorted first: the x values arrive in this row order, exactly as a
+    # real curve read off a fork or an older writer would.
+    _record_curve(curve_context, attribute, name, (0.0, 1.0, 0.5), (0.0, 50.0, 90.0))
+
+
+@given(parsers.parse('whose generator "{name}" carries a {attribute} curve that does'))
+def _(curve_context: CurveContext, name: str, attribute: str) -> None:
+    _record_curve(curve_context, attribute, name, (0.0, 1.0), (10.0, 75.0))
+
+
+@then(parsers.parse('"{name}" holds no {attribute} curve'))
+def _(curve_context: CurveContext, name: str, attribute: str) -> None:
+    network = curve_context.network
+    assert network is not None
+    component = network.get("Generator", name)
+    assert component is not None
+    assert component.find_parameter(attribute) is None
+
+
+@then(parsers.parse('the import reports "{name}" and the rule its curve broke'))
+def _(curve_context: CurveContext, name: str) -> None:
+    assert any(
+        name in record.getMessage() and "increasing" in record.getMessage()
+        for record in curve_context.log_records
+    )
