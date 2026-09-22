@@ -110,6 +110,17 @@ Each adapter answers the way it already answers `NetworkRecord.created_at`:
   second commit existing only to carry `updated_at` onto the tip, and skipped when both
   fall in the same second. A project exposes no history, so that second commit is an
   audit record rather than a version a client can reach.
+
+**Project timestamps are whole seconds on the git adapter.** Both come from commit
+author dates, which git holds to the second, so a project created and described within
+one second reports equal stamps — natively, not only after a migration, since
+`_record_at` reads the same dates either way. That is the invariant rather than a defect
+of the import: a JSON envelope's sub-second precision survives on the JSON adapter and is
+truncated on the git one, which is why the migration test asserts to whole-second
+precision. Deriving project stamps from the commit's sub-second `written_at` instead was
+rejected: it exists to order a network's versions, a project has none to order, and it
+reports when a commit was written rather than the date it carries — which for an import
+is the import.
 - **JSON** (`JsonProjectWarehouse`) stores the project in an envelope alongside the
   document, as `StoredNetwork` does for networks. `create` stamps both; `update`
   moves `updated_at` only.
@@ -272,8 +283,11 @@ Two helpers in `routes.py` carry the translation, one per direction:
 
 - an inbound FastAPI dependency resolving the `{project}` path parameter, mapping
   `_unassigned` to `""` and passing every other name through;
-- an outbound function naming a record, mapping `""` to `_unassigned` when a
-  `schemas.Project` is built.
+- an outbound function naming a record, mapping `""` to `_unassigned` wherever a project
+  name reaches a response — not only in `schemas.Project`. `schemas.Network.project`,
+  `schemas.Run.network.project` and both `Location` headers carry one too, and a header
+  reporting the stored name would hand a client the doubled-slash URL this design
+  rejects. The rule is that no response emits the stored name, in a body or a header.
 
 Because the body's `name` is always the path segment it was reached by, a client can
 rebuild an item's URL from a list entry without special-casing anything — which is the
