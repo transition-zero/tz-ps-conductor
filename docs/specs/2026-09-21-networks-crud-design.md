@@ -112,7 +112,10 @@ class NetworkRecord(BaseModel):
     """When the record was first written. Never moves."""
 
     metadata: dict[str, MetadataValue]
-    """What the last solve produced, keyed by the solver's own attribute names."""
+    """What the solve that produced this version left, keyed by the solver's own
+    attribute names. Read at ``version_id``, like ``version`` and unlike
+    ``created_at``: reading an older version reports that version's numbers, not
+    the current one's."""
 
     version: VersionInfo
     """The version this record was read at. Carries the status."""
@@ -188,6 +191,9 @@ already see on one route appears on the others.
   cases.
 - One test pinning that `record.version.status` reports what the network was stored
   with, since that is now the only place status is read from.
+- One pinning that `metadata` is read at the version asked for: two versions whose
+  solves left different numbers, each reporting its own, and `created_at` unmoved
+  across both.
 
 ---
 
@@ -325,11 +331,10 @@ change the design:
 - **Orval does not turn a declared header parameter into a function argument.**
   `create_run` declares `Idempotency-Key` and the generated `createRun(project, name,
   options?)` has no argument for it. A header is sent through the generated hook's
-  `request` option — `useReplaceNetwork({ request: { headers: { "If-Match": `"${id}"` } } })`
-  — the quotes being part of the entity-tag, which the body's bare `version_id` does
-  not carry
+  `request` option — ``useReplaceNetwork({ request: { headers: { "If-Match": `"${id}"` } } })``
   — which is orval's sanctioned channel (`SecondParameter<typeof customFetch>`), not
-  the hand-written request that `frontend/CLAUDE.md` forbids.
+  the hand-written request that `frontend/CLAUDE.md` forbids. The quotes around the id
+  are part of the entity-tag; the body's bare `version_id` does not carry them.
 
 ## Paging
 
