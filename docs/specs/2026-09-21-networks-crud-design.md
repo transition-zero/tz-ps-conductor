@@ -113,9 +113,9 @@ class NetworkRecord(BaseModel):
 
     metadata: dict[str, MetadataValue]
     """What the solve that produced this version left, keyed by the solver's own
-    attribute names. Read at ``version_id``, like ``version`` and unlike
-    ``created_at``: reading an older version reports that version's numbers, not
-    the current one's."""
+    attribute names, and empty for a version no solve produced. Read at
+    ``version_id``, like ``version`` and unlike ``created_at``: reading an older
+    version reports that version's numbers, not the current one's."""
 
     version: VersionInfo
     """The version this record was read at. Carries the status."""
@@ -286,6 +286,12 @@ Content-Type: application/json
 - `framework`, `status` and `metadata` are refused (`extra="forbid"`). The first is
   fixed at create; the other two are solve output, refused for the same reason
   `ComponentCreate` refuses `unmapped`.
+- The version a replacement writes therefore reports `status` `not_run` and an empty
+  `metadata`, whatever the version it replaced held. This is not a rule the replace
+  invents: `NetworkModel.clear_results` is called by every edit a network owns, so
+  that "a model can never be stored claiming results for inputs it no longer has",
+  and a replacement is the largest edit there is. A client that wants the old numbers
+  reads the version that holds them.
 - 404 when the network does not exist. Creation stays with `POST`, which is where the
   framework is validated and where `NetworkAlreadyExistsError` belongs.
 - An empty diff writes nothing and answers 200 with the current version. The client
@@ -398,7 +404,8 @@ Following `backend/CLAUDE.md`: interface-level, at the HTTP boundary and the Pyt
 API's public surface, not per function.
 
 - `api_lifecycle.feature` gains scenarios for: a network replaced and read back at its
-  new version; a replace of unchanged content answering the same `version_id`; a stale
+  new version, reporting `not_run` and empty `metadata` where the version it replaced
+  was solved; a replace of unchanged content answering the same `version_id`; a stale
   `If-Match` answering 412; a network deleted and then 404 on read; a version deleted;
   the current version refusing deletion.
 - `api_contract_conformance.feature` needs no new scenarios — it already checks both
