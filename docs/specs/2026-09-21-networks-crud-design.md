@@ -47,8 +47,8 @@ Five defects fall out of that asymmetry, and this design closes all of them:
 Two pull requests, in order, following PR A and PR B of the projects stage. Each is
 independently releasable.
 
-- **PR C — collapse `NetworkRecord` and `NetworkSummary`.** One contract change:
-  `metadata` leaves the network body.
+- **PR C — collapse `NetworkRecord` and `NetworkSummary`.** One contract change: the
+  network body reports `metadata` at every fidelity, where the listing omitted it.
 - **PR D — the CRUD surface.** Everything else.
 
 ---
@@ -88,10 +88,19 @@ Strip the duplicate and the two types differ by exactly `created_at` and `metada
 
 ## The collapse
 
-`metadata` belongs on the network object, not on a record about it. It holds what the
-last solve produced, and it is already reachable: `results_of` builds a `RunResult`
-from `NetworkModel.metadata`, which is what `GET …/results` reports as `objective`.
-Taking it off the record loses nothing over HTTP.
+`metadata` **stays**. Taking it off the record was the obvious saving, and it is the
+one thing the collapse cannot afford: it is reachable nowhere else.
+`fold.results_of` fills `NetworkModel.metadata` from every `RunAttribute` a solver
+returns — the PyPSA solver emits `objective` and `solve_time` — while `NetworkResults`
+publishes `objective` alone. Dropping it from the response would make every other
+attribute unreachable over HTTP.
+
+So the merge keeps `metadata`, and `get_record` pays a `NetworkModel` read to fill it
+rather than answering from `NetworkMetadata` alone. That is the cost of the collapse,
+and it is worth stating plainly: `get_summary`'s promise that no caller pays for a
+`NetworkModel` does not survive. If that read proves too expensive on a network with a
+year of results, the answer is a `metadata=False` parameter on `get_record`, not a
+second record type.
 
 ```python
 class NetworkRecord(BaseModel):
@@ -101,6 +110,9 @@ class NetworkRecord(BaseModel):
     framework_name: str
     created_at: datetime
     """When the record was first written. Never moves."""
+
+    metadata: dict[str, MetadataValue]
+    """What the last solve produced, keyed by the solver's own attribute names."""
 
     version: VersionInfo
     """The version this record was read at. Carries the status."""
@@ -115,16 +127,11 @@ One port method replaces two:
 def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord
 ```
 
-Dropping `metadata` is what makes the merge cheaper rather than a compromise.
-`get_summary` promised that every fact is read off the stored document and no caller
-pays for a `NetworkModel`. `get_record` keeps that promise through `NetworkMetadata`
-(`extra="ignore"`, three fields), and `metadata` was the only field that forced a read
-past it.
-
 This is the rule `backend/CLAUDE.md` already applies, applied once more. It records
 why there is no plain `get`: "it returned a strict subset of `get_version`, so every
-implementer carried a method the port did not need." Once `metadata` is off it,
-`get_summary` is a strict subset of `get_record` in exactly that sense.
+implementer carried a method the port did not need." `get_summary` is a strict subset
+of `get_record` in exactly that sense — the same fields, read at whichever version is
+asked for.
 
 `backend/CLAUDE.md` states the current shape — "`NetworkWarehouse` reads a network
 four ways and no more", naming `get_summary` and `NetworkSummary` — so PR C updates
@@ -153,6 +160,12 @@ remaining networks without decoding them, which is exactly what a key-only listi
 for. `ProjectWarehouse.list_networks` only delegates to it, and `Project.list_networks`
 has no caller at all.
 
+`NetworkWarehouse.list` is key-only, so it is not what serves a listing:
+`Project.list_network_records()` reads through `ProjectWarehouse.list_network_records`,
+which already returns full `NetworkRecord` bodies. `GET …/networks` pages that listing
+under the rules in **Paging** below — `limit`, `offset`, newest first with `key` as the
+tiebreak.
+
 ## Naming
 
 `backend/CLAUDE.md` now requires a method called with parentheses to carry a verb, and
@@ -163,8 +176,10 @@ noun-named reads, so it renames them — `get_network_record` and `list_network_
 
 ## Contract change
 
-`metadata` leaves the `Network` schema. The `api_lifecycle.feature` steps that assert
-"status `not_run` and no metadata" lose their second clause.
+`metadata` stays in the `Network` schema and is now populated at every fidelity:
+`_network_resource` never set it, so the listing and the detail read disagreed about
+the same declared schema. Closing that is the contract change — a field a client could
+already see on one route appears on the others.
 
 ## Tests
 
@@ -218,7 +233,8 @@ One body, from one `NetworkRecord`, for list, get, create and replace alike:
   "created_at": "2026-09-17T09:20:00Z",
   "version_id": "8f3a1c…",
   "version_number": 7,
-  "status": "not_run"
+  "status": "not_run",
+  "metadata": {"objective": 12345.6, "solve_time": 4.2}
 }
 ```
 
@@ -309,7 +325,9 @@ change the design:
 - **Orval does not turn a declared header parameter into a function argument.**
   `create_run` declares `Idempotency-Key` and the generated `createRun(project, name,
   options?)` has no argument for it. A header is sent through the generated hook's
-  `request` option — `useReplaceNetwork({ request: { headers: { "If-Match": id } } })`
+  `request` option — `useReplaceNetwork({ request: { headers: { "If-Match": `"${id}"` } } })`
+  — the quotes being part of the entity-tag, which the body's bare `version_id` does
+  not carry
   — which is orval's sanctioned channel (`SecondParameter<typeof customFetch>`), not
   the hand-written request that `frontend/CLAUDE.md` forbids.
 
