@@ -325,6 +325,13 @@ table names storage as what not to use it for.
 not arise here: a notebook addresses it as `""`, which is the name it is stored under,
 and only HTTP needs a token because only HTTP needs a path segment.
 
+`list()` answers with records, not `Project` handles: a listing is a read, and building
+a handle per row would cost a wrapper for every project a caller only wanted to display.
+`update_description` and `delete` are methods on `Project`, so acting on a row means
+`Project.using(warehouse).get(record.project.name)` first. That is the same shape as the
+network side, where `list_network_records` answers with records and `load_network` is
+what hands back something you can save.
+
 ## Tests
 
 Following `backend/CLAUDE.md`: interface-level, at the HTTP boundary and the Python
