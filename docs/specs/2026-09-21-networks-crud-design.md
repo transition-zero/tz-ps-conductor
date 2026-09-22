@@ -90,8 +90,9 @@ Strip the duplicate and the two types differ by exactly `created_at` and `metada
 
 `metadata` **stays**. Taking it off the record was the obvious saving, and it is the
 one thing the collapse cannot afford: it is reachable nowhere else.
-`fold.results_of` fills `NetworkModel.metadata` from every `RunAttribute` a solver
-returns — the PyPSA solver emits `objective` and `solve_time` — while `NetworkResults`
+`NetworkModel.metadata` is where a solver's attributes are stored — the PyPSA solver
+emits `objective` and `solve_time` — and `fold.results_of` only *reads* it, narrowing to
+a `RunResult` and dropping every non-numeric value, which is why `NetworkResults`
 publishes `objective` alone. Dropping it from the response would make every other
 attribute unreachable over HTTP.
 
@@ -155,13 +156,31 @@ port that no longer exists.
 | `Project.network_records` | `Project.list_network_records` (same rule) |
 | `routes._created_record` | a real `get_record` after the create |
 | two reads in `routes.get_network` | one |
-| `ProjectWarehouse.list_networks` | `NetworkWarehouse.list(project)` |
+| `ProjectWarehouse.list_networks` | `ProjectWarehouse.list_network_records` |
 | `Project.list_networks` | `Project.list_network_records()` |
+| `tests/test_project.py:44`, `:49` | the same, reading `record.key` |
+| `docs/examples/pypsa/example-3/import_a_preconstructed_model.ipynb:308` | the same |
 
-`NetworkWarehouse.list` stays: `JsonProjectWarehouse.delete` uses it to count
-remaining networks without decoding them, which is exactly what a key-only listing is
-for. `ProjectWarehouse.list_networks` only delegates to it, and `Project.list_networks`
-has no caller at all.
+One record-bearing listing per level, by the rule this design applies to
+`NetworkSummary`: a key is `record.key`, so a key-only listing beside a record-bearing
+one on the same port is the same strict-subset smell.
+
+The replacement is `ProjectWarehouse.list_network_records`, **not**
+`NetworkWarehouse.list(project)`. `list_networks` does not only delegate — it calls
+`require_existing_project` first, and the port documents the `ProjectNotFoundError` that
+raises. `NetworkWarehouse.list` enforces nothing, so swapping to it would turn that
+error into an empty list. Three tests pin the current behaviour and would have caught
+it: `test_unknown_project_raises`, `test_list_networks_unknown_project_raises` and
+`test_list_networks_unknown_project_logs_warning`.
+
+`NetworkWarehouse.list` stays, as an internal cheap count rather than a public
+replacement: `JsonProjectWarehouse.delete` uses it to count remaining networks without
+decoding them, which is the one thing a key-only listing is still for.
+
+`Project.list_networks` has three callers, not none, and one of them is a committed
+notebook that `tests/test_examples_notebooks.py` runs — so removing it without them
+breaks CI. They move in the same pull request; the notebook's membership test becomes
+`any(record.key == key for record in project.list_network_records())`.
 
 `NetworkWarehouse.list` is key-only, so it is not what serves a listing:
 `Project.list_network_records()` reads through `ProjectWarehouse.list_network_records`,
@@ -189,6 +208,11 @@ already see on one route appears on the others.
 - The `NetworkWarehouse` contract tests currently covering `get_summary` move to
   `get_record(version_id=…)`, keeping the version-selection and `VersionNotFoundError`
   cases.
+- A `NetworkWarehouse` contract test for `expected_version_id`, since a 412 is only
+  worth having if the swap under it is atomic: a write naming a version that another
+  write has already displaced raises `VersionConflictError`, and the displacing write
+  survives. Run against both adapters, with `NON_VERSIONED` asserted to raise rather
+  than accept the parameter.
 - One test pinning that `record.version.status` reports what the network was stored
   with, since that is now the only place status is read from.
 - One pinning that `metadata` is read at the version asked for: two versions whose
@@ -303,16 +327,47 @@ Content-Type: application/json
 
 `If-Match` carries a `version_id`. A mismatch is 412 `precondition-failed`.
 
-**It cannot be implemented by passing `parent_version_id` through.** The port
-documents that "a save that names an older parent still becomes the current version",
-so a stale parent branches rather than conflicts. The route therefore:
+**It cannot be implemented by passing `parent_version_id` through, and it cannot be
+implemented in the route either.** The port documents that "a save that names an older
+parent still becomes the current version", so a stale parent branches rather than
+conflicts. A route that read the current version, compared it, and then wrote would be
+worse than useless: `warehouse.py:194-195` already rules that shape out — "checking the
+version and then writing it is last-write-wins however each half is locked".
 
-1. reads `get_record(key).version.version_id`,
-2. answers 412 when `If-Match` disagrees with it,
-3. writes with that id as `parent_version_id`.
+The compare-and-swap that would do the job exists and compares the wrong value. The git
+adapter's `_tip_guard_for` resolves the network's `current` ref **inside** `update`, so
+the swap covers the window from its own read to the write, not from the caller's read.
+A version B written between the route's read and the call is what the swap then expects
+and finds, so it succeeds, the replacement's parent becomes current, B is displaced, and
+no 409 is raised. B survives in history; the edit a client made against it does not. A
+`NON_VERSIONED` adapter runs no comparison at all.
 
-The remaining read-to-write window is covered by the warehouse's own guard, which
-surfaces as the existing 409 `version-conflict`. No warehouse change.
+So `expected_version_id` goes down to `NetworkWarehouse.update`, and the swap tests it
+instead of the tip the adapter read for itself:
+
+```python
+def update(
+    self,
+    network: NetworkModel,
+    title: str,
+    *,
+    description: str = "",
+    parent_version_id: VersionId = VersionId.LATEST,
+    expected_version_id: VersionId | None = None,
+    authored_by: RunAttempt | None = None,
+    series: SeriesHandover | None = None,
+) -> VersionInfo
+```
+
+Left `None` — every caller that exists today — nothing changes. Given a version, the
+write lands only while that version is still current, and raises `VersionConflictError`
+otherwise. The route answers 412 for it; `Project.update_network` already promises the
+same error for the same reason.
+
+An adapter with no version genealogy cannot honour it. `NON_VERSIONED` raises rather
+than accepting a guarantee it will not keep: a silent downgrade would leave the 412
+reading as a concurrency check on a backend where it is not one, which is the defect
+this replaces.
 
 `If-Match` on `PUT` only. `networks.delete` takes no version guard, so a conditional
 DELETE would be a promise the storage cannot keep.

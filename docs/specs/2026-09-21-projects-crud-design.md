@@ -33,8 +33,10 @@ Four defects fall out of that asymmetry, and this design closes all of them:
 
 1. `POST /projects` answers 201 with no `Location`, because there is no
    `GET /projects/{project}` to point at.
-2. `ProjectHasNetworksError` has no `Problem` mapping. Nothing raises it today because
-   no delete route exists; the moment one does it becomes a 500.
+2. `ProjectHasNetworksError` has no `Problem` mapping. Both adapters raise it from
+   `delete` already, so a notebook reaching `get_warehouse().projects.delete(name)` sees
+   it; what no request can do yet is turn it into a 500, because no route and no
+   `Project` method reaches it.
 3. Neither adapter refuses `delete("")`. `JsonProjectWarehouse.delete` would unlink the
    materialized file while its own `exists("")` kept returning `True`, so the record
    would silently reappear on the next read. `update("")` is unguarded for the same
@@ -87,8 +89,9 @@ is the smell `backend/CLAUDE.md` records as the reason there is no plain
 — and **return the `ProjectRecord` they wrote** rather than `None`. `POST /projects`
 has to answer with both stamps, and `NetworkWarehouse.add` already sets the precedent
 that a write returns the record-level fact it minted. The alternative is a
-read-after-write in the route, which is the shape `routes._created_record` is
-criticised for on the network side.
+read-after-write in the route. `routes._created_record` avoids one by synthesising a
+record from the `VersionInfo` the write returned, and its own docstring gives the price:
+that is "only sound for a first version".
 
 The nesting is for the Python side. The HTTP body flattens it, so a client sees
 `name` and `description` beside the two stamps rather than a `project` object.
@@ -99,7 +102,14 @@ Each adapter answers the way it already answers `NetworkRecord.created_at`:
 
 - **Git** (`GitJSONProjectWarehouse`) derives both from commit metadata —
   `_git.root_commit_date` for `created_at`, the tip commit's author date for
-  `updated_at`. No stored field, nothing to migrate.
+  `updated_at`. Nothing is stored, so a project born in git needs no migration. A
+  project *imported* from a JSON warehouse does: its envelope carries both stamps, and
+  `_git._migrate_project_file` must preserve them or every imported project reports its
+  import as its creation. It reads both from the envelope, falls back to the file's
+  mtime for a pre-envelope file, and commits the project twice when the two differ — the
+  second commit existing only to carry `updated_at` onto the tip, and skipped when both
+  fall in the same second. A project exposes no history, so that second commit is an
+  audit record rather than a version a client can reach.
 - **JSON** (`JsonProjectWarehouse`) stores the project in an envelope alongside the
   document, as `StoredNetwork` does for networks. `create` stamps both; `update`
   moves `updated_at` only.
@@ -130,9 +140,9 @@ precisely why `_paths._UNASSIGNED_PROJECT_SEGMENT` could take that spelling on d
 A new error in `tz_ps_datawarehouse.errors`, raised by **both** adapters from `delete`
 and `update` when the name is `""`.
 
-It belongs in the port rather than in the route. `ProjectWarehouse.exists` documents
-`""` as always existing, so an adapter that lets a caller delete it contradicts its
-own contract — and `project.delete()` from a notebook has to refuse for the same
+It belongs in the port rather than in the route. `NetworkWarehouse.add` documents that
+"an empty `network.project` is the reserved unassigned project and always exists", so an
+adapter that lets a caller delete it contradicts the port's own guarantee — and `project.delete()` from a notebook has to refuse for the same
 reason a request does. `update` is refused with it: the reserved project is not a
 record a user owns, so it has no description to set.
 
@@ -277,12 +287,29 @@ behaviour change beyond the token now resolving.
 
 The project appears in `GET /projects` like any other, sorted under its HTTP name.
 
+That is a promise about a record, and the reserved project is the one project that
+exists before anything writes it: both adapters answer `exists("")` from the definition
+rather than from storage, while `list()` reads the files or refs that are actually
+there. So **`list()` materialises it when absent**, the way `get("")` already does. A
+listing therefore writes, once, on a warehouse nothing has read it from — which is the
+price of the collection and the item route agreeing, and of `ProjectFactory.list()`
+answering with the same set as `GET /projects`.
+
+The alternative was to synthesise an entry that no adapter stores. That is cheaper and
+worse: `ProjectRecord` requires both stamps, there is no true answer for when a project
+that exists by definition was created, and a synthesised sentinel would have to be
+tolerated by every client and both adapters forever. Materialising makes the stamps
+honest — both hold the moment the record was first written, exactly as they do for
+every other project.
+
 `PATCH` and `DELETE` on it answer 409 `reserved-project`, from the
 `ReservedProjectError` PR A puts in the port.
 
-The empty path segment — `/projects//networks`, which Starlette does match with
-`project=""` — was considered and rejected: proxies and clients normalise a doubled
-slash, so it is not a shape the contract can publish.
+The empty path segment — `/projects//networks` — was considered and rejected. Starlette
+does not match it: a path parameter compiles to `[^/]+`, which cannot match an empty
+string, so the request 404s before reaching a handler. Making it match would need a
+custom path convertor, and even then proxies and clients normalise a doubled slash, so
+it is not a shape the contract can publish.
 
 ## Problem types
 
@@ -321,9 +348,11 @@ is "change something that already exists; raises when absent", which is exactly 
 it does. `set_description` would be wrong — `set_` is for an in-memory slot, and the
 table names storage as what not to use it for.
 
-`ProjectFactory.list()` returns the reserved project too. The filtering question does
-not arise here: a notebook addresses it as `""`, which is the name it is stored under,
-and only HTTP needs a token because only HTTP needs a path segment.
+`ProjectFactory.list()` returns the reserved project too, materialising it on the same
+terms as the route above — the behaviour is the port's, so HTTP and a notebook cannot
+disagree about whether it is there. The filtering question does not arise here: a
+notebook addresses it as `""`, which is the name it is stored under, and only HTTP needs
+a token because only HTTP needs a path segment.
 
 `list()` answers with records, not `Project` handles: a listing is a read, and building
 a handle per row would cost a wrapper for every project a caller only wanted to display.
@@ -343,6 +372,9 @@ API's public surface, not per function.
   `GET /projects/_unassigned` answering, with a network listed under it; `PATCH` and
   `DELETE` on `_unassigned` answering 409 `reserved-project`.
 - Paging: one scenario asserting `total` against a set larger than `limit`.
+- One scenario for the promise above: `GET /projects` on a warehouse nothing has
+  touched lists the reserved project, and `GET /projects/_unassigned` answers for the
+  same record.
 - `api_contract_conformance.feature` needs no new scenarios — it already checks both
   directions, so the contract and the routes must land together.
 - Python API: `tests/test_project.py` gains coverage of `update_description`, `delete`
