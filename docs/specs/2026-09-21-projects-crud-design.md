@@ -110,6 +110,9 @@ Each adapter answers the way it already answers `NetworkRecord.created_at`:
   second commit existing only to carry `updated_at` onto the tip, and skipped when both
   fall in the same second. A project exposes no history, so that second commit is an
   audit record rather than a version a client can reach.
+- **JSON** (`JsonProjectWarehouse`) stores the project in an envelope alongside the
+  document, as `StoredNetwork` does for networks. `create` stamps both; `update`
+  moves `updated_at` only.
 
 **Project timestamps are whole seconds on the git adapter.** Both come from commit
 author dates, which git holds to the second, so a project created and described within
@@ -121,9 +124,7 @@ precision. Deriving project stamps from the commit's sub-second `written_at` ins
 rejected: it exists to order a network's versions, a project has none to order, and it
 reports when a commit was written rather than the date it carries — which for an import
 is the import.
-- **JSON** (`JsonProjectWarehouse`) stores the project in an envelope alongside the
-  document, as `StoredNetwork` does for networks. `create` stamps both; `update`
-  moves `updated_at` only.
+
 
 ## Migration
 
