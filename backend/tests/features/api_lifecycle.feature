@@ -356,8 +356,9 @@ Feature: Driving a solve over the HTTP API
     And project "gamma" is created
     And the first 2 projects are listed
     Then the API answers 200
-    And the listing reports 3 projects in total
+    And the listing reports 4 projects in total
     And the listing holds 2 projects
+    And the projects are listed as "_unassigned, alpha"
 
   Scenario: The reserved project is refused for being reserved, not for holding networks
     Given a running API against an empty warehouse

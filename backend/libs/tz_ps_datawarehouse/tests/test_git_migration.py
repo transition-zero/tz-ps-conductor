@@ -516,7 +516,8 @@ class TestNothingToDo:
         warehouse = GitJSONNetworkWarehouse(tmp_path)
         projects = GitJSONProjectWarehouse(tmp_path, warehouse)
 
-        assert [record.project.name for record in projects.list()] == ["other"]
+        listed = [r.project.name for r in projects.list() if r.project.name]
+        assert listed == ["other"]
 
     def test_a_file_that_is_not_a_record_stops_the_import(self, tmp_path: Path) -> None:
         # Matches what the JSON adapter does with the same file: neither backend

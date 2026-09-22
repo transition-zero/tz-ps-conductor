@@ -309,6 +309,8 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         return records
 
     def list(self) -> list[ProjectRecord]:
+        # See JsonProjectWarehouse.list: the reserved project is written on first read.
+        self.get("")
         refs = _git.list_refs(self._root, GitJSONProjectWarehouse.projects_ref())
         records = []
         for ref, sha in refs:

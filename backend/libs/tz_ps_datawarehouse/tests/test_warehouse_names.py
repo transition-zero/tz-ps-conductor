@@ -89,7 +89,8 @@ class TestAwkwardNames:
 
         assert warehouses.projects.exists(name)
         assert warehouses.projects.get(name).project.description == "kept"
-        assert [record.project.name for record in warehouses.projects.list()] == [name]
+        listed = [r.project.name for r in warehouses.projects.list() if r.project.name]
+        assert listed == [name]
 
     def test_a_network_round_trips(self, warehouses: Warehouses, name: str) -> None:
         warehouses.projects.create(ProjectModel(name=HOLDER))

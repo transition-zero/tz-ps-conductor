@@ -659,7 +659,8 @@ class TestProjectListing:
     ) -> None:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="alpha"))
-        assert [r.project.name for r in project_warehouse.list()] == ["alpha", "zeta"]
+        listed = [r.project.name for r in project_warehouse.list() if r.project.name]
+        assert listed == ["alpha", "zeta"]
 
     def test_list_skips_non_current_refs_under_the_projects_prefix(
         self, tmp_path: Path, project_warehouse: GitJSONProjectWarehouse
@@ -674,7 +675,8 @@ class TestProjectListing:
         stray_ref = f"{GitJSONProjectWarehouse.projects_ref()}stray/not-current"
         _git.update_refs(tmp_path, [_git.RefUpdate(stray_ref, commit_sha)])
 
-        assert [r.project.name for r in project_warehouse.list()] == ["acme"]
+        listed = [r.project.name for r in project_warehouse.list() if r.project.name]
+        assert listed == ["acme"]
 
 
 class TestAddAuthoredVersionLeavesTheTipAlone:

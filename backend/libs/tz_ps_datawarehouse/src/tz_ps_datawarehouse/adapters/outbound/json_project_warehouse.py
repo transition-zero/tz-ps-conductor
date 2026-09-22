@@ -190,9 +190,10 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return self._networks.list_records(name)
 
     def list(self) -> list[ProjectRecord]:
-        if not self._root.is_dir():
-            logger.debug("listed projects: 0 found (no root dir)")
-            return []
+        # The reserved project exists by definition but is only written on first read,
+        # so a listing that skipped it would disagree with exists("") and with the
+        # route that serves it.
+        self.get("")
         records = [self._read(file) for file in project_records(self._root)]
         sorted_records = sorted(records, key=lambda record: record.project.name)
         logger.debug("listed projects: %d found", len(sorted_records))
