@@ -8,10 +8,17 @@ name: Lint
 # branch is tested too: work that lands through a stack would otherwise reach main
 # having never run this. `push` stays scoped to main, which is the only branch
 # published from.
+#
+# Every job is guarded so a draft onto a feature branch runs nothing — a rung being
+# iterated on is not worth a matrix each push. A draft onto main still runs, which is
+# the behaviour that predates this. `ready_for_review` is in `types:` because it is
+# not a default one, and without it a PR opened as a draft would never run the guard
+# again once it was marked ready.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -21,6 +28,10 @@ jobs:
   # Python and runs once. It stays on Linux because `make lint` drives pre-commit,
   # whose hooks are all bash.
   lint:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

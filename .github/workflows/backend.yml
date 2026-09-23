@@ -7,6 +7,7 @@ on:
       - "backend/**"
       - ".github/workflows/backend.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
@@ -25,6 +26,10 @@ jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
   # Python version: bumping it moves the whole test matrix together.
   versions:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -43,6 +48,10 @@ jobs:
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
   test:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
     needs: versions
     runs-on: ${{ matrix.os }}
     # timeout-minutes is job-level, so a per-leg limit needs an expression:
@@ -90,6 +99,10 @@ jobs:
         run: uv run pytest --cov
 
   pypsa-registry-drift:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
     needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -136,6 +149,10 @@ jobs:
         run: make registry-narrowing-check NARROWING_ARGS=--require-baseline
 
   maintainability:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
     needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 30

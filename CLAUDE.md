@@ -46,6 +46,13 @@ whatever it targets. A stack of PRs merges rung by rung into the one below, and
 with a `branches: [main]` filter only the bottom rung would ever run CI — the rest
 would reach main untested. `push` stays scoped to `main`.
 
+Every job carries `if: github.event_name != 'pull_request' || !…draft || …base.ref
+== 'main'`, so a **draft onto a feature branch** runs nothing: a rung still being
+iterated on does not need a matrix per push. A draft onto `main` still runs, as it
+did before. `ready_for_review` is listed in `types:` because it is not a default
+one — without it, a PR opened as a draft would never re-evaluate the guard when it
+was marked ready.
+
 `lint.yml` is the exception, and deliberately so. It runs the root `make lint`,
 which covers the whole repo — repo-wide hooks, backend ruff/mypy, and frontend
 biome — so it carries no `paths:` filter, needs both toolchains, and is the one

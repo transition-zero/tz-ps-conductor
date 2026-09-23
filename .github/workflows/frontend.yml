@@ -12,6 +12,7 @@ on:
       - "contracts/**"
       - ".github/workflows/frontend.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "frontend/**"
       - "contracts/**"
@@ -28,6 +29,10 @@ defaults:
 
 jobs:
   check:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
