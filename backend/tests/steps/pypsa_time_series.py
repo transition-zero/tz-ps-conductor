@@ -525,6 +525,12 @@ def then_attribute_may_not_be_set_per_timestep(
 ) -> None:
     result = series_context.component_type_result
     assert result is not None
+    # Absence from series_fields is also how an attribute the type does not declare at
+    # all reads, so a registry bump that dropped this one would leave the scenario
+    # passing and describing nothing.
+    assert any(declared.name == attribute for declared in result.parameter_types), (
+        f"{result.name} declares no {attribute}"
+    )
     assert attribute not in result.series_fields
 
 
