@@ -47,8 +47,8 @@ Five defects fall out of that asymmetry, and this design closes all of them:
 Two pull requests, in order, following PR A and PR B of the projects stage. Each is
 independently releasable.
 
-- **PR C — collapse `NetworkRecord` and `NetworkSummary`.** One contract change:
-  `metadata` leaves the network body.
+- **PR C — collapse `NetworkRecord` and `NetworkSummary`.** One contract change: the
+  network body reports `metadata` at every fidelity, where the listing omitted it.
 - **PR D — the CRUD surface.** Everything else.
 
 ---
@@ -88,10 +88,20 @@ Strip the duplicate and the two types differ by exactly `created_at` and `metada
 
 ## The collapse
 
-`metadata` belongs on the network object, not on a record about it. It holds what the
-last solve produced, and it is already reachable: `results_of` builds a `RunResult`
-from `NetworkModel.metadata`, which is what `GET …/results` reports as `objective`.
-Taking it off the record loses nothing over HTTP.
+`metadata` **stays**. Taking it off the record was the obvious saving, and it is the
+one thing the collapse cannot afford: it is reachable nowhere else.
+`NetworkModel.metadata` is where a solver's attributes are stored — the PyPSA solver
+emits `objective` and `solve_time` — and `fold.results_of` only *reads* it, narrowing to
+a `RunResult` and dropping every non-numeric value, which is why `NetworkResults`
+publishes `objective` alone. Dropping it from the response would make every other
+attribute unreachable over HTTP.
+
+So the merge keeps `metadata`, and `get_record` pays a `NetworkModel` read to fill it
+rather than answering from `NetworkMetadata` alone. That is the cost of the collapse,
+and it is worth stating plainly: `get_summary`'s promise that no caller pays for a
+`NetworkModel` does not survive. If that read proves too expensive on a network with a
+year of results, the answer is a `metadata=False` parameter on `get_record`, not a
+second record type.
 
 ```python
 class NetworkRecord(BaseModel):
@@ -101,6 +111,12 @@ class NetworkRecord(BaseModel):
     framework_name: str
     created_at: datetime
     """When the record was first written. Never moves."""
+
+    metadata: dict[str, MetadataValue]
+    """What the solve that produced this version left, keyed by the solver's own
+    attribute names, and empty for a version no solve produced. Read at
+    ``version_id``, like ``version`` and unlike ``created_at``: reading an older
+    version reports that version's numbers, not the current one's."""
 
     version: VersionInfo
     """The version this record was read at. Carries the status."""
@@ -115,16 +131,11 @@ One port method replaces two:
 def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord
 ```
 
-Dropping `metadata` is what makes the merge cheaper rather than a compromise.
-`get_summary` promised that every fact is read off the stored document and no caller
-pays for a `NetworkModel`. `get_record` keeps that promise through `NetworkMetadata`
-(`extra="ignore"`, three fields), and `metadata` was the only field that forced a read
-past it.
-
 This is the rule `backend/CLAUDE.md` already applies, applied once more. It records
 why there is no plain `get`: "it returned a strict subset of `get_version`, so every
-implementer carried a method the port did not need." Once `metadata` is off it,
-`get_summary` is a strict subset of `get_record` in exactly that sense.
+implementer carried a method the port did not need." `get_summary` is a strict subset
+of `get_record` in exactly that sense — the same fields, read at whichever version is
+asked for.
 
 `backend/CLAUDE.md` states the current shape — "`NetworkWarehouse` reads a network
 four ways and no more", naming `get_summary` and `NetworkSummary` — so PR C updates
@@ -145,13 +156,37 @@ port that no longer exists.
 | `Project.network_records` | `Project.list_network_records` (same rule) |
 | `routes._created_record` | a real `get_record` after the create |
 | two reads in `routes.get_network` | one |
-| `ProjectWarehouse.list_networks` | `NetworkWarehouse.list(project)` |
+| `ProjectWarehouse.list_networks` | `ProjectWarehouse.list_network_records` |
 | `Project.list_networks` | `Project.list_network_records()` |
+| `tests/test_project.py:44`, `:49` | the same, reading `record.key` |
+| `docs/examples/pypsa/example-3/import_a_preconstructed_model.ipynb:308` | the same |
 
-`NetworkWarehouse.list` stays: `JsonProjectWarehouse.delete` uses it to count
-remaining networks without decoding them, which is exactly what a key-only listing is
-for. `ProjectWarehouse.list_networks` only delegates to it, and `Project.list_networks`
-has no caller at all.
+One record-bearing listing per level, by the rule this design applies to
+`NetworkSummary`: a key is `record.key`, so a key-only listing beside a record-bearing
+one on the same port is the same strict-subset smell.
+
+The replacement is `ProjectWarehouse.list_network_records`, **not**
+`NetworkWarehouse.list(project)`. `list_networks` does not only delegate — it calls
+`require_existing_project` first, and the port documents the `ProjectNotFoundError` that
+raises. `NetworkWarehouse.list` enforces nothing, so swapping to it would turn that
+error into an empty list. Three tests pin the current behaviour and would have caught
+it: `test_unknown_project_raises`, `test_list_networks_unknown_project_raises` and
+`test_list_networks_unknown_project_logs_warning`.
+
+`NetworkWarehouse.list` stays, as an internal cheap count rather than a public
+replacement: `JsonProjectWarehouse.delete` uses it to count remaining networks without
+decoding them, which is the one thing a key-only listing is still for.
+
+`Project.list_networks` has three callers, not none, and one of them is a committed
+notebook that `tests/test_examples_notebooks.py` runs — so removing it without them
+breaks CI. They move in the same pull request; the notebook's membership test becomes
+`any(record.key == key for record in project.list_network_records())`.
+
+`NetworkWarehouse.list` is key-only, so it is not what serves a listing:
+`Project.list_network_records()` reads through `ProjectWarehouse.list_network_records`,
+which already returns full `NetworkRecord` bodies. `GET …/networks` pages that listing
+under the rules in **Paging** below — `limit`, `offset`, newest first with `key` as the
+tiebreak.
 
 ## Naming
 
@@ -163,16 +198,26 @@ noun-named reads, so it renames them — `get_network_record` and `list_network_
 
 ## Contract change
 
-`metadata` leaves the `Network` schema. The `api_lifecycle.feature` steps that assert
-"status `not_run` and no metadata" lose their second clause.
+`metadata` stays in the `Network` schema and is now populated at every fidelity:
+`_network_resource` never set it, so the listing and the detail read disagreed about
+the same declared schema. Closing that is the contract change — a field a client could
+already see on one route appears on the others.
 
 ## Tests
 
 - The `NetworkWarehouse` contract tests currently covering `get_summary` move to
   `get_record(version_id=…)`, keeping the version-selection and `VersionNotFoundError`
   cases.
+- A `NetworkWarehouse` contract test for `expected_version_id`, since a 412 is only
+  worth having if the swap under it is atomic: a write naming a version that another
+  write has already displaced raises `VersionConflictError`, and the displacing write
+  survives. Run against both adapters, with `NON_VERSIONED` asserted to raise rather
+  than accept the parameter.
 - One test pinning that `record.version.status` reports what the network was stored
   with, since that is now the only place status is read from.
+- One pinning that `metadata` is read at the version asked for: two versions whose
+  solves left different numbers, each reporting its own, and `created_at` unmoved
+  across both.
 
 ---
 
@@ -218,7 +263,8 @@ One body, from one `NetworkRecord`, for list, get, create and replace alike:
   "created_at": "2026-09-17T09:20:00Z",
   "version_id": "8f3a1c…",
   "version_number": 7,
-  "status": "not_run"
+  "status": "not_run",
+  "metadata": {"objective": 12345.6, "solve_time": 4.2}
 }
 ```
 
@@ -264,6 +310,12 @@ Content-Type: application/json
 - `framework`, `status` and `metadata` are refused (`extra="forbid"`). The first is
   fixed at create; the other two are solve output, refused for the same reason
   `ComponentCreate` refuses `unmapped`.
+- The version a replacement writes therefore reports `status` `not_run` and an empty
+  `metadata`, whatever the version it replaced held. This is not a rule the replace
+  invents: `NetworkModel.clear_results` is called by every edit a network owns, so
+  that "a model can never be stored claiming results for inputs it no longer has",
+  and a replacement is the largest edit there is. A client that wants the old numbers
+  reads the version that holds them.
 - 404 when the network does not exist. Creation stays with `POST`, which is where the
   framework is validated and where `NetworkAlreadyExistsError` belongs.
 - An empty diff writes nothing and answers 200 with the current version. The client
@@ -275,16 +327,64 @@ Content-Type: application/json
 
 `If-Match` carries a `version_id`. A mismatch is 412 `precondition-failed`.
 
-**It cannot be implemented by passing `parent_version_id` through.** The port
-documents that "a save that names an older parent still becomes the current version",
-so a stale parent branches rather than conflicts. The route therefore:
+**It cannot be implemented by passing `parent_version_id` through, and it cannot be
+implemented in the route either.** The port documents that "a save that names an older
+parent still becomes the current version", so a stale parent branches rather than
+conflicts. A route that read the current version, compared it, and then wrote would be
+worse than useless: `warehouse.py:194-195` already rules that shape out — "checking the
+version and then writing it is last-write-wins however each half is locked".
 
-1. reads `get_record(key).version.version_id`,
-2. answers 412 when `If-Match` disagrees with it,
-3. writes with that id as `parent_version_id`.
+The compare-and-swap that would do the job exists and compares the wrong value. The git
+adapter's `_tip_guard_for` resolves the network's `current` ref **inside** `update`, so
+the swap covers the window from its own read to the write, not from the caller's read.
+A version B written between the route's read and the call is what the swap then expects
+and finds, so it succeeds, the replacement's parent becomes current, B is displaced, and
+no 409 is raised. B survives in history; the edit a client made against it does not. A
+`NON_VERSIONED` adapter runs no comparison at all.
 
-The remaining read-to-write window is covered by the warehouse's own guard, which
-surfaces as the existing 409 `version-conflict`. No warehouse change.
+So `expected_version_id` goes down to `NetworkWarehouse.update`, and the swap tests it
+instead of the tip the adapter read for itself:
+
+```python
+def update(
+    self,
+    network: NetworkModel,
+    title: str,
+    *,
+    description: str = "",
+    parent_version_id: VersionId = VersionId.LATEST,
+    expected_version_id: VersionId | None = None,
+    authored_by: RunAttempt | None = None,
+    series: SeriesHandover | None = None,
+) -> VersionInfo
+```
+
+Left `None` — every caller that exists today — nothing changes. Given a version, the
+write lands only while that version is still current, and raises `VersionConflictError`
+otherwise. The route answers 412 for it; `Project.update_network` already promises the
+same error for the same reason.
+
+`expected_version_id` and `parent_version_id` answer different questions and are
+deliberately allowed to differ. `parent_version_id` chooses lineage — which version the
+new one descends from — and `expected_version_id` guards the tip. Given both, the write
+means "descend from X, but only while the tip is still Y", which is coherent: the port
+already documents that a save naming an older parent becomes current, so displacing Y
+with a child of X is a thing a caller can intend. The route never uses that freedom —
+it writes the version it checked, so the two are equal on every `PUT` — but the port
+keeps it, because a run authoring from the version it read has exactly this shape.
+A contract test covers the mismatched pair: the write lands while the tip is Y, and
+raises once the tip has moved, whatever `parent_version_id` names.
+
+An adapter with no version genealogy cannot honour it. `NON_VERSIONED` raises
+`PreconditionUnsupportedError` (new, in `tz_ps_datawarehouse`) rather than accepting a
+guarantee it will not keep: a silent downgrade would leave the 412 reading as a
+concurrency check on a backend where it is not one, which is the defect this replaces.
+
+Over HTTP that is **501 `precondition-unsupported`**, not 412. The two say different
+things and a client acts on them differently: 412 means the network moved, so re-read
+and retry; 501 means this deployment cannot answer the question at all, so stop sending
+the header. A route test pins it, because the alternative — an unmapped error — is the
+500 this whole section exists to avoid.
 
 `If-Match` on `PUT` only. `networks.delete` takes no version guard, so a conditional
 DELETE would be a promise the storage cannot keep.
@@ -309,9 +409,10 @@ change the design:
 - **Orval does not turn a declared header parameter into a function argument.**
   `create_run` declares `Idempotency-Key` and the generated `createRun(project, name,
   options?)` has no argument for it. A header is sent through the generated hook's
-  `request` option — `useReplaceNetwork({ request: { headers: { "If-Match": id } } })`
+  `request` option — ``useReplaceNetwork({ request: { headers: { "If-Match": `"${id}"` } } })``
   — which is orval's sanctioned channel (`SecondParameter<typeof customFetch>`), not
-  the hand-written request that `frontend/CLAUDE.md` forbids.
+  the hand-written request that `frontend/CLAUDE.md` forbids. The quotes around the id
+  are part of the entity-tag; the body's bare `version_id` does not carry them.
 
 ## Paging
 
@@ -337,6 +438,7 @@ Three of these are already-raised errors that would otherwise surface as 500s.
 | `current-version` | 409 | `CurrentVersionCannotBeDeletedError` |
 | `last-version` | 409 | `LastVersionError` |
 | `precondition-failed` | 412 | `PreconditionFailedError` (new, in `tz_ps_http`) |
+| `precondition-unsupported` | 501 | `PreconditionUnsupportedError` (new, in `tz_ps_datawarehouse`) |
 
 ## Python API
 
@@ -375,7 +477,8 @@ Following `backend/CLAUDE.md`: interface-level, at the HTTP boundary and the Pyt
 API's public surface, not per function.
 
 - `api_lifecycle.feature` gains scenarios for: a network replaced and read back at its
-  new version; a replace of unchanged content answering the same `version_id`; a stale
+  new version, reporting `not_run` and empty `metadata` where the version it replaced
+  was solved; a replace of unchanged content answering the same `version_id`; a stale
   `If-Match` answering 412; a network deleted and then 404 on read; a version deleted;
   the current version refusing deletion.
 - `api_contract_conformance.feature` needs no new scenarios — it already checks both
