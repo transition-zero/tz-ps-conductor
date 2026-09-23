@@ -12,7 +12,6 @@ on:
       - "contracts/**"
       - ".github/workflows/frontend.yml"
   pull_request:
-    branches: [main]
     paths:
       - "frontend/**"
       - "contracts/**"

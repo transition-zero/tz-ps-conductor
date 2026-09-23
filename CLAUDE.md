@@ -41,6 +41,11 @@ Caveat: because of the `paths:` filter, do not mark these jobs as *required*
 status checks as-is — a PR touching only the other subproject would leave the
 required check pending forever.
 
+The `pull_request` triggers carry no `branches:` filter, so every PR is tested
+whatever it targets. A stack of PRs merges rung by rung into the one below, and
+with a `branches: [main]` filter only the bottom rung would ever run CI — the rest
+would reach main untested. `push` stays scoped to `main`.
+
 `lint.yml` is the exception, and deliberately so. It runs the root `make lint`,
 which covers the whole repo — repo-wide hooks, backend ruff/mypy, and frontend
 biome — so it carries no `paths:` filter, needs both toolchains, and is the one
