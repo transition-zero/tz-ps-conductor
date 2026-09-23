@@ -53,6 +53,12 @@ did before. `ready_for_review` is listed in `types:` because it is not a default
 one — without it, a PR opened as a draft would never re-evaluate the guard when it
 was marked ready.
 
+Two jobs are exempt and always run: `versions` and `pypsa-registry-drift`.
+`tests/test_generate_registry.py` pins that the drift job carries no job-level `if`,
+so it cannot be switched off while still reading as declared — and the drift job
+`needs: versions`, so guarding that would skip it just as effectively. Together they
+cost seconds; the matrix the guard exists to skip costs half an hour.
+
 `lint.yml` is the exception, and deliberately so. It runs the root `make lint`,
 which covers the whole repo — repo-wide hooks, backend ruff/mypy, and frontend
 biome — so it carries no `paths:` filter, needs both toolchains, and is the one

@@ -26,10 +26,6 @@ jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
   # Python version: bumping it moves the whole test matrix together.
   versions:
-    if: >-
-      github.event_name != 'pull_request'
-      || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -98,11 +94,11 @@ jobs:
         # in a run with it enabled.
         run: uv run pytest --cov
 
+  # No job-level `if`, including the draft guard the other jobs carry:
+  # tests/test_generate_registry.py pins its absence so this check cannot be
+  # switched off while still reading as declared. `versions` is unguarded for the
+  # same reason — a job whose `needs` is skipped is skipped with it.
   pypsa-registry-drift:
-    if: >-
-      github.event_name != 'pull_request'
-      || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
     needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 30
