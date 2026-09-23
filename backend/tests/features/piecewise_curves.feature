@@ -44,11 +44,13 @@ Feature: Piecewise conversion curves
     Then "solar" holds a marginal_cost curve of 3 breakpoints
     And "wind" holds a marginal_cost curve of 2 breakpoints
 
+  # The y values fall as x rises, so sorting x and y independently gives a different
+  # answer from keeping each y with its x. A rising curve cannot tell the two apart.
   Scenario: A curve given out of order is sorted and keeps its pairing
     Given a PyPSA network with buses "gas" and "elec"
-    When a generator "wind" is attached with a capital_cost curve of "1.0:75.0, 0.5:30.0, 0.0:0.0"
+    When a generator "wind" is attached with a capital_cost curve of "1.0:30.0, 0.5:75.0, 0.0:0.0"
     Then "wind" is attached
-    And its capital_cost is held as a curve through "0.0:0.0, 0.5:30.0, 1.0:75.0"
+    And its capital_cost is held as a curve through "0.0:0.0, 0.5:75.0, 1.0:30.0"
 
   Scenario: A per-timestep series written over a curve is refused
     Given a PyPSA network with buses "gas" and "elec"
