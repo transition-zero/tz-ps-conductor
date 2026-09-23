@@ -120,6 +120,9 @@ def given_a_link_series(series_context: SeriesContext, name: str, attribute: str
     network.add("Bus", "zone_2")
     add: Any = network.add
     add("Link", name, bus0="zone_1", bus1="zone_2", **{attribute: [0.1, 0.2, 0.3]})
+    # The scenario asserts that nothing is imported, so it would pass just as well if
+    # the column had never been written. Check that the setup wrote one.
+    assert name in network.links_t[attribute].columns
     series_context.component_types[name] = "Link"
 
 
