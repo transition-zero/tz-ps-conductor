@@ -15,9 +15,9 @@ from tz_ps_models.parameter import ValueKind
 from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
 
-# A curve's x axis is a second registry-declared attribute, not a fixed name:
-# marginal_cost and efficiency vary against p_pu, capital_cost against p_nom.
-_X_ATTRIBUTE = {"marginal_cost": "p_pu", "capital_cost": "p_nom", "efficiency": "p_pu"}
+# A curve's x axis is a second registry-declared attribute, not a fixed name, so it is
+# looked up rather than assumed.
+_X_ATTRIBUTE = {"marginal_cost": "p_pu"}
 
 
 @dataclass
@@ -144,6 +144,7 @@ def _(curve_context: CurveContext, noun: str, attribute: str, points: str) -> No
 def _(curve_context: CurveContext) -> None:
     refusal = curve_context.refusal
     assert isinstance(refusal, InvalidComponentAttributesError), refusal
+    assert any("not curve-capable" in failure.message for failure in refusal.failures)
 
 
 @then("the attach is refused as a breakpoint written twice")
@@ -326,7 +327,10 @@ def _(curve_context: CurveContext, name: str, attribute: str, count: int) -> Non
     assert component is not None
     parameter = component.find_parameter(attribute)
     assert parameter is not None
-    assert len(parameter.x_values) == count
+    expected_x, expected_y = curve_context.curve_entries[attribute][name]
+    assert len(expected_x) == count
+    assert parameter.x_values == expected_x
+    assert parameter.values == expected_y
 
 
 @given(

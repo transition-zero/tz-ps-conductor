@@ -66,6 +66,11 @@ def _(multi_port_context: MultiPortContext) -> None:
     multi_port_context.schemas = yaml.safe_load(_SPEC.read_text(encoding="utf-8"))
 
 
+@given(
+    parsers.parse(
+        'a link "{name}" already attached from "{source}" to "{sink}" and on to "{extra}"'
+    )
+)
 @when(parsers.parse('a link "{name}" is attached from "{source}" to "{sink}" and on to "{extra}"'))
 def _(multi_port_context: MultiPortContext, name: str, source: str, sink: str, extra: str) -> None:
     _attach(
@@ -93,24 +98,6 @@ def _(multi_port_context: MultiPortContext, name: str, source: str, sink: str, e
         bus2=extra,
         rate1=0.4,
         rate2=0.45,
-    )
-
-
-@given(
-    parsers.parse(
-        'a link "{name}" already attached from "{source}" to "{sink}" and on to "{extra}"'
-    )
-)
-def _(multi_port_context: MultiPortContext, name: str, source: str, sink: str, extra: str) -> None:
-    _attach(
-        multi_port_context,
-        "Link",
-        name,
-        bus0=source,
-        bus1=sink,
-        bus2=extra,
-        efficiency=0.7,
-        efficiency2=0.2,
     )
 
 

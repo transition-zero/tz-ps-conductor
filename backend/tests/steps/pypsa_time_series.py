@@ -12,6 +12,7 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, ComponentType, SeriesSupport
 from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_pypsa.registry import registry_version
 
 from tz_ps_composer.network import Network
 
@@ -403,8 +404,6 @@ def then_reports_unattachable_type(series_context: SeriesContext, type_name: str
 
 @then("the report names the version the registry was generated from")
 def then_report_names_registry_version(series_context: SeriesContext) -> None:
-    from tz_ps_pypsa.registry import registry_version
-
     reported = " ".join(record.getMessage() for record in series_context.log_records)
     assert registry_version() in reported
 
