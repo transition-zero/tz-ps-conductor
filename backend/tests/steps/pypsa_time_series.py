@@ -28,10 +28,9 @@ class SeriesContext:
     # The component type each Given added, by name, so a Then can look a component
     # up without the wording naming its type.
     component_types: dict[str, str] = field(default_factory=dict)
-    # The refusal an attempted import raised, for a scenario whose import fails.
     import_error: Exception | None = None
     # What the import reported, copied from caplog at the When: a report is a log
-    # line, not a return value or an exception (dynamics.py:187-192, :238-244).
+    # line, not a return value or an exception.
     log_records: list[logging.LogRecord] = field(default_factory=list)
     # What a "the network is asked which..." When resolved, for the Thens that
     # read a component type's own declared capability.
