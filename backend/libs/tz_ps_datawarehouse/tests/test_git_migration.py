@@ -161,6 +161,28 @@ class TestMigratesUnderTheOriginalNames:
         assert record.created_at == datetime(2024, 1, 1, tzinfo=UTC)
         assert record.updated_at == datetime(2024, 1, 2, tzinfo=UTC)
 
+    def test_a_naive_updated_at_is_read_as_utc_not_as_local_time(
+        self, tmp_path: Path, east_of_utc: None
+    ) -> None:
+        # The import writes a second commit only when the two stamps differ, and
+        # `datetime.timestamp` reads a naive one as local time where `_as_utc` reads it
+        # as UTC. Nine hours east, a naive 09:00 read the wrong way equals an aware
+        # 00:00Z, the second commit is skipped, and the project imports as never updated.
+        networks = JsonNetworkWarehouse(tmp_path)
+        projects = JsonProjectWarehouse(tmp_path, networks)
+        projects.create(ProjectModel(name=PROJECT))
+        projects.update(ProjectModel(name=PROJECT, description="v2"))
+        path = project_record(tmp_path, PROJECT)
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["created_at"] = "2024-01-01T00:00:00+00:00"
+        payload["updated_at"] = "2024-01-01T09:00:00"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        git_projects = GitJSONProjectWarehouse(tmp_path, GitJSONNetworkWarehouse(tmp_path))
+
+        record = git_projects.get(PROJECT)
+        assert record.updated_at == datetime(2024, 1, 1, 9, tzinfo=UTC)
+
     def test_a_name_that_needs_encoding_survives(self, tmp_path: Path) -> None:
         awkward = "a name\\with:everything*"
         _seed(tmp_path, project=awkward, names=(awkward,))

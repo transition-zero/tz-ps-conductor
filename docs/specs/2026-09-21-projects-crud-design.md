@@ -149,14 +149,16 @@ precisely why `_paths._UNASSIGNED_PROJECT_SEGMENT` could take that spelling on d
 
 ## ReservedProjectError
 
-A new error in `tz_ps_datawarehouse.errors`, raised by **both** adapters from `delete`
-and `update` when the name is `""`.
+A new error in `tz_ps_datawarehouse.errors`, raised by **both** adapters from `create`,
+`update` and `delete` when the name is `""`.
 
 It belongs in the port rather than in the route. `NetworkWarehouse.add` documents that
 "an empty `network.project` is the reserved unassigned project and always exists", so an
 adapter that lets a caller delete it contradicts the port's own guarantee — and `project.delete()` from a notebook has to refuse for the same
 reason a request does. `update` is refused with it: the reserved project is not a
-record a user owns, so it has no description to set.
+record a user owns, so it has no description to set. `create` is refused for the same
+reason and one more — it exists by definition, so there is nothing to create, and a
+description written onto it that way could never afterwards be changed or removed.
 
 `ProjectWarehouse.delete` and `.update` gain the raise to their docstrings.
 

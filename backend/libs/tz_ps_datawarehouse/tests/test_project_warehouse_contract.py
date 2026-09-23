@@ -97,6 +97,12 @@ def test_the_reserved_project_listed_is_the_one_the_item_read_answers_with(
     assert listed.created_at == read.created_at
 
 
+def test_the_reserved_project_refuses_creation(projects: ProjectWarehouse) -> None:
+    # Arrange / Act / Assert
+    with pytest.raises(ReservedProjectError):
+        projects.create(ProjectModel(name="", description="mine now"))
+
+
 def test_the_reserved_project_refuses_update(projects: ProjectWarehouse) -> None:
     # Arrange
     projects.get("")

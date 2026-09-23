@@ -95,6 +95,10 @@ class ProjectWarehouse(Protocol):
     def create(self, project: ProjectModel) -> ProjectRecord:
         """Create a project record, answering with the record written.
 
+        Raises ReservedProjectError for the reserved unassigned project (the empty
+        name): it exists by definition, so there is nothing for a caller to create,
+        and a description written onto it here could never be changed or removed.
+
         The record saves a caller that needs the stamps it just minted a
         read-after-write, as NetworkWarehouse.add does with the version it wrote.
 

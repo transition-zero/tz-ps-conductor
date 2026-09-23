@@ -217,6 +217,8 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))
 
     def create(self, project: ProjectModel) -> ProjectRecord:
+        if project.name == "":
+            log_and_raise(logger, ReservedProjectError(project.name))
         ref = GitJSONProjectWarehouse.project_current_ref(project_segment(project.name))
         if _git.resolve_ref(self._root, ref) is not None:
             log_and_raise(logger, ProjectAlreadyExistsError(project.name))

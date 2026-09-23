@@ -500,6 +500,16 @@ def _parse_written_at(value: str | None) -> datetime | None:
         return None
 
 
+def _whole_second(value: datetime) -> int:
+    """Seconds since the epoch, reading a naive stamp as UTC.
+
+    ``datetime.timestamp`` reads one as local time instead, so comparing two stamps
+    with it disagrees with ``_as_utc`` — and the two can compare equal where the zone
+    offset cancels the difference between them.
+    """
+    return int(value.replace(tzinfo=value.tzinfo or UTC).timestamp())
+
+
 def _as_utc(value: datetime | None) -> datetime | None:
     # created_at, which this is sorted beside and falls back to, is always aware, and a
     # stored timestamp can be naive: comparing the two raises.
@@ -1058,7 +1068,7 @@ def _migrate_project_file(
             # it was made needs a second commit or the import would report it as never
             # updated. Git dates a commit to the whole second, so skip it when the two
             # stamps would land on the same second anyway.
-            if int(updated_at.timestamp()) != int(created_at.timestamp()):
+            if _whole_second(updated_at) != _whole_second(created_at):
                 commit_sha = _commit_project(
                     root,
                     segment,

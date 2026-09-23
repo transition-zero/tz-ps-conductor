@@ -50,6 +50,8 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return project_record(self._root, name)
 
     def create(self, project: ProjectModel) -> ProjectRecord:
+        if project.name == "":
+            log_and_raise(logger, ReservedProjectError(project.name))
         path = self._path_for(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.
         with record_lock(path):
