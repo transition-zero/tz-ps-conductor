@@ -24,7 +24,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     write_atomically,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
-    require_existing_project,
+    get_existing_project_name,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.errors import (
@@ -134,11 +134,11 @@ class JsonProjectWarehouse(ProjectWarehouse):
             return found
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
-        name = require_existing_project(self.exists, project, log=logger)
+        name = get_existing_project_name(self.exists, project, log=logger)
         return self._networks.list(name)
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
-        name = require_existing_project(self.exists, project, log=logger)
+        name = get_existing_project_name(self.exists, project, log=logger)
         return self._networks.list_records(name)
 
     def list(self) -> list[ProjectModel]:

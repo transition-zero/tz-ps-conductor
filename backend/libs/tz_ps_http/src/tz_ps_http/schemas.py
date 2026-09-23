@@ -13,7 +13,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_models import NetworkRef, NetworkStatus, require_addressable_name
+from tz_ps_models import NetworkRef, NetworkStatus, validate_addressable_name
 from tz_ps_models.values import MetadataValue
 
 PROBLEM_JSON = "application/problem+json"
@@ -69,17 +69,17 @@ class RunStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
-def _require_a_trimmed_name(name: str) -> str:
+def _validate_a_trimmed_name(name: str) -> str:
     if name.strip() != name:
         raise ValueError(f"name {name!r} has leading/trailing whitespace")
     return name
 
 
-TrimmedName = Annotated[str, Field(min_length=1), AfterValidator(_require_a_trimmed_name)]
+TrimmedName = Annotated[str, Field(min_length=1), AfterValidator(_validate_a_trimmed_name)]
 """What NamedModel accepts, restated so the failure arrives as a 422 with a field entry
 rather than as an exception raised inside a model the route has already called."""
 
-AddressableName = Annotated[TrimmedName, AfterValidator(require_addressable_name)]
+AddressableName = Annotated[TrimmedName, AfterValidator(validate_addressable_name)]
 """A TrimmedName that a URL path segment can also carry, for the two names a path
 names: a project and a network."""
 

@@ -128,7 +128,7 @@ def _build_static_parameters(
 def _build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
     framework = Framework.get(model.framework_name)
     return {
-        name: framework.require_component_type(name)
+        name: framework.get_component_type(name)
         for name in {component.component_type for component in model.components}
     }
 

@@ -22,7 +22,7 @@ class NetworkRef(BaseModel):
     version_id: VersionId | None = None
 
 
-def require_a_pinned_version(network: NetworkRef | None) -> NetworkRef | None:
+def validate_a_pinned_version(network: NetworkRef | None) -> NetworkRef | None:
     """``version_id`` is optional on NetworkRef, so a solve against "latest" would record
     no version and its results could never be tied back to the input they answer for."""
     if network is not None and network.version_id is None:

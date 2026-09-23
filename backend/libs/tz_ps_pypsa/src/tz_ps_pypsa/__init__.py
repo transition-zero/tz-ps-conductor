@@ -29,7 +29,7 @@ class PyPSAFramework(Framework):
 
     def list_parameter_types(self, component_type: str | ComponentType) -> list[ParameterType]:
         if isinstance(component_type, str):
-            component_type = self.require_component_type(component_type)
+            component_type = self.get_component_type(component_type)
         elif not self.has_component_type(component_type):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return list_parameter_types(component_type)

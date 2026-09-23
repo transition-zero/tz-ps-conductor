@@ -247,12 +247,12 @@ def _read_raw_sections() -> dict[str, object]:
 
 def _read_sections() -> dict[str, object]:
     raw = os.environ.get(ENV_VAR)
-    return _read_default_file() if raw is None else _require_sections(_parse(raw))
+    return _read_default_file() if raw is None else _validate_sections(_parse(raw))
 
 
 def _read_default_file() -> dict[str, object]:
     path = Path(DEFAULT_CONFIG_DIRECTORY).expanduser() / DEFAULT_CONFIG_FILENAME
-    return _require_sections(_read_json_file(path, str(path))) if path.is_file() else {}
+    return _validate_sections(_read_json_file(path, str(path))) if path.is_file() else {}
 
 
 def _parse(raw: str) -> object:
@@ -278,7 +278,7 @@ def _read_json_file(path: Path, raw: str) -> object:
         ) from exc
 
 
-def _require_sections(parsed: object) -> dict[str, object]:
+def _validate_sections(parsed: object) -> dict[str, object]:
     if not isinstance(parsed, dict):
         raise InvalidConfigError(f"{ENV_VAR} must resolve to a mapping of config keys")
     # An unclaimed key is ignored by design, so a stale section would silently fall

@@ -78,7 +78,7 @@ NETWORK_FILE = "network.json"
 
 
 def build_project_directory(root: Path, name: str | ProjectModel) -> Path:
-    return root / PROJECTS_DIRECTORY / encode_project_segment(require_project_name(name))
+    return root / PROJECTS_DIRECTORY / encode_project_segment(get_project_name(name))
 
 
 def build_project_record_path(root: Path, name: str | ProjectModel) -> Path:
@@ -210,7 +210,7 @@ _HASH_LENGTH hex characters.
 """
 
 
-def require_project_name(project: str | ProjectModel) -> str:
+def get_project_name(project: str | ProjectModel) -> str:
     """The project name, whether given as a str or a ProjectModel."""
     if isinstance(project, str):
         return project

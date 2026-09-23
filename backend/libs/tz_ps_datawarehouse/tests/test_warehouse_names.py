@@ -6,7 +6,7 @@ collapse: git-special characters, filesystem-special characters, case-only
 variants, and the reserved unassigned project's own segment.
 
 A project or network name must also fit in a URL path segment (see
-``require_addressable_name``), so "/", "?", "#", "." and ".." are absent
+``validate_addressable_name``), so "/", "?", "#", "." and ".." are absent
 here: the models refuse them before an adapter ever sees one.
 """
 

@@ -126,7 +126,7 @@ def _dbos_config(system_database_url: str) -> DBOSConfig:
     }
 
 
-def _require_runtime() -> DurableRuntime:
+def _get_runtime() -> DurableRuntime:
     runtime = _runtime
     if runtime is None:
         raise DurableRuntimeNotLaunchedError
@@ -179,22 +179,22 @@ def _solve_once(task: SolveTask) -> SolveAttempt:
     Step-level retries stay off: that count is in-process, so it would not survive a
     restart and would multiply with the loop above.
     """
-    return _require_runtime().work.solve(task)
+    return _get_runtime().work.solve(task)
 
 
 @DBOS.step()
 def _publish_attempt(job_id: str, solved: SolveAttempt) -> Published:
-    return _require_runtime().work.publish(job_id, solved)
+    return _get_runtime().work.publish(job_id, solved)
 
 
 @DBOS.step()
 def _record_outcome(job_id: str, published: Published) -> None:
-    _require_runtime().work.record_outcome(job_id, published)
+    _get_runtime().work.record_outcome(job_id, published)
 
 
 @DBOS.step()
 def _record_retries_exhausted(job_id: str, detail: str) -> None:
-    _require_runtime().work.record_outcome(
+    _get_runtime().work.record_outcome(
         job_id,
         Published(Outcome.build_failure(FailureReason.RETRIES_EXHAUSTED, detail=detail), None),
     )

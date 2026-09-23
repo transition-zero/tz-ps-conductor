@@ -34,12 +34,12 @@ class _WriteThroughStream(io.RawIOBase):
         return self._stream.write(data)
 
     def seek(self, offset: int, whence: int = 0) -> int:
-        return self._require_seekable_stream().seek(offset, whence)
+        return self._get_seekable_stream().seek(offset, whence)
 
     def tell(self) -> int:
-        return self._require_seekable_stream().tell()
+        return self._get_seekable_stream().tell()
 
-    def _require_seekable_stream(self) -> io.IOBase:
+    def _get_seekable_stream(self) -> io.IOBase:
         if not self.seekable():
             raise io.UnsupportedOperation("this object store's write stream cannot seek")
         return cast(io.IOBase, self._stream)

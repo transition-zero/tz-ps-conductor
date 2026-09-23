@@ -309,7 +309,7 @@ class Network:
         # own error, and left to the build it arrives as a union-tag failure instead.
         self._validate_component_type(component_type)
         if self.has_registered_framework:
-            component = self._require_validated_component(component_type, name, attributes)
+            component = self._build_validated_component(component_type, name, attributes)
         else:
             non_none_attributes = {k: v for k, v in attributes.items() if v is not None}
             # dict[str, Any] rather than the scalar union: mypy matches **kwargs
@@ -325,7 +325,7 @@ class Network:
             component = ComponentModel(component_type=component_type, name=name, **meta)
         return component
 
-    def _require_validated_component(
+    def _build_validated_component(
         self, component_type: str, name: str, attributes: dict[str, object]
     ) -> ComponentModel:
         """A framework validates with pydantic, whose ValidationError says nothing a

@@ -449,7 +449,7 @@ class HandoverReader:
                 f"FROM read_parquet({_encode_sql_literal(SERIES)}) "
                 "GROUP BY ALL"
             ).fetchall()
-        return dict(_require_length(row) for row in found)
+        return dict(_parse_series_length(row) for row in found)
 
     def read_values(
         self, identities: Sequence[SeriesIdentity]
@@ -470,7 +470,7 @@ class HandoverReader:
         return held
 
 
-def _require_length(row: Sequence[Any]) -> tuple[SeriesIdentity, int]:
+def _parse_series_length(row: Sequence[Any]) -> tuple[SeriesIdentity, int]:
     component_type, component_name, attribute, rows, distinct, lowest, highest = row
     identity = (str(component_type), str(component_name), str(attribute))
     # The lowest index needs its own check: -1, 0, 2 holds three rows over three distinct

@@ -61,10 +61,10 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     build_network_record_path,
     build_series_directory,
     discard_series_except,
+    get_project_name,
     list_network_record_paths,
     record_lock,
     record_lock_if_present,
-    require_project_name,
     write_atomically,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_gate import has_json_project, project_lock
@@ -476,7 +476,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return list_network_record_paths(self._root, name)
 
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        name = None if project is None else require_project_name(project)
+        name = None if project is None else get_project_name(project)
         records = sorted(
             (self._read_record(file) for file in self._list_record_paths(name)),
             key=lambda record: record.key,
@@ -485,7 +485,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return records
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
-        name = None if project is None else require_project_name(project)
+        name = None if project is None else get_project_name(project)
         keys = sorted(self._parse_key_from_path(file) for file in self._list_record_paths(name))
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys

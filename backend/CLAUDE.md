@@ -855,7 +855,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `_unassigned`; every other name goes through the digest, so a project actually
   named `_unassigned` cannot collide with it. Ports stay fixed, adapters conform.
 - **A project or network name must fit in a URL path segment.**
-  `require_addressable_name` (tz_ps_models `types.py`) refuses `/`, `?`, `#`, a control
+  `validate_addressable_name` (tz_ps_models `types.py`) refuses `/`, `?`, `#`, a control
   character, and the names `.` and `..`; `ProjectModel` and `NetworkModel` apply it, and
   `NamedModel` itself does not. The ASGI path is decoded before routing, so no encoding
   reaches a name holding one of these: the resource is created, stays in the listing,
@@ -1755,8 +1755,7 @@ JSON key all stay until a decision moves them.
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |
 | `record_` | Write a fact about work that already ran | reports a disposition | a path where a repeat is a fault |
 | `mark_` | Advance a stored record to a named state | raises | an in-memory flag |
-| `require_` | **Return the thing**, or raise | raises | a guard that returns nothing, which is `validate_` |
-| `validate_` | A guard. Raises when the thing it names is not valid | no absent case | anything that returns a value |
+| `validate_` | A guard. Raises when the thing it names is not valid, and answers that thing or nothing | no absent case | a read whose absence is a fault, which is `get_` |
 | `is_` / `has_` / `can_` / `holds_` | A predicate, returning `bool` | answers `False` | anything that raises |
 | `normalise_` | The canonical form of a value | raises | a check that returns nothing |
 | `serialize_` | A model into its wire or storage shape | no absent case | reading one back, which is `parse_` |
@@ -1825,14 +1824,20 @@ is the question form. `Network` carries the same pair, scoped to the version it 
 
 ### One word for a guard
 
-A call that checks a condition, raises, and returns nothing is `validate_`. Do not spell
-it `refuse_`, `reject_` or `verify_`. Name the thing it checks, so
+A call that checks a condition and raises is `validate_`. Do not spell it `refuse_`,
+`reject_`, `verify_` or `require_`. Name the thing it checks, so
 `_validate_attribute_spelling` reads as one sentence.
 
-A call that checks a condition and returns the checked thing is `require_`.
+A `validate_` may answer the thing it checked, or nothing. `validate_addressable_name`
+answers the name it was given, and `_validate_attribute_spelling` answers nothing. The
+name of the thing is the same either way, so a reader does not have to learn a second
+verb for the second shape.
 
-A call that checks a condition and answers a value that is not the checked thing is
-neither. Name it for the value it answers.
+A call that checks a condition and answers a value that is not the checked thing is not a
+guard. Name it for the value it answers.
+
+A read that raises when the thing is absent is not a guard either, however much checking
+it does to decide that. That is `get_`, and `Framework.get_component_type` is one.
 
 A pydantic validator takes the same word with a leading underscore. The underscore is what
 separates the two: a reader calls `validate_...`, and only pydantic calls `_validate_...`.
@@ -1955,7 +1960,7 @@ A new verb must earn its row. Two questions decide it.
 1. **Does a verb in the table already hold this meaning?** If one does, use that verb. A
    second word for one meaning is the problem this vocabulary exists to remove. `fetch_`,
    `retrieve_` and `lookup_` are all `get_` or `find_`. `make_` and `construct_` are
-   `build_`. `verify_`, `reject_` and `refuse_` are all `validate_`.
+   `build_`. `verify_`, `reject_`, `refuse_` and `require_` are all `validate_`.
 2. **Can the new row answer both questions the vocabulary asks?** Say what the call does,
    and say what happens when the thing is absent. A verb that cannot answer the second
    question is too vague to name anything.
@@ -1968,7 +1973,7 @@ series nouns** above.
 
 ### The exceptions to every rule above
 
-A rule with no written exception gets broken quietly. These six cases disagree with the
+A rule with no written exception gets broken quietly. These five cases disagree with the
 rules above and are correct as they stand.
 
 - **A storage contract keeps `exists`** as its question form, rather than `has_...`.
@@ -1982,9 +1987,6 @@ rules above and are correct as they stand.
   raising, so the table makes it neither `get_` nor `find_`. The name says the fallback, so
   no caller is surprised. Do not read it as licence for a second `get_` that answers
   `None`.
-- **A pydantic validator keeps `_validate_...` even when it returns a value.** The table
-  refuses a `validate_` that returns something, and a pydantic validator returns the value
-  it checked.
 - **`RunResult.attribute(name)` keeps a noun name.** It reads one solved scalar and raises
   `UnknownAttributeError` when the run produced none, so it behaves as a `get_`. Do not
   read it as licence for a second noun-named call.

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import ConfigDict, field_validator
 
-from tz_ps_models.types import NamedModel, require_addressable_name
+from tz_ps_models.types import NamedModel, validate_addressable_name
 
 
 class ProjectModel(NamedModel):
@@ -30,4 +30,4 @@ class ProjectModel(NamedModel):
             if name.strip() == "":
                 raise ValueError("name must be non-empty")
             raise ValueError(f"name {name!r} has leading/trailing whitespace")
-        return require_addressable_name(name)
+        return validate_addressable_name(name)
