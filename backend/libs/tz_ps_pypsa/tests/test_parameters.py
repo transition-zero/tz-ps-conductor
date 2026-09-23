@@ -23,7 +23,7 @@ def test_returns_the_component_types_generated_parameter_types() -> None:
     fw = PyPSAFramework()
     component_type = fw.require_component_type("Generator")
     result = fw.list_parameter_types(component_type)
-    assert [p.name for p in result] == [each.name for each in component_type.parameter_types]
+    assert [p.name for p in result] == [pt.name for pt in component_type.parameter_types]
 
 
 @pytest.mark.parametrize(
