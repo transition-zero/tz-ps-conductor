@@ -41,6 +41,24 @@ Caveat: because of the `paths:` filter, do not mark these jobs as *required*
 status checks as-is — a PR touching only the other subproject would leave the
 required check pending forever.
 
+The `pull_request` triggers carry no `branches:` filter, so every PR is tested
+whatever it targets. A stack of PRs merges rung by rung into the one below, and
+with a `branches: [main]` filter only the bottom rung would ever run CI — the rest
+would reach main untested. `push` stays scoped to `main`.
+
+Every job carries `if: github.event_name != 'pull_request' || !…draft || …base.ref
+== 'main'`, so a **draft onto a feature branch** runs nothing: a rung still being
+iterated on does not need a matrix per push. A draft onto `main` still runs, as it
+did before. `ready_for_review` is listed in `types:` because it is not a default
+one — without it, a PR opened as a draft would never re-evaluate the guard when it
+was marked ready.
+
+Two jobs are exempt and always run: `versions` and `pypsa-registry-drift`.
+`tests/test_generate_registry.py` pins that the drift job carries no job-level `if`,
+so it cannot be switched off while still reading as declared — and the drift job
+`needs: versions`, so guarding that would skip it just as effectively. Together they
+cost seconds; the matrix the guard exists to skip costs half an hour.
+
 `lint.yml` is the exception, and deliberately so. It runs the root `make lint`,
 which covers the whole repo — repo-wide hooks, backend ruff/mypy, and frontend
 biome — so it carries no `paths:` filter, needs both toolchains, and is the one
