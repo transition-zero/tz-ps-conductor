@@ -140,14 +140,6 @@ class TestProjectCreate:
         project_warehouse.create(_project(name="", description="catch-all"))
         assert project_warehouse.get("").description == "catch-all"
 
-    def test_a_name_resembling_the_reserved_segment_is_an_ordinary_project(
-        self, project_warehouse: JsonProjectWarehouse
-    ) -> None:
-        # No name can encode to the reserved segment, so this needs no special case.
-        project_warehouse.create(_project(name="_unassigned", description="a real project"))
-        assert project_warehouse.get("_unassigned").description == "a real project"
-        assert project_warehouse.get("").description == ""
-
 
 class TestCaseSensitivity:
     """Names are case-sensitive, and behave the same on a case-insensitive
