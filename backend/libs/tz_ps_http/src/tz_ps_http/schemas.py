@@ -89,6 +89,10 @@ class ProjectCreate(BaseModel):
     description: str = ""
 
 
+class ProjectUpdate(BaseModel):
+    description: str
+
+
 class Project(BaseModel):
     name: str
     description: str = ""

@@ -157,6 +157,12 @@ components:
         name: {type: string, minLength: 1}
         description: {type: string}
 
+    ProjectUpdate:
+      type: object
+      required: [description]
+      properties:
+        description: {type: string}
+
     ProjectPage:
       type: object
       required: [items, total, limit, offset]
@@ -487,6 +493,39 @@ paths:
               schema: {$ref: '#/components/schemas/Project'}
         '404':
           description: Project not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    patch:
+      tags: [projects]
+      operationId: update_project
+      summary: Change a project's description.
+      description: |
+        The name is the record's identity and cannot change. Create a new project
+        instead.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProjectUpdate'}
+      responses:
+        '200':
+          description: The updated project.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Project'}
+        '404':
+          description: Project not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: Validation error.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

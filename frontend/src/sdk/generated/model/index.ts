@@ -179,6 +179,7 @@ export * from './processUpdateRate1.ts';
 export * from './project.ts';
 export * from './projectCreate.ts';
 export * from './projectPage.ts';
+export * from './projectUpdate.ts';
 export * from './run.ts';
 export * from './runNetwork.ts';
 export * from './runResults.ts';

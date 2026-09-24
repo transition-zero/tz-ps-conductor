@@ -65,3 +65,5 @@ export const getListProjectsResponseMock = (overrideResponse: Partial<Extract<Pr
 
 export const getGetProjectResponseMock = (overrideResponse: Partial<Extract<Project, object>> = {}): Project => ({name: faker.string.alpha({length: {min: 1, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), ...overrideResponse})
 
+export const getUpdateProjectResponseMock = (overrideResponse: Partial<Extract<Project, object>> = {}): Project => ({name: faker.string.alpha({length: {min: 1, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), ...overrideResponse})
+

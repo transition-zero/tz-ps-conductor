@@ -65,10 +65,11 @@ import type {
 import {
   getCreateProjectResponseMock,
   getGetProjectResponseMock,
-  getListProjectsResponseMock
+  getListProjectsResponseMock,
+  getUpdateProjectResponseMock
 } from './projects.faker.ts';
 
-export { getCreateProjectResponseMock, getListProjectsResponseMock, getGetProjectResponseMock } from './projects.faker.ts';
+export { getCreateProjectResponseMock, getListProjectsResponseMock, getGetProjectResponseMock, getUpdateProjectResponseMock } from './projects.faker.ts';
 
 
 export const getCreateProjectMockHandler = (overrideResponse?: Project | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Project> | Project), options?: RequestHandlerOptions) => {
@@ -106,8 +107,21 @@ export const getGetProjectMockHandler = (overrideResponse?: Project | ((info: Pa
       })
   }, options)
 }
+
+export const getUpdateProjectMockHandler = (overrideResponse?: Project | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<Project> | Project), options?: RequestHandlerOptions) => {
+  return http.patch('*/projects/:project', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getUpdateProjectResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getProjectsMock = () => [
   getCreateProjectMockHandler(),
   getListProjectsMockHandler(),
-  getGetProjectMockHandler()
+  getGetProjectMockHandler(),
+  getUpdateProjectMockHandler()
 ]

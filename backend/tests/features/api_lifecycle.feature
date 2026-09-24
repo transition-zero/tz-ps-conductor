@@ -294,15 +294,26 @@ Feature: Driving a solve over the HTTP API
     When the "generators" of "acme"/"baseline" are listed
     Then the listed generator carries the same maintenance attributes
 
-  Scenario: A project is created and read
+  Scenario: A project is created, read and described
     Given a running API against an empty warehouse
     When project "acme" is created
     Then the API answers 201
     And the Location header reads "/projects/acme"
     When project "acme" is fetched
     Then the API answers 200
+    When project "acme" is described as "2030 pathways"
+    Then the API answers 200
+    And the project reports description "2030 pathways"
+    When project "acme" is fetched
+    Then the project reports description "2030 pathways"
     When project "ghost" is fetched
     Then the API answers 404
+
+  Scenario: Describing a project that does not exist is refused
+    Given a running API against an empty warehouse
+    When project "ghost" is described as "2030 pathways"
+    Then the API answers 404
+    And the problem is a "project-not-found"
 
   Scenario: The project listing pages and reports a total
     Given a running API against an empty warehouse

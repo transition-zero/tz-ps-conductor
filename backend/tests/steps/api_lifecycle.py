@@ -269,6 +269,13 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), f"/projects/{name}")
 
 
+@when(parsers.parse('project "{name}" is described as "{description}"'))
+def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).patch(
+        f"/projects/{name}", json={"description": description}
+    )
+
+
 @when(parsers.parse("the first {limit:d} projects are listed"))
 def _(lifecycle_context: LifecycleContext, limit: int) -> None:
     lifecycle_context.response = get(

@@ -115,6 +115,22 @@ def get_project(project: str, warehouse: WarehouseDep) -> schemas.Project:
     return _build_project_resource(Project.build_factory(warehouse).get_project(project))
 
 
+@router.patch(
+    "/projects/{project}",
+    operation_id="update_project",
+    response_model=schemas.Project,
+    responses=schemas.build_problem_responses(404, 422, 503),
+    tags=["projects"],
+    description="Change a project's description. The name is its identity and cannot change.",
+)
+def update_project(
+    project: str, body: schemas.ProjectUpdate, warehouse: WarehouseDep
+) -> schemas.Project:
+    found = Project.build_factory(warehouse).get_project(project)
+    found.update_description(body.description)
+    return _build_project_resource(found)
+
+
 def _build_project_resource(project: Project) -> schemas.Project:
     return schemas.Project(name=project.name, description=project.description)
 
