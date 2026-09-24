@@ -28,7 +28,7 @@ _OWN_LOGGER_NAMES = (
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
 
 
-def _logger_names() -> tuple[str, ...]:
+def _list_logger_names() -> tuple[str, ...]:
     """The packages whose logs this configures.
 
     A framework package is found through its entry point rather than named here:
@@ -117,7 +117,7 @@ def configure_logging(config: LoggingConfig) -> None:
             file_handler.setFormatter(formatter)
             handlers.append(file_handler)
 
-        for name in _logger_names():
+        for name in _list_logger_names():
             logger = logging.getLogger(name)
             for handler in list(logger.handlers):
                 logger.removeHandler(handler)
@@ -130,7 +130,7 @@ def configure_logging(config: LoggingConfig) -> None:
         _last_applied = effective
 
 
-def reset_for_tests() -> None:
+def clear_logging_handlers() -> None:
     """Clear cached state and restore the logger to its pre-configure_logging
     default: a single NullHandler, propagation on, level unset.
 
@@ -144,7 +144,7 @@ def reset_for_tests() -> None:
     """
     global _last_applied
     _last_applied = None
-    for name in _logger_names():
+    for name in _list_logger_names():
         logger = logging.getLogger(name)
         for handler in list(logger.handlers):
             logger.removeHandler(handler)

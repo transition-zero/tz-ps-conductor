@@ -21,7 +21,7 @@ def test_returns_the_component_types_generated_parameter_types() -> None:
     # ComponentType at codegen - they know series-capability and include solver
     # outputs - rather than re-deriving a capability-blind set from model fields.
     fw = PyPSAFramework()
-    component_type = fw.require_component_type("Generator")
+    component_type = fw.get_component_type("Generator")
     result = fw.list_parameter_types(component_type)
     assert [p.name for p in result] == [pt.name for pt in component_type.parameter_types]
 
@@ -37,7 +37,7 @@ def test_input_parameters_are_exactly_the_non_identity_model_fields(
     # model fields - but its *input* half must match the model's fields exactly,
     # catching a phantom or misnamed input parameter that a subset check misses.
     fw = PyPSAFramework()
-    result = fw.list_parameter_types(fw.require_component_type(type_name))
+    result = fw.list_parameter_types(fw.get_component_type(type_name))
     input_names = {p.name for p in result if not p.is_output_field}
     assert input_names == set(model_class.model_fields) - {"name", "component_type", "unmapped"}
 
@@ -46,14 +46,14 @@ def test_includes_solver_outputs_flagged_as_output() -> None:
     # a generator's dispatched power `p` is a solver output, not a model input:
     # absent from the model fields, but present in the projection and flagged.
     fw = PyPSAFramework()
-    by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Generator"))}
+    by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Generator"))}
     assert "p" not in Generator.model_fields
     assert by_name["p"].is_output_field is True
 
 
 def test_input_fields_are_flagged_as_input() -> None:
     fw = PyPSAFramework()
-    by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Generator"))}
+    by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Generator"))}
     # p_max_pu is a time-varying input: not an output, and series-capable.
     assert by_name["p_max_pu"].is_output_field is False
     assert by_name["p_max_pu"].series_support is SeriesSupport.OPTIONAL
@@ -61,7 +61,7 @@ def test_input_fields_are_flagged_as_input() -> None:
 
 def test_every_parameter_is_scoped_to_pypsa() -> None:
     fw = PyPSAFramework()
-    result = fw.list_parameter_types(fw.require_component_type("Generator"))
+    result = fw.list_parameter_types(fw.get_component_type("Generator"))
     assert all(p.framework_name == FRAMEWORK_NAME for p in result)
 
 
@@ -90,9 +90,9 @@ def test_reflection_rejects_a_component_type_from_another_framework() -> None:
 
 def test_value_type_mapping_for_known_fields() -> None:
     fw = PyPSAFramework()
-    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Bus"))}
+    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Bus"))}
     generator_by_name = {
-        p.name: p for p in fw.list_parameter_types(fw.require_component_type("Generator"))
+        p.name: p for p in fw.list_parameter_types(fw.get_component_type("Generator"))
     }
 
     assert bus_by_name["v_nom"].value_type == ValueType.FLOAT
@@ -104,14 +104,14 @@ def test_value_type_mapping_for_known_fields() -> None:
 
 def test_display_name_is_humanized() -> None:
     fw = PyPSAFramework()
-    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Bus"))}
+    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Bus"))}
     assert bus_by_name["v_nom"].display_name == "V Nom"
     assert bus_by_name["v_mag_pu_max"].display_name == "V Mag Pu Max"
 
 
 def test_description_carries_through_from_the_model_field() -> None:
     fw = PyPSAFramework()
-    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Bus"))}
+    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Bus"))}
     assert bus_by_name["v_nom"].description == "Nominal voltage [kV]"
 
 
@@ -124,7 +124,7 @@ def test_rejects_component_type_from_another_framework() -> None:
 
 def test_list_parameter_types_string_lookup_is_case_insensitive() -> None:
     fw = PyPSAFramework()
-    by_type = fw.list_parameter_types(fw.require_component_type("Bus"))
+    by_type = fw.list_parameter_types(fw.get_component_type("Bus"))
     by_name = fw.list_parameter_types("  BUS  ")
     assert {p.name for p in by_name} == {p.name for p in by_type}
 

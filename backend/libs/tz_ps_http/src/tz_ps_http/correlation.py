@@ -21,7 +21,7 @@ class CorrelationIdMiddleware:
         await self._app(scope, receive, send)
 
 
-def correlation_id_of(request: Request) -> str:
+def get_correlation_id(request: Request) -> str:
     """The request's id.
 
     Raises LookupError when the middleware did not run: minting one here instead would

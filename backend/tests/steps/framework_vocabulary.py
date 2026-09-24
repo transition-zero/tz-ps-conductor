@@ -15,9 +15,9 @@ from tz_ps_models import (
 )
 from tz_ps_solver_pypsa.statics import (
     SolvedNetwork,
-    SolveOutcome,
-    export_pypsa_network,
-    extract_results,
+    SolveMeasurements,
+    build_pypsa_network,
+    build_solved_network,
 )
 
 _DISPATCH_COMPONENTS: tuple[dict[str, Any], ...] = (
@@ -72,7 +72,7 @@ def _(vocabulary_context: VocabularyContext) -> None:
 def _(vocabulary_context: VocabularyContext, name: str) -> None:
     framework = vocabulary_context.framework
     assert framework is not None
-    _capture(vocabulary_context, lambda: framework.require_component_type(name))
+    _capture(vocabulary_context, lambda: framework.get_component_type(name))
 
 
 @when(parsers.parse('framework "{name}" is fetched'))
@@ -84,10 +84,10 @@ def _(vocabulary_context: VocabularyContext, name: str) -> None:
 def _(vocabulary_context: VocabularyContext) -> None:
     network = vocabulary_context.network
     assert network is not None
-    pypsa_network = export_pypsa_network(network)
+    pypsa_network = build_pypsa_network(network)
     pypsa_network.optimize(include_objective_constant=False)
-    outcome = SolveOutcome(objective=float(pypsa_network.objective or 0.0), seconds=0.0)
-    vocabulary_context.solved = extract_results(network, pypsa_network, outcome)
+    outcome = SolveMeasurements(objective=float(pypsa_network.objective or 0.0), seconds=0.0)
+    vocabulary_context.solved = build_solved_network(network, pypsa_network, outcome)
 
 
 @then("the refusal is an unknown component type")
@@ -109,7 +109,7 @@ def _(vocabulary_context: VocabularyContext) -> None:
 def _(vocabulary_context: VocabularyContext, type_name: str, list_name: str) -> None:
     framework = vocabulary_context.framework
     assert framework is not None
-    assert framework.require_component_type(type_name).list_name == list_name
+    assert framework.get_component_type(type_name).list_name == list_name
 
 
 @then(parsers.parse('the solved network is indexed by the snapshot "{snapshot}"'))

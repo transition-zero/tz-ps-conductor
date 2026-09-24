@@ -6,7 +6,7 @@ from typing import Any
 from pandas import DataFrame
 from tz_ps_models import ObjectKey
 from tz_ps_ports import NetworkHandover
-from tz_ps_solver_pypsa._duckdb import connected
+from tz_ps_solver_pypsa._duckdb import open_connection
 from tz_ps_solver_pypsa._output_handover import write_output_handover
 from tz_ps_solver_pypsa.statics import SolvedFrame, SolvedNetwork
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -36,7 +36,7 @@ def _frames() -> tuple[SolvedFrame, ...]:
 
 
 def _rows_in(handover: NetworkHandover) -> list[tuple[Any, ...]]:
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         return connection.execute(
             "SELECT component_type, component_name, attribute, timestep_index, value "
             "FROM read_parquet('handover://series') ORDER BY 1, 2, 3, 4"
@@ -80,7 +80,7 @@ def test_the_rows_carry_the_series_columns_in_order() -> None:
 
     write_output_handover(handover, SolvedNetwork(dict(_DOCUMENT), _frames()), None)
 
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         found = connection.execute("SELECT * FROM read_parquet('handover://series')").description
 
     assert found is not None
@@ -104,7 +104,7 @@ def test_a_component_named_timestep_index_does_not_collide_with_the_position_col
 
     write_output_handover(handover, solved, None)
 
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         found = connection.execute(
             "SELECT component_name, timestep_index, value "
             "FROM read_parquet('handover://series') ORDER BY timestep_index"

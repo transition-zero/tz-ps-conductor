@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 import yaml
 from pytest_bdd import given, then
-from tz_ps_http.app import create_app
+from tz_ps_http.app import build_app
 
 CONTRACT = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "core-api.yaml"
 _METHODS = ("get", "post", "put", "patch", "delete")
@@ -66,7 +66,7 @@ def _success_schema(operation: dict[str, Any], status: str) -> dict[str, Any] | 
 @given("the published contract and the API's own description")
 def _(conformance_context: ConformanceContext) -> None:
     conformance_context.contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
-    conformance_context.served = create_app().openapi()
+    conformance_context.served = build_app().openapi()
 
 
 @then("every path and method in the contract is served")

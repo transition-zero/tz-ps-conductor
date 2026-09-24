@@ -20,7 +20,7 @@ _RELATIVE_PATH_NAMES = frozenset((".", ".."))
 _DELETE_CHARACTER = "\x7f"
 
 
-def require_addressable_name(name: str) -> str:
+def validate_addressable_name(name: str) -> str:
     """Return ``name`` if a URL path segment can carry it, else raise ValueError.
 
     Applied by the two models a path names, ProjectModel and NetworkModel, and by

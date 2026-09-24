@@ -8,8 +8,13 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from tz_ps_durable_runner import DurableConfig, RetryPolicy, launch, shutdown
-from tz_ps_durable_runner.runtime import run_solve
+from tz_ps_durable_runner import (
+    DurableConfig,
+    RetryPolicy,
+    start_durable_runtime,
+    stop_durable_runtime,
+)
+from tz_ps_durable_runner.runtime import solve_durably
 from tz_ps_models import FailureReason, NetworkRef, Outcome
 from tz_ps_ports import Published, SolveAttempt, SolveTask, TransientSolveError
 
@@ -42,8 +47,8 @@ def quick_retries() -> RetryPolicy:
     return RetryPolicy(max_attempts=3, backoff_seconds=0.01, backoff_rate=1.0)
 
 
-def _launch(runtime_for: Any, work: FlakyWork) -> None:
-    launch(runtime_for(work, config=DurableConfig()))
+def _start(runtime_for: Any, work: FlakyWork) -> None:
+    start_durable_runtime(runtime_for(work, config=DurableConfig()))
 
 
 def test_a_transient_failure_is_retried_until_it_succeeds(
@@ -52,11 +57,11 @@ def test_a_transient_failure_is_retried_until_it_succeeds(
     quick_retries: RetryPolicy,
 ) -> None:
     work = FlakyWork(failures=2)
-    _launch(runtime_for, work)
+    _start(runtime_for, work)
     try:
-        run_solve(_JOB_ID, network, {}, quick_retries, quick_retries)
+        solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
     finally:
-        shutdown()
+        stop_durable_runtime()
 
     assert work.calls == 3
 
@@ -67,11 +72,11 @@ def test_a_successful_solve_is_recorded_once(
     quick_retries: RetryPolicy,
 ) -> None:
     work = FlakyWork(failures=0)
-    _launch(runtime_for, work)
+    _start(runtime_for, work)
     try:
-        run_solve(_JOB_ID, network, {}, quick_retries, quick_retries)
+        solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
     finally:
-        shutdown()
+        stop_durable_runtime()
 
     assert [outcome.is_success for outcome in work.recorded] == [True]
 
@@ -82,12 +87,12 @@ def test_a_solve_that_keeps_failing_stops_at_the_policy_attempts(
     quick_retries: RetryPolicy,
 ) -> None:
     work = FlakyWork(failures=99)
-    _launch(runtime_for, work)
+    _start(runtime_for, work)
     try:
         with pytest.raises(TransientSolveError):
-            run_solve(_JOB_ID, network, {}, quick_retries, quick_retries)
+            solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
     finally:
-        shutdown()
+        stop_durable_runtime()
 
     assert work.calls == 3
 
@@ -98,12 +103,12 @@ def test_exhausting_the_attempts_records_retries_exhausted(
     quick_retries: RetryPolicy,
 ) -> None:
     work = FlakyWork(failures=99)
-    _launch(runtime_for, work)
+    _start(runtime_for, work)
     try:
         with pytest.raises(TransientSolveError):
-            run_solve(_JOB_ID, network, {}, quick_retries, quick_retries)
+            solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
     finally:
-        shutdown()
+        stop_durable_runtime()
 
     assert [outcome.failure_reason for outcome in work.recorded] == [
         FailureReason.RETRIES_EXHAUSTED
@@ -112,12 +117,14 @@ def test_exhausting_the_attempts_records_retries_exhausted(
 
 def test_one_attempt_in_the_policy_means_no_retry(runtime_for: Any, network: NetworkRef) -> None:
     work = FlakyWork(failures=99)
-    _launch(runtime_for, work)
+    _start(runtime_for, work)
     try:
         with pytest.raises(TransientSolveError):
-            run_solve(_JOB_ID, network, {}, RetryPolicy(1, 0.01, 1.0), RetryPolicy(1, 0.01, 1.0))
+            solve_durably(
+                _JOB_ID, network, {}, RetryPolicy(1, 0.01, 1.0), RetryPolicy(1, 0.01, 1.0)
+            )
     finally:
-        shutdown()
+        stop_durable_runtime()
 
     assert work.calls == 1
 
@@ -126,11 +133,13 @@ def test_the_policy_is_the_one_passed_in_not_the_running_config(
     runtime_for: Any, network: NetworkRef
 ) -> None:
     work = FlakyWork(failures=99)
-    launch(runtime_for(work, config=DurableConfig(max_attempts=1)))
+    start_durable_runtime(runtime_for(work, config=DurableConfig(max_attempts=1)))
     try:
         with pytest.raises(TransientSolveError):
-            run_solve(_JOB_ID, network, {}, RetryPolicy(3, 0.01, 1.0), RetryPolicy(1, 0.01, 1.0))
+            solve_durably(
+                _JOB_ID, network, {}, RetryPolicy(3, 0.01, 1.0), RetryPolicy(1, 0.01, 1.0)
+            )
     finally:
-        shutdown()
+        stop_durable_runtime()
 
     assert work.calls == 3

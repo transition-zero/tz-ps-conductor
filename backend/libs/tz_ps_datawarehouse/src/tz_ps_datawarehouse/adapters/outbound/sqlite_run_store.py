@@ -24,7 +24,7 @@ from tz_ps_models import (
     RunView,
     VersionId,
 )
-from tz_ps_models.run import require_a_pinned_version
+from tz_ps_models.run import validate_a_pinned_version
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_engine, migrate
@@ -58,7 +58,7 @@ class SqliteRunStore(DurableRunStore):
         migrate(self._engine)
 
     def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
-        require_a_pinned_version(request.network)
+        validate_a_pinned_version(request.network)
         if idempotency_key == "":
             raise_logged(logger, EmptyIdempotencyKeyError())
         if idempotency_key is None:

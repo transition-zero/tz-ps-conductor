@@ -20,12 +20,12 @@ SERIES = ObjectKey("handover/job-7/1/series.parquet")
 CONTENT = b"the bytes of one object"
 
 
-def write(store: ObjectStore, key: ObjectKey, content: bytes) -> None:
+def write_object(store: ObjectStore, key: ObjectKey, content: bytes) -> None:
     with store.open_for_write(key) as stream:
         stream.write(content)
 
 
-def read(store: ObjectStore, key: ObjectKey) -> bytes:
+def read_object(store: ObjectStore, key: ObjectKey) -> bytes:
     with store.open_for_read_seekable(key) as stream:
         return stream.read()
 
@@ -36,33 +36,33 @@ class ObjectStoreContract:
         raise NotImplementedError("override this fixture with the store under test")
 
     def test_an_object_reads_back_byte_for_byte(self, object_store: ObjectStore) -> None:
-        write(object_store, DOCUMENT, CONTENT)
+        write_object(object_store, DOCUMENT, CONTENT)
 
-        assert read(object_store, DOCUMENT) == CONTENT
+        assert read_object(object_store, DOCUMENT) == CONTENT
 
     def test_one_store_holds_two_keys_apart(self, object_store: ObjectStore) -> None:
-        write(object_store, DOCUMENT, CONTENT)
-        write(object_store, SERIES, b"different bytes")
+        write_object(object_store, DOCUMENT, CONTENT)
+        write_object(object_store, SERIES, b"different bytes")
 
-        assert read(object_store, DOCUMENT) == CONTENT
-        assert read(object_store, SERIES) == b"different bytes"
+        assert read_object(object_store, DOCUMENT) == CONTENT
+        assert read_object(object_store, SERIES) == b"different bytes"
 
     def test_a_second_write_replaces_the_object(self, object_store: ObjectStore) -> None:
-        write(object_store, DOCUMENT, CONTENT)
+        write_object(object_store, DOCUMENT, CONTENT)
 
-        write(object_store, DOCUMENT, b"shorter")
+        write_object(object_store, DOCUMENT, b"shorter")
 
-        assert read(object_store, DOCUMENT) == b"shorter"
+        assert read_object(object_store, DOCUMENT) == b"shorter"
 
     def test_a_read_of_an_absent_object_raises(self, object_store: ObjectStore) -> None:
         with pytest.raises(ObjectNotFoundError):
-            read(object_store, DOCUMENT)
+            read_object(object_store, DOCUMENT)
 
     def test_an_absent_object_is_reported_absent(self, object_store: ObjectStore) -> None:
         assert object_store.exists(DOCUMENT) is False
 
     def test_a_written_object_is_reported_present(self, object_store: ObjectStore) -> None:
-        write(object_store, DOCUMENT, CONTENT)
+        write_object(object_store, DOCUMENT, CONTENT)
 
         assert object_store.exists(DOCUMENT) is True
 
@@ -76,17 +76,17 @@ class ObjectStoreContract:
     def test_a_failed_write_leaves_an_existing_object_alone(
         self, object_store: ObjectStore
     ) -> None:
-        write(object_store, DOCUMENT, CONTENT)
+        write_object(object_store, DOCUMENT, CONTENT)
 
         with pytest.raises(RuntimeError), object_store.open_for_write(DOCUMENT) as stream:
             stream.write(b"half of it")
             raise RuntimeError("the solve died here")
 
-        assert read(object_store, DOCUMENT) == CONTENT
+        assert read_object(object_store, DOCUMENT) == CONTENT
 
     def test_a_read_stream_seeks_to_the_end_and_back(self, object_store: ObjectStore) -> None:
         """A parquet file puts its footer last, so a reader seeks before it reads."""
-        write(object_store, SERIES, CONTENT)
+        write_object(object_store, SERIES, CONTENT)
 
         with object_store.open_for_read_seekable(SERIES) as stream:
             stream.seek(-4, 2)
@@ -98,7 +98,7 @@ class ObjectStoreContract:
         assert head == CONTENT[:3]
 
     def test_discard_removes_the_object(self, object_store: ObjectStore) -> None:
-        write(object_store, DOCUMENT, CONTENT)
+        write_object(object_store, DOCUMENT, CONTENT)
 
         object_store.discard(DOCUMENT)
 
@@ -109,8 +109,8 @@ class ObjectStoreContract:
 
     def test_iterate_keys_under_matches_a_whole_segment(self, object_store: ObjectStore) -> None:
         """`run/21` is not under `run/2`, however the two keys compare as text."""
-        write(object_store, ObjectKey("run/2/topology.json"), CONTENT)
-        write(object_store, ObjectKey("run/21/topology.json"), CONTENT)
+        write_object(object_store, ObjectKey("run/2/topology.json"), CONTENT)
+        write_object(object_store, ObjectKey("run/21/topology.json"), CONTENT)
 
         found = object_store.iterate_keys_under(ObjectKey("run/2"))
 
@@ -119,7 +119,7 @@ class ObjectStoreContract:
     def test_iterate_keys_under_returns_an_object_sitting_at_the_prefix(
         self, object_store: ObjectStore
     ) -> None:
-        write(object_store, ObjectKey("run/2"), CONTENT)
+        write_object(object_store, ObjectKey("run/2"), CONTENT)
 
         found = object_store.iterate_keys_under(ObjectKey("run/2"))
 
@@ -127,14 +127,14 @@ class ObjectStoreContract:
 
     def test_iterate_keys_under_returns_lexical_order(self, object_store: ObjectStore) -> None:
         for key in ("run/1/c", "run/1/a", "run/1/b"):
-            write(object_store, ObjectKey(key), CONTENT)
+            write_object(object_store, ObjectKey(key), CONTENT)
 
         found = object_store.iterate_keys_under(ObjectKey("run/1"))
 
         assert list(found) == [ObjectKey("run/1/a"), ObjectKey("run/1/b"), ObjectKey("run/1/c")]
 
     def test_iterate_keys_under_returns_object_keys(self, object_store: ObjectStore) -> None:
-        write(object_store, DOCUMENT, CONTENT)
+        write_object(object_store, DOCUMENT, CONTENT)
 
         found = object_store.iterate_keys_under(ObjectKey("handover"))
 
@@ -143,7 +143,7 @@ class ObjectStoreContract:
     def test_iterate_keys_under_an_empty_prefix_returns_nothing(
         self, object_store: ObjectStore
     ) -> None:
-        write(object_store, DOCUMENT, CONTENT)
+        write_object(object_store, DOCUMENT, CONTENT)
 
         found = object_store.iterate_keys_under(ObjectKey("nothing/here"))
 

@@ -9,7 +9,7 @@ import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_valid
 from tz_ps_models import SERIES_COLUMNS, Framework, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_solver_pypsa._duckdb import connected
+from tz_ps_solver_pypsa._duckdb import open_connection
 from tz_ps_solver_pypsa._input_handover import read_input_handover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -52,7 +52,7 @@ def _handover_of(document: dict[str, Any], rows: list[Row]) -> NetworkHandover:
     )
     with handover.open_topology_for_write() as stream:
         stream.write(json.dumps(document).encode("utf-8"))
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         connection.execute(
             "CREATE TABLE series (component_type VARCHAR, component_name VARCHAR, "
             "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
@@ -152,7 +152,7 @@ def test_a_network_with_no_series_needs_no_row() -> None:
 
 @requires_pypsa
 def test_the_model_is_answered_alongside_the_network() -> None:
-    """extract_results asks the model which attribute the framework calls an output, so
+    """build_solved_network asks the model which attribute the framework calls an output, so
     the document is read once and both halves come back."""
     read = read_input_handover(_handover_of(_document([_PARQUET_TAGGED]), _LOAD_SERIES), None)
 

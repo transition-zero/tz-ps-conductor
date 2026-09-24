@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from tz_ps_models import SERIES_COLUMNS, ObjectKey
 from tz_ps_ports import NetworkHandover
-from tz_ps_solver_pypsa._duckdb import connected
+from tz_ps_solver_pypsa._duckdb import open_connection
 from tz_ps_solver_pypsa._wide_frames import RaggedSeriesError, read_wide_frames
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -12,7 +12,7 @@ _TIMESTEPS = ("h0", "h1", "h2")
 Row = tuple[str, str, str, int, float]
 
 
-def _written(rows: list[Row]) -> NetworkHandover:
+def _write_output_handover(rows: list[Row]) -> NetworkHandover:
     """A handover whose parquet holds ``rows`` in exactly the order given.
 
     The insertion order is the physical order of the file, and these tests exist because
@@ -23,7 +23,7 @@ def _written(rows: list[Row]) -> NetworkHandover:
         topology=ObjectKey("in/topology.json"),
         series=ObjectKey("in/series.parquet"),
     )
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         connection.execute(
             "CREATE TABLE series (component_type VARCHAR, component_name VARCHAR, "
             "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
@@ -53,9 +53,9 @@ def _rows_out_of_lexical_order() -> list[Row]:
 def test_the_reshape_puts_each_component_in_its_own_column() -> None:
     """A reshape over the physical order puts gen_10's numbers in gen_2's column and
     reports no error."""
-    handover = _written(_rows_out_of_lexical_order())
+    handover = _write_output_handover(_rows_out_of_lexical_order())
 
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         frames = list(read_wide_frames(connection, _TIMESTEPS))
 
     assert list(frames[0].frame["gen_1"]) == pytest.approx([0.0, 1.0, 2.0])
@@ -64,9 +64,9 @@ def test_the_reshape_puts_each_component_in_its_own_column() -> None:
 
 
 def test_the_frame_is_indexed_by_the_networks_timesteps() -> None:
-    handover = _written(_rows_out_of_lexical_order())
+    handover = _write_output_handover(_rows_out_of_lexical_order())
 
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         frames = list(read_wide_frames(connection, _TIMESTEPS))
 
     assert list(frames[0].frame.index) == list(_TIMESTEPS)
@@ -75,9 +75,9 @@ def test_the_frame_is_indexed_by_the_networks_timesteps() -> None:
 def test_each_pair_of_component_type_and_attribute_gets_one_frame() -> None:
     rows: list[Row] = [("Generator", "gen_1", "p", step, 1.0) for step in range(3)]
     rows += [("Load", "load_1", "p_set", step, 2.0) for step in range(3)]
-    handover = _written(rows)
+    handover = _write_output_handover(rows)
 
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         found = [
             (frame.component_type, frame.attribute)
             for frame in read_wide_frames(connection, _TIMESTEPS)
@@ -87,19 +87,19 @@ def test_each_pair_of_component_type_and_attribute_gets_one_frame() -> None:
 
 
 def test_a_parquet_holding_no_row_yields_no_frame() -> None:
-    handover = _written([])
+    handover = _write_output_handover([])
 
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         assert list(read_wide_frames(connection, _TIMESTEPS)) == []
 
 
 def test_a_series_short_by_one_number_raises() -> None:
     """Without this guard the reshape answers a wrong frame or a numpy error, and
     neither names the series that is wrong."""
-    handover = _written(_rows_out_of_lexical_order()[:-1])
+    handover = _write_output_handover(_rows_out_of_lexical_order()[:-1])
 
     with (
-        connected(handover, None) as connection,
+        open_connection(handover, None) as connection,
         pytest.raises(RaggedSeriesError, match="Generator"),
     ):
         list(read_wide_frames(connection, _TIMESTEPS))
@@ -119,7 +119,7 @@ def test_a_duplicate_coordinate_standing_in_for_a_missing_one_is_refused() -> No
     ]
 
     with (
-        connected(_written(rows), None) as connection,
+        open_connection(_write_output_handover(rows), None) as connection,
         pytest.raises(RaggedSeriesError, match="distinct coordinate"),
     ):
         list(read_wide_frames(connection, _TIMESTEPS))
@@ -133,7 +133,7 @@ def test_a_timestep_index_beyond_the_network_is_refused() -> None:
     ]
 
     with (
-        connected(_written(rows), None) as connection,
+        open_connection(_write_output_handover(rows), None) as connection,
         pytest.raises(RaggedSeriesError, match="timesteps 0 to 7"),
     ):
         list(read_wide_frames(connection, _TIMESTEPS))
@@ -149,7 +149,7 @@ def test_a_timestep_index_below_zero_is_refused() -> None:
     ]
 
     with (
-        connected(_written(rows), None) as connection,
+        open_connection(_write_output_handover(rows), None) as connection,
         pytest.raises(RaggedSeriesError, match="timesteps -1 to 2"),
     ):
         list(read_wide_frames(connection, _TIMESTEPS))

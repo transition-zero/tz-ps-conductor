@@ -30,7 +30,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     encode_project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
-    require_existing_project,
+    get_existing_project_name,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
@@ -282,13 +282,13 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return found
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
-        name = require_existing_project(self.exists, project, log=logger)
+        name = get_existing_project_name(self.exists, project, log=logger)
         keys = self._networks.list(name)
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
-        name = require_existing_project(self.exists, project, log=logger)
+        name = get_existing_project_name(self.exists, project, log=logger)
         records = self._networks.list_records(name)
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records

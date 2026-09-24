@@ -55,7 +55,7 @@ def run_store(tmp_path: Path) -> DurableRunStore:
 
 
 @pytest.fixture
-def _tmp_warehouse(tmp_path: Path) -> Warehouse:
+def _temporary_warehouse(tmp_path: Path) -> Warehouse:
     from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_warehouse
 
     return build_warehouse(
@@ -64,22 +64,17 @@ def _tmp_warehouse(tmp_path: Path) -> Warehouse:
 
 
 @pytest.fixture
-def networks(_tmp_warehouse: Warehouse) -> NetworkWarehouse:
-    return _tmp_warehouse.networks
+def networks(_temporary_warehouse: Warehouse) -> NetworkWarehouse:
+    return _temporary_warehouse.networks
 
 
 @pytest.fixture
-def projects(_tmp_warehouse: Warehouse) -> ProjectWarehouse:
-    return _tmp_warehouse.projects
+def projects(_temporary_warehouse: Warehouse) -> ProjectWarehouse:
+    return _temporary_warehouse.projects
 
 
 @pytest.fixture
-def durable_state_path(tmp_path: Path) -> Path:
-    return tmp_path
-
-
-@pytest.fixture
-def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunner]:
+def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
     """Teardown is unconditional: DBOS is a process-wide singleton, so a leaked one
     breaks the next test.
     """
@@ -91,17 +86,17 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
         DbosExecutor,
         DurableConfig,
         DurableRuntime,
-        launch,
-        shutdown,
-        workflows_url,
+        build_workflows_url,
+        start_durable_runtime,
+        stop_durable_runtime,
     )
     from tz_ps_runner import HandoverSpace, Runner
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
     from tz_ps_composer.dependencies import get_warehouse
 
-    def _build(solvers: SolverRegistry) -> Runner:
-        storage = StorageConfig(root_path=str(durable_state_path))
+    def _build_runner(solvers: SolverRegistry) -> Runner:
+        storage = StorageConfig(root_path=str(tmp_path))
         runs = build_run_store(storage)
         config = DurableConfig(
             backoff_seconds=0.01,
@@ -113,19 +108,19 @@ def build_durable_runner(durable_state_path: Path) -> Iterator[BuildDurableRunne
             run_store=runs,
             networks=get_warehouse().networks,
             solvers=solvers,
-            executor=DbosExecutor(runs, config.retry_policy(), config.storage_retry_policy()),
+            executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
             # The port, not an adapter: only tz_ps_composer may name one, and this
             # runtime and its solver share one process, so a store in memory serves.
             handover=HandoverSpace(InMemoryObjectStore()),
         )
-        launch(
+        start_durable_runtime(
             DurableRuntime(
-                system_database_url=workflows_url(storage),
+                system_database_url=build_workflows_url(storage),
                 work=runner.worker,
                 config=config,
             )
         )
         return runner
 
-    yield _build
-    shutdown()
+    yield _build_runner
+    stop_durable_runtime()

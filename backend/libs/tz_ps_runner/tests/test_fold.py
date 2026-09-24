@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_models import FailureReason, NetworkStatus, Outcome
-from tz_ps_runner.fold import status_of
+from tz_ps_runner.fold import as_network_status
 
 
 class TestStatusOf:
     def test_a_success_is_succeeded(self) -> None:
-        assert status_of(Outcome.build_success()) is NetworkStatus.SUCCEEDED
+        assert as_network_status(Outcome.build_success()) is NetworkStatus.SUCCEEDED
 
     def test_a_model_the_solver_refused_is_infeasible(self) -> None:
         outcome = Outcome.build_failure(FailureReason.INFEASIBLE)
 
-        assert status_of(outcome) is NetworkStatus.INFEASIBLE
+        assert as_network_status(outcome) is NetworkStatus.INFEASIBLE
 
     @pytest.mark.parametrize(
         "reason", [reason for reason in FailureReason if reason is not FailureReason.INFEASIBLE]
@@ -24,4 +24,4 @@ class TestStatusOf:
         outcome = Outcome.build_failure(
             reason, detail="why" if reason is FailureReason.UNKNOWN else None
         )
-        assert status_of(outcome) is NetworkStatus.FAILED
+        assert as_network_status(outcome) is NetworkStatus.FAILED

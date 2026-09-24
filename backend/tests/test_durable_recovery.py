@@ -18,9 +18,9 @@ from tz_ps_durable_runner import (
     DbosExecutor,
     DurableConfig,
     DurableRuntime,
-    launch,
-    shutdown,
-    workflows_url,
+    build_workflows_url,
+    start_durable_runtime,
+    stop_durable_runtime,
 )
 from tz_ps_models import JobStatus
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
@@ -61,19 +61,19 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         storage = StorageConfig(root_path=str(tmp_path))
         store = build_object_store(storage)
         solvers = SolverRegistry(SolverDependencies(store))
-        solvers.register(CompletingSolver(tmp_path))
+        solvers.add_solver(CompletingSolver(tmp_path))
         runs = SqliteRunStore(storage.jobs_url)
         config = DurableConfig()
         runner = Runner(
             run_store=runs,
             networks=get_warehouse().networks,
             solvers=solvers,
-            executor=DbosExecutor(runs, config.retry_policy(), config.storage_retry_policy()),
+            executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
             handover=HandoverSpace(store),
         )
-        launch(
+        start_durable_runtime(
             DurableRuntime(
-                system_database_url=workflows_url(storage),
+                system_database_url=build_workflows_url(storage),
                 work=runner.worker,
                 config=config,
             )
@@ -81,7 +81,7 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         return runner
 
     yield _relaunch
-    shutdown()
+    stop_durable_runtime()
 
 
 def _wait_until(predicate: Callable[[], bool]) -> None:
@@ -112,8 +112,8 @@ def test_a_solve_killed_mid_flight_completes_after_a_restart(
 
     runner = relaunch()
 
-    _wait_until(lambda: runner.outcome(run_id) is not None)
-    assert runner.status(run_id) is JobStatus.SUCCEEDED, runner.outcome(run_id)
+    _wait_until(lambda: runner.find_outcome(run_id) is not None)
+    assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
 
 
 def test_the_recovered_solve_is_a_second_attempt(
@@ -122,7 +122,7 @@ def test_the_recovered_solve_is_a_second_attempt(
     run_id = _kill_child_mid_solve(tmp_path)
 
     runner = relaunch()
-    _wait_until(lambda: runner.outcome(run_id) is not None)
+    _wait_until(lambda: runner.find_outcome(run_id) is not None)
 
     # Two entries means the solver itself ran again, not that a stale record was
     # re-read.

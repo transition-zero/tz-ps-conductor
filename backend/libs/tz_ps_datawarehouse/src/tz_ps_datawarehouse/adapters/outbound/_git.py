@@ -841,7 +841,7 @@ def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path
         )
 
 
-def _require_string(value: object) -> str:
+def _validate_string(value: object) -> str:
     """``value`` as the ``str`` the record was supposed to hold, as a TypeError the
     caller's own corrupt-record guard already catches."""
     if not isinstance(value, str):
@@ -914,8 +914,8 @@ def _migrate_network_file(
             # inside it - iterating a number raises TypeError, but hashing a list
             # raises AttributeError, which no caller of this should have to know.
             key = NetworkKey(
-                project=_require_string(document["project_name"]),
-                name=_require_string(document["name"]),
+                project=_validate_string(document["project_name"]),
+                name=_validate_string(document["name"]),
             )
             project, name = encode_project_segment(key.project), encode_segment(key.name)
         except (KeyError, TypeError) as unreadable:

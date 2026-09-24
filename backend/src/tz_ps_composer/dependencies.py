@@ -31,7 +31,7 @@ from tz_ps_runner import Runner, SolverRegistry
 
 from tz_ps_composer.compute_config import ComputeConfig
 from tz_ps_composer.durability import (
-    DurableRunnerRequest,
+    DurableRunnerDependencies,
     start_durable_runner,
     stop_durable_runner,
 )
@@ -83,14 +83,16 @@ def get_file_loader(framework_name: str) -> FileLoader:
     wanted = framework_name.strip().lower()
     for entry_point in importlib.metadata.entry_points(group=FILE_LOADER_ENTRY_POINT_GROUP):
         if entry_point.name.strip().lower() == wanted:
-            return _loaded(entry_point, framework_name)
+            return _load_file_loader(entry_point, framework_name)
     raise ImportError(
         f"no file importer is installed for framework {framework_name!r}; "
         f"the '{framework_name}' extra installs it"
     )
 
 
-def _loaded(entry_point: importlib.metadata.EntryPoint, framework_name: str) -> FileLoader:
+def _load_file_loader(
+    entry_point: importlib.metadata.EntryPoint, framework_name: str
+) -> FileLoader:
     try:
         return cast(FileLoader, entry_point.load())
     except ModuleNotFoundError as exc:
@@ -138,7 +140,7 @@ def discover_frameworks() -> None:
 
 
 def get_config(config_type: type[ConfigType]) -> ConfigType:
-    entry = _raw_sections().get(config_type.key, {})
+    entry = _read_raw_sections().get(config_type.key, {})
     try:
         return config_type.model_validate(entry)
     except ValidationError as exc:
@@ -159,7 +161,7 @@ def get_runner() -> Runner:
         return _runner
 
 
-def stop_runner() -> None:
+def clear_runner() -> None:
     global _runner
     with _lock:
         stop_durable_runner()
@@ -178,11 +180,11 @@ def get_warehouse() -> Warehouse:
         return _warehouse
 
 
-def reset_dependencies() -> None:
+def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _warehouse, _frameworks_discovered
     with _lock:
-        stop_runner()
+        clear_runner()
         _frameworks_discovered = False
         _sections = None
         _warehouse = None
@@ -190,7 +192,9 @@ def reset_dependencies() -> None:
 
 def build_runner() -> Runner:
     storage = get_config(StorageConfig)
-    return start_durable_runner(_build_durable_runner_request(storage, build_object_store(storage)))
+    return start_durable_runner(
+        _build_durable_runner_dependencies(storage, build_object_store(storage))
+    )
 
 
 def build_object_store(storage: StorageConfig) -> ObjectStore:
@@ -215,10 +219,10 @@ def build_solver_dependencies(
     return SolverDependencies(object_store, limits)
 
 
-def _build_durable_runner_request(
+def _build_durable_runner_dependencies(
     storage: StorageConfig, object_store: ObjectStore
-) -> DurableRunnerRequest:
-    return DurableRunnerRequest(
+) -> DurableRunnerDependencies:
+    return DurableRunnerDependencies(
         storage=storage,
         object_store=object_store,
         runs=datawarehouse.build_run_store(storage),
@@ -233,7 +237,7 @@ def build_warehouse() -> Warehouse:
     return datawarehouse.build_warehouse(get_config(StorageConfig))
 
 
-def _raw_sections() -> dict[str, object]:
+def _read_raw_sections() -> dict[str, object]:
     global _sections
     with _lock:
         if _sections is None:
@@ -243,12 +247,12 @@ def _raw_sections() -> dict[str, object]:
 
 def _read_sections() -> dict[str, object]:
     raw = os.environ.get(ENV_VAR)
-    return _read_default_file() if raw is None else _validated_sections(_parse(raw))
+    return _read_default_file() if raw is None else _validate_sections(_parse(raw))
 
 
 def _read_default_file() -> dict[str, object]:
     path = Path(DEFAULT_CONFIG_DIRECTORY).expanduser() / DEFAULT_CONFIG_FILENAME
-    return _validated_sections(_read_json_file(path, str(path))) if path.is_file() else {}
+    return _validate_sections(_read_json_file(path, str(path))) if path.is_file() else {}
 
 
 def _parse(raw: str) -> object:
@@ -274,7 +278,7 @@ def _read_json_file(path: Path, raw: str) -> object:
         ) from exc
 
 
-def _validated_sections(parsed: object) -> dict[str, object]:
+def _validate_sections(parsed: object) -> dict[str, object]:
     if not isinstance(parsed, dict):
         raise InvalidConfigError(f"{ENV_VAR} must resolve to a mapping of config keys")
     # An unclaimed key is ignored by design, so a stale section would silently fall

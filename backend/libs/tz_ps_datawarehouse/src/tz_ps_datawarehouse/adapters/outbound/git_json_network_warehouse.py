@@ -63,7 +63,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     build_network_record_path_from_segments,
     encode_project_segment,
     encode_segment,
-    require_project_name,
+    get_project_name,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_gate import has_git_project, project_lock
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -996,7 +996,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return [(ref.split("/")[-2], sha) for ref, sha in refs if ref.endswith("/current")]
 
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        name = None if project is None else require_project_name(project)
+        name = None if project is None else get_project_name(project)
         tips = self._read_current_tips(name)
         records = sorted(
             (self._read_record_at_commit(segment, sha) for segment, sha in tips),
@@ -1008,7 +1008,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         """One blob read per network: a record's creation time and version metadata cost
         three more git calls each, and none of them survive into a key."""
-        name = None if project is None else require_project_name(project)
+        name = None if project is None else get_project_name(project)
         tips = self._read_current_tips(name)
         keys = sorted(
             self._read_metadata_at_commit(segment, sha).network_key for segment, sha in tips

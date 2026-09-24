@@ -12,19 +12,19 @@ _REMOTE_SCHEMES = frozenset({"http", "https", "ftp", "ftps", "s3", "gs", "gcs", 
 
 
 def open_dataset(path: Path | str) -> xr.Dataset:
-    refuse_what_must_not_be_opened(path)
+    validate_path_is_openable(path)
     try:
-        return _open(Path(path))
+        return _open_xarray_dataset(Path(path))
     except Exception as error:
-        reason, detail = classify(error)
+        reason, detail = as_load_failure(error)
         raise NetworkLoadError(reason, detail) from error
 
 
-def _open(path: Path) -> xr.Dataset:
+def _open_xarray_dataset(path: Path) -> xr.Dataset:
     return xr.open_dataset(path)
 
 
-def refuse_what_must_not_be_opened(path: Path | str) -> None:
+def validate_path_is_openable(path: Path | str) -> None:
     if is_remote(path):
         raise NetworkLoadError(
             LoadFailureReason.NOT_A_FILE,
@@ -42,7 +42,7 @@ def is_remote(path: Path | str) -> bool:
     return bool(validators.url(text))
 
 
-def classify(error: Exception) -> tuple[LoadFailureReason, str | None]:
+def as_load_failure(error: Exception) -> tuple[LoadFailureReason, str | None]:
     if isinstance(error, (FileNotFoundError, NotADirectoryError)):
         return LoadFailureReason.FILE_NOT_FOUND, str(error)
     if isinstance(error, PermissionError):

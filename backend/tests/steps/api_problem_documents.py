@@ -26,7 +26,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
-from tz_ps_http.routes import warehouse_dependency
+from tz_ps_http.routes import get_warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
     NetworkKey,
@@ -387,7 +387,7 @@ def _(problem_context: ProblemContext) -> None:
     networks = GitJsonNetworkWarehouse(root)
     warehouse = Warehouse(networks=networks, projects=GitJsonProjectWarehouse(root, networks))
     problem_context.client = build_client(
-        problem_context.stack, {warehouse_dependency: lambda: warehouse}
+        problem_context.stack, {get_warehouse_dependency: lambda: warehouse}
     )
 
 
@@ -397,21 +397,21 @@ def _(problem_context: ProblemContext) -> None:
     networks = JsonNetworkWarehouse(root)
     warehouse = Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
     problem_context.client = build_client(
-        problem_context.stack, {warehouse_dependency: lambda: warehouse}
+        problem_context.stack, {get_warehouse_dependency: lambda: warehouse}
     )
 
 
 @given("an API whose warehouse reports every write as superseded")
 def _(problem_context: ProblemContext) -> None:
     problem_context.client = build_client(
-        problem_context.stack, {warehouse_dependency: _superseding_warehouse}
+        problem_context.stack, {get_warehouse_dependency: _superseding_warehouse}
     )
 
 
 @given("an API whose warehouse raises an error nobody mapped")
 def _(problem_context: ProblemContext) -> None:
     problem_context.client = build_client(
-        problem_context.stack, {warehouse_dependency: _BrokenWarehouse}
+        problem_context.stack, {get_warehouse_dependency: _BrokenWarehouse}
     )
 
 

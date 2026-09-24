@@ -31,11 +31,12 @@ from tz_ps_durable_runner.errors import (
 APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 
-# Bump when a step is added, removed or reordered in run_solve, or when its parameters
-# change: recovery replays by step position and deserializes the recorded arguments.
-# 4: SolveAttempt carries a NetworkHandoverRecord where it carried a NetworkModel and a
-# SeriesHandover, so a checkpoint written under 3 no longer matches what _publish reads.
-APPLICATION_VERSION = "4"
+# Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
+# parameters change: recovery replays by step position and deserializes the recorded
+# arguments, and it matches a step by the name DBOS recorded.
+# 5: the workflow and its four steps took the names the naming vocabulary asks for, so a
+# checkpoint written under 4 names steps this process no longer declares.
+APPLICATION_VERSION = "5"
 
 _SUFFIX_LENGTH = 8
 
@@ -46,7 +47,7 @@ class JobCompletion(Protocol):
     An implementer must apply the outcome *and* release whatever is waiting on it.
     """
 
-    def update_job_status(self, job_id: str, outcome: Outcome) -> RecordResult: ...
+    def record_outcome(self, job_id: str, outcome: Outcome) -> RecordResult: ...
 
 
 @dataclass(frozen=True)
@@ -63,14 +64,14 @@ _runtime: DurableRuntime | None = None
 _queue: Queue | None = None
 
 
-def launch(runtime: DurableRuntime) -> None:
+def start_durable_runtime(runtime: DurableRuntime) -> None:
     """Rebinding on every call matters: rebuilding the composition root builds a fresh
     worker, and the workflow must reach that one, not the previous wiring's.
     """
     global _runtime
     with _lock:
         if _runtime is None:
-            _declare_queue(runtime.config.worker_concurrency)
+            _create_queue(runtime.config.worker_concurrency)
             DBOS(config=_dbos_config(runtime.system_database_url))
             DBOS.launch()
         elif runtime.system_database_url != _runtime.system_database_url:
@@ -82,23 +83,23 @@ def launch(runtime: DurableRuntime) -> None:
         _runtime = runtime
 
 
-def shutdown() -> None:
+def stop_durable_runtime() -> None:
     global _runtime
     with _lock:
         if _runtime is None:
             return
-        # Plain destroy: destroy_registry=True would drop run_solve's registration,
-        # leaving a later launch() with nothing to recover interrupted work into.
+        # Plain destroy: destroy_registry=True would drop solve_durably's registration,
+        # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
         # ``_queue`` is kept for the same reason.
         DBOS.destroy()
         _runtime = None
 
 
-def solve_queue() -> Queue | None:
+def find_solve_queue() -> Queue | None:
     return _queue
 
 
-def workflow_id_for(job_id: str) -> str:
+def build_workflow_id(job_id: str) -> str:
     """Deliberately *not* the job id, only prefixed with it so logs stay greppable.
 
     Reusing the job id would make a re-dispatch a no-op, since DBOS treats an assigned
@@ -107,10 +108,10 @@ def workflow_id_for(job_id: str) -> str:
     return f"{job_id}:{uuid.uuid4().hex[:_SUFFIX_LENGTH]}"
 
 
-def _declare_queue(worker_concurrency: int) -> None:
+def _create_queue(worker_concurrency: int) -> None:
     """The concurrency comes from config, so the queue cannot be built at import.
     An in-memory queue refuses a later change and rejects a duplicate name, so the
-    first launch in a process fixes it.
+    first start_durable_runtime in a process fixes it.
     """
     global _queue
     if _queue is None:
@@ -125,7 +126,7 @@ def _dbos_config(system_database_url: str) -> DBOSConfig:
     }
 
 
-def _require_runtime() -> DurableRuntime:
+def _get_runtime() -> DurableRuntime:
     runtime = _runtime
     if runtime is None:
         raise DurableRuntimeNotLaunchedError
@@ -133,7 +134,7 @@ def _require_runtime() -> DurableRuntime:
 
 
 @DBOS.workflow()
-def run_solve(
+def solve_durably(
     job_id: str,
     network: NetworkRef,
     params: Mapping[str, object],
@@ -144,7 +145,7 @@ def run_solve(
     the results are readable."""
     solved = _solve_until_it_answers(job_id, network, params, retries)
     published = _publish_until_it_stores(job_id, solved, storage_retries)
-    _record(job_id, published)
+    _record_outcome(job_id, published)
     if published.is_storage_failure:
         raise PublishFailedError(job_id, published.outcome.detail or "")
 
@@ -156,53 +157,53 @@ def _solve_until_it_answers(
     while True:
         attempt += 1
         try:
-            return _attempt_solve(SolveTask(job_id, network, params, attempt))
+            return _solve_once(SolveTask(job_id, network, params, attempt))
         except TransientSolveError as failure:
-            _after_transient_failure(job_id, attempt, failure, retries)
+            _wait_or_record_exhausted(job_id, attempt, failure, retries)
 
 
 def _publish_until_it_stores(job_id: str, solved: SolveAttempt, retries: RetryPolicy) -> Published:
     attempt = 0
     while True:
         attempt += 1
-        published = _publish(job_id, solved)
+        published = _publish_attempt(job_id, solved)
         if not published.is_storage_failure or retries.is_final_attempt(attempt):
             return published
-        DBOS.sleep(retries.backoff_for(attempt))
+        DBOS.sleep(retries.calculate_backoff_seconds(attempt))
 
 
 @DBOS.step()
-def _attempt_solve(task: SolveTask) -> SolveAttempt:
+def _solve_once(task: SolveTask) -> SolveAttempt:
     """One attempt, checkpointed so a replay reads its result instead of re-running it.
 
     Step-level retries stay off: that count is in-process, so it would not survive a
     restart and would multiply with the loop above.
     """
-    return _require_runtime().work.solve(task)
+    return _get_runtime().work.solve(task)
 
 
 @DBOS.step()
-def _publish(job_id: str, solved: SolveAttempt) -> Published:
-    return _require_runtime().work.publish(job_id, solved)
+def _publish_attempt(job_id: str, solved: SolveAttempt) -> Published:
+    return _get_runtime().work.publish(job_id, solved)
 
 
 @DBOS.step()
-def _record(job_id: str, published: Published) -> None:
-    _require_runtime().work.record_outcome(job_id, published)
+def _record_outcome(job_id: str, published: Published) -> None:
+    _get_runtime().work.record_outcome(job_id, published)
 
 
 @DBOS.step()
-def _record_exhausted(job_id: str, detail: str) -> None:
-    _require_runtime().work.record_outcome(
+def _record_retries_exhausted(job_id: str, detail: str) -> None:
+    _get_runtime().work.record_outcome(
         job_id,
         Published(Outcome.build_failure(FailureReason.RETRIES_EXHAUSTED, detail=detail), None),
     )
 
 
-def _after_transient_failure(
+def _wait_or_record_exhausted(
     job_id: str, attempt: int, failure: TransientSolveError, retries: RetryPolicy
 ) -> None:
     if retries.is_final_attempt(attempt):
-        _record_exhausted(job_id, failure.detail)
+        _record_retries_exhausted(job_id, failure.detail)
         raise failure
-    DBOS.sleep(retries.backoff_for(attempt))
+    DBOS.sleep(retries.calculate_backoff_seconds(attempt))

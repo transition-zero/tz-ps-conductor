@@ -34,7 +34,7 @@ def series_context() -> SeriesContext:
 
 def _series(network: Network, name: str, component_type: str, attribute: str) -> Any:
     """The per-timestep series attached to a component's attribute, or None."""
-    component = network.get(component_type, name)
+    component = network.find_component(component_type, name)
     assert component is not None
     parameter = component.find_parameter(attribute)
     return parameter.values if parameter is not None else None
@@ -42,7 +42,7 @@ def _series(network: Network, name: str, component_type: str, attribute: str) ->
 
 def _series_for(network: Network, name: str, component_type: str) -> list[str]:
     """The attributes of a component that currently carry a series."""
-    component = network.get(component_type, name)
+    component = network.find_component(component_type, name)
     assert component is not None
     return [parameter.attribute for parameter in component.parameters]
 
@@ -146,7 +146,7 @@ def when_the_network_is_imported(series_context: SeriesContext) -> None:
 def when_dumped_and_revalidated(series_context: SeriesContext) -> None:
     assert series_context.network is not None
     series_context.dumped = series_context.network.model_dump()
-    series_context.restored = Network.load_model(series_context.dumped)
+    series_context.restored = Network.parse_model(series_context.dumped)
 
 
 @then("network.timesteps has 3 entries")
@@ -170,7 +170,7 @@ def then_timesteps_is_now(series_context: SeriesContext) -> None:
 @then("the network has no Generator components")
 def then_no_generator_components(series_context: SeriesContext) -> None:
     assert series_context.network is not None
-    assert series_context.network.of_type("Generator") == []
+    assert series_context.network.list_components_of_type("Generator") == []
 
 
 @then(parsers.parse('"{name}" carries the {attribute} series'))
@@ -190,7 +190,7 @@ def then_keeps_its_scalar(
     component_type = series_context.component_types[name]
     assert _series(network, name, component_type, attribute) is None
     assert _series_for(network, name, component_type) == []
-    component = network.get(component_type, name)
+    component = network.find_component(component_type, name)
     assert component is not None
     assert component.metadata[attribute] == value
 

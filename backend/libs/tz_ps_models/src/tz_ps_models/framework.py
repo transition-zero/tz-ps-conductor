@@ -120,7 +120,7 @@ class Framework(Protocol):
     def find_component_type(self, name: str) -> ComponentType | None:
         """The declared type whose name matches exactly, or None.
 
-        Exact, unlike ``require_component_type``, which normalises first: this answers
+        Exact, unlike ``get_component_type``, which normalises first: this answers
         for a name read back off a stored network, where the spelling is the one that
         was written.
         """
@@ -130,7 +130,7 @@ class Framework(Protocol):
     def _types_by_exact_name(self) -> dict[str, ComponentType]:
         return {each.name: each for each in self.component_types}
 
-    def require_component_type(self, type_name: str) -> ComponentType:
+    def get_component_type(self, type_name: str) -> ComponentType:
         """The ComponentType this framework declares for ``type_name``.
 
         Raises UnknownComponentTypeError if no declared component type matches
@@ -167,11 +167,11 @@ class Framework(Protocol):
         """The ParameterTypes declared for ``component_type``.
 
         ``component_type`` may be a type name (resolved via
-        ``require_component_type``) or a ``ComponentType``, which is verified
+        ``get_component_type``) or a ``ComponentType``, which is verified
         as belonging to this framework (normalised-name comparison).
         """
         if isinstance(component_type, str):
-            component_type = self.require_component_type(component_type)
+            component_type = self.get_component_type(component_type)
         elif not self.has_component_type(component_type):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return list(component_type.parameter_types)
