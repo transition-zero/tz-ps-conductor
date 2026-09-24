@@ -135,7 +135,7 @@ class TestMigratesUnderTheOriginalNames:
         networks = GitJsonNetworkWarehouse(tmp_path)
         projects = GitJsonProjectWarehouse(tmp_path, networks)
 
-        assert projects.get(PROJECT).description == "seeded"
+        assert projects.get(PROJECT).project.description == "seeded"
         assert projects.list_networks(PROJECT) == [KEY]
 
     def test_a_name_that_needs_encoding_survives(self, tmp_path: Path) -> None:
@@ -276,7 +276,7 @@ class TestAMirrorEditedOutsideGit:
         networks = GitJsonNetworkWarehouse(tmp_path)
         projects = GitJsonProjectWarehouse(tmp_path, networks)
 
-        assert projects.get(PROJECT).description == "edited outside git"
+        assert projects.get(PROJECT).project.description == "edited outside git"
 
 
 class TestAFailedPublishMarker:
@@ -352,7 +352,7 @@ class TestAFailedPublishMarker:
         assert (
             GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
             .get(PROJECT)
-            .description
+            .project.description
             == "v2"
         )
 
@@ -493,7 +493,7 @@ class TestNothingToDo:
         warehouse = GitJsonNetworkWarehouse(tmp_path)
         projects = GitJsonProjectWarehouse(tmp_path, warehouse)
 
-        assert [project.name for project in projects.list()] == ["other"]
+        assert [record.project.name for record in projects.list()] == ["other"]
 
     def test_a_file_that_is_not_a_record_stops_the_import(self, tmp_path: Path) -> None:
         # Matches what the JSON adapter does with the same file: neither backend

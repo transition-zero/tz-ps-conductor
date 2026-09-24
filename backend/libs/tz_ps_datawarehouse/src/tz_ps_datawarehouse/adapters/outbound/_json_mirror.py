@@ -27,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import NetworkKey, ProjectModel
+from tz_ps_models import NetworkKey, ProjectRecord
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     build_network_record_path,
@@ -41,7 +41,6 @@ from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     NetworkNotFoundError,
-    ProjectAlreadyExistsError,
     ProjectNotFoundError,
 )
 
@@ -112,16 +111,21 @@ class ProjectMirror:
         with record_lock(build_project_record_path(self._root, name)):
             yield
 
-    def save_project(self, project: ProjectModel) -> int:
-        """Call under ``hold(project.name)``. Returns the mirror's resulting mtime,
-        for the caller to record as this write's publish marker - JsonProjectWarehouse
-        has no version concept of its own to read one off, unlike NetworkMirror.save_network.
+    def save_project(self, record: ProjectRecord) -> int:
+        """Call under ``hold(record.project.name)``. Returns the mirror's resulting
+        mtime, for the caller to record as this write's publish marker -
+        JsonProjectWarehouse has no version concept of its own to read one off, unlike
+        NetworkMirror.save_network.
+
+        Writes through the adapter's internal ``_write_record`` rather than its public
+        create and update: the stamps are git's, not this write's clock, and the
+        reserved project's materialise publishes through here, so no reserved-project
+        guard may sit on this path.
         """
-        try:
-            self._warehouse.create(project)
-        except ProjectAlreadyExistsError:
-            self._warehouse.update(project)
-        return build_project_record_path(self._root, project.name).stat().st_mtime_ns
+        self._warehouse._write_record(
+            record.project, created_at=record.created_at, updated_at=record.updated_at
+        )
+        return build_project_record_path(self._root, record.project.name).stat().st_mtime_ns
 
     def discard_project(self, name: str) -> None:
         """Call under ``hold(name)``. See ``NetworkMirror.discard_network``."""

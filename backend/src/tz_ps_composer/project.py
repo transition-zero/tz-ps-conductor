@@ -13,6 +13,7 @@ from tz_ps_models import (
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    ProjectRecord,
     VersionId,
     VersionInfo,
 )
@@ -23,12 +24,12 @@ from tz_ps_composer.network import Network
 
 
 class Project:
-    _model: ProjectModel
+    _record: ProjectRecord
     _warehouse: Warehouse
 
-    def __init__(self, model: ProjectModel, warehouse: Warehouse) -> None:
+    def __init__(self, record: ProjectRecord, warehouse: Warehouse) -> None:
         """Internal - use Project.create_project() or Project.get_project()."""
-        self._model = model
+        self._record = record
         self._warehouse = warehouse
 
     @classmethod
@@ -45,17 +46,17 @@ class Project:
 
     @property
     def name(self) -> str:
-        return self._model.name
+        return self._record.project.name
 
     @property
     def description(self) -> str:
-        return self._model.description
+        return self._record.project.description
 
     def update_description(self, text: str) -> None:
         """Raises ProjectNotFoundError if the project no longer exists."""
-        updated = ProjectModel(name=self.name, description=text)
-        self._warehouse.projects.update(updated)
-        self._model = updated
+        self._record = self._warehouse.projects.update(
+            ProjectModel(name=self.name, description=text)
+        )
 
     def delete(self) -> None:
         """Raises ProjectHasNetworksError if any networks are still filed under it."""
@@ -254,12 +255,11 @@ class ProjectFactory:
     warehouse: Warehouse
 
     def create_project(self, name: str, description: str = "") -> Project:
-        model = ProjectModel(name=name, description=description)
-        self.warehouse.projects.create(model)
-        return Project(model, self.warehouse)
+        record = self.warehouse.projects.create(ProjectModel(name=name, description=description))
+        return Project(record, self.warehouse)
 
     def get_project(self, name: str) -> Project:
         return Project(self.warehouse.projects.get(name), self.warehouse)
 
     def list_projects(self) -> list[ProjectModel]:
-        return self.warehouse.projects.list()
+        return [each.project for each in self.warehouse.projects.list()]

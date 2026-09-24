@@ -7,6 +7,7 @@ from a non-tip ancestor, and history surviving that).
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -536,13 +537,13 @@ class TestProjectConstruction:
         networks = GitJsonNetworkWarehouse(tmp_path / "elsewhere")
         project_warehouse = GitJsonProjectWarehouse(tmp_path, networks)
 
-        assert project_warehouse.get("acme").description == "Acme's networks"
+        assert project_warehouse.get("acme").project.description == "Acme's networks"
 
 
 class TestProjectCreate:
     def test_create_stores_the_project(self, project_warehouse: GitJsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Acme's networks"))
-        assert project_warehouse.get("acme").description == "Acme's networks"
+        assert project_warehouse.get("acme").project.description == "Acme's networks"
 
     def test_create_twice_raises_already_exists(
         self, project_warehouse: GitJsonProjectWarehouse
@@ -555,14 +556,14 @@ class TestProjectCreate:
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project(name="", description="catch-all"))
-        assert project_warehouse.get("").description == "catch-all"
+        assert project_warehouse.get("").project.description == "catch-all"
 
 
 class TestProjectUpdate:
     def test_update_changes_description(self, project_warehouse: GitJsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Original"))
         project_warehouse.update(_project(description="Updated"))
-        assert project_warehouse.get("acme").description == "Updated"
+        assert project_warehouse.get("acme").project.description == "Updated"
 
     def test_update_unknown_project_raises(
         self, project_warehouse: GitJsonProjectWarehouse
@@ -579,7 +580,7 @@ class TestProjectGet:
     def test_get_materializes_the_unassigned_project(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
-        assert project_warehouse.get("").name == ""
+        assert project_warehouse.get("").project.name == ""
 
 
 class TestProjectDelete:
@@ -668,7 +669,7 @@ class TestProjectListing:
     ) -> None:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="alpha"))
-        assert [p.name for p in project_warehouse.list()] == ["alpha", "zeta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["alpha", "zeta"]
 
     def test_list_skips_non_current_refs_under_the_projects_prefix(
         self, tmp_path: Path, project_warehouse: GitJsonProjectWarehouse
@@ -683,7 +684,7 @@ class TestProjectListing:
         stray_ref = f"{GitJsonProjectWarehouse.build_projects_ref()}stray/not-current"
         _git.update_refs(tmp_path, [_git.RefUpdate(stray_ref, commit_sha)])
 
-        assert [p.name for p in project_warehouse.list()] == ["acme"]
+        assert [record.project.name for record in project_warehouse.list()] == ["acme"]
 
 
 class TestAddAuthoredVersionLeavesTheTipAlone:
@@ -851,3 +852,18 @@ class TestAVersionIsStoredDeterministically:
         )
 
         assert first == second
+
+
+def test_a_project_record_takes_both_stamps_from_its_commits(tmp_path: Path) -> None:
+    # Arrange
+    warehouse = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+    created = warehouse.create(_project())
+    time.sleep(1.1)  # git dates a commit to the whole second
+
+    # Act
+    warehouse.update(_project(description="2035 pathways"))
+
+    # Assert
+    found = warehouse.get("acme")
+    assert found.created_at == created.created_at
+    assert found.updated_at > created.updated_at

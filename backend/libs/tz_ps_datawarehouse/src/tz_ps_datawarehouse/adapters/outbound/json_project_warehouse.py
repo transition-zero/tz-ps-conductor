@@ -48,15 +48,16 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def _build_record_path(self, name: str) -> Path:
         return build_project_record_path(self._root, name)
 
-    def create(self, project: ProjectModel) -> None:
+    def create(self, project: ProjectModel) -> ProjectRecord:
         path = self._build_record_path(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.
         with record_lock(path):
             if path.exists():
                 raise_logged(logger, ProjectAlreadyExistsError(project.name))
             now = datetime.now(UTC)
-            self._write_record(project, created_at=now, updated_at=now)
+            record = self._write_record(project, created_at=now, updated_at=now)
         logger.info("created project %r", project.name)
+        return record
 
     @contextmanager
     def _hold_existing_record(self, name: str) -> Iterator[Path]:
@@ -69,13 +70,14 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 raise_logged(logger, ProjectNotFoundError(name))
             yield path
 
-    def update(self, project: ProjectModel) -> None:
+    def update(self, project: ProjectModel) -> ProjectRecord:
         with self._hold_existing_record(project.name) as path:
             existing = self._read(path)
-            self._write_record(
+            record = self._write_record(
                 project, created_at=existing.created_at, updated_at=datetime.now(UTC)
             )
         logger.info("updated project %r", project.name)
+        return record
 
     def _write_record(
         self, project: ProjectModel, *, created_at: datetime, updated_at: datetime
@@ -92,28 +94,28 @@ class JsonProjectWarehouse(ProjectWarehouse):
         )
         return ProjectRecord(project=project, created_at=created_at, updated_at=updated_at)
 
-    def get(self, name: str) -> ProjectModel:
+    def get(self, name: str) -> ProjectRecord:
         path = self._build_record_path(name)
         with record_lock_if_present(path) as found:
             if found:
                 logger.debug("read project %r", name)
-                return self._read(path).project
+                return self._read(path)
             if name != "":
                 raise_logged(logger, ProjectNotFoundError(name))
         return self._create_unassigned_project(path)
 
-    def _create_unassigned_project(self, path: Path) -> ProjectModel:
+    def _create_unassigned_project(self, path: Path) -> ProjectRecord:
         # The reserved "unassigned" project always exists, so a first read writes it
         # rather than raising. The lookup is repeated under the lock: without it, a
         # create that landed since the caller's check loses its project to the blank
         # default written below.
         with record_lock(path):
             if path.exists():
-                return self._read(path).project
+                return self._read(path)
             now = datetime.now(UTC)
             record = self._write_record(ProjectModel(name=""), created_at=now, updated_at=now)
         logger.info("materialized the reserved unassigned project")
-        return record.project
+        return record
 
     def _read(self, path: Path) -> ProjectRecord:
         """Every read of a project file passes through here, so a read takes the lock
@@ -174,11 +176,11 @@ class JsonProjectWarehouse(ProjectWarehouse):
         name = get_existing_project_name(self.exists, project, log=logger)
         return self._networks.list_records(name)
 
-    def list(self) -> list[ProjectModel]:
+    def list(self) -> list[ProjectRecord]:
         if not self._root.is_dir():
             logger.debug("listed projects: 0 found (no root dir)")
             return []
-        projects = [self._read(file).project for file in list_project_record_paths(self._root)]
-        sorted_projects = sorted(projects, key=lambda project: project.name)
-        logger.debug("listed projects: %d found", len(sorted_projects))
-        return sorted_projects
+        records = [self._read(file) for file in list_project_record_paths(self._root)]
+        sorted_records = sorted(records, key=lambda record: record.project.name)
+        logger.debug("listed projects: %d found", len(sorted_records))
+        return sorted_records
