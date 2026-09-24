@@ -211,11 +211,11 @@ from there and rename as you go. `#288` is the base, rebased and renamed as
 
 ### Step 1 — `ProjectRecord`, and the name the token reserves
 
-Test first, in a new `backend/libs/tz_ps_models/tests/test_project_model.py`:
+Test first, in the existing `backend/libs/tz_ps_models/tests/test_project.py`, which
+already pins that `ProjectModel(name="")` is legal:
 
 - a `ProjectRecord` carries the project and both stamps;
-- `ProjectModel(name="_unassigned")` raises `ValidationError`;
-- `ProjectModel(name="")` is still legal.
+- `ProjectModel(name="_unassigned")` raises `ValidationError`.
 
 Change, in `backend/libs/tz_ps_models/src/tz_ps_models/project.py`:
 
@@ -251,8 +251,12 @@ Commit: *Add ProjectRecord, and refuse the reserved token as a project name*.
 
 ### Step 2 — The JSON adapter stores an envelope
 
-The port is unchanged here: the adapter still answers a `ProjectModel`, so this step is
-green on its own, and step 3 then only has to *expose* what the file already holds.
+The port is unchanged here: the adapter still answers a `ProjectModel`, so step 3 then
+only has to *expose* what the file already holds. One reader outside the adapter sees
+the new file shape, and moves with it: the git adapter's mirror publishes through
+`JsonProjectWarehouse`, and `_git._migrate_project_file` reads that layout back on
+construction, so an import that still parses a bare model would report every project
+the mirror wrote as `CorruptRecordError`.
 
 Test first, in `libs/tz_ps_datawarehouse/tests/test_json_warehouse.py`, reading the
 file with `json.loads` rather than through the adapter:
@@ -284,6 +288,13 @@ Change, in `adapters/outbound/json_project_warehouse.py`:
   first and carries its `created_at` forward; `_create_unassigned_project` stamps both.
   All three write through `_write_record`. For this step their public return types
   stay as the port declares them — `get` and `list` answer `_read(path).project`.
+
+And in `adapters/outbound/_git.py` `_migrate_project_file`: parse the file with
+`json.loads`; an envelope (a dict holding `project`) gives the model under `project`, a
+bare document *is* the model. Only the model is taken here — the stamps come through in
+step 4. `json.JSONDecodeError`, `KeyError`, `TypeError` and `ValueError` join the
+exceptions that become `CorruptRecordError`. The existing `test_git_migration.py` and
+`test_json_git_interop.py` suites pin this: they fail without it.
 
 Commit: *Store a project's stamps in an envelope on the JSON adapter*.
 
@@ -380,10 +391,9 @@ Test first, in `libs/tz_ps_datawarehouse/tests/test_git_migration.py`
 
 Change, in `adapters/outbound/_git.py` `_migrate_project_file`:
 
-- parse the file with `json.loads`; an envelope (a dict holding `project`) gives the
-  model and both stamps, a bare document gives the model and the mtime for both, as
-  `JsonProjectWarehouse._read` does. `json.JSONDecodeError`, `KeyError`, `TypeError`
-  and `ValueError` join the exceptions that become `CorruptRecordError`.
+- the envelope parse step 2 added now takes the stamps too: an envelope gives both
+  from its `created_at` and `updated_at`, a bare document gives the file's mtime for
+  both, as `JsonProjectWarehouse._read` does.
 - the first commit takes `author_date=created_at`; when
   `_whole_second(updated_at) != _whole_second(created_at)` a second commit follows,
   parented on the first, at `author_date=updated_at` and
