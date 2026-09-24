@@ -15,8 +15,8 @@ A new `telemetry` section of the config document:
 ```
 
 - `enabled` defaults to `false`. A section that names only an endpoint sends nothing.
-- `endpoint` is the base URL of an OTLP/HTTP receiver. The backend appends `/v1/traces`, `/v1/metrics` and `/v1/logs`, because an exporter given an explicit endpoint uses it exactly as given.
-- The section refuses `enabled` without an endpoint, an endpoint that is not an HTTP URL, and any key it does not know. A refused section stops the service starting, with an error that names the problem.
+- `endpoint` is the base URL of an OTLP/HTTP receiver. An exporter given an explicit endpoint uses it exactly as given, so the backend builds each signal's URL itself. It keeps the scheme, host, port and any path prefix, removes trailing slashes from the path, and appends `/v1/traces`, `/v1/metrics` or `/v1/logs`. So `http://collector:4318`, `http://collector:4318/` and `http://collector:4318/tenant/otlp/` give `http://collector:4318/v1/traces` and `http://collector:4318/tenant/otlp/v1/traces`. Plain concatenation would give `//v1/traces`, because pydantic adds a trailing slash to a URL with no path, and `urljoin` would drop the prefix.
+- The section refuses `enabled` without an endpoint, an endpoint that is not an HTTP URL, an endpoint with a query string or a fragment, and any key it does not know. A refused section stops the service starting, with an error that names the problem.
 
 Every signal carries `service.name = "tz-ps-composer"`, the name the durable runner already gives DBOS, and `service.version` from the installed `tz-ps-composer-backend` distribution.
 
@@ -31,8 +31,8 @@ sequenceDiagram
     participant G as OpenTelemetry globals
     participant D as dependencies
     L->>T: start_telemetry(config)
-    Note over T: a refused section stops startup here
-    Note over T: a provider set by another component stops startup here
+    Note over T: a refused section or a provider set by another component stops startup here
+    Note over T: build every exporter, processor and reader, and shut them down on failure
     opt first enabled start in this process
         T->>G: set providers, attach one delegating processor per signal
     end
@@ -44,7 +44,8 @@ sequenceDiagram
 ```
 
 - **Start runs first in the lifespan**, before `get_warehouse()`. A refused section stops startup before the warehouse opens or the runner recovers a job.
-- **Stop always runs.** Everything after start sits in a `try`, and the `finally` stops telemetry in a worker thread, after `clear_runner()` on a normal shutdown. So a warehouse or runner that fails to start does not leave exporters running. The final flush does network I/O, and against an unreachable endpoint it can wait for the exporter timeout, 10 s by default. `clear_dependencies()` also calls it.
+- **Start sets nothing until everything is built.** Building can fail: an exporter raises when built if `OTEL_EXPORTER_OTLP_TIMEOUT` is not a number, and each batch processor and the metric reader starts a thread when built. A global provider cannot be unset once set. So start first checks for a provider another component set, then builds every exporter, batch processor and the metric reader, and on the first start the providers and the delegating processors. If any step fails, it shuts down what it built and raises. Only then does it set the globals and attach, which cannot fail once the check has passed. A failed start sets no global and leaves no export thread.
+- **Stop always runs once start has succeeded.** Everything after start sits in a `try`, and the `finally` stops telemetry in a worker thread, after `clear_runner()` on a normal shutdown. So a warehouse or runner that fails to start does not leave exporters running. The final flush does network I/O, and against an unreachable endpoint it can wait for the exporter timeout, 10 s by default. `clear_dependencies()` also calls it.
 - **The providers are set once per process.** OpenTelemetry ignores a second `set_tracer_provider`, and the same holds for the meter and logger providers. So the first enabled start sets them and attaches one delegating span processor and one delegating log processor, which stay for the life of the process. Each start gives them a fresh batch processor and adds a metric reader. Each stop flushes and shuts those down and clears them. A service that starts, stops and starts again has one processor per signal and exports each signal exactly once. Attaching a new processor per start instead would leave every shut-down one attached, still running for every span.
 - **A provider set by another component stops an enabled start.** If something else, such as `opentelemetry-instrument`, set a global provider first, OpenTelemetry would ignore the backend's. The backend's exporters would then sit on a provider nothing uses. So an enabled start refuses, naming the provider already set. With telemetry off, the backend leaves any existing provider alone.
 
@@ -64,8 +65,8 @@ The SDK's tuning variables stay live. They cover timeouts, batching, the metric 
 
 ## Dependencies
 
-- Runtime: `opentelemetry-api`, `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`, each `>=1.44,<2`. HTTP/protobuf rather than gRPC, because that is the exporter DBOS's `otel` extra pins, so switching DBOS on later adds no second exporter.
-- Dev: `opentelemetry-proto`, to decode what the test receiver gets.
+- Runtime: `opentelemetry-api`, `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`, each `>=1.44,<1.45`. The cap is one minor series because the delegating log processor implements the SDK's `LogRecordProcessor`, and that interface changed within 1.x: `emit` became `on_emit` by 1.36, and its argument changed type by 1.39. A bump moves all of them together and reruns the tests. HTTP/protobuf rather than gRPC, because that is the exporter DBOS's `otel` extra pins, so switching DBOS on later adds no second exporter.
+- Dev: `opentelemetry-proto` `>=1.44,<1.45`, to decode what the test receiver gets.
 
 ## Tests
 
@@ -73,15 +74,15 @@ The acceptance scenarios are in `backend/tests/features/telemetry_setup.feature`
 
 - telemetry off with no section, and off with a section that names an endpoint;
 - a provider set by another component left alone when telemetry is off, and refused when it is on;
-- a span, a metric and a log record reaching the endpoint after the durable runner has started;
+- a span, a metric and a log record reaching the endpoint after the durable runner has started, including under a path prefix and with a trailing slash;
 - the service name and version on all three signals;
 - export on stop, and exactly one export after a restart;
-- a refused section stopping startup, and a failed startup stopping telemetry;
+- a refused section stopping startup, a failed startup stopping telemetry, and a start that fails part-way leaving no provider set and no export thread;
 - an unreachable endpoint that fails no request.
 
 They run against a test OTLP receiver in `backend/tests/support/otlp_receiver.py`, an HTTP server that decodes each export request. Tests flush the providers rather than sleep.
 
-The providers are set once per process, and a test worker runs many scenarios. The test process never resets them. Resetting OpenTelemetry's globals does not work: `ProxyTracer` caches the first real tracer it resolves, so a tracer taken at module level, the normal way to instrument code, stays bound to the old provider and later scenarios emit nothing. So the four scenarios that need a process where telemetry was never set up, or where another component set a provider, run in a child process, as the crash-recovery test does. The rest share one set of providers per test worker.
+The providers are set once per process, and a test worker runs many scenarios. The test process never resets them. Resetting OpenTelemetry's globals does not work: `ProxyTracer` caches the first real tracer it resolves, so a tracer taken at module level, the normal way to instrument code, stays bound to the old provider and later scenarios emit nothing. So the five scenarios that need a process where telemetry was never set up, or where another component set a provider, run in a child process, as the crash-recovery test does. The rest share one set of providers per test worker.
 
 ## Rejected alternatives
 
