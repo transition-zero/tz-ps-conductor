@@ -53,8 +53,8 @@ def _with_a_plain_bus(network: Network) -> Network:
 
 
 _LOOKUPS: dict[str, Callable[[Network, str], ComponentModel | None]] = {
-    "its class": lambda network, name: network.get(Bus, name),
-    "its type name": lambda network, name: network.get("Bus", name),
+    "its class": lambda network, name: network.find_component(Bus, name),
+    "its type name": lambda network, name: network.find_component("Bus", name),
 }
 
 _IS_EXPECTED_TO_FIND = {"does not find": False, "finds": True}
@@ -115,8 +115,8 @@ def when_the_bus_is_looked_up(
 @when("the buses are listed by both forms")
 def when_the_buses_are_listed(typed_access_context: TypedAccessContext) -> None:
     network = _network_of(typed_access_context)
-    typed_access_context.by_class = list(network.of_type(Bus))
-    typed_access_context.by_type_name = list(network.of_type("Bus"))
+    typed_access_context.by_class = list(network.list_components_of_type(Bus))
+    typed_access_context.by_type_name = list(network.list_components_of_type("Bus"))
 
 
 @when(parsers.parse('bus "{name}" is attached'))
@@ -142,7 +142,7 @@ def when_the_bus_is_removed_by_its_class(
 @when(parsers.parse('bus "{name}" is detached by its class'))
 def when_the_bus_is_detached(typed_access_context: TypedAccessContext, name: str) -> None:
     network = _network_of(typed_access_context)
-    typed_access_context.stored_before = network.get(Bus, name)
+    typed_access_context.stored_before = network.find_component(Bus, name)
     typed_access_context.handed_back = network.remove_component(Bus(name=name))
 
 
@@ -157,7 +157,7 @@ def when_the_bus_is_detached_if_present(
 @when('bus "zone_1" is replaced by one with a v_nom of 400')
 def when_the_bus_is_replaced(typed_access_context: TypedAccessContext) -> None:
     network = _network_of(typed_access_context)
-    typed_access_context.stored_before = network.get("Bus", _BUS)
+    typed_access_context.stored_before = network.find_component("Bus", _BUS)
     typed_access_context.handed_back = network.add_or_replace_component(
         Bus(name=_BUS, v_nom=_REPLACEMENT_V_NOM)
     )
@@ -167,8 +167,8 @@ def when_the_bus_is_replaced(typed_access_context: TypedAccessContext) -> None:
 def when_a_foreign_class_is_looked_up(typed_access_context: TypedAccessContext) -> None:
     network = _network_of(typed_access_context)
     for lookup in (
-        lambda: network.get(_ForeignComponent, "t1"),
-        lambda: network.of_type(_ForeignComponent),
+        lambda: network.find_component(_ForeignComponent, "t1"),
+        lambda: network.list_components_of_type(_ForeignComponent),
     ):
         try:
             typed_access_context.answers.append(lookup())
@@ -205,12 +205,12 @@ def then_the_removal_reports_no_such_component(
 
 @then('bus "zone_1" is still attached')
 def then_the_bus_is_still_attached(typed_access_context: TypedAccessContext) -> None:
-    assert _network_of(typed_access_context).get("Bus", _BUS) is not None
+    assert _network_of(typed_access_context).find_component("Bus", _BUS) is not None
 
 
 @then('bus "zone_1" is no longer attached')
 def then_the_bus_is_no_longer_attached(typed_access_context: TypedAccessContext) -> None:
-    assert _network_of(typed_access_context).get("Bus", _BUS) is None
+    assert _network_of(typed_access_context).find_component("Bus", _BUS) is None
 
 
 @then("both forms of the lookup are refused as an invalid component type")
@@ -244,12 +244,12 @@ def then_the_call_hands_back_the_stored_component(
 
 @then('bus "zone_1" is found by its class')
 def then_the_bus_is_found_by_its_class(typed_access_context: TypedAccessContext) -> None:
-    assert isinstance(_network_of(typed_access_context).get(Bus, _BUS), Bus)
+    assert isinstance(_network_of(typed_access_context).find_component(Bus, _BUS), Bus)
 
 
 @then('bus "zone_1" is found by its class with a v_nom of 400')
 def then_the_bus_has_the_replacement_v_nom(typed_access_context: TypedAccessContext) -> None:
-    found = _network_of(typed_access_context).get(Bus, _BUS)
+    found = _network_of(typed_access_context).find_component(Bus, _BUS)
     assert found is not None and found.v_nom == _REPLACEMENT_V_NOM
 
 

@@ -1,8 +1,8 @@
 """Errors private to the runner: neither is raised by a port contract.
 
-``UnknownSolverError`` is translated into a ``SolveFailure`` before it crosses the
+``UnknownSolverError`` is translated into a ``SolveError`` before it crosses the
 seam, so it stays here. An exception travels with the contract that documents it —
-``SolveFailure`` in ``tz_ps_ports``, the store misses in ``tz_ps_datawarehouse``.
+``SolveError`` in ``tz_ps_ports``, the store misses in ``tz_ps_datawarehouse``.
 """
 
 from __future__ import annotations

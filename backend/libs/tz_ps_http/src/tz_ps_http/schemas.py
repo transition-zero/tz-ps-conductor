@@ -13,7 +13,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_models import NetworkRef, NetworkStatus, require_addressable_name
+from tz_ps_models import NetworkRef, NetworkStatus, validate_addressable_name
 from tz_ps_models.values import MetadataValue
 
 PROBLEM_JSON = "application/problem+json"
@@ -46,15 +46,15 @@ class Error(BaseModel):
 _COMPONENT_REF = "#/components/schemas/{model}"
 
 
-def problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
+def build_problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     """Error responses for a route's OpenAPI. A reference rather than `model`, which
     FastAPI would file under the route's own media type instead of problem+json;
-    ``problem_schemas`` is what puts the target in the document."""
+    ``build_problem_schemas`` is what puts the target in the document."""
     content = {PROBLEM_JSON: {"schema": {"$ref": _COMPONENT_REF.format(model="Error")}}}
     return {status: {"content": content} for status in statuses}
 
 
-def problem_schemas() -> dict[str, Any]:
+def build_problem_schemas() -> dict[str, Any]:
     """``Error`` and everything it references, keyed by name, for components/schemas."""
     schema = Error.model_json_schema(ref_template=_COMPONENT_REF)
     referenced = schema.pop("$defs", {})
@@ -69,17 +69,17 @@ class RunStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
-def _require_a_trimmed_name(name: str) -> str:
+def _validate_a_trimmed_name(name: str) -> str:
     if name.strip() != name:
         raise ValueError(f"name {name!r} has leading/trailing whitespace")
     return name
 
 
-TrimmedName = Annotated[str, Field(min_length=1), AfterValidator(_require_a_trimmed_name)]
+TrimmedName = Annotated[str, Field(min_length=1), AfterValidator(_validate_a_trimmed_name)]
 """What NamedModel accepts, restated so the failure arrives as a 422 with a field entry
 rather than as an exception raised inside a model the route has already called."""
 
-AddressableName = Annotated[TrimmedName, AfterValidator(require_addressable_name)]
+AddressableName = Annotated[TrimmedName, AfterValidator(validate_addressable_name)]
 """A TrimmedName that a URL path segment can also carry, for the two names a path
 names: a project and a network."""
 
@@ -161,7 +161,7 @@ class ComponentCreate(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _refuse_unmapped(cls, value: Any) -> Any:
+    def _validate_unmapped(cls, value: Any) -> Any:
         """``unmapped`` is filled by an import, from columns the framework declares
         nothing about. Accepting it from a client would store unvalidated data under a
         name nothing declares, which is what the 422 for an unknown attribute prevents
@@ -186,6 +186,7 @@ class ComponentCreate(BaseModel):
             )
         return value
 
+    @property
     def attributes(self) -> dict[str, Any]:
         return dict(self.model_extra or {})
 

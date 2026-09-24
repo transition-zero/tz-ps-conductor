@@ -311,7 +311,7 @@ class TestTheStandardTypeCatalogues:
         flag for them, and the raw file host the generator fetches from cannot list a
         directory. So the generator hardcodes which tables to fetch. This is what stops
         that list drifting: a version adding a third catalogue fails here rather than
-        leaving it out of the artefact, where classify_types would then read every row
+        leaving it out of the artefact, where build_type_names_to_keep would then read every row
         of that type as one somebody added.
         """
         import pypsa
@@ -347,7 +347,7 @@ class TestTheStandardTypeCatalogues:
         assert len(registry["standard_types"]["transformer_types"]) > 1
 
     def test_a_row_is_keyed_by_name(self) -> None:
-        # classify_types looks a type up by the name a file references, so the name has
+        # build_type_names_to_keep looks a type up by the name a file references, so the name has
         # to survive into the artefact rather than being a positional column.
         import json
 
@@ -366,13 +366,13 @@ class TestTheStandardTypeCatalogues:
         """
         import pandas as pd
         import pypsa
-        from tz_ps_pypsa.registry import standard_type_table
+        from tz_ps_pypsa.registry import build_standard_type_table
 
         registry = json.loads(generator.OUTPUT.read_text(encoding="utf-8"))
         shipped = pypsa.Network()
         for component_type in sorted(shipped.standard_type_components):
             live = getattr(shipped, registry["components"][component_type]["list_name"])
-            vendored = standard_type_table(component_type)
+            vendored = build_standard_type_table(component_type)
             assert set(vendored.index) == set(live.index), component_type
             for name in live.index:
                 for column in live.columns:

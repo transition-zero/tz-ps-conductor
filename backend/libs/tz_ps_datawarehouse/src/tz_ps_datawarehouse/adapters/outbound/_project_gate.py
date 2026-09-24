@@ -16,35 +16,37 @@ from pathlib import Path
 
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
-    project_record,
-    project_segment,
+    build_project_record_path,
+    encode_project_segment,
     record_lock,
     record_lock_if_present,
 )
 
 
-def projects_ref() -> str:
+def build_projects_ref() -> str:
     return f"{_git.REF_ROOT}/projects/"
 
 
-def project_current_ref(name_segment: str) -> str:
-    return f"{projects_ref()}{name_segment}/current"
+def build_project_current_ref(name_segment: str) -> str:
+    return f"{build_projects_ref()}{name_segment}/current"
 
 
-def json_project_exists(root: Path, name: str) -> bool:
+def has_json_project(root: Path, name: str) -> bool:
     if name == "":
         return True
-    with record_lock_if_present(project_record(root, name)) as found:
+    with record_lock_if_present(build_project_record_path(root, name)) as found:
         return found
 
 
-def git_project_exists(root: Path, name: str) -> bool:
+def has_git_project(root: Path, name: str) -> bool:
     if name == "":
         return True
-    return _git.resolve_ref(root, project_current_ref(project_segment(name))) is not None
+    return (
+        _git.find_ref_sha(root, build_project_current_ref(encode_project_segment(name))) is not None
+    )
 
 
 @contextmanager
 def project_lock(root: Path, name: str) -> Iterator[None]:
-    with record_lock(project_record(root, name)):
+    with record_lock(build_project_record_path(root, name)):
         yield

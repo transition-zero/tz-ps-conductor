@@ -21,4 +21,4 @@ def test_the_object_store_root_is_not_the_state_root(tmp_path: Path) -> None:
     """A key would otherwise address the jobs database and write over it."""
     storage = StorageConfig(root_path=str(tmp_path))
 
-    assert storage.object_store_path != storage.state_path()
+    assert storage.object_store_path != storage.state_path

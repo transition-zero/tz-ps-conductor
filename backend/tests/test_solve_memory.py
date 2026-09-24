@@ -109,10 +109,10 @@ class _InlineExecutor:
     def bind(self, worker: LocalSolveWorker) -> None:
         self._worker = worker
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None
-        attempt = self._worker.compute(SolveTask(job_id, network, params, 1))
-        self._worker.record(job_id, self._worker.publish(job_id, attempt))
+        attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
+        self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
 
 
 def _timesteps() -> tuple[str, ...]:
@@ -157,10 +157,10 @@ def object_store(tmp_path: Path) -> ObjectStore:
 @pytest.fixture
 def runner(tmp_path: Path, object_store: ObjectStore) -> Runner:
     solvers = SolverRegistry(SolverDependencies(object_store))
-    solvers.register(_CopyingSolver())
+    solvers.add_solver(_CopyingSolver())
     executor = _InlineExecutor()
     built = Runner(
-        run_store=SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url()),
+        run_store=SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url),
         networks=get_warehouse().networks,
         solvers=solvers,
         executor=executor,
@@ -195,7 +195,7 @@ def test_a_year_of_hourly_values_is_solved_within_the_bound(
         tracemalloc.stop()
 
     # Without this a solve that failed early would allocate nothing and pass.
-    assert runner.status(run_id) is JobStatus.SUCCEEDED, runner.outcome(run_id)
+    assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
     assert peak < _BOUND, f"peak {peak} bytes, bound {_BOUND}"
 
 

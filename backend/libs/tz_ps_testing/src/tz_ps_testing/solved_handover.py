@@ -29,11 +29,11 @@ def write_solved_handover(
 ) -> NetworkHandover:
     """Write both objects of ``handover`` and answer it, the way ``Solver.solve`` does."""
     _write_topology(handover, status, metadata or {}, timesteps, statics or [])
-    _write_series(handover, _rows_of(series or {}))
+    _write_series(handover, _build_rows(series or {}))
     return handover
 
 
-def _rows_of(series: Mapping[SeriesKey, Sequence[float]]) -> list[tuple[Any, ...]]:
+def _build_rows(series: Mapping[SeriesKey, Sequence[float]]) -> list[tuple[Any, ...]]:
     return [
         (*identity, index, value)
         for identity, values in series.items()

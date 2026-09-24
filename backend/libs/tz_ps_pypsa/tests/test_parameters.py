@@ -10,9 +10,9 @@ from tz_ps_models.parameter import SeriesSupport, ValueType
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
 from tz_ps_pypsa.models import Bus, Generator, Line
 from tz_ps_pypsa.parameters import (
-    _model_class_for,
-    _value_type_for,
-    parameters_for_component_type,
+    _get_model_class,
+    _get_value_type,
+    list_parameter_types,
 )
 
 
@@ -21,39 +21,39 @@ def test_returns_the_component_types_generated_parameter_types() -> None:
     # ComponentType at codegen - they know series-capability and include solver
     # outputs - rather than re-deriving a capability-blind set from model fields.
     fw = PyPSAFramework()
-    component_type = fw.require_component_type("Generator")
+    component_type = fw.get_component_type("Generator")
     result = fw.list_parameter_types(component_type)
     assert [p.name for p in result] == [pt.name for pt in component_type.parameter_types]
 
 
 @pytest.mark.parametrize(
-    ("model_cls", "type_name"),
+    ("model_class", "type_name"),
     [(Bus, "Bus"), (Generator, "Generator"), (Line, "Line")],
 )
 def test_input_parameters_are_exactly_the_non_identity_model_fields(
-    model_cls: type[ComponentModel], type_name: str
+    model_class: type[ComponentModel], type_name: str
 ) -> None:
     # The projection adds solver outputs, so the full set is a superset of the
     # model fields - but its *input* half must match the model's fields exactly,
     # catching a phantom or misnamed input parameter that a subset check misses.
     fw = PyPSAFramework()
-    result = fw.list_parameter_types(fw.require_component_type(type_name))
+    result = fw.list_parameter_types(fw.get_component_type(type_name))
     input_names = {p.name for p in result if not p.is_output_field}
-    assert input_names == set(model_cls.model_fields) - {"name", "component_type", "unmapped"}
+    assert input_names == set(model_class.model_fields) - {"name", "component_type", "unmapped"}
 
 
 def test_includes_solver_outputs_flagged_as_output() -> None:
     # a generator's dispatched power `p` is a solver output, not a model input:
     # absent from the model fields, but present in the projection and flagged.
     fw = PyPSAFramework()
-    by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Generator"))}
+    by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Generator"))}
     assert "p" not in Generator.model_fields
     assert by_name["p"].is_output_field is True
 
 
 def test_input_fields_are_flagged_as_input() -> None:
     fw = PyPSAFramework()
-    by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Generator"))}
+    by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Generator"))}
     # p_max_pu is a time-varying input: not an output, and series-capable.
     assert by_name["p_max_pu"].is_output_field is False
     assert by_name["p_max_pu"].series_support is SeriesSupport.OPTIONAL
@@ -61,7 +61,7 @@ def test_input_fields_are_flagged_as_input() -> None:
 
 def test_every_parameter_is_scoped_to_pypsa() -> None:
     fw = PyPSAFramework()
-    result = fw.list_parameter_types(fw.require_component_type("Generator"))
+    result = fw.list_parameter_types(fw.get_component_type("Generator"))
     assert all(p.framework_name == FRAMEWORK_NAME for p in result)
 
 
@@ -71,7 +71,7 @@ def test_falls_back_to_field_reflection_when_no_generated_parameter_types() -> N
     # derived by reflection, with capability unknown (defaults False).
     bare = ComponentType(name="Bus", framework_name=FRAMEWORK_NAME, list_name="buses")
     assert bare.parameter_types == ()
-    result = parameters_for_component_type(bare)
+    result = list_parameter_types(bare)
     assert {p.name for p in result} == set(Bus.model_fields) - {
         "name",
         "component_type",
@@ -85,14 +85,14 @@ def test_reflection_rejects_a_component_type_from_another_framework() -> None:
     # PyPSAFramework.list_parameter_types wrapper that also checks ownership.
     foreign = ComponentType(name="Bus", framework_name="pandapower", list_name="buses")
     with pytest.raises(ValueError, match=f"Invalid component type for {FRAMEWORK_NAME} framework"):
-        parameters_for_component_type(foreign)
+        list_parameter_types(foreign)
 
 
 def test_value_type_mapping_for_known_fields() -> None:
     fw = PyPSAFramework()
-    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Bus"))}
+    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Bus"))}
     generator_by_name = {
-        p.name: p for p in fw.list_parameter_types(fw.require_component_type("Generator"))
+        p.name: p for p in fw.list_parameter_types(fw.get_component_type("Generator"))
     }
 
     assert bus_by_name["v_nom"].value_type == ValueType.FLOAT
@@ -104,14 +104,14 @@ def test_value_type_mapping_for_known_fields() -> None:
 
 def test_display_name_is_humanized() -> None:
     fw = PyPSAFramework()
-    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Bus"))}
+    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Bus"))}
     assert bus_by_name["v_nom"].display_name == "V Nom"
     assert bus_by_name["v_mag_pu_max"].display_name == "V Mag Pu Max"
 
 
 def test_description_carries_through_from_the_model_field() -> None:
     fw = PyPSAFramework()
-    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.require_component_type("Bus"))}
+    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Bus"))}
     assert bus_by_name["v_nom"].description == "Nominal voltage [kV]"
 
 
@@ -124,20 +124,20 @@ def test_rejects_component_type_from_another_framework() -> None:
 
 def test_list_parameter_types_string_lookup_is_case_insensitive() -> None:
     fw = PyPSAFramework()
-    by_type = fw.list_parameter_types(fw.require_component_type("Bus"))
+    by_type = fw.list_parameter_types(fw.get_component_type("Bus"))
     by_name = fw.list_parameter_types("  BUS  ")
     assert {p.name for p in by_name} == {p.name for p in by_type}
 
 
-def test_value_type_for_rejects_unmappable_annotation() -> None:
+def test_get_value_type_rejects_unmappable_annotation() -> None:
     with pytest.raises(ValueError, match="Cannot map annotation"):
-        _value_type_for(dict)
+        _get_value_type(dict)
 
 
-def test_model_class_for_rejects_a_component_type_with_no_generated_model() -> None:
+def test_get_model_class_rejects_a_component_type_with_no_generated_model() -> None:
     missing = ComponentType(name="NoSuchComponent", framework_name=FRAMEWORK_NAME, list_name="x")
     with pytest.raises(ValueError, match="No generated model for component type"):
-        _model_class_for(missing)
+        _get_model_class(missing)
 
 
 def test_pypsa_capability_still_comes_from_its_generated_registry() -> None:

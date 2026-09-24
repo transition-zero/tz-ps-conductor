@@ -23,13 +23,13 @@ from tz_ps_models import ComponentKey, NamedModel, NetworkModel
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import Parameter
 
-from tz_ps_pypsa.registry import NON_FINITE, registry_version
-from tz_ps_pypsa.statics import _get_name, _has_no_name, _to_python_scalar
+from tz_ps_pypsa.registry import NON_FINITE, read_registry_version
+from tz_ps_pypsa.statics import _as_python_scalar, _get_name, _has_no_name
 
 logger = logging.getLogger(__name__)
 
 
-def _series_fields_by_type(framework_name: str) -> dict[str, frozenset[str]]:
+def _build_series_fields_by_type(framework_name: str) -> dict[str, frozenset[str]]:
     """Map each component type to its series-capable *input* attributes.
 
     Read from the framework's ComponentTypes so an output attribute (e.g. a
@@ -39,12 +39,14 @@ def _series_fields_by_type(framework_name: str) -> dict[str, frozenset[str]]:
     """
     framework = get_framework_or_fallback(framework_name)
     return {
-        NamedModel.normalise_name(ct.name, "component type"): ct.series_fields
-        for ct in framework.component_types
+        NamedModel.normalise_name(component_type.name, "component type"): (
+            component_type.series_fields
+        )
+        for component_type in framework.component_types
     }
 
 
-def _declared_by_type(framework_name: str) -> dict[str, _Declared]:
+def _build_declared_by_type(framework_name: str) -> dict[str, _Declaration]:
     """What each type declares, outputs included.
 
     Read alongside the series-capable inputs because the two answer different
@@ -59,22 +61,24 @@ def _declared_by_type(framework_name: str) -> dict[str, _Declared]:
     """
     framework = get_framework_or_fallback(framework_name)
     return {
-        NamedModel.normalise_name(ct.name, "component type"): _Declared(
-            names=frozenset(each.name for each in ct.parameter_types),
+        NamedModel.normalise_name(component_type.name, "component type"): _Declaration(
+            names=frozenset(each.name for each in component_type.parameter_types),
             expanded_output=(
-                re.compile(ct.expanded_output_pattern) if ct.expanded_output_pattern else None
+                re.compile(component_type.expanded_output_pattern)
+                if component_type.expanded_output_pattern
+                else None
             ),
         )
-        for ct in framework.component_types
+        for component_type in framework.component_types
     }
 
 
 def _has_populated_series(components: Any) -> bool:
     """Whether any of a group's dynamic frames carries a populated column."""
-    return any(not frame.columns.empty for frame in _dynamic_frames(components).values())
+    return any(not frame.columns.empty for frame in _build_dynamic_frames(components).values())
 
 
-def _get_timesteps(pypsa_network: Any) -> Any:
+def _find_timesteps(pypsa_network: Any) -> Any:
     """The network's timesteps, or None if it models no time dimension.
 
     A real PyPSA network always has snapshots (defaulting to ``"now"``); a
@@ -84,26 +88,26 @@ def _get_timesteps(pypsa_network: Any) -> Any:
     return getattr(pypsa_network, "snapshots", None)
 
 
-def _dynamic_frames(components: Any) -> dict[str, pd.DataFrame]:
+def _build_dynamic_frames(components: Any) -> dict[str, pd.DataFrame]:
     dynamic = getattr(components, "dynamic", None)
     return dynamic if isinstance(dynamic, dict) else {}
 
 
 @dataclass(frozen=True)
-class _Declared:
+class _Declaration:
     """What a component type says about its attributes, by name and by pattern."""
 
     names: frozenset[str]
     expanded_output: re.Pattern[str] | None
 
-    def declares(self, attribute: str) -> bool:
+    def has_attribute(self, attribute: str) -> bool:
         if attribute in self.names:
             return True
         return self.expanded_output is not None and bool(self.expanded_output.match(attribute))
 
 
-def _carry_anyway(
-    base_model: NetworkModel, component_type: str, attribute: str, declared: _Declared
+def _can_still_import(
+    base_model: NetworkModel, component_type: str, attribute: str, declared: _Declaration
 ) -> bool:
     """Whether an attribute outside the type's series-capable set should still import.
 
@@ -118,7 +122,7 @@ def _carry_anyway(
     """
     if _can_hold_series(base_model, component_type, attribute):
         return True
-    return not declared.declares(attribute)
+    return not declared.has_attribute(attribute)
 
 
 def _can_hold_series(base_model: NetworkModel, component_type: str, attribute: str) -> bool:
@@ -151,7 +155,7 @@ def _holds_only_numbers(values: tuple[Any, ...]) -> bool:
     return True
 
 
-def _attach_series(
+def _set_series(
     base_model: NetworkModel,
     component_type: str,
     attribute: str,
@@ -159,7 +163,7 @@ def _attach_series(
     timesteps: Any,
     undeclared: bool = False,
 ) -> None:
-    """Attach one Parameter per populated column of a single dynamic frame.
+    """Set one Parameter per populated column of a single dynamic frame.
 
     An attribute whose frame has no columns has no series for any component, so
     it is skipped. A frame whose index does not match the network timesteps is
@@ -182,7 +186,7 @@ def _attach_series(
             # The static pass skips a row with no name, so its column here has no
             # component to attach to. Expected, and already reported there.
             continue
-        values = tuple(_to_python_scalar(value) for value in frame[component_name])
+        values = tuple(_as_python_scalar(value) for value in frame[component_name])
         if undeclared and not _holds_only_numbers(values):
             logger.warning(
                 "%r on %s %r is not numeric, so this undeclared series was not imported",
@@ -217,13 +221,13 @@ def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_compon
     is the materialised collection the static pass already built; this pass reuses
     it and must not iterate a fresh ``pypsa_network.components``.
     """
-    timesteps = _get_timesteps(pypsa_network)
+    timesteps = _find_timesteps(pypsa_network)
     if timesteps is None:
         return
     base_model.timesteps = timesteps
 
-    series_fields = _series_fields_by_type(base_model.framework_name)
-    declared_fields = _declared_by_type(base_model.framework_name)
+    series_fields = _build_series_fields_by_type(base_model.framework_name)
+    declared_fields = _build_declared_by_type(base_model.framework_name)
     for components in network_components:
         if getattr(components, "empty", False):
             continue
@@ -240,13 +244,15 @@ def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_compon
                     "%s; its per-timestep series were not imported",
                     component_type,
                     base_model.framework_name,
-                    registry_version(),
+                    read_registry_version(),
                 )
             continue
         capable = series_fields[normalised]
-        declared = declared_fields.get(normalised, _Declared(frozenset(), None))
-        for attribute, frame in _dynamic_frames(components).items():
+        declared = declared_fields.get(normalised, _Declaration(frozenset(), None))
+        for attribute, frame in _build_dynamic_frames(components).items():
             undeclared = attribute not in capable
-            if undeclared and not _carry_anyway(base_model, component_type, attribute, declared):
+            if undeclared and not _can_still_import(
+                base_model, component_type, attribute, declared
+            ):
                 continue
-            _attach_series(base_model, component_type, attribute, frame, timesteps, undeclared)
+            _set_series(base_model, component_type, attribute, frame, timesteps, undeclared)

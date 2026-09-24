@@ -24,12 +24,14 @@ _LIVE_STATUSES = frozenset(
 )
 
 
-def fail_stranded_jobs(store: DurableRunStore, completion: JobCompletion) -> list[str]:
+def mark_stranded_jobs_failed(store: DurableRunStore, completion: JobCompletion) -> list[str]:
     stranded = [
-        pending.job_id for pending in store.pending_dispatches() if _is_stranded(store, pending)
+        pending.job_id
+        for pending in store.list_pending_dispatches()
+        if _is_stranded(store, pending)
     ]
     for job_id in stranded:
-        completion.update_job_status(job_id, _stranded_outcome(job_id))
+        completion.record_outcome(job_id, _build_stranded_outcome(job_id))
     if stranded:
         logger.warning("failed %d stranded jobs: %s", len(stranded), stranded)
     return stranded
@@ -37,7 +39,7 @@ def fail_stranded_jobs(store: DurableRunStore, completion: JobCompletion) -> lis
 
 def _is_stranded(store: DurableRunStore, pending: Job) -> bool:
     if _has_finished(store, pending.job_id):
-        # pending_dispatches() is a snapshot and DBOS's recovery thread is already
+        # list_pending_dispatches() is a snapshot and DBOS's recovery thread is already
         # running, so a job can reach its outcome between the two.
         return False
     if pending.workflow_id is None:
@@ -59,7 +61,7 @@ def _is_recoverable(status: WorkflowStatus) -> bool:
     )
 
 
-def _stranded_outcome(job_id: str) -> Outcome:
+def _build_stranded_outcome(job_id: str) -> Outcome:
     return Outcome.build_failure(
         FailureReason.DISPATCH_ERROR, detail=f"job {job_id}: no workflow will run it"
     )

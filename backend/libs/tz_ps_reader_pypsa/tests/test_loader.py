@@ -110,7 +110,7 @@ def test_a_directory_is_refused_without_being_opened(tmp_path: Path, monkeypatch
 
     directory = tmp_path / "adir.nc"
     directory.mkdir()
-    monkeypatch.setattr(_opening, "_open", _must_not_be_called)
+    monkeypatch.setattr(_opening, "_open_xarray_dataset", _must_not_be_called)
 
     with pytest.raises(NetworkLoadError) as caught:
         loader.load_pypsa_network(directory)
@@ -124,7 +124,7 @@ def test_a_remote_url_is_refused_without_being_fetched(monkeypatch: Any) -> None
     # the call rather than by classifying what comes back from it.
     from tz_ps_reader_pypsa import _opening, loader
 
-    monkeypatch.setattr(_opening, "_open", _must_not_be_called)
+    monkeypatch.setattr(_opening, "_open_xarray_dataset", _must_not_be_called)
 
     with pytest.raises(NetworkLoadError) as caught:
         loader.load_pypsa_network("https://example.invalid/network.nc")
@@ -140,7 +140,7 @@ def test_permission_denied_is_classified(a_pypsa_file: Path, monkeypatch: Any) -
     # classification, not the operating system's enforcement.
     from tz_ps_reader_pypsa import _opening, loader
 
-    monkeypatch.setattr(_opening, "_open", _raising(PermissionError(13, "denied")))
+    monkeypatch.setattr(_opening, "_open_xarray_dataset", _raising(PermissionError(13, "denied")))
 
     with pytest.raises(NetworkLoadError) as caught:
         loader.load_pypsa_network(a_pypsa_file)
@@ -182,7 +182,7 @@ def test_an_unclassified_reader_failure_names_its_type(
     # debuggable unknown and an opaque one.
     from tz_ps_reader_pypsa import _opening, loader
 
-    monkeypatch.setattr(_opening, "_open", _raising(RecursionError("too deep")))
+    monkeypatch.setattr(_opening, "_open_xarray_dataset", _raising(RecursionError("too deep")))
 
     with pytest.raises(NetworkLoadError) as caught:
         loader.load_pypsa_network(a_pypsa_file)
@@ -282,7 +282,7 @@ class TestWhatTheOperatingSystemRefused:
         ids=["io-error", "too-many-open-files", "disk-full", "out-of-memory"],
     )
     def test_an_operating_system_failure_is_not_called_a_bad_file(self, code: int) -> None:
-        from tz_ps_reader_pypsa._opening import classify as _classify
+        from tz_ps_reader_pypsa._opening import as_load_failure as _classify
 
         reason, detail = _classify(OSError(code, os.strerror(code)))
 
@@ -292,14 +292,14 @@ class TestWhatTheOperatingSystemRefused:
     def test_a_netcdf_library_code_is_still_a_bad_file(self) -> None:
         # What a truncated file actually raises, checked against the reader rather
         # than assumed: a negative code from the NetCDF layer, not an OS errno.
-        from tz_ps_reader_pypsa._opening import classify as _classify
+        from tz_ps_reader_pypsa._opening import as_load_failure as _classify
 
         reason, _ = _classify(OSError(-101, "NetCDF: HDF error"))
 
         assert reason is LoadFailureReason.UNREADABLE_CONTENT
 
     def test_bytes_that_are_not_netcdf_are_still_a_bad_file(self) -> None:
-        from tz_ps_reader_pypsa._opening import classify as _classify
+        from tz_ps_reader_pypsa._opening import as_load_failure as _classify
 
         reason, _ = _classify(ValueError("did not find a match in any of xarray's backends"))
 
@@ -441,11 +441,11 @@ class TestAGroupTheRegistryDoesNotName:
 
     @requires_pypsa
     def test_its_values_survive_the_import(self, tmp_path: Path) -> None:
-        from tz_ps_pypsa.statics import PyPSAMethods
+        from tz_ps_pypsa.statics import import_pypsa_network
         from tz_ps_reader_pypsa.loader import load_pypsa_network
 
         path = self._with_an_unknown_group(tmp_path)
-        model = PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
+        model = import_pypsa_network(load_pypsa_network(path))
 
         unknown = [c for c in model.components if c.component_type == "flywheels"]
         assert unknown, [c.component_type for c in model.components]
@@ -483,27 +483,27 @@ class TestWhichTypeRowWinsANameClash:
     @requires_pypsa
     def test_the_edited_row_is_the_one_kept(self) -> None:
         import pandas as pd
-        from tz_ps_pypsa.registry import standard_type_table
-        from tz_ps_reader_pypsa._projection import _over_the_shipped_catalogue
+        from tz_ps_pypsa.registry import build_standard_type_table
+        from tz_ps_reader_pypsa._projection import _build_over_the_shipped_catalogue
 
-        shipped = standard_type_table("LineType")
+        shipped = build_standard_type_table("LineType")
         clashing = str(shipped.index[0])
         edited = pd.DataFrame({"r_per_length": [999.0]}, index=pd.Index([clashing]))
 
-        combined = _over_the_shipped_catalogue("LineType", edited, _no_declared_defaults())
+        combined = _build_over_the_shipped_catalogue("LineType", edited, _no_declared_defaults())
 
         assert combined.loc[clashing, "r_per_length"] == 999.0
 
     @requires_pypsa
     def test_the_rows_the_file_left_out_are_still_there(self) -> None:
         import pandas as pd
-        from tz_ps_pypsa.registry import standard_type_table
-        from tz_ps_reader_pypsa._projection import _over_the_shipped_catalogue
+        from tz_ps_pypsa.registry import build_standard_type_table
+        from tz_ps_reader_pypsa._projection import _build_over_the_shipped_catalogue
 
-        shipped = standard_type_table("LineType")
+        shipped = build_standard_type_table("LineType")
         edited = pd.DataFrame({"r_per_length": [999.0]}, index=pd.Index([str(shipped.index[0])]))
 
-        combined = _over_the_shipped_catalogue("LineType", edited, _no_declared_defaults())
+        combined = _build_over_the_shipped_catalogue("LineType", edited, _no_declared_defaults())
 
         assert set(shipped.index) <= set(combined.index)
 
@@ -667,11 +667,11 @@ class TestIdentifiersWrittenAsCharacterArrays:
 
     @requires_pypsa
     def test_a_reference_still_finds_the_component_it_names(self, tmp_path: Path) -> None:
-        from tz_ps_pypsa.statics import PyPSAMethods
+        from tz_ps_pypsa.statics import import_pypsa_network
         from tz_ps_reader_pypsa.loader import load_pypsa_network
 
         path = self._file_with_character_identifiers(tmp_path)
-        model = PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
+        model = import_pypsa_network(load_pypsa_network(path))
 
         buses = {component.name for component in model.list_components_of_type("Bus")}
         generator = model.list_components_of_type("Generator")[0]
@@ -681,13 +681,13 @@ class TestIdentifiersWrittenAsCharacterArrays:
     @requires_pypsa
     def test_it_reads_the_same_as_the_framework_does(self, tmp_path: Path) -> None:
         import pypsa
-        from tz_ps_pypsa.statics import PyPSAMethods
+        from tz_ps_pypsa.statics import import_pypsa_network
         from tz_ps_reader_pypsa.loader import load_pypsa_network
 
         path = self._file_with_character_identifiers(tmp_path)
 
-        ours = PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
-        theirs = PyPSAMethods.import_pypsa_network(pypsa.Network(str(path)))
+        ours = import_pypsa_network(load_pypsa_network(path))
+        theirs = import_pypsa_network(pypsa.Network(str(path)))
 
         assert {(c.component_type, c.name) for c in ours.components} == {
             (c.component_type, c.name) for c in theirs.components

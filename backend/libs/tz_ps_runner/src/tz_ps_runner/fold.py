@@ -15,7 +15,7 @@ from tz_ps_models.run_result import RunAttribute
 from tz_ps_models.types import ExtendedFloat
 
 
-def results_of(network: NetworkModel) -> RunResult:
+def build_run_result(network: NetworkModel) -> RunResult:
     return RunResult(
         framework_name=network.framework_name,
         timesteps=network.timesteps,
@@ -28,7 +28,7 @@ def results_of(network: NetworkModel) -> RunResult:
         result_parameters={
             component.component_key: outputs
             for component in network.components
-            if (outputs := _outputs_of(network, component))
+            if (outputs := _list_output_parameters(network, component))
         },
     )
 
@@ -43,7 +43,9 @@ def _is_a_number(value: object) -> bool:
     return isinstance(value, (int, float))
 
 
-def _outputs_of(network: NetworkModel, component: ComponentModel) -> tuple[Parameter, ...]:
+def _list_output_parameters(
+    network: NetworkModel, component: ComponentModel
+) -> tuple[Parameter, ...]:
     declared = network.find_component_type(component.component_type)
     if declared is None:
         return ()
@@ -54,7 +56,7 @@ def _outputs_of(network: NetworkModel, component: ComponentModel) -> tuple[Param
     )
 
 
-def status_of(outcome: Outcome) -> NetworkStatus:
+def as_network_status(outcome: Outcome) -> NetworkStatus:
     if outcome.is_success:
         return NetworkStatus.SUCCEEDED
     if outcome.failure_reason is FailureReason.INFEASIBLE:

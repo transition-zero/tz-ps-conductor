@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from tz_ps_models import FailureReason
 from tz_ps_ports import (
     NetworkHandover,
-    SolveFailure,
+    SolveError,
     Solver,
     SolverDependencies,
     SolveRequest,
@@ -24,12 +24,12 @@ if TYPE_CHECKING:
 _OPTIMAL_STATUS = "ok"
 
 
-def _pypsa_is_importable() -> bool:
+def _is_pypsa_importable() -> bool:
     """Whether the pypsa runtime can be imported. Side-effect free."""
     return importlib.util.find_spec("pypsa") is not None
 
 
-def _failure_reason(condition: str) -> FailureReason:
+def _as_failure_reason(condition: str) -> FailureReason:
     # Covers "infeasible_or_unbounded": HiGHS presolve cannot always split the two.
     if condition.startswith("infeasible"):
         return FailureReason.INFEASIBLE
@@ -45,18 +45,22 @@ class PyPSASolver(Solver):
         self._limits = dependencies.limits
 
     def is_provisioned(self) -> bool:
-        return _pypsa_is_importable()
+        return _is_pypsa_importable()
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         from tz_ps_solver_pypsa._input_handover import read_input_handover
-        from tz_ps_solver_pypsa.statics import SolveOutcome, extract_results
+        from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
 
         read = read_input_handover(request.input_handover, self._limits)
         seconds = self._optimize(read.network)
-        outcome = SolveOutcome(self._objective_of(read.network), seconds)
-        return self._written(request, extract_results(read.model, read.network, outcome))
+        outcome = SolveMeasurements(self._get_objective(read.network), seconds)
+        return self._write_output_handover(
+            request, build_solved_network(read.model, read.network, outcome)
+        )
 
-    def _written(self, request: SolveRequest, solved: SolvedNetwork) -> NetworkHandover:
+    def _write_output_handover(
+        self, request: SolveRequest, solved: SolvedNetwork
+    ) -> NetworkHandover:
         from tz_ps_solver_pypsa._output_handover import write_output_handover
 
         try:
@@ -68,11 +72,11 @@ class PyPSASolver(Solver):
             raise
         return request.output_handover
 
-    def _objective_of(self, pypsa_network: pypsa.Network) -> float:
+    def _get_objective(self, pypsa_network: pypsa.Network) -> float:
         """pypsa types the objective optional, so an absent one is a fault."""
         objective = pypsa_network.objective
         if objective is None:
-            raise SolveFailure(
+            raise SolveError(
                 FailureReason.SOLVER_ERROR, detail="pypsa solved but reported no objective"
             )
         return float(objective)
@@ -83,7 +87,7 @@ class PyPSASolver(Solver):
         started = time.monotonic()
         status, condition = pypsa_network.optimize(include_objective_constant=False)
         if status != _OPTIMAL_STATUS:
-            raise SolveFailure(
-                _failure_reason(condition), detail=f"pypsa solve {status}: {condition}"
+            raise SolveError(
+                _as_failure_reason(condition), detail=f"pypsa solve {status}: {condition}"
             )
         return time.monotonic() - started

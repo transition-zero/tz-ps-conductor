@@ -12,9 +12,9 @@ import pytest
 from filelock import FileLock
 from tz_ps_datawarehouse.adapters.outbound import _paths
 from tz_ps_datawarehouse.adapters.outbound._paths import (
-    atomic_write,
+    encode_project_segment,
     encode_segment,
-    project_segment,
+    write_atomically,
 )
 from tz_ps_datawarehouse.errors import StorageUnwritableError
 
@@ -39,22 +39,22 @@ def _take_the_lock(path: Path, got_in: threading.Event) -> None:
 
 class TestProjectSegment:
     def test_empty_string_maps_to_the_reserved_segment(self) -> None:
-        assert project_segment("") == "_unassigned"
+        assert encode_project_segment("") == "_unassigned"
 
     @pytest.mark.parametrize("name", [".", "..", "../..", "/", "//"])
     def test_no_traversal_name_encodes_to_a_traversal_segment(self, name: str) -> None:
-        segment = project_segment(name)
+        segment = encode_project_segment(name)
         assert segment not in {".", ".."}
         assert "/" not in segment and "\\" not in segment
 
     def test_a_traversal_name_is_slugged_rather_than_refused(self) -> None:
-        segment = project_segment("../escape")
+        segment = encode_project_segment("../escape")
         assert "/" not in segment and "\\" not in segment
         assert segment not in {".", ".."}
 
     def test_the_reserved_segment_is_unreachable_from_a_real_name(self) -> None:
         # Every encoded segment ends "-<12 hex>", which "_unassigned" does not.
-        assert project_segment("_unassigned") != "_unassigned"
+        assert encode_project_segment("_unassigned") != "_unassigned"
 
 
 class TestEncodeSegment:
@@ -138,7 +138,7 @@ class TestEncodeSegment:
         # A write goes through "<segment>.json.tmp" and "<segment>.json.lock", both
         # longer than the record file \u2014 the limit has to leave room for the longer.
         longest = encode_segment("a" * 1000)
-        atomic_write(tmp_path / f"{longest}.json", "{}")
+        write_atomically(tmp_path / f"{longest}.json", "{}")
         assert (tmp_path / f"{longest}.json").read_text() == "{}"
 
 
@@ -168,7 +168,7 @@ class TestRecordLockIfPresent:
 
     def test_a_stored_record_is_present(self, tmp_path: Path) -> None:
         path = tmp_path / "target.json"
-        atomic_write(path, "hello")
+        write_atomically(path, "hello")
 
         with _paths.record_lock_if_present(path) as found:
             assert found
@@ -197,7 +197,7 @@ class TestAStorageDirectoryThatRefusesTheLockFile:
         monkeypatch.setattr(FileLock, "acquire", refuse)
 
         with pytest.raises(StorageUnwritableError):
-            atomic_write(tmp_path / "target.json", "hello")
+            write_atomically(tmp_path / "target.json", "hello")
 
     def test_a_failure_of_the_read_itself_is_not_reported_as_unwritable_storage(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -235,7 +235,7 @@ class TestAtomicWrite:
 
         monkeypatch.setattr(Path, "write_text", blocking_write_text)
 
-        writer = threading.Thread(target=atomic_write, args=(path, "first"))
+        writer = threading.Thread(target=write_atomically, args=(path, "first"))
         writer.start()
         assert entered_write.wait(timeout=_HELD_WRITE_SECONDS), "writer never reached the write"
 
@@ -270,11 +270,11 @@ class TestAtomicWrite:
 
         monkeypatch.setattr(Path, "write_text", blocking_write_text)
 
-        writer_a = threading.Thread(target=atomic_write, args=(path_a, "A"))
+        writer_a = threading.Thread(target=write_atomically, args=(path_a, "A"))
         writer_a.start()
         assert entered_write.wait(timeout=_HELD_WRITE_SECONDS), "writer_a never reached the write"
 
-        writer_b = threading.Thread(target=atomic_write, args=(path_b, "B"))
+        writer_b = threading.Thread(target=write_atomically, args=(path_b, "B"))
         writer_b.start()
         writer_b.join(timeout=_UNBLOCKED_JOIN_SECONDS)
         assert not writer_b.is_alive(), "writing a different path blocked on path_a's lock"
@@ -305,7 +305,7 @@ class TestAReplaceWindowsRefuses:
         _pretend_to_run_on_windows(monkeypatch)
         attempts = _refuse_the_next_replaces(monkeypatch, 1)
 
-        atomic_write(path, "hello")
+        write_atomically(path, "hello")
 
         assert path.read_text() == "hello"
         assert attempts == [2]
@@ -319,7 +319,7 @@ class TestAReplaceWindowsRefuses:
         attempts = _refuse_the_next_replaces(monkeypatch, _EVERY_ATTEMPT)
 
         with pytest.raises(PermissionError):
-            atomic_write(tmp_path / "target.json", "hello")
+            write_atomically(tmp_path / "target.json", "hello")
 
         # A raise alone passes with the retry loop deleted, so count the attempts.
         assert attempts[0] > 1
@@ -339,7 +339,7 @@ class TestAReplaceWindowsRefuses:
             caplog.at_level(logging.WARNING, logger=_paths.logger.name),
             pytest.raises(PermissionError),
         ):
-            atomic_write(path, "hello")
+            write_atomically(path, "hello")
 
         assert _warnings_in(caplog) == [
             f"rename of {path}.tmp was refused for the whole retry window"
@@ -352,7 +352,7 @@ class TestAReplaceWindowsRefuses:
         attempts = _refuse_the_next_replaces(monkeypatch, 1)
 
         with pytest.raises(PermissionError):
-            atomic_write(tmp_path / "target.json", "hello")
+            write_atomically(tmp_path / "target.json", "hello")
 
         assert attempts == [1]
 
@@ -400,7 +400,7 @@ class TestAtomicWriteLogging:
     ) -> None:
         path = tmp_path / "target.json"
         with caplog.at_level(logging.DEBUG, logger="tz_ps_datawarehouse.adapters.outbound._paths"):
-            atomic_write(path, "hello")
+            write_atomically(path, "hello")
         messages = [record.message for record in caplog.records]
         assert any("acquired write lock" in m for m in messages)
         assert any("wrote" in m and str(path) in m for m in messages)

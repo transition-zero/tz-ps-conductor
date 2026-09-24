@@ -280,7 +280,7 @@ class TestSeriesFieldEmission:
         # Asserted on the function, not the emitted file: a field description is
         # wrapped into several string literals and the wrap point moves with the
         # length of the text before it, so no phrase is reliably contiguous there.
-        attr = Attribute.from_row(registry_row(type="static or piecewise or series"))
+        attr = Attribute.parse_row(registry_row(type="static or piecewise or series"))
         assert "per-timestep series with one value per timestep" in gen._description(attr)
 
     def test_piecewise_token_projected_into_component_type_entry(self, registry_row: Row) -> None:

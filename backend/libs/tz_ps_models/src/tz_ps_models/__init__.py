@@ -47,14 +47,14 @@ from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
     NetworkStatus,
-    require_addressable_name,
+    validate_addressable_name,
 )
 from tz_ps_models.version import VersionId, VersionInfo
 
 __all__ = [
     "ExtendedFloat",
     "NamedModel",
-    "require_addressable_name",
+    "validate_addressable_name",
     "Framework",
     "NetworkModel",
     "NetworkKey",

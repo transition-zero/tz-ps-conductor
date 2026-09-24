@@ -6,7 +6,7 @@
 
 """GlobalConstraint component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
@@ -16,6 +16,8 @@ class GlobalConstraint(ComponentModel):
     """GlobalConstraint write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    list_name: ClassVar[str] = "global_constraints"
 
     name: str = Field(
         description="Unique name",
@@ -69,7 +71,3 @@ class GlobalConstraint(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-
-    @classmethod
-    def list_name(cls) -> str:
-        return "global_constraints"

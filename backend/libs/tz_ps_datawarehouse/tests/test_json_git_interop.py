@@ -25,18 +25,18 @@ from tz_ps_datawarehouse.adapters.outbound import (
     json_project_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound._paths import (
+    build_network_record_path,
+    build_project_record_path,
+    encode_project_segment,
     encode_segment,
-    network_record,
-    project_record,
-    project_segment,
-    series_directories,
+    list_series_directories,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_codec import Row, SeriesDataset
+from tz_ps_datawarehouse.adapters.outbound._series_codec import Row, StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
+    GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
@@ -60,8 +60,8 @@ KEY = NetworkKey(project="acme", name="baseline")
 
 
 class Pair(NamedTuple):
-    projects: JsonProjectWarehouse | GitJSONProjectWarehouse
-    networks: JsonNetworkWarehouse | GitJSONNetworkWarehouse
+    projects: JsonProjectWarehouse | GitJsonProjectWarehouse
+    networks: JsonNetworkWarehouse | GitJsonNetworkWarehouse
 
 
 @pytest.fixture(autouse=True)
@@ -75,8 +75,8 @@ def _json_pair(root: Path) -> Pair:
 
 
 def _git_pair(root: Path) -> Pair:
-    networks = GitJSONNetworkWarehouse(root)
-    return Pair(GitJSONProjectWarehouse(root, networks), networks)
+    networks = GitJsonNetworkWarehouse(root)
+    return Pair(GitJsonProjectWarehouse(root, networks), networks)
 
 
 def _network(*, components: tuple[ComponentModel, ...] = ()) -> NetworkModel:
@@ -233,13 +233,13 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
         git.networks.add(_network(), "v1")
-        record = network_record(tmp_path, KEY.project, KEY.name)
+        record = build_network_record_path(tmp_path, KEY.project, KEY.name)
         assert record.exists()
 
         git.networks.delete(KEY)
 
         assert not record.exists()
-        assert series_directories(record) == []
+        assert list_series_directories(record) == []
 
     def test_a_project_created_through_git_is_readable_on_json(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -290,8 +290,8 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         git.networks.add(network, "v1")
 
-        record = network_record(tmp_path, KEY.project, KEY.name)
-        assert len(series_directories(record)) == 1
+        record = build_network_record_path(tmp_path, KEY.project, KEY.name)
+        assert len(list_series_directories(record)) == 1
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
@@ -310,7 +310,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
     def test_a_rejected_ref_write_writes_no_json_record(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        git = GitJSONNetworkWarehouse(tmp_path)
+        git = GitJsonNetworkWarehouse(tmp_path)
 
         def rejected(root: Path, updates: list[_git.RefUpdate]) -> None:
             raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
@@ -318,10 +318,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         monkeypatch.setattr(_git, "update_refs", rejected)
 
         with pytest.raises(GitCommandError):
-            git._insert(_network(), title="v1")
+            git._create_the_first_version(_network(), title="v1")
 
         monkeypatch.undo()
-        assert not network_record(tmp_path, KEY.project, KEY.name).exists()
+        assert not build_network_record_path(tmp_path, KEY.project, KEY.name).exists()
 
     def test_a_failed_mirror_write_fails_the_call(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -329,17 +329,17 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         def fails(path: Path, text: str) -> None:
             raise RuntimeError("disk full")
 
-        monkeypatch.setattr(json_network_warehouse, "atomic_write", fails)
-        git = GitJSONNetworkWarehouse(tmp_path)
+        monkeypatch.setattr(json_network_warehouse, "write_atomically", fails)
+        git = GitJsonNetworkWarehouse(tmp_path)
 
         with pytest.raises(RuntimeError):
-            git._insert(_network(), title="v1")
+            git._create_the_first_version(_network(), title="v1")
 
         monkeypatch.undo()
         # Git already committed - the failure is the mirror's alone, and the caller
         # sees it rather than a silently stale mirror.
         assert git.exists(KEY)
-        assert not network_record(tmp_path, KEY.project, KEY.name).exists()
+        assert not build_network_record_path(tmp_path, KEY.project, KEY.name).exists()
 
     def test_updating_a_network_git_holds_without_a_json_record_writes_one(
         self, tmp_path: Path
@@ -371,7 +371,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         monkeypatch.setattr(StoredNetwork, "load", fails)
 
-        reconstructed = GitJSONNetworkWarehouse(tmp_path)
+        reconstructed = GitJsonNetworkWarehouse(tmp_path)
 
         assert len(reconstructed.list_versions(KEY)) == 2
 
@@ -381,7 +381,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
         git.networks.add(_network(), "v1")
-        record = network_record(tmp_path, KEY.project, KEY.name)
+        record = build_network_record_path(tmp_path, KEY.project, KEY.name)
         assert record.exists()
 
         def fails(self: JsonNetworkWarehouse, key: NetworkKey) -> None:
@@ -407,7 +407,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
     ) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
-        record = project_record(tmp_path, "acme")
+        record = build_project_record_path(tmp_path, "acme")
         assert record.exists()
 
         def fails(self: JsonProjectWarehouse, name: str) -> None:
@@ -434,17 +434,21 @@ def _fail_the_next_mirror_write(monkeypatch: pytest.MonkeyPatch) -> None:
     def fails(path: Path, text: str) -> None:
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(json_network_warehouse, "atomic_write", fails)
+    monkeypatch.setattr(json_network_warehouse, "write_atomically", fails)
 
 
 def _strip_the_mirror(root: Path, key: NetworkKey | None = None) -> None:
     """Leave the root looking as a git warehouse written before the mirror existed:
     git holds everything and there is no JSON record and no publish marker at all."""
-    refs = [_git.project_mirror_ref(project_segment("acme"))]
-    project_record(root, "acme").unlink()
+    refs = [_git.build_project_mirror_ref(encode_project_segment("acme"))]
+    build_project_record_path(root, "acme").unlink()
     if key is not None:
-        refs.append(_git.network_mirror_ref(project_segment(key.project), encode_segment(key.name)))
-        network_record(root, key.project, key.name).unlink()
+        refs.append(
+            _git.build_network_mirror_ref(
+                encode_project_segment(key.project), encode_segment(key.name)
+            )
+        )
+        build_network_record_path(root, key.project, key.name).unlink()
     _git.delete_refs(root, refs)
 
 
@@ -491,7 +495,7 @@ class TestAMirrorRecordThatWentMissing:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
         git.networks.add(_network(), "v1")
-        project_record(tmp_path, "acme").unlink()
+        build_project_record_path(tmp_path, "acme").unlink()
 
         back = _git_pair(tmp_path)
 
@@ -509,7 +513,7 @@ class TestAMirrorRecordThatWentMissing:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme", description="kept"))
         git.networks.add(_network(), "v1")
-        project_record(tmp_path, "acme").unlink()
+        build_project_record_path(tmp_path, "acme").unlink()
 
         _git_pair(tmp_path)
 
@@ -550,7 +554,11 @@ class TestAMirrorRecordThatWentMissing:
         # the two projects were both published by this warehouse.
         _git.delete_refs(
             tmp_path,
-            [_git.network_mirror_ref(project_segment(KEY.project), encode_segment(KEY.name))],
+            [
+                _git.build_network_mirror_ref(
+                    encode_project_segment(KEY.project), encode_segment(KEY.name)
+                )
+            ],
         )
         rmtree(tmp_path / "projects")
 
@@ -704,7 +712,7 @@ class TestAMirrorRecordThatWentMissing:
         def fails(path: Path, text: str) -> None:
             raise RuntimeError("disk full")
 
-        monkeypatch.setattr(json_project_warehouse, "atomic_write", fails)
+        monkeypatch.setattr(json_project_warehouse, "write_atomically", fails)
         with pytest.raises(RuntimeError):
             git.projects.update(ProjectModel(name="acme", description="second"))
         monkeypatch.undo()
@@ -725,19 +733,19 @@ class TestAMirrorRecordThatWentMissing:
         assert {each.attribute: each.values for each in held.parameters}["p"] == values
 
     def test_the_backfill_decodes_no_partition(self, tmp_path: Path) -> None:
-        """`SeriesDataset.read` is the only route a stored number takes into Python, so
+        """`StoredSeries.read` is the only route a stored number takes into Python, so
         refusing it is what proves the backfill copies parquet to parquet. Reading the
         version instead built a whole `NetworkModel`, which is 31 MB of floats for ten
         generators over a year of hours."""
         values = _seed_a_long_series(tmp_path)
 
-        def _refuse(dataset: SeriesDataset) -> Iterator[Row]:
+        def _refuse(dataset: StoredSeries) -> Iterator[Row]:
             raise AssertionError("a backfill must decode no partition")
 
         # Its own context, not the test's `monkeypatch`: `undo` on that one would also
         # undo `clear_registry`, and the read below would then build a typed component.
         with pytest.MonkeyPatch.context() as refusing:
-            refusing.setattr(SeriesDataset, "read", _refuse)
+            refusing.setattr(StoredSeries, "read", _refuse)
             _git_pair(tmp_path)
 
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network

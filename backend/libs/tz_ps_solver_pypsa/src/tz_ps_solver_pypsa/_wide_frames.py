@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 from tz_ps_duckdb_filesystem import SERIES
 
-from tz_ps_solver_pypsa._duckdb import sql_literal
+from tz_ps_solver_pypsa._duckdb import encode_sql_literal
 
 if TYPE_CHECKING:
     import duckdb
@@ -32,7 +32,7 @@ class WideFrame:
 
 
 @dataclass(frozen=True)
-class _Pair:
+class _TypeAndAttribute:
     """The component type and attribute that name one series group in the parquet."""
 
     component_type: str
@@ -42,32 +42,36 @@ class _Pair:
 def read_wide_frames(
     connection: duckdb.DuckDBPyConnection, timesteps: Sequence[str]
 ) -> Iterator[WideFrame]:
-    for pair in _pairs_in(connection):
-        yield _one_frame(connection, pair, timesteps)
+    for pair in _read_pairs(connection):
+        yield _read_one_frame(connection, pair, timesteps)
 
 
-def _pairs_in(connection: duckdb.DuckDBPyConnection) -> list[_Pair]:
+def _read_pairs(connection: duckdb.DuckDBPyConnection) -> list[_TypeAndAttribute]:
     found = connection.execute(
-        f"SELECT DISTINCT component_type, attribute FROM read_parquet({sql_literal(SERIES)}) "
+        "SELECT DISTINCT component_type, attribute "
+        f"FROM read_parquet({encode_sql_literal(SERIES)}) "
         "ORDER BY component_type, attribute"
     ).fetchall()
-    return [_Pair(str(component_type), str(attribute)) for component_type, attribute in found]
+    return [
+        _TypeAndAttribute(str(component_type), str(attribute))
+        for component_type, attribute in found
+    ]
 
 
-def _one_frame(
-    connection: duckdb.DuckDBPyConnection, pair: _Pair, timesteps: Sequence[str]
+def _read_one_frame(
+    connection: duckdb.DuckDBPyConnection, pair: _TypeAndAttribute, timesteps: Sequence[str]
 ) -> WideFrame:
-    names = _names_of(connection, pair)
-    _refuse_a_ragged_series(connection, pair, len(names), len(timesteps))
-    values = _values_of(connection, pair)
+    names = _read_component_names(connection, pair)
+    _validate_series_is_not_ragged(connection, pair, len(names), len(timesteps))
+    values = _read_values(connection, pair)
     frame = DataFrame(
         values.reshape(len(timesteps), len(names)), index=list(timesteps), columns=names
     )
     return WideFrame(pair.component_type, pair.attribute, frame)
 
 
-def _refuse_a_ragged_series(
-    connection: duckdb.DuckDBPyConnection, pair: _Pair, names: int, timesteps: int
+def _validate_series_is_not_ragged(
+    connection: duckdb.DuckDBPyConnection, pair: _TypeAndAttribute, names: int, timesteps: int
 ) -> None:
     """The grid, not the row count. A duplicate coordinate can stand in for a missing one
     without changing the count, and the reshape would then put values in another
@@ -77,7 +81,7 @@ def _refuse_a_ragged_series(
     """
     found = connection.execute(
         "SELECT count(*), count(DISTINCT (component_name, timestep_index)), "
-        f"min(timestep_index), max(timestep_index) FROM read_parquet({sql_literal(SERIES)}) "
+        f"min(timestep_index), max(timestep_index) FROM read_parquet({encode_sql_literal(SERIES)}) "
         "WHERE component_type = ? AND attribute = ?",
         [pair.component_type, pair.attribute],
     ).fetchone()
@@ -96,25 +100,30 @@ def _refuse_a_ragged_series(
     raise RaggedSeriesError(pair.component_type, pair.attribute, detail)
 
 
-def _names_of(connection: duckdb.DuckDBPyConnection, pair: _Pair) -> list[str]:
+def _read_component_names(
+    connection: duckdb.DuckDBPyConnection, pair: _TypeAndAttribute
+) -> list[str]:
     found = connection.execute(
-        f"SELECT DISTINCT component_name FROM read_parquet({sql_literal(SERIES)}) "
+        f"SELECT DISTINCT component_name FROM read_parquet({encode_sql_literal(SERIES)}) "
         "WHERE component_type = ? AND attribute = ? ORDER BY component_name",
         [pair.component_type, pair.attribute],
     ).fetchall()
     return [str(name) for (name,) in found]
 
 
-def _values_of(connection: duckdb.DuckDBPyConnection, pair: _Pair) -> NDArray[np.float64]:
+def _read_values(
+    connection: duckdb.DuckDBPyConnection, pair: _TypeAndAttribute
+) -> NDArray[np.float64]:
     """Warning: the ORDER BY is the whole correctness of the reshape.
 
-    Dropped, the rows arrive in the parquet's insertion order while ``_names_of`` answers
-    the lexical one, so one component's numbers land in another's column and nothing
+    Dropped, the rows arrive in the parquet's insertion order while
+    ``_read_component_names`` answers the lexical one, so one component's numbers land in
+    another's column and nothing
     reports it. ``gen_10`` sorts before ``gen_2``.
     """
     # fetchnumpy keeps the numbers in one array, so no value becomes a Python float.
     found = connection.execute(
-        f"SELECT value FROM read_parquet({sql_literal(SERIES)}) "
+        f"SELECT value FROM read_parquet({encode_sql_literal(SERIES)}) "
         "WHERE component_type = ? AND attribute = ? "
         "ORDER BY timestep_index, component_name",
         [pair.component_type, pair.attribute],

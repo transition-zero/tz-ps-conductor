@@ -18,6 +18,8 @@ class Generator(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    list_name: ClassVar[str] = "generators"
+
     series_fields: ClassVar[frozenset[str]] = frozenset(
         {
             "efficiency",
@@ -378,7 +380,3 @@ class Generator(ComponentModel):
         description="Weighting of a generator. Only used for network clustering.",
         json_schema_extra={"registry_default": 1},
     )
-
-    @classmethod
-    def list_name(cls) -> str:
-        return "generators"

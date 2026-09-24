@@ -1,17 +1,17 @@
 from __future__ import annotations
 
-from tz_ps_http.app import _detail_of
+from tz_ps_http.app import _build_detail
 from tz_ps_http.schemas import ComponentCreate
 
 from tz_ps_composer import ProjectMismatchError, ProjectNotFoundError
 
 
 def test_a_key_error_is_not_quoted_twice() -> None:
-    assert _detail_of(ProjectNotFoundError("ghost")) == "no project 'ghost'"
+    assert _build_detail(ProjectNotFoundError("ghost")) == "no project 'ghost'"
 
 
 def test_a_value_error_reads_as_written() -> None:
-    assert _detail_of(ProjectMismatchError("network belongs to 'acme'")) == (
+    assert _build_detail(ProjectMismatchError("network belongs to 'acme'")) == (
         "network belongs to 'acme'"
     )
 
@@ -35,7 +35,7 @@ def test_an_ordinary_attribute_is_still_accepted() -> None:
         {"name": "b1", "component_type": "Bus", "v_nom": 380.0}
     )
 
-    assert created.attributes() == {"v_nom": 380.0}
+    assert created.attributes == {"v_nom": 380.0}
 
 
 def test_an_unreadable_stored_record_names_the_record_rather_than_crashing() -> None:

@@ -10,16 +10,16 @@ target_metadata = METADATA
 
 
 def run_migrations_online() -> None:
-    connectable = config_connectable()
+    connectable = build_connectable()
     if isinstance(connectable, Connection):
-        _run(connectable)
+        _apply_migrations(connectable)
         return
     with connectable.connect() as connection:
-        _run(connection)
+        _apply_migrations(connection)
         connection.commit()
 
 
-def config_connectable() -> Connection | Engine:
+def build_connectable() -> Connection | Engine:
     """The caller passes a live connection through ``attributes``; the alembic CLI
     does not, and builds one from the url instead."""
     existing = context.config.attributes.get("connection")
@@ -35,7 +35,7 @@ def config_connectable() -> Connection | Engine:
     )
 
 
-def _run(connection: Connection) -> None:
+def _apply_migrations(connection: Connection) -> None:
     # render_as_batch: SQLite cannot ALTER a column, so alembic rebuilds the table.
     context.configure(connection=connection, target_metadata=target_metadata, render_as_batch=True)
     with context.begin_transaction():

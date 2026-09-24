@@ -13,10 +13,10 @@ from tz_ps_datawarehouse import (
     ProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
+    GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
@@ -55,8 +55,8 @@ def _json_warehouses(root: Path) -> _Warehouses:
 
 
 def _git_warehouses(root: Path) -> _Warehouses:
-    networks = GitJSONNetworkWarehouse(root)
-    return _Warehouses(networks, GitJSONProjectWarehouse(root, networks), keeps_every_version=True)
+    networks = GitJsonNetworkWarehouse(root)
+    return _Warehouses(networks, GitJsonProjectWarehouse(root, networks), keeps_every_version=True)
 
 
 @pytest.fixture(params=[_json_warehouses, _git_warehouses], ids=["json", "git"])

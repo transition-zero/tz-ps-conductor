@@ -49,7 +49,7 @@ def test_migrating_twice_is_a_no_op(database_url: str) -> None:
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
 
-    assert SqliteRunStore(database_url).job_exists(job_id)
+    assert SqliteRunStore(database_url).has_job(job_id)
 
 
 def test_the_version_table_travels_with_the_jobs_table(database_url: str) -> None:

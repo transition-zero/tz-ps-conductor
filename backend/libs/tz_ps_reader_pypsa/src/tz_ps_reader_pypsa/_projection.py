@@ -5,7 +5,7 @@ from typing import Any, NamedTuple
 
 import pandas as pd
 import xarray as xr
-from tz_ps_pypsa.registry import UNSET, interpret_default, standard_type_table
+from tz_ps_pypsa.registry import UNSET, build_standard_type_table, parse_default
 
 _SNAPSHOTS = "snapshots"
 _SNAPSHOT_LABELS = ("snapshot", "period", "timestep")
@@ -22,7 +22,7 @@ _CURVE_INFIX = "_pw_"
 
 
 @dataclass(frozen=True)
-class Group:
+class ComponentGroup:
     name: str
     empty: bool
     defaults: pd.DataFrame
@@ -32,36 +32,38 @@ class Group:
 
 
 @dataclass(frozen=True)
-class Network:
+class ReadNetwork:
     name: str
-    components: list[Group]
+    components: list[ComponentGroup]
     snapshots: pd.Index | None
 
 
-def project(dataset: xr.Dataset, registry: dict[str, Any]) -> Network:
+def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
     by_list_name = {entry["list_name"]: name for name, entry in registry["components"].items()}
-    for list_name in _unregistered_groups(dataset, by_list_name):
+    for list_name in _list_unregistered_groups(dataset, by_list_name):
         by_list_name[list_name] = list_name
-    owned = _owned_variables(dataset, sorted(by_list_name, key=len, reverse=True))
-    snapshots = _snapshots(dataset)
+    owned = _build_owned_variables(dataset, sorted(by_list_name, key=len, reverse=True))
+    snapshots = _read_snapshots(dataset)
 
     groups = [
-        _group(dataset, list_name, by_list_name[list_name], registry, owned[list_name], snapshots)
+        _build_group(
+            dataset, list_name, by_list_name[list_name], registry, owned[list_name], snapshots
+        )
         for list_name in sorted(by_list_name)
     ]
-    return Network(
+    return ReadNetwork(
         name=str(dataset.attrs.get("network_name", "")),
         components=groups,
         snapshots=snapshots,
     )
 
 
-def _snapshots(dataset: xr.Dataset) -> pd.Index | None:
+def _read_snapshots(dataset: xr.Dataset) -> pd.Index | None:
     if _SNAPSHOTS not in dataset.dims:
         return None
-    levels = _snapshot_levels(dataset)
+    levels = _read_snapshot_levels(dataset)
     if not levels:
-        positions: pd.Index = pd.Index([_scalar(v) for v in dataset[_SNAPSHOTS].values])
+        positions: pd.Index = pd.Index([_as_scalar(v) for v in dataset[_SNAPSHOTS].values])
         return positions
     if len(levels) == 1:
         labels: pd.Index = pd.Index(dataset[levels[0]].values)
@@ -69,7 +71,7 @@ def _snapshots(dataset: xr.Dataset) -> pd.Index | None:
     return pd.MultiIndex.from_arrays([dataset[name].values for name in levels])
 
 
-def _snapshot_levels(dataset: xr.Dataset) -> list[str]:
+def _read_snapshot_levels(dataset: xr.Dataset) -> list[str]:
     return [
         str(name)
         for name in dataset.data_vars
@@ -79,34 +81,34 @@ def _snapshot_levels(dataset: xr.Dataset) -> list[str]:
     ]
 
 
-def _group(
+def _build_group(
     dataset: xr.Dataset,
     list_name: str,
     component_type: str,
     registry: dict[str, Any],
     owned: _Owned,
     snapshots: pd.Index | None,
-) -> Group:
-    names = _component_names(dataset, list_name)
-    from_file = pd.DataFrame() if names.empty else _static(dataset, owned.static, names)
-    defaults = _defaults(registry, component_type)
-    static = _over_the_shipped_catalogue(component_type, from_file, defaults)
-    return Group(
+) -> ComponentGroup:
+    names = _read_component_names(dataset, list_name)
+    from_file = pd.DataFrame() if names.empty else _build_static_frame(dataset, owned.static, names)
+    defaults = _build_defaults_frame(registry, component_type)
+    static = _build_over_the_shipped_catalogue(component_type, from_file, defaults)
+    return ComponentGroup(
         name=component_type,
         empty=static.index.empty,
         defaults=defaults,
         static=static,
-        dynamic=_dynamic(dataset, owned.dynamic, snapshots),
-        piecewise=_piecewise(dataset, owned.piecewise),
+        dynamic=_build_dynamic_frames(dataset, owned.dynamic, snapshots),
+        piecewise=_build_piecewise_frames(dataset, owned.piecewise),
     )
 
 
-def _over_the_shipped_catalogue(
+def _build_over_the_shipped_catalogue(
     component_type: str, from_file: pd.DataFrame, defaults: pd.DataFrame
 ) -> pd.DataFrame:
     # Emptiness is judged by index: a row whose every value is default writes no
     # columns, and pandas calls a frame with rows and no columns empty.
-    shipped = standard_type_table(component_type)
+    shipped = build_standard_type_table(component_type)
     if shipped.index.empty or from_file.index.empty:
         return from_file if shipped.index.empty else shipped
     combined = pd.concat([from_file, shipped])
@@ -117,7 +119,7 @@ def _over_the_shipped_catalogue(
     return combined
 
 
-def _unregistered_groups(dataset: xr.Dataset, known: dict[str, str]) -> list[str]:
+def _list_unregistered_groups(dataset: xr.Dataset, known: dict[str, str]) -> list[str]:
     found = []
     for dim in dataset.dims:
         name = str(dim)
@@ -133,11 +135,11 @@ def _unregistered_groups(dataset: xr.Dataset, known: dict[str, str]) -> list[str
     return found
 
 
-def _component_names(dataset: xr.Dataset, list_name: str) -> pd.Index:
+def _read_component_names(dataset: xr.Dataset, list_name: str) -> pd.Index:
     dim = f"{list_name}_i"
     if dim not in dataset.dims:
         return pd.Index([], dtype=object)
-    return pd.Index([_text(v) for v in dataset[dim].values])
+    return pd.Index([_as_text(v) for v in dataset[dim].values])
 
 
 class _Owned(NamedTuple):
@@ -146,12 +148,12 @@ class _Owned(NamedTuple):
     piecewise: dict[str, str]
 
 
-def _owned_variables(dataset: xr.Dataset, ordered: list[str]) -> dict[str, _Owned]:
+def _build_owned_variables(dataset: xr.Dataset, ordered: list[str]) -> dict[str, _Owned]:
     owned = {list_name: _Owned({}, {}, {}) for list_name in ordered}
     for variable in dataset.data_vars:
         name = str(variable)
         for list_name in ordered:
-            bucket = _bucket_for(owned[list_name], name, list_name)
+            bucket = _find_bucket(owned[list_name], name, list_name)
             if bucket is None:
                 continue
             container, attribute = bucket
@@ -160,7 +162,7 @@ def _owned_variables(dataset: xr.Dataset, ordered: list[str]) -> dict[str, _Owne
     return owned
 
 
-def _bucket_for(owned: _Owned, variable: str, list_name: str) -> tuple[dict[str, str], str] | None:
+def _find_bucket(owned: _Owned, variable: str, list_name: str) -> tuple[dict[str, str], str] | None:
     """Which of the three containers a variable belongs in, and under what attribute.
 
     The infix tests come first: a curve is named `generators_pw_marginal_cost`, so the
@@ -176,17 +178,19 @@ def _bucket_for(owned: _Owned, variable: str, list_name: str) -> tuple[dict[str,
     return None
 
 
-def _static(dataset: xr.Dataset, owned: dict[str, str], names: pd.Index) -> pd.DataFrame:
+def _build_static_frame(
+    dataset: xr.Dataset, owned: dict[str, str], names: pd.Index
+) -> pd.DataFrame:
     columns: dict[str, list[Any]] = {}
     for attribute, variable in owned.items():
         values = dataset[variable].values
         if len(values) != len(names):
             continue
-        columns[attribute] = [_scalar(v) for v in values]
+        columns[attribute] = [_as_scalar(v) for v in values]
     return pd.DataFrame(columns, index=names)
 
 
-def _dynamic(
+def _build_dynamic_frames(
     dataset: xr.Dataset, owned: dict[str, str], snapshots: pd.Index | None
 ) -> dict[str, pd.DataFrame]:
     if snapshots is None:
@@ -197,27 +201,27 @@ def _dynamic(
         columns = [dim for dim in array.dims if dim != _SNAPSHOTS]
         if not columns:
             continue
-        held = [_text(v) for v in dataset[columns[0]].values]
+        held = [_as_text(v) for v in dataset[columns[0]].values]
         frames[attribute] = pd.DataFrame(array.values, index=snapshots, columns=held)
     return frames
 
 
-def _piecewise(dataset: xr.Dataset, owned: dict[str, str]) -> dict[str, pd.DataFrame]:
+def _build_piecewise_frames(dataset: xr.Dataset, owned: dict[str, str]) -> dict[str, pd.DataFrame]:
     """The curves, shaped as pypsa shapes them in memory: a breakpoint per row, and a
     (component name, attribute) pair per column. The importer reads that shape from
     a pypsa object too, so the file path and the in-process path share one reader."""
     frames: dict[str, pd.DataFrame] = {}
     for attribute, variable in owned.items():
         array = dataset[variable]
-        names_dim, attributes_dim = _curve_dims(array)
+        names_dim, attributes_dim = _read_curve_dimensions(array)
         if names_dim is None or attributes_dim is None:
             continue
         breakpoints = [dim for dim in array.dims if dim not in (names_dim, attributes_dim)]
         ordered = array.transpose(*breakpoints, names_dim, attributes_dim)
         columns = pd.MultiIndex.from_product(
             [
-                [_text(v) for v in dataset[names_dim].values],
-                [_text(v) for v in dataset[attributes_dim].values],
+                [_as_text(v) for v in dataset[names_dim].values],
+                [_as_text(v) for v in dataset[attributes_dim].values],
             ],
             names=["name", "attribute"],
         )
@@ -225,21 +229,21 @@ def _piecewise(dataset: xr.Dataset, owned: dict[str, str]) -> dict[str, pd.DataF
     return frames
 
 
-def _curve_dims(array: xr.DataArray) -> tuple[Any, Any]:
+def _read_curve_dimensions(array: xr.DataArray) -> tuple[Any, Any]:
     """A curve's component-name dimension and its attribute dimension, by suffix."""
     attributes = next((dim for dim in array.dims if str(dim).endswith("_attr_i")), None)
     names = next((dim for dim in array.dims if str(dim).endswith("_i") and dim != attributes), None)
     return names, attributes
 
 
-def _defaults(registry: dict[str, Any], component_type: str) -> pd.DataFrame:
+def _build_defaults_frame(registry: dict[str, Any], component_type: str) -> pd.DataFrame:
     entry = registry["components"].get(component_type) or {}
     rows = entry.get("attributes", [])
     if not rows:
         return pd.DataFrame(columns=["default", "status"])
     return pd.DataFrame(
         {
-            "default": {row["attribute"]: _default(row) for row in rows},
+            "default": {row["attribute"]: _parse_default(row) for row in rows},
             "status": {row["attribute"]: row["status"] for row in rows},
         }
     )
@@ -248,22 +252,22 @@ def _defaults(registry: dict[str, Any], component_type: str) -> pd.DataFrame:
 _TEXT_TYPES = frozenset({"string", "geometry"})
 
 
-def _default(row: dict[str, str]) -> Any:
+def _parse_default(row: dict[str, str]) -> Any:
     unset = "" if row.get("type") in _TEXT_TYPES else float("nan")
-    interpreted = interpret_default(row["default"])
+    interpreted = parse_default(row["default"])
     if interpreted is UNSET or interpreted == "NaN":
         return unset
     return interpreted
 
 
-def _text(value: Any) -> str:
+def _as_text(value: Any) -> str:
     # Decoded, not printed. A file holding text as fixed-width characters - which any
     # writer that is not xarray may do - gives bytes back, and `str(b"bus")` is
     # `"b'bus'"`, so a bus named `bus` would arrive under a name nothing references.
-    return str(_scalar(value))
+    return str(_as_scalar(value))
 
 
-def _scalar(value: Any) -> Any:
+def _as_scalar(value: Any) -> Any:
     item = getattr(value, "item", None)
     plain = item() if callable(item) else value
     if isinstance(plain, bytes):

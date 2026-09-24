@@ -5,8 +5,8 @@ from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
-from tz_ps_pypsa.models import component_types, create_component
-from tz_ps_pypsa.parameters import parameters_for_component_type
+from tz_ps_pypsa.models import component_types, parse_component
+from tz_ps_pypsa.parameters import list_parameter_types
 
 
 class PyPSAFramework(Framework):
@@ -16,7 +16,6 @@ class PyPSAFramework(Framework):
 
     @property
     def component_types(self) -> tuple[ComponentType, ...]:
-        """Gets a list of component types supported by this framework."""
         return component_types
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
@@ -26,14 +25,14 @@ class PyPSAFramework(Framework):
             data = {**data, "component_type": component_type}
         if not isinstance(component_type, str):
             raise ValueError("`component_type` must be a string or ComponentType")
-        return create_component(data)
+        return parse_component(data)
 
     def list_parameter_types(self, component_type: str | ComponentType) -> list[ParameterType]:
         if isinstance(component_type, str):
-            component_type = self.require_component_type(component_type)
+            component_type = self.get_component_type(component_type)
         elif not self.has_component_type(component_type):
             raise ValueError(f"Invalid component type for {self.name} framework")
-        return parameters_for_component_type(component_type)
+        return list_parameter_types(component_type)
 
     def import_network(self, network: Any) -> NetworkModel:
         """Import a PyPSA Network into the canonical NetworkModel.
@@ -42,9 +41,9 @@ class PyPSAFramework(Framework):
         tz_ps_pypsa itself stays cheap for callers that only need model/registry
         registration.
         """
-        from tz_ps_pypsa.statics import PyPSAMethods
+        from tz_ps_pypsa.statics import import_pypsa_network
 
-        return PyPSAMethods.import_pypsa_network(network)
+        return import_pypsa_network(network)
 
 
 Framework.register(PyPSAFramework())

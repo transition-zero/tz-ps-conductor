@@ -27,10 +27,10 @@ from tests.support.solved_values import values_of
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     build_runner,
+    clear_dependencies,
+    clear_runner,
     get_runner,
     get_warehouse,
-    reset_dependencies,
-    stop_runner,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -44,7 +44,7 @@ def durable_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
     yield build_runner()
 
-    stop_runner()
+    clear_runner()
 
 
 def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -59,7 +59,7 @@ def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
             }
         ),
     )
-    reset_dependencies()
+    clear_dependencies()
 
 
 @pytest.fixture
@@ -67,9 +67,9 @@ def dispatch_model() -> NetworkModel:
     """A bare model, not a ``Network``: the durable path is driven through the Runner
     rather than through Network's ambient one."""
     network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="example-1")
-    network.add("Bus", "zone_1")
-    network.add("Load", "load_1", bus="zone_1", p_set=500)
-    network.add("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
+    network.add_component_by_name("Bus", "zone_1")
+    network.add_component_by_name("Load", "load_1", bus="zone_1", p_set=500)
+    network.add_component_by_name("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
     return NetworkModel.model_validate(network.model_dump())
 
 
@@ -87,8 +87,8 @@ def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
     """A run reads a stored version and writes another, so the results of a solve are
     only readable when the network it solved is in the warehouse."""
     warehouse = get_warehouse()
-    projects = Project.using(warehouse)
-    projects.create("acme")
+    projects = Project.build_factory(warehouse)
+    projects.create_project("acme")
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
     version = warehouse.networks.add(filed, "create network")
@@ -100,10 +100,12 @@ def test_a_durable_solve_succeeds(
 ) -> None:
     run_id = durable_runner.solve(stored_dispatch, {})
 
-    _wait_until(lambda: durable_runner.outcome(run_id) is not None)
+    _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
-    assert durable_runner.status(run_id) is JobStatus.SUCCEEDED, durable_runner.outcome(run_id)
-    result = durable_runner.result(run_id)
+    assert durable_runner.get_status(run_id) is JobStatus.SUCCEEDED, durable_runner.find_outcome(
+        run_id
+    )
+    result = durable_runner.get_result(run_id)
     assert isinstance(result, RunResult)
     dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
     assert values_of(dispatch, "p") == pytest.approx([500.0])
@@ -113,10 +115,10 @@ def test_the_run_record_outlives_the_runner(
     durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
 ) -> None:
     run_id = durable_runner.solve(stored_dispatch, {})
-    _wait_until(lambda: durable_runner.outcome(run_id) is not None)
+    _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
     # A store opened fresh against the same file is what a restarted process sees.
-    reopened = SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url())
+    reopened = SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url)
 
     assert reopened.get(run_id).finished_at is not None
 
@@ -124,7 +126,7 @@ def test_the_run_record_outlives_the_runner(
 @pytest.fixture
 def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
     warehouse = get_warehouse()
-    Project.using(warehouse).create("acme")
+    Project.build_factory(warehouse).create_project("acme")
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
     filed.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")
@@ -140,10 +142,12 @@ def test_a_time_resolved_solve_reads_back_one_value_per_snapshot(
 ) -> None:
     run_id = durable_runner.solve(stored_time_resolved, {})
 
-    _wait_until(lambda: durable_runner.outcome(run_id) is not None)
+    _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
-    assert durable_runner.status(run_id) is JobStatus.SUCCEEDED, durable_runner.outcome(run_id)
-    result = durable_runner.result(run_id)
+    assert durable_runner.get_status(run_id) is JobStatus.SUCCEEDED, durable_runner.find_outcome(
+        run_id
+    )
+    result = durable_runner.get_result(run_id)
     dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
     assert values_of(dispatch, "p") == pytest.approx([100.0, 200.0, 150.0])
     assert result.timesteps == ("2024-01-01", "2024-01-02", "2024-01-03")
@@ -161,13 +165,13 @@ def test_stop_runner_releases_the_durable_runtime(
     _configure_storage(monkeypatch, tmp_path)
     get_runner()
 
-    stop_runner()
+    clear_runner()
     try:
         # DBOS may be constructed only once per process, so building a second runner
         # only works if the first one's runtime was genuinely destroyed.
         assert isinstance(get_runner(), Runner)
     finally:
-        stop_runner()
+        clear_runner()
 
 
 def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -181,7 +185,7 @@ def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_pat
         assert isinstance(runner.runs, SqliteRunStore)
         assert isinstance(runner.executor, DbosExecutor)
     finally:
-        stop_runner()
+        clear_runner()
 
 
 class TestAFailedPublish:
@@ -201,7 +205,7 @@ class TestAFailedPublish:
     def _failed_run(self, runner: Runner, network: NetworkRef) -> str:
         stop_failing = self._refusing_warehouse(runner)
         run_id = runner.solve(network, {})
-        _wait_until(lambda: runner.outcome(run_id) is not None)
+        _wait_until(lambda: runner.find_outcome(run_id) is not None)
         stop_failing()
         return run_id
 
@@ -210,7 +214,7 @@ class TestAFailedPublish:
     ) -> None:
         run_id = self._failed_run(durable_runner, stored_dispatch)
 
-        outcome = durable_runner.outcome(run_id)
+        outcome = durable_runner.find_outcome(run_id)
         assert outcome is not None
         assert outcome.failure_reason is FailureReason.STORAGE_ERROR
 
@@ -219,6 +223,6 @@ class TestAFailedPublish:
     ) -> None:
         run_id = self._failed_run(durable_runner, stored_dispatch)
 
-        job_id = durable_runner.latest_attempt(run_id).job_id
+        job_id = durable_runner.get_latest_job(run_id).job_id
         handovers = StorageConfig(root_path=str(tmp_path)).object_store_path / "handover"
         _wait_until(lambda: not (handovers / job_id).exists())

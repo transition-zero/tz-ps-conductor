@@ -1,8 +1,8 @@
 """Logging coverage for the git-backed warehouse adapters: representative
 INFO/DEBUG/WARNING spot-checks, plus a static guard that no `raise` of a
-domain error in either module bypasses log_and_raise (which is what
+domain error in either module bypasses raise_logged (which is what
 actually guarantees the WARNING - see the JSON-warehouse-logging feature's
-own tests for log_and_raise's own behavior).
+own tests for raise_logged's own behavior).
 """
 
 from __future__ import annotations
@@ -29,10 +29,10 @@ from tz_ps_datawarehouse.adapters.outbound import (
     git_json_project_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
+    GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionId
@@ -58,15 +58,15 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture()
-def network_warehouse(tmp_path: Path) -> GitJSONNetworkWarehouse:
-    return GitJSONNetworkWarehouse(tmp_path)
+def network_warehouse(tmp_path: Path) -> GitJsonNetworkWarehouse:
+    return GitJsonNetworkWarehouse(tmp_path)
 
 
 @pytest.fixture()
 def project_warehouse(
-    tmp_path: Path, network_warehouse: GitJSONNetworkWarehouse
-) -> GitJSONProjectWarehouse:
-    return GitJSONProjectWarehouse(tmp_path, network_warehouse)
+    tmp_path: Path, network_warehouse: GitJsonNetworkWarehouse
+) -> GitJsonProjectWarehouse:
+    return GitJsonProjectWarehouse(tmp_path, network_warehouse)
 
 
 def _assert_warning_logged(caplog: pytest.LogCaptureFixture) -> None:
@@ -75,19 +75,19 @@ def _assert_warning_logged(caplog: pytest.LogCaptureFixture) -> None:
 
 class TestNetworkActivityLogging:
     def test_insert_logs_info(
-        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJSONNetworkWarehouse
+        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJsonNetworkWarehouse
     ) -> None:
         with caplog.at_level(logging.INFO, logger=_NETWORK_LOGGER):
-            network_warehouse._insert(_network(), title="v1")
+            network_warehouse._create_the_first_version(_network(), title="v1")
         assert any(
             record.levelno == logging.INFO and "created network" in record.message
             for record in caplog.records
         )
 
     def test_get_logs_debug(
-        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJSONNetworkWarehouse
+        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with caplog.at_level(logging.DEBUG, logger=_NETWORK_LOGGER):
             network_warehouse.get_version(_network().network_key)
         assert any(
@@ -98,18 +98,18 @@ class TestNetworkActivityLogging:
 
 class TestNetworkErrorLogging:
     def test_insert_twice_logs_warning(
-        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJSONNetworkWarehouse
+        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(NetworkAlreadyExistsError),
         ):
-            network_warehouse._insert(_network(), title="v1")
+            network_warehouse._create_the_first_version(_network(), title="v1")
         _assert_warning_logged(caplog)
 
     def test_get_unknown_network_logs_warning(
-        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJSONNetworkWarehouse
+        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJsonNetworkWarehouse
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
@@ -119,9 +119,9 @@ class TestNetworkErrorLogging:
         _assert_warning_logged(caplog)
 
     def test_update_unknown_version_logs_warning(
-        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJSONNetworkWarehouse
+        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(VersionNotFoundError),
@@ -130,9 +130,9 @@ class TestNetworkErrorLogging:
         _assert_warning_logged(caplog)
 
     def test_delete_version_last_version_logs_warning(
-        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJSONNetworkWarehouse
+        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJsonNetworkWarehouse
     ) -> None:
-        v1 = network_warehouse._insert(_network(), title="v1")
+        v1 = network_warehouse._create_the_first_version(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(LastVersionError),
@@ -141,9 +141,9 @@ class TestNetworkErrorLogging:
         _assert_warning_logged(caplog)
 
     def test_delete_version_has_derived_versions_logs_warning(
-        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJSONNetworkWarehouse
+        self, caplog: pytest.LogCaptureFixture, network_warehouse: GitJsonNetworkWarehouse
     ) -> None:
-        v1 = network_warehouse._insert(_network(), title="v1")
+        v1 = network_warehouse._create_the_first_version(_network(), title="v1")
         network_warehouse.update(KEY, _network(), "v2")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
@@ -155,7 +155,7 @@ class TestNetworkErrorLogging:
 
 class TestProjectActivityLogging:
     def test_create_logs_info(
-        self, caplog: pytest.LogCaptureFixture, project_warehouse: GitJSONProjectWarehouse
+        self, caplog: pytest.LogCaptureFixture, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
         with caplog.at_level(logging.INFO, logger=_PROJECT_LOGGER):
             project_warehouse.create(_project())
@@ -165,7 +165,7 @@ class TestProjectActivityLogging:
         )
 
     def test_get_logs_debug(
-        self, caplog: pytest.LogCaptureFixture, project_warehouse: GitJSONProjectWarehouse
+        self, caplog: pytest.LogCaptureFixture, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
         with caplog.at_level(logging.DEBUG, logger=_PROJECT_LOGGER):
@@ -178,7 +178,7 @@ class TestProjectActivityLogging:
 
 class TestProjectErrorLogging:
     def test_create_twice_logs_warning(
-        self, caplog: pytest.LogCaptureFixture, project_warehouse: GitJSONProjectWarehouse
+        self, caplog: pytest.LogCaptureFixture, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project())
         with (
@@ -189,7 +189,7 @@ class TestProjectErrorLogging:
         _assert_warning_logged(caplog)
 
     def test_delete_unknown_project_logs_warning(
-        self, caplog: pytest.LogCaptureFixture, project_warehouse: GitJSONProjectWarehouse
+        self, caplog: pytest.LogCaptureFixture, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
@@ -201,8 +201,8 @@ class TestProjectErrorLogging:
     def test_delete_with_networks_logs_warning(
         self,
         caplog: pytest.LogCaptureFixture,
-        project_warehouse: GitJSONProjectWarehouse,
-        network_warehouse: GitJSONNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        network_warehouse: GitJsonNetworkWarehouse,
     ) -> None:
         project_warehouse.create(_project())
         network_warehouse.add(_network(), "v1")
@@ -227,13 +227,13 @@ class TestGitNotInstalledLogsWarning:
             caplog.at_level(logging.WARNING, logger=_git.__name__),
             pytest.raises(GitNotInstalledError),
         ):
-            GitJSONNetworkWarehouse(tmp_path)
+            GitJsonNetworkWarehouse(tmp_path)
         _assert_warning_logged(caplog)
 
 
 class TestNoBareRaises:
     """Every domain-error raise in these modules must go through
-    log_and_raise, not a bare `raise` - otherwise it silently loses its
+    raise_logged, not a bare `raise` - otherwise it silently loses its
     WARNING log, and the caplog spot-checks above wouldn't catch a
     regression in a raise site they don't happen to exercise."""
 

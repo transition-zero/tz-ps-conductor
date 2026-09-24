@@ -30,7 +30,7 @@ _VALUE_TYPE_BY_TYPE: dict[type, ValueType] = {
 subclass and would otherwise never match (see tz_ps_models/types.py)."""
 
 
-def _value_type_for(annotation: Any) -> ValueType:
+def _get_value_type(annotation: Any) -> ValueType:
     """Map a model field's annotation to a ValueType, unwrapping `X | None`.
 
     `ExtendedFloat | None` flattens at runtime to `(float, Literal[...],
@@ -46,18 +46,18 @@ def _value_type_for(annotation: Any) -> ValueType:
     raise ValueError(f"Cannot map annotation {annotation!r} to a ValueType")
 
 
-def _display_name_for(field_name: str) -> str:
+def _build_display_name(field_name: str) -> str:
     return field_name.replace("_", " ").title()
 
 
-def _model_class_for(component_type: ComponentType) -> type[ComponentModel]:
-    model_cls = getattr(models, component_type.name, None)
-    if not (isinstance(model_cls, type) and issubclass(model_cls, ComponentModel)):
+def _get_model_class(component_type: ComponentType) -> type[ComponentModel]:
+    model_class = getattr(models, component_type.name, None)
+    if not (isinstance(model_class, type) and issubclass(model_class, ComponentModel)):
         raise ValueError(f"No generated model for component type {component_type.name!r}")
-    return model_cls
+    return model_class
 
 
-def parameters_for_component_type(component_type: ComponentType) -> list[ParameterType]:
+def list_parameter_types(component_type: ComponentType) -> list[ParameterType]:
     """All ParameterTypes for a component type.
 
     If the ComponentType already carries its ParameterTypes, return those: they
@@ -78,17 +78,17 @@ def parameters_for_component_type(component_type: ComponentType) -> list[Paramet
         # Copy so callers cannot mutate the framework's canonical ParameterTypes
         # (NamedModel permits attribute assignment; the reflection path below
         # likewise returns freshly built instances).
-        return [pt.model_copy() for pt in component_type.parameter_types]
-    model_cls = _model_class_for(component_type)
+        return [parameter_type.model_copy() for parameter_type in component_type.parameter_types]
+    model_class = _get_model_class(component_type)
     return [
         ParameterType(
             name=field_name,
             framework_name=FRAMEWORK_NAME,
-            value_type=_value_type_for(field.annotation),
-            display_name=_display_name_for(field_name),
+            value_type=_get_value_type(field.annotation),
+            display_name=_build_display_name(field_name),
             description=field.description or "",
             is_output_field=False,
         )
-        for field_name, field in model_cls.model_fields.items()
+        for field_name, field in model_class.model_fields.items()
         if field_name not in _IDENTITY_FIELDS
     ]

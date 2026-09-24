@@ -19,14 +19,14 @@ from tz_ps_datawarehouse import (
     Warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
+    GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
-from tz_ps_http.routes import warehouse_dependency
+from tz_ps_http.routes import get_warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
     NetworkKey,
@@ -384,10 +384,10 @@ def _(problem_context: ProblemContext) -> None:
     """The other adapter behind the same routes. Nothing else exercises it over HTTP,
     and it is the one whose duplicate creates answered with the wrong problem type."""
     root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
-    networks = GitJSONNetworkWarehouse(root)
-    warehouse = Warehouse(networks=networks, projects=GitJSONProjectWarehouse(root, networks))
+    networks = GitJsonNetworkWarehouse(root)
+    warehouse = Warehouse(networks=networks, projects=GitJsonProjectWarehouse(root, networks))
     problem_context.client = build_client(
-        problem_context.stack, {warehouse_dependency: lambda: warehouse}
+        problem_context.stack, {get_warehouse_dependency: lambda: warehouse}
     )
 
 
@@ -397,21 +397,21 @@ def _(problem_context: ProblemContext) -> None:
     networks = JsonNetworkWarehouse(root)
     warehouse = Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
     problem_context.client = build_client(
-        problem_context.stack, {warehouse_dependency: lambda: warehouse}
+        problem_context.stack, {get_warehouse_dependency: lambda: warehouse}
     )
 
 
 @given("an API whose warehouse reports every write as superseded")
 def _(problem_context: ProblemContext) -> None:
     problem_context.client = build_client(
-        problem_context.stack, {warehouse_dependency: _superseding_warehouse}
+        problem_context.stack, {get_warehouse_dependency: _superseding_warehouse}
     )
 
 
 @given("an API whose warehouse raises an error nobody mapped")
 def _(problem_context: ProblemContext) -> None:
     problem_context.client = build_client(
-        problem_context.stack, {warehouse_dependency: _BrokenWarehouse}
+        problem_context.stack, {get_warehouse_dependency: _BrokenWarehouse}
     )
 
 

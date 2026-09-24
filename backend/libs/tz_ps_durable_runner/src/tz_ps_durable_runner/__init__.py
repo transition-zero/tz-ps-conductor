@@ -3,7 +3,7 @@ so an interrupted solve is re-run on relaunch. Durable *state* is a separate cho
 made by whichever ``RunStore`` the composition root supplies.
 
 Job completion travels the runner's inbound seam (``mark_running`` /
-``update_job_status``), the same path a webhook or queue consumer would use.
+``record_outcome``), the same path a webhook or queue consumer would use.
 """
 
 from __future__ import annotations
@@ -15,11 +15,11 @@ from tz_ps_durable_runner.runtime import (
     APPLICATION_VERSION,
     DurableRuntime,
     JobCompletion,
-    launch,
-    shutdown,
+    start_durable_runtime,
+    stop_durable_runtime,
 )
-from tz_ps_durable_runner.storage import WORKFLOWS_DATABASE, workflows_url
-from tz_ps_durable_runner.sweep import fail_stranded_jobs
+from tz_ps_durable_runner.storage import WORKFLOWS_DATABASE, build_workflows_url
+from tz_ps_durable_runner.sweep import mark_stranded_jobs_failed
 
 __all__ = [
     "APPLICATION_VERSION",
@@ -30,8 +30,8 @@ __all__ = [
     "JobCompletion",
     "RetryPolicy",
     "SystemDatabaseMismatchError",
-    "launch",
-    "fail_stranded_jobs",
-    "shutdown",
-    "workflows_url",
+    "build_workflows_url",
+    "mark_stranded_jobs_failed",
+    "start_durable_runtime",
+    "stop_durable_runtime",
 ]

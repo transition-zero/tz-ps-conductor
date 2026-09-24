@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_run_store, build_warehouse
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
+    GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
@@ -28,8 +28,8 @@ def test_the_git_kind_builds_the_git_backed_pair(tmp_path: Path) -> None:
     warehouse = build_warehouse(storage)
 
     # Assert
-    assert isinstance(warehouse.networks, GitJSONNetworkWarehouse)
-    assert isinstance(warehouse.projects, GitJSONProjectWarehouse)
+    assert isinstance(warehouse.networks, GitJsonNetworkWarehouse)
+    assert isinstance(warehouse.projects, GitJsonProjectWarehouse)
 
 
 def test_the_non_versioned_kind_builds_the_json_backed_pair(tmp_path: Path) -> None:
@@ -76,8 +76,8 @@ def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> Non
 
 
 _ADAPTERS_AND_DRIVER_ERRORS = [
-    "GitJSONNetworkWarehouse",
-    "GitJSONProjectWarehouse",
+    "GitJsonNetworkWarehouse",
+    "GitJsonProjectWarehouse",
     "JsonNetworkWarehouse",
     "JsonProjectWarehouse",
     "GitCommandError",

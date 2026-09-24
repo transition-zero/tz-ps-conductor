@@ -10,7 +10,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
-from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import migration_config
+from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import FailureReason
 
@@ -18,7 +18,7 @@ _PINNED = {"project": "acme", "name": "baseline", "version_id": "v1"}
 
 
 def _configuration(database_url: str) -> Config:
-    configuration = migration_config()
+    configuration = build_migration_config()
     configuration.set_main_option("sqlalchemy.url", database_url)
     return configuration
 

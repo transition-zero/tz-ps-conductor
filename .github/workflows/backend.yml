@@ -7,7 +7,7 @@ on:
       - "backend/**"
       - ".github/workflows/backend.yml"
   pull_request:
-    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
@@ -44,6 +44,10 @@ jobs:
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
   test:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
     needs: versions
     runs-on: ${{ matrix.os }}
     # timeout-minutes is job-level, so a per-leg limit needs an expression:
@@ -90,6 +94,10 @@ jobs:
         # in a run with it enabled.
         run: uv run pytest --cov
 
+  # No job-level `if`, including the draft guard the other jobs carry:
+  # tests/test_generate_registry.py pins its absence so this check cannot be
+  # switched off while still reading as declared. `versions` is unguarded for the
+  # same reason — a job whose `needs` is skipped is skipped with it.
   pypsa-registry-drift:
     needs: versions
     runs-on: ubuntu-latest
@@ -137,6 +145,10 @@ jobs:
         run: make registry-narrowing-check NARROWING_ARGS=--require-baseline
 
   maintainability:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
     needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 30

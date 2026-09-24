@@ -6,7 +6,7 @@ collapse: git-special characters, filesystem-special characters, case-only
 variants, and the reserved unassigned project's own segment.
 
 A project or network name must also fit in a URL path segment (see
-``require_addressable_name``), so "/", "?", "#", "." and ".." are absent
+``validate_addressable_name``), so "/", "?", "#", "." and ".." are absent
 here: the models refuse them before an adapter ever sees one.
 """
 
@@ -22,10 +22,10 @@ from tz_ps_datawarehouse import (
     ProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
+    GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
@@ -74,8 +74,8 @@ def warehouses(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Wareh
         json_networks = JsonNetworkWarehouse(tmp_path)
         yield Warehouses(JsonProjectWarehouse(tmp_path, json_networks), json_networks)
         return
-    git_networks = GitJSONNetworkWarehouse(tmp_path)
-    yield Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+    git_networks = GitJsonNetworkWarehouse(tmp_path)
+    yield Warehouses(GitJsonProjectWarehouse(tmp_path, git_networks), git_networks)
 
 
 def _network(project: str, name: str) -> NetworkModel:

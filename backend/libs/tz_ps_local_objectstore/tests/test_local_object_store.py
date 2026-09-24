@@ -6,7 +6,7 @@ import pytest
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import ObjectKey
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
-from tz_ps_testing.object_store_contract import ObjectStoreContract, read, write
+from tz_ps_testing.object_store_contract import ObjectStoreContract, read_object, write_object
 
 DOCUMENT = ObjectKey("handover/job-7/1/topology.json")
 
@@ -40,7 +40,7 @@ def _link_or_skip(link: Path, target: Path) -> None:
 def test_a_key_of_several_segments_creates_the_parent_directories(
     store: LocalObjectStore, root: Path
 ) -> None:
-    write(store, DOCUMENT, CONTENT)
+    write_object(store, DOCUMENT, CONTENT)
 
     assert (root / "handover" / "job-7" / "1" / "topology.json").read_bytes() == CONTENT
 
@@ -83,9 +83,9 @@ def test_a_listing_does_not_answer_a_key_that_a_read_would_refuse(
 
 
 def test_an_overwrite_leaves_no_part_file(store: LocalObjectStore, root: Path) -> None:
-    write(store, DOCUMENT, CONTENT)
+    write_object(store, DOCUMENT, CONTENT)
 
-    write(store, DOCUMENT, b"shorter")
+    write_object(store, DOCUMENT, b"shorter")
 
     assert [each.name for each in (root / "handover/job-7/1").iterdir()] == ["topology.json"]
 
@@ -115,7 +115,7 @@ def test_two_writes_of_one_key_use_different_part_files(store: LocalObjectStore)
         one.write(b"the first writer")
         two.write(b"the second writer")
 
-    assert read(store, DOCUMENT) == b"the first writer"
+    assert read_object(store, DOCUMENT) == b"the first writer"
 
 
 def test_a_listing_does_not_report_a_part_file(store: LocalObjectStore) -> None:
@@ -130,25 +130,25 @@ def test_a_listing_does_not_report_a_part_file(store: LocalObjectStore) -> None:
 def test_a_read_of_a_key_a_directory_sits_at_raises_object_not_found(
     store: LocalObjectStore,
 ) -> None:
-    write(store, DOCUMENT, CONTENT)
+    write_object(store, DOCUMENT, CONTENT)
 
     with pytest.raises(ObjectNotFoundError):
-        read(store, ObjectKey("handover/job-7/1"))
+        read_object(store, ObjectKey("handover/job-7/1"))
 
 
 def test_a_read_of_a_key_whose_parent_is_a_file_raises_object_not_found(
     store: LocalObjectStore,
 ) -> None:
-    write(store, DOCUMENT, CONTENT)
+    write_object(store, DOCUMENT, CONTENT)
 
     with pytest.raises(ObjectNotFoundError):
-        read(store, ObjectKey("handover/job-7/1/topology.json/deeper"))
+        read_object(store, ObjectKey("handover/job-7/1/topology.json/deeper"))
 
 
 def test_a_discard_of_a_key_that_is_a_prefix_raises_nothing(
     store: LocalObjectStore, root: Path
 ) -> None:
-    write(store, DOCUMENT, CONTENT)
+    write_object(store, DOCUMENT, CONTENT)
     prefix = ObjectKey("handover/job-7/1")
 
     store.discard(prefix)
@@ -158,7 +158,7 @@ def test_a_discard_of_a_key_that_is_a_prefix_raises_nothing(
 
 
 def test_a_discard_removes_the_directories_it_emptied(store: LocalObjectStore, root: Path) -> None:
-    write(store, DOCUMENT, CONTENT)
+    write_object(store, DOCUMENT, CONTENT)
 
     store.discard(DOCUMENT)
 
@@ -173,12 +173,12 @@ class TestAKeyAWriteInFlightWouldHide:
         hidden = ObjectKey("handover/topology.json." + "0" * 32 + ".part")
 
         with pytest.raises(ValueError, match="a write in flight"):
-            write(store, hidden, CONTENT)
+            write_object(store, hidden, CONTENT)
 
     def test_an_ordinary_key_ending_in_part_is_kept(self, store: LocalObjectStore) -> None:
         ordinary = ObjectKey("handover/notes.part")
 
-        write(store, ordinary, CONTENT)
+        write_object(store, ordinary, CONTENT)
 
         assert list(store.iterate_keys_under(ObjectKey("handover"))) == [ordinary]
 
@@ -189,12 +189,12 @@ class TestTheRootIsFixedAtConstruction:
     ) -> None:
         monkeypatch.chdir(tmp_path)
         store = LocalObjectStore(Path("store"))
-        write(store, DOCUMENT, CONTENT)
+        write_object(store, DOCUMENT, CONTENT)
         (tmp_path / "elsewhere").mkdir()
 
         monkeypatch.chdir(tmp_path / "elsewhere")
 
-        assert read(store, DOCUMENT) == CONTENT
+        assert read_object(store, DOCUMENT) == CONTENT
 
 
 class TestASymbolicLinkUnderTheRoot:
@@ -203,20 +203,20 @@ class TestASymbolicLinkUnderTheRoot:
     ) -> None:
         # A read of such a key succeeds, because it resolves under the root, so a
         # listing that hides it disagrees with exists() and with the read.
-        write(store, DOCUMENT, CONTENT)
+        write_object(store, DOCUMENT, CONTENT)
         link = root / "handover" / "job-7" / "1" / "alias.json"
         _link_or_skip(link, root / "handover" / "job-7" / "1" / "topology.json")
         alias = ObjectKey("handover/job-7/1/alias.json")
 
         assert store.exists(alias)
-        assert read(store, alias) == CONTENT
+        assert read_object(store, alias) == CONTENT
         assert alias in list(store.iterate_keys_under(ObjectKey("handover")))
 
     def test_a_link_out_of_the_root_is_not_listed(
         self, store: LocalObjectStore, root: Path, tmp_path: Path
     ) -> None:
         # A read of such a key raises, so a listing must not advertise it.
-        write(store, DOCUMENT, CONTENT)
+        write_object(store, DOCUMENT, CONTENT)
         outside = tmp_path / "outside.json"
         outside.write_bytes(CONTENT)
         _link_or_skip(root / "handover" / "escape.json", outside)
@@ -230,7 +230,7 @@ def test_a_denial_that_is_not_a_directory_is_not_an_absence(
     # Windows answers a directory with PermissionError where POSIX answers
     # IsADirectoryError, so the read treats that one as an absence. A denial on a file
     # must still reach the caller.
-    write(store, DOCUMENT, CONTENT)
+    write_object(store, DOCUMENT, CONTENT)
 
     def _denied(self: Path, *args: object, **settings: object) -> None:
         raise PermissionError(13, "Permission denied")
@@ -238,4 +238,4 @@ def test_a_denial_that_is_not_a_directory_is_not_an_absence(
     monkeypatch.setattr(Path, "open", _denied)
 
     with pytest.raises(PermissionError):
-        read(store, DOCUMENT)
+        read_object(store, DOCUMENT)

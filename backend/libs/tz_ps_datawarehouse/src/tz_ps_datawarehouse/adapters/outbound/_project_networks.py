@@ -9,15 +9,15 @@ from collections.abc import Callable
 
 from tz_ps_models import ProjectModel
 
-from tz_ps_datawarehouse._logging import log_and_raise
-from tz_ps_datawarehouse.adapters.outbound._paths import project_name
+from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._paths import get_project_name
 from tz_ps_datawarehouse.errors import ProjectNotFoundError
 
 
-def require_existing_project(
+def get_existing_project_name(
     exists: Callable[[str], bool], project: str | ProjectModel, *, log: logging.Logger
 ) -> str:
-    name = project_name(project)
+    name = get_project_name(project)
     if not exists(name):
-        log_and_raise(log, ProjectNotFoundError(name))
+        raise_logged(log, ProjectNotFoundError(name))
     return name

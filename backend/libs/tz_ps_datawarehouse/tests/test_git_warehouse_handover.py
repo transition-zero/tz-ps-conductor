@@ -17,12 +17,12 @@ from typing import Any
 import pytest
 from tz_ps_datawarehouse.adapters.outbound import _git, git_json_network_warehouse
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
-from tz_ps_datawarehouse.adapters.outbound._paths import network_record
+from tz_ps_datawarehouse.adapters.outbound._paths import build_network_record_path
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
+    GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
@@ -105,13 +105,13 @@ def framework() -> Framework:
 
 
 @pytest.fixture()
-def networks(tmp_path: Path) -> GitJSONNetworkWarehouse:
-    return GitJSONNetworkWarehouse(tmp_path)
+def networks(tmp_path: Path) -> GitJsonNetworkWarehouse:
+    return GitJsonNetworkWarehouse(tmp_path)
 
 
 @pytest.fixture()
-def stored(networks: GitJSONNetworkWarehouse, tmp_path: Path) -> GitJSONNetworkWarehouse:
-    GitJSONProjectWarehouse(tmp_path, networks).create(ProjectModel(name=KEY.project))
+def stored(networks: GitJsonNetworkWarehouse, tmp_path: Path) -> GitJsonNetworkWarehouse:
+    GitJsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=KEY.project))
     networks.add(_input_network(), "create network")
     return networks
 
@@ -159,7 +159,7 @@ def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ..
 
 
 def _from_a_handover(
-    stored: GitJSONNetworkWarehouse,
+    stored: GitJsonNetworkWarehouse,
     handover: NetworkHandover,
     parent: VersionId,
     attempt: str = ATTEMPT,
@@ -175,7 +175,7 @@ def _from_a_handover(
 
 class TestWritingTheInputHandover:
     def test_it_writes_both_objects(
-        self, stored: GitJSONNetworkWarehouse, framework: Framework
+        self, stored: GitJsonNetworkWarehouse, framework: Framework
     ) -> None:
         store = InMemoryObjectStore()
 
@@ -185,7 +185,7 @@ class TestWritingTheInputHandover:
         assert store.exists(ObjectKey("handover/job-1/0/input/series.parquet"))
 
     def test_the_topology_keeps_the_structure_and_loses_the_series(
-        self, stored: GitJSONNetworkWarehouse, framework: Framework
+        self, stored: GitJsonNetworkWarehouse, framework: Framework
     ) -> None:
         handover = _handover(InMemoryObjectStore())
 
@@ -202,7 +202,7 @@ class TestWritingTheInputHandover:
     )
     def test_every_input_number_reaches_the_handover(
         self,
-        stored: GitJSONNetworkWarehouse,
+        stored: GitJsonNetworkWarehouse,
         framework: Framework,
         values: tuple[float, ...],
     ) -> None:
@@ -214,7 +214,7 @@ class TestWritingTheInputHandover:
         assert _handover_values(handover) == list(values)
 
     def test_it_writes_the_version_it_was_given_and_not_the_current_one(
-        self, stored: GitJSONNetworkWarehouse, framework: Framework
+        self, stored: GitJsonNetworkWarehouse, framework: Framework
     ) -> None:
         """Only this adapter keeps an older version at all, so only here can the two
         differ."""
@@ -228,7 +228,7 @@ class TestWritingTheInputHandover:
 
     def test_no_partition_becomes_a_python_object(
         self,
-        stored: GitJSONNetworkWarehouse,
+        stored: GitJsonNetworkWarehouse,
         framework: Framework,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -251,20 +251,20 @@ class TestWritingTheInputHandover:
         assert _handover_values(handover) == list(LONG)
 
     def test_an_unknown_network_is_refused(
-        self, networks: GitJSONNetworkWarehouse, framework: Framework
+        self, networks: GitJsonNetworkWarehouse, framework: Framework
     ) -> None:
         with pytest.raises(NetworkNotFoundError):
             networks.write_handover(KEY, _handover(InMemoryObjectStore()), VersionId.LATEST)
 
     def test_an_unknown_version_is_refused(
-        self, stored: GitJSONNetworkWarehouse, framework: Framework
+        self, stored: GitJsonNetworkWarehouse, framework: Framework
     ) -> None:
         with pytest.raises(VersionNotFoundError):
             stored.write_handover(KEY, _handover(InMemoryObjectStore()), VersionId("nope"))
 
     def test_a_write_that_raises_leaves_no_object_behind(
         self,
-        stored: GitJSONNetworkWarehouse,
+        stored: GitJsonNetworkWarehouse,
         framework: Framework,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -296,12 +296,12 @@ class TestAParentThatKeepsItsNumbersInParquet:
     blobs into its own commit, or it names numbers no commit holds."""
 
     @pytest.fixture()
-    def parent(self, stored: GitJSONNetworkWarehouse) -> VersionInfo:
+    def parent(self, stored: GitJsonNetworkWarehouse) -> VersionInfo:
         return stored.update(KEY, _input_network(LONG), "the input the solve reads")
 
     def test_the_authored_version_keeps_the_parent_input_series(
         self,
-        stored: GitJSONNetworkWarehouse,
+        stored: GitJsonNetworkWarehouse,
         framework: Framework,
         parent: VersionInfo,
         build_solved_handover: Callable[..., Any],
@@ -315,7 +315,7 @@ class TestAParentThatKeepsItsNumbersInParquet:
 
     def test_the_authored_version_holds_the_solved_series(
         self,
-        stored: GitJSONNetworkWarehouse,
+        stored: GitJsonNetworkWarehouse,
         framework: Framework,
         parent: VersionInfo,
         build_solved_handover: Callable[..., Any],
@@ -329,7 +329,7 @@ class TestAParentThatKeepsItsNumbersInParquet:
 
     def test_it_is_authored_from_the_version_the_run_read(
         self,
-        stored: GitJSONNetworkWarehouse,
+        stored: GitJsonNetworkWarehouse,
         framework: Framework,
         parent: VersionInfo,
         build_solved_handover: Callable[..., Any],
@@ -351,24 +351,24 @@ class TestARunVersionNobodyOvertook:
 
     @pytest.fixture()
     def published(
-        self, stored: GitJSONNetworkWarehouse, build_solved_handover: Callable[..., Any]
+        self, stored: GitJsonNetworkWarehouse, build_solved_handover: Callable[..., Any]
     ) -> VersionInfo:
         solved = build_solved_handover({"p": (1.0, 2.0)}, component_type="generator")
         return _from_a_handover(stored, solved.handover, stored.get_version(KEY).version.version_id)
 
     def test_it_becomes_the_current_version(
-        self, stored: GitJSONNetworkWarehouse, framework: Framework, published: VersionInfo
+        self, stored: GitJsonNetworkWarehouse, framework: Framework, published: VersionInfo
     ) -> None:
         assert stored.get_record(KEY).current_version.version_id == published.version_id
 
     def test_it_still_names_the_run_that_wrote_it(
-        self, stored: GitJSONNetworkWarehouse, framework: Framework, published: VersionInfo
+        self, stored: GitJsonNetworkWarehouse, framework: Framework, published: VersionInfo
     ) -> None:
         assert published.authoring_run_id == RUN
 
     def test_it_publishes_the_mirror(
         self,
-        stored: GitJSONNetworkWarehouse,
+        stored: GitJsonNetworkWarehouse,
         framework: Framework,
         published: VersionInfo,
         tmp_path: Path,
@@ -377,13 +377,13 @@ class TestARunVersionNobodyOvertook:
         document."""
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
 
-        assert network_record(tmp_path, KEY.project, KEY.name).exists()
+        assert build_network_record_path(tmp_path, KEY.project, KEY.name).exists()
         assert _series_of(mirrored, "p") == (1.0, 2.0)
 
 
 class TestAHandoverThatNoRunAuthored:
     def test_it_is_refused(
-        self, stored: GitJSONNetworkWarehouse, build_solved_handover: Callable[..., Any]
+        self, stored: GitJsonNetworkWarehouse, build_solved_handover: Callable[..., Any]
     ) -> None:
         """Numbers arriving through the store with no solve behind them is a bulk upload
         of input series, which has no caller yet. The rule stays until one arrives."""
@@ -398,7 +398,7 @@ class TestAHandoverThatNoRunAuthored:
 
 
 def test_a_replay_that_read_no_version_before_the_lock_returns_the_one_it_finds(
-    stored: GitJSONNetworkWarehouse,
+    stored: GitJsonNetworkWarehouse,
     framework: Framework,
     build_solved_handover: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
@@ -409,13 +409,13 @@ def test_a_replay_that_read_no_version_before_the_lock_returns_the_one_it_finds(
     solved = build_solved_handover({"p": (1.0, 2.0)}, component_type="generator")
     first = _from_a_handover(stored, solved.handover, parent.version_id)
     lookups = {"seen": 0}
-    real = GitJSONNetworkWarehouse._version_this_attempt_wrote
+    real = GitJsonNetworkWarehouse._find_version_this_attempt_wrote
 
-    def _stale_once(self: GitJSONNetworkWarehouse, attempt_id: str) -> VersionInfo | None:
+    def _stale_once(self: GitJsonNetworkWarehouse, attempt_id: str) -> VersionInfo | None:
         lookups["seen"] += 1
         return None if lookups["seen"] == 1 else real(self, attempt_id)
 
-    monkeypatch.setattr(GitJSONNetworkWarehouse, "_version_this_attempt_wrote", _stale_once)
+    monkeypatch.setattr(GitJsonNetworkWarehouse, "_find_version_this_attempt_wrote", _stale_once)
 
     again = _from_a_handover(stored, solved.handover, parent.version_id)
 
@@ -423,7 +423,7 @@ def test_a_replay_that_read_no_version_before_the_lock_returns_the_one_it_finds(
 
 
 def test_an_authored_write_refuses_a_parent_deleted_while_it_ran(
-    stored: GitJSONNetworkWarehouse,
+    stored: GitJsonNetworkWarehouse,
     framework: Framework,
     build_solved_handover: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
@@ -444,16 +444,16 @@ def test_an_authored_write_refuses_a_parent_deleted_while_it_ran(
         KEY, _input_network(LONG), "an edit after the solve", parent_version_id=person.version_id
     )
     solved = build_solved_handover({"p": (3.0, 4.0)}, component_type="generator")
-    real = GitJSONNetworkWarehouse._point_refs_at
+    real = GitJsonNetworkWarehouse._point_refs_at
 
     def _delete_the_parent_first(
-        self: GitJSONNetworkWarehouse, key: NetworkKey, commit_sha: str, save: Any
+        self: GitJsonNetworkWarehouse, key: NetworkKey, commit_sha: str, save: Any
     ) -> None:
         monkeypatch.undo()
         stored.delete_version(KEY, first.version_id)
         real(self, key, commit_sha, save)
 
-    monkeypatch.setattr(GitJSONNetworkWarehouse, "_point_refs_at", _delete_the_parent_first)
+    monkeypatch.setattr(GitJsonNetworkWarehouse, "_point_refs_at", _delete_the_parent_first)
 
     with pytest.raises(GitCommandError):
         _from_a_handover(stored, solved.handover, first.version_id, attempt="attempt-two")

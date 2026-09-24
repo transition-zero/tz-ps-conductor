@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from tz_ps_models import VersionId, VersionInfo
 
 
-def _version_info(**overrides: Any) -> VersionInfo:
+def _build_version_info(**overrides: Any) -> VersionInfo:
     defaults: dict[str, Any] = {
         "version_id": VersionId("v1"),
         "version_number": 1,
@@ -22,15 +22,15 @@ def _version_info(**overrides: Any) -> VersionInfo:
 
 class TestVersionInfo:
     def test_defaults_description_to_empty_string(self) -> None:
-        info = _version_info()
+        info = _build_version_info()
         assert info.description == ""
 
     def test_defaults_parent_version_id_to_none(self) -> None:
-        info = _version_info()
+        info = _build_version_info()
         assert info.parent_version_id is None
 
     def test_round_trips_fields(self) -> None:
-        info = _version_info(
+        info = _build_version_info(
             description="Adds a solar plant",
             version_number=2,
             parent_version_id=VersionId("v1"),
@@ -42,13 +42,13 @@ class TestVersionInfo:
         assert info.parent_version_id == VersionId("v1")
 
     def test_is_frozen(self) -> None:
-        info = _version_info()
+        info = _build_version_info()
         with pytest.raises(ValidationError):
             info.title = "changed"
 
     def test_extra_field_rejected(self) -> None:
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            _version_info(unexpected="field")
+            _build_version_info(unexpected="field")
 
     def test_missing_required_field_rejected(self) -> None:
         with pytest.raises(ValidationError):
@@ -60,7 +60,7 @@ class TestVersionIdLatest:
         assert VersionId.LATEST.startswith("@")
 
     def test_latest_survives_a_round_trip_by_equality_not_identity(self) -> None:
-        info = _version_info(parent_version_id=VersionId.LATEST)
+        info = _build_version_info(parent_version_id=VersionId.LATEST)
         assert info.parent_version_id == VersionId.LATEST
         assert info.parent_version_id is not VersionId.LATEST
 
@@ -69,7 +69,7 @@ class TestVersionIdLatest:
         assert int(VersionId("12345")) == 12345
 
     def test_serializes_as_a_bare_string(self) -> None:
-        info = _version_info(version_id=VersionId("abc"))
+        info = _build_version_info(version_id=VersionId("abc"))
         assert '"version_id":"abc"' in info.model_dump_json()
 
     def test_schema_is_a_plain_string(self) -> None:

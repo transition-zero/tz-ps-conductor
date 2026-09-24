@@ -41,7 +41,7 @@ class NetworkHandover:
         self._series = series
 
     @classmethod
-    def from_record(
+    def build_from_record(
         cls, record: NetworkHandoverRecord, object_store: ObjectStore
     ) -> NetworkHandover:
         return cls(object_store, topology=record.topology, series=record.series)

@@ -67,16 +67,16 @@ def through_the_framework(network_file: Path) -> Any:
 
 
 def _from_the_file(path: Path) -> Any:
-    from tz_ps_pypsa.statics import PyPSAMethods
+    from tz_ps_pypsa.statics import import_pypsa_network
     from tz_ps_reader_pypsa.loader import load_pypsa_network
 
-    return PyPSAMethods.import_pypsa_network(load_pypsa_network(path))
+    return import_pypsa_network(load_pypsa_network(path))
 
 
 def _through_the_framework(path: Path) -> Any:
-    from tz_ps_pypsa.statics import PyPSAMethods
+    from tz_ps_pypsa.statics import import_pypsa_network
 
-    return PyPSAMethods.import_pypsa_network(pypsa.Network(str(path)))
+    return import_pypsa_network(pypsa.Network(str(path)))
 
 
 def test_it_holds_the_same_components(from_the_file: Any, through_the_framework: Any) -> None:

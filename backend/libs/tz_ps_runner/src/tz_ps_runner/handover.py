@@ -32,28 +32,28 @@ class HandoverSpace:
 
     object_store: ObjectStore
 
-    def input_handover_for(self, job_id: str, attempt: int) -> NetworkHandover:
-        return self._handover_under(f"{_prefix_for(job_id)}/{attempt}/input")
+    def build_input_handover(self, job_id: str, attempt: int) -> NetworkHandover:
+        return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/input")
 
-    def output_handover_for(self, job_id: str, attempt: int) -> NetworkHandover:
-        return self._handover_under(f"{_prefix_for(job_id)}/{attempt}/output")
+    def build_output_handover(self, job_id: str, attempt: int) -> NetworkHandover:
+        return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/output")
 
-    def live_handover_for(self, record: NetworkHandoverRecord) -> NetworkHandover:
-        return NetworkHandover.from_record(record, self.object_store)
+    def build_handover_from_record(self, record: NetworkHandoverRecord) -> NetworkHandover:
+        return NetworkHandover.build_from_record(record, self.object_store)
 
-    def discard(self, job_id: str) -> None:
+    def discard_handovers(self, job_id: str) -> None:
         # Read the listing whole first: the loop deletes what the iterator walks.
-        for key in list(self.object_store.iterate_keys_under(ObjectKey(_prefix_for(job_id)))):
+        for key in list(self.object_store.iterate_keys_under(ObjectKey(_build_job_prefix(job_id)))):
             self.object_store.discard(key)
 
-    def job_ids(self) -> list[str]:
+    def list_job_ids(self) -> list[str]:
         # iterate_keys_under answers a key at the prefix as well as under it, and an
         # object stored at "handover" itself names no job.
         keys = self.object_store.iterate_keys_under(ObjectKey(HANDOVER_PREFIX))
         segments = (key.split(_SEPARATOR) for key in keys)
         return sorted({held[_JOB_SEGMENT] for held in segments if len(held) > _JOB_SEGMENT})
 
-    def _handover_under(self, prefix: str) -> NetworkHandover:
+    def _build_handover_under(self, prefix: str) -> NetworkHandover:
         return NetworkHandover(
             self.object_store,
             topology=ObjectKey(f"{prefix}{_SEPARATOR}{_TOPOLOGY}"),
@@ -61,7 +61,7 @@ class HandoverSpace:
         )
 
 
-def _prefix_for(job_id: str) -> str:
+def _build_job_prefix(job_id: str) -> str:
     return f"{HANDOVER_PREFIX}{_SEPARATOR}{job_id}"
 
 
@@ -69,9 +69,9 @@ def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]
     """Do not add an age to this test: what survives a crash is a handover whose
     workflow is still to be recovered, and a timer would delete it out from under the
     replay."""
-    orphans = [job_id for job_id in space.job_ids() if not store.job_exists(job_id)]
+    orphans = [job_id for job_id in space.list_job_ids() if not store.has_job(job_id)]
     for job_id in orphans:
-        space.discard(job_id)
+        space.discard_handovers(job_id)
     if orphans:
         logger.info("deleted %d handover(s) whose job is gone", len(orphans))
     return orphans

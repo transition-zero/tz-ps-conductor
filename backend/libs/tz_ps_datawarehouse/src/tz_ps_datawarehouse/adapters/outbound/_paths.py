@@ -24,7 +24,7 @@ from uuid import uuid4
 from filelock import FileLock
 from tz_ps_models import ProjectModel
 
-from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.errors import StorageUnwritableError
 
 logger = logging.getLogger(__name__)
@@ -38,19 +38,19 @@ slug free of dots is what keeps "con.baseline" from opening the console.
 
 _HASH_LENGTH = 12
 """Hex characters of the name digest. 48 bits: collision-resistant, not
-injective. ``create``/``_insert`` check the path first, so a colliding create
+injective. ``create``/``_create_the_first_version`` check the path first, so a colliding create
 raises AlreadyExists; ``update``/``get``/``delete`` do not, and would silently
 act on the other colliding name.
 """
 
-_NAME_MAX = 255
+_NAME_MAXIMUM_LENGTH = 255
 """ext4, APFS and NTFS alike cap a single path component here."""
 
 _LONGEST_SUFFIX = ".json.lock"
 """A budget as though the slug named a record file with its longest sidecar —
 deliberately conservative, since the same encoder also names git ref segments."""
 
-_MAX_SLUG_LENGTH = _NAME_MAX - len(_LONGEST_SUFFIX) - _HASH_LENGTH - 1
+_MAXIMUM_SLUG_LENGTH = _NAME_MAXIMUM_LENGTH - len(_LONGEST_SUFFIX) - _HASH_LENGTH - 1
 
 _locks_guard = threading.Lock()
 _write_locks: dict[Path, threading.RLock] = {}
@@ -77,56 +77,56 @@ PROJECT_FILE = "project.json"
 NETWORK_FILE = "network.json"
 
 
-def project_directory(root: Path, name: str | ProjectModel) -> Path:
-    return root / PROJECTS_DIRECTORY / project_segment(project_name(name))
+def build_project_directory(root: Path, name: str | ProjectModel) -> Path:
+    return root / PROJECTS_DIRECTORY / encode_project_segment(get_project_name(name))
 
 
-def project_record(root: Path, name: str | ProjectModel) -> Path:
-    return project_directory(root, name) / PROJECT_FILE
+def build_project_record_path(root: Path, name: str | ProjectModel) -> Path:
+    return build_project_directory(root, name) / PROJECT_FILE
 
 
-def network_directory(root: Path, project: str, name: str) -> Path:
-    return project_directory(root, project) / NETWORKS_DIRECTORY / encode_segment(name)
+def build_network_directory(root: Path, project: str, name: str) -> Path:
+    return build_project_directory(root, project) / NETWORKS_DIRECTORY / encode_segment(name)
 
 
-def network_record(root: Path, project: str, name: str) -> Path:
-    return network_directory(root, project, name) / NETWORK_FILE
+def build_network_record_path(root: Path, project: str, name: str) -> Path:
+    return build_network_directory(root, project, name) / NETWORK_FILE
 
 
-def project_directory_at(root: Path, segment: str) -> Path:
+def build_project_directory_from_segment(root: Path, segment: str) -> Path:
     """A project's directory from a segment already encoded - the form a git ref
-    carries, which ``project_directory`` would encode a second time."""
+    carries, which ``build_project_directory`` would encode a second time."""
     return root / PROJECTS_DIRECTORY / segment
 
 
-def project_record_at(root: Path, segment: str) -> Path:
-    """See ``project_directory_at``."""
-    return project_directory_at(root, segment) / PROJECT_FILE
+def build_project_record_path_from_segment(root: Path, segment: str) -> Path:
+    """See ``build_project_directory_from_segment``."""
+    return build_project_directory_from_segment(root, segment) / PROJECT_FILE
 
 
-def network_directory_at(root: Path, project: str, name: str) -> Path:
-    """See ``project_directory_at``: both segments are already encoded."""
-    return project_directory_at(root, project) / NETWORKS_DIRECTORY / name
+def build_network_directory_from_segments(root: Path, project: str, name: str) -> Path:
+    """See ``build_project_directory_from_segment``: both segments are already encoded."""
+    return build_project_directory_from_segment(root, project) / NETWORKS_DIRECTORY / name
 
 
-def network_record_at(root: Path, project: str, name: str) -> Path:
-    """See ``project_directory_at``: both segments are already encoded."""
-    return network_directory_at(root, project, name) / NETWORK_FILE
+def build_network_record_path_from_segments(root: Path, project: str, name: str) -> Path:
+    """See ``build_project_directory_from_segment``: both segments are already encoded."""
+    return build_network_directory_from_segments(root, project, name) / NETWORK_FILE
 
 
-def network_segments_at(record: Path) -> tuple[str, str]:
-    """The (project, name) segments ``record`` sits under, as ``network_record_at``
-    laid them out. The encoding is one-way, so a caller wanting the names themselves
-    reads them out of the document."""
+def parse_network_segments(record: Path) -> tuple[str, str]:
+    """The (project, name) segments ``record`` sits under, as
+    ``build_network_record_path_from_segments`` laid them out. The encoding is one-way, so
+    a caller wanting the names themselves reads them out of the document."""
     return record.parent.parent.parent.name, record.parent.name
 
 
-def project_segment_at(record: Path) -> str:
-    """See ``network_segments_at``."""
+def parse_project_segment(record: Path) -> str:
+    """See ``parse_network_segments``."""
     return record.parent.name
 
 
-def project_records(root: Path) -> list[Path]:
+def list_project_record_paths(root: Path) -> list[Path]:
     directory = root / PROJECTS_DIRECTORY
     if not directory.is_dir():
         return []
@@ -139,9 +139,9 @@ def project_records(root: Path) -> list[Path]:
     )
 
 
-def network_records(root: Path, project: str | None = None) -> list[Path]:
+def list_network_record_paths(root: Path, project: str | None = None) -> list[Path]:
     if project is not None:
-        holders = [project_directory(root, project) / NETWORKS_DIRECTORY]
+        holders = [build_project_directory(root, project) / NETWORKS_DIRECTORY]
     else:
         projects = root / PROJECTS_DIRECTORY
         holders = (
@@ -164,7 +164,7 @@ class MalformedSeriesNameError(ValueError):
     too."""
 
 
-def series_directory(record: Path, name: str = SERIES_DIRECTORY) -> Path:
+def build_series_directory(record: Path, name: str = SERIES_DIRECTORY) -> Path:
     """Where a record's long series sit: a directory beside the document itself.
 
     The document names the directory, so a save writes a fresh one and the document
@@ -176,13 +176,13 @@ def series_directory(record: Path, name: str = SERIES_DIRECTORY) -> Path:
     return record.parent / name
 
 
-def fresh_series_name() -> str:
+def build_fresh_series_name() -> str:
     """A name no previous save used, so a failed save leaves the previous partitions
     where the previous document still names them."""
     return f"{SERIES_DIRECTORY}-{uuid4().hex}"
 
 
-def series_directories(record: Path) -> list[Path]:
+def list_series_directories(record: Path) -> list[Path]:
     """Every partition directory beside ``record``, named or not."""
     return sorted(each for each in record.parent.glob(f"{SERIES_DIRECTORY}*") if each.is_dir())
 
@@ -193,7 +193,7 @@ def discard_series_except(record: Path, keep: str | None) -> None:
     Called only once the document naming ``keep`` is on disk, so nothing any readable
     document names is ever removed.
     """
-    for each in series_directories(record):
+    for each in list_series_directories(record):
         if each.name != keep:
             rmtree(each, ignore_errors=True)
 
@@ -210,7 +210,7 @@ _HASH_LENGTH hex characters.
 """
 
 
-def project_name(project: str | ProjectModel) -> str:
+def get_project_name(project: str | ProjectModel) -> str:
     """The project name, whether given as a str or a ProjectModel."""
     if isinstance(project, str):
         return project
@@ -228,7 +228,7 @@ def encode_segment(name: str) -> str:
     in a dot or space, or match a Windows device name.
     """
     slug = "".join(_slug_character(character) for character in name)
-    return f"{slug[:_MAX_SLUG_LENGTH]}-{_digest(name)}"
+    return f"{slug[:_MAXIMUM_SLUG_LENGTH]}-{_digest(name)}"
 
 
 def _slug_character(character: str) -> str:
@@ -240,7 +240,7 @@ def _digest(name: str) -> str:
     return hashlib.sha256(name.encode("utf-8")).hexdigest()[:_HASH_LENGTH]
 
 
-def project_segment(name: str) -> str:
+def encode_project_segment(name: str) -> str:
     """The on-disk path segment for a project name.
 
     "" is the reserved "unassigned" project, which has no slug of its own, so
@@ -251,11 +251,11 @@ def project_segment(name: str) -> str:
     return encode_segment(name)
 
 
-def _lock_for(path: Path) -> threading.RLock:
+def _build_shared_lock(path: Path) -> threading.RLock:
     """The in-process lock guarding ``path``, creating one on first use.
 
     An RLock, not a Lock: ``record_lock`` holds it across a read and the
-    ``atomic_write`` that follows, and that write takes it again.
+    ``write_atomically`` that follows, and that write takes it again.
 
     Keyed by the resolved (absolute, symlink-free) path, so two different
     string/relative spellings of the same file share one lock.
@@ -269,11 +269,11 @@ def _lock_for(path: Path) -> threading.RLock:
         return lock
 
 
-def _lock_path(path: Path) -> Path:
+def _build_lock_path(path: Path) -> Path:
     return path.with_name(path.name + _LOCK_SUFFIX)
 
 
-def _file_lock_for(path: Path) -> FileLock:
+def _build_shared_file_lock(path: Path) -> FileLock:
     """The cross-process lock guarding ``path``, creating one on first use.
 
     Cached per resolved path because filelock counts nested acquisitions on the
@@ -283,24 +283,24 @@ def _file_lock_for(path: Path) -> FileLock:
     with _locks_guard:
         lock = _file_locks.get(resolved)
         if lock is None:
-            lock = FileLock(str(_lock_path(resolved)))
+            lock = FileLock(str(_build_lock_path(resolved)))
             _file_locks[resolved] = lock
         return lock
 
 
 @contextmanager
-def _file_lock_held(path: Path) -> Iterator[None]:
+def _hold_file_lock(path: Path) -> Iterator[None]:
     """filelock opens the lock file O_RDWR|O_TRUNC|O_CREAT, so a directory the process
     cannot write refuses the acquire rather than the read it guards.
 
     Only the acquire is guarded: an OSError out of the caller's body is the read's own
     failure, not the storage refusing a write.
     """
-    lock = _file_lock_for(path)
+    lock = _build_shared_file_lock(path)
     try:
         lock.acquire()
-    except OSError as exc:
-        log_and_raise(logger, StorageUnwritableError(path), exc)
+    except OSError as refused:
+        raise_logged(logger, StorageUnwritableError(path), refused)
     try:
         yield
     finally:
@@ -308,12 +308,12 @@ def _file_lock_held(path: Path) -> Iterator[None]:
 
 
 @contextmanager
-def _held(path: Path) -> Iterator[None]:
+def _hold_both_locks(path: Path) -> Iterator[None]:
     """Both locks, in this order. filelock is thread-local by default and an OS file
     lock is held per process, so two threads of one process would each take it and
     neither would exclude the other; the in-process lock outside is what settles them.
     """
-    with _lock_for(path), _file_lock_held(path):
+    with _build_shared_lock(path), _hold_file_lock(path):
         yield
 
 
@@ -325,7 +325,7 @@ def record_lock(path: Path) -> Iterator[None]:
     guarded on its own: two writers read the same version and one write is lost.
 
     A plain read takes it too, including the ``exists`` check that precedes one.
-    ``atomic_write`` renames over the record, and on Windows an open of a
+    ``write_atomically`` renames over the record, and on Windows an open of a
     delete-pending file fails while ``Path.exists`` answers False, so a read
     that does not exclude the rename fails or reports the record as absent.
 
@@ -333,7 +333,7 @@ def record_lock(path: Path) -> Iterator[None]:
     write access to the record's directory. A lookup of a record that was never
     stored takes no lock at all - see ``record_lock_if_present``.
     """
-    with _held(path):
+    with _hold_both_locks(path):
         logger.debug("acquired record lock for %s", path)
         yield
 
@@ -348,14 +348,14 @@ def record_lock_if_present(path: Path) -> Iterator[bool]:
     lock to exclude. Taking it would create the lock file, its parent directory and a
     permanent cache entry for a name nobody ever stored.
     """
-    if not path.exists() and not _lock_path(path).exists():
+    if not path.exists() and not _build_lock_path(path).exists():
         yield False
         return
     with record_lock(path):
         yield path.exists()
 
 
-def atomic_write(path: Path, text: str) -> None:
+def write_atomically(path: Path, text: str) -> None:
     """Write ``text`` to ``path`` atomically: a sibling temp file, then a rename.
 
     Guards against a crash mid-write leaving a truncated/corrupt JSON file
@@ -366,18 +366,18 @@ def atomic_write(path: Path, text: str) -> None:
     independently. A caller deriving the text from a read holds ``record_lock``
     over both instead, since the guard here starts too late for that.
     """
-    with _held(path):
+    with _hold_both_locks(path):
         logger.debug("acquired write lock for %s", path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = path.with_name(path.name + ".tmp")
+        temporary_path = path.with_name(path.name + ".tmp")
         # newline="\n" or Windows would store CRLF, making the same warehouse
         # byte-different across platforms.
-        tmp_path.write_text(text, encoding="utf-8", newline="\n")
-        _replace_with_retries(tmp_path, path)
+        temporary_path.write_text(text, encoding="utf-8", newline="\n")
+        _replace_with_retries(temporary_path, path)
         logger.debug("wrote %s (%d bytes)", path, len(text.encode("utf-8")))
 
 
-def _replace_with_retries(tmp_path: Path, path: Path) -> None:
+def _replace_with_retries(temporary_path: Path, path: Path) -> None:
     """Windows refuses a rename while any handle is open on either file, and a virus
     scanner opens a file it has just seen written, so a rename can be refused for a
     moment with no other writer of ours involved. The record lock cannot exclude a
@@ -387,15 +387,15 @@ def _replace_with_retries(tmp_path: Path, path: Path) -> None:
     deadline = time.monotonic() + _REPLACE_RETRY_SECONDS
     while True:
         try:
-            tmp_path.replace(path)
+            temporary_path.replace(path)
             return
         except PermissionError:
-            if not _is_worth_waiting_out(tmp_path, deadline):
+            if not _is_worth_waiting_out(temporary_path, deadline):
                 raise
             time.sleep(_REPLACE_POLL_SECONDS)
 
 
-def _is_worth_waiting_out(tmp_path: Path, deadline: float) -> bool:
+def _is_worth_waiting_out(temporary_path: Path, deadline: float) -> bool:
     """False for a refusal that will not clear on its own.
 
     The refusal that outlasted the window says so at WARNING, which is what tells an
@@ -404,7 +404,7 @@ def _is_worth_waiting_out(tmp_path: Path, deadline: float) -> bool:
     if not _IS_WINDOWS:
         return False
     if time.monotonic() >= deadline:
-        logger.warning("rename of %s was refused for the whole retry window", tmp_path)
+        logger.warning("rename of %s was refused for the whole retry window", temporary_path)
         return False
-    logger.debug("rename of %s was refused; waiting", tmp_path)
+    logger.debug("rename of %s was refused; waiting", temporary_path)
     return True

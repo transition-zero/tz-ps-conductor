@@ -12,7 +12,7 @@ from tz_ps_models import (
     FailureReason,
     NetworkRef,
 )
-from tz_ps_ports import NetworkHandover, SolveFailure, SolverDependencies, SolveRequest
+from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -40,9 +40,9 @@ class _StubSolver:
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         if self._behaviour == "infeasible":
-            raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
+            raise SolveError(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "infeasible without a detail":
-            raise SolveFailure(FailureReason.INFEASIBLE)
+            raise SolveError(FailureReason.INFEASIBLE)
         return write_solved_handover(request.output_handover, metadata=self._metadata())
 
     def _metadata(self) -> dict[str, object]:
@@ -54,19 +54,19 @@ class _StubSolver:
 
 
 class _NoopExecutor:
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         return None
 
 
 def _build_solving_runner(build: BuildDurableRunner, behaviour: str = "ok") -> Runner:
     solvers = SolverRegistry(SolverDependencies(object_store=InMemoryObjectStore()))
-    solvers.register(_StubSolver(behaviour))
+    solvers.add_solver(_StubSolver(behaviour))
     return build(solvers)
 
 
 def _settle(runner: Runner, run_id: str) -> str:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    runner.completion_of(run_id).future.result(timeout=_TIMEOUT_SECONDS)
+    runner.build_attempt_completion(run_id).future.result(timeout=_TIMEOUT_SECONDS)
     return run_id
 
 
@@ -91,7 +91,7 @@ def noop_runner(run_store: DurableRunStore, warehouse: Warehouse, tmp_path: Path
 
 
 def _store_network(warehouse: Warehouse, project: str = _PROJECT, name: str = _NETWORK) -> str:
-    owner = Project.using(warehouse).create(project)
+    owner = Project.build_factory(warehouse).create_project(project)
     network = Network(name=name, framework=_FRAMEWORK)
     return str(owner.save_network(network, title="v1").version_id)
 
@@ -172,7 +172,7 @@ def test_submitting_for_an_unknown_network_is_404(
     make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
-    Project.using(warehouse).create(_PROJECT)
+    Project.build_factory(warehouse).create_project(_PROJECT)
 
     response = client.post(f"/projects/{_PROJECT}/networks/absent/runs")
 
@@ -431,7 +431,7 @@ def test_an_idempotency_key_reused_for_another_network_is_409(
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
-    owner = Project.using(warehouse).get(_PROJECT)
+    owner = Project.build_factory(warehouse).get_project(_PROJECT)
     owner.save_network(Network(name="expansion", framework=_FRAMEWORK), title="v1")
 
     _submit_with_key(client, "retry-me")

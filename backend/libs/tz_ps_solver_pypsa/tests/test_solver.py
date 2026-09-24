@@ -22,21 +22,21 @@ from tz_ps_models.parameter import ValueKind
 from tz_ps_ports import (
     NetworkHandover,
     ObjectNotFoundError,
-    SolveFailure,
+    SolveError,
     SolverDependencies,
     SolveRequest,
     WritableBinaryStream,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_solver_pypsa._duckdb import connected
-from tz_ps_solver_pypsa.solver import PyPSASolver, _failure_reason
-from tz_ps_solver_pypsa.statics import SolveOutcome, export_pypsa_network, extract_results
+from tz_ps_solver_pypsa._duckdb import open_connection
+from tz_ps_solver_pypsa.solver import PyPSASolver, _as_failure_reason
+from tz_ps_solver_pypsa.statics import SolveMeasurements, build_pypsa_network, build_solved_network
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 _GENERATOR = ComponentKey(name="gen_1", component_type="Generator")
 
-_NO_OUTCOME = SolveOutcome(objective=0.0, seconds=0.0)
-"""extract_results takes the two numbers it puts in the document; a test that reads a
+_NO_OUTCOME = SolveMeasurements(objective=0.0, seconds=0.0)
+"""build_solved_network takes the two numbers it puts in the document; a test that reads a
 static back does not care what they are."""
 
 
@@ -84,7 +84,7 @@ def test_is_provisioned_reflects_pypsa_availability() -> None:
 
 @requires_pypsa
 def test_export_builds_a_pypsa_network_mirroring_the_model() -> None:
-    pypsa_network = export_pypsa_network(_single_bus_network(generator_capacity=2000))
+    pypsa_network = build_pypsa_network(_single_bus_network(generator_capacity=2000))
 
     assert pypsa_network.name == "example-1"
     assert list(pypsa_network.buses.index) == ["zone_1"]
@@ -104,14 +104,14 @@ def _time_resolved_network() -> NetworkModel:
 
 @requires_pypsa
 def test_export_carries_the_networks_timesteps_over_as_snapshots() -> None:
-    pypsa_network = export_pypsa_network(_time_resolved_network())
+    pypsa_network = build_pypsa_network(_time_resolved_network())
 
     assert len(pypsa_network.snapshots) == 3
 
 
 @requires_pypsa
 def test_export_carries_a_per_timestep_series_over() -> None:
-    pypsa_network = export_pypsa_network(_time_resolved_network())
+    pypsa_network = build_pypsa_network(_time_resolved_network())
 
     varying = pypsa_network.components["Load"].dynamic["p_set"]["load_1"]
     assert [float(value) for value in varying] == pytest.approx([100.0, 200.0, 150.0])
@@ -165,7 +165,7 @@ def _write_rows(handover: NetworkHandover, series: list[dict[str, Any]]) -> None
         for parameter in series
         for index, value in enumerate(parameter["values"])
     ]
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         connection.execute(
             "CREATE TABLE series (component_type VARCHAR, component_name VARCHAR, "
             "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
@@ -177,9 +177,9 @@ def _write_rows(handover: NetworkHandover, series: list[dict[str, Any]]) -> None
 
 def _solved_generator(model: NetworkModel) -> list[dict[str, Any]]:
     """The generator's statics, as the output document carries them."""
-    solved = export_pypsa_network(model)
+    solved = build_pypsa_network(model)
     solved.optimize(include_objective_constant=False)
-    document = extract_results(model, solved, _NO_OUTCOME).document
+    document = build_solved_network(model, solved, _NO_OUTCOME).document
     return [
         parameter
         for parameter in document["parameters"]
@@ -197,7 +197,7 @@ def _series_of(
     handover: NetworkHandover, component_type: str, attribute: str, name: str
 ) -> list[float]:
     """What the solve wrote to parquet, read back the way a warehouse would."""
-    with connected(handover, None) as connection:
+    with open_connection(handover, None) as connection:
         found = connection.execute(
             "SELECT value FROM read_parquet('handover://series') WHERE component_type = ? "
             "AND attribute = ? AND component_name = ? ORDER BY timestep_index",
@@ -326,7 +326,7 @@ def test_solve_reports_the_status_of_the_network_it_wrote() -> None:
 
 @requires_pypsa
 def test_solve_maps_an_infeasible_model_to_a_solve_failure() -> None:
-    with pytest.raises(SolveFailure) as raised:
+    with pytest.raises(SolveError) as raised:
         _solver().solve(_request_for(_single_bus_network(generator_capacity=100)))
 
     assert raised.value.reason is FailureReason.INFEASIBLE
@@ -337,7 +337,7 @@ def test_an_infeasible_solve_writes_nothing() -> None:
     """It raises before the write, so this is the cheap half of the discard rule."""
     request = _request_for(_single_bus_network(generator_capacity=100))
 
-    with pytest.raises(SolveFailure):
+    with pytest.raises(SolveError):
         _solver().solve(request)
 
     with pytest.raises(ObjectNotFoundError):
@@ -393,7 +393,7 @@ def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
 
 
 def test_ambiguous_infeasibility_maps_to_infeasible() -> None:
-    assert _failure_reason("infeasible_or_unbounded") is FailureReason.INFEASIBLE
+    assert _as_failure_reason("infeasible_or_unbounded") is FailureReason.INFEASIBLE
 
 
 def _part_load_network(demand: float) -> NetworkModel:
@@ -446,7 +446,7 @@ class TestExportingACurve:
 
     @requires_pypsa
     def test_the_rebuilt_network_holds_a_curve(self) -> None:
-        rebuilt = export_pypsa_network(_part_load_network(50.0))
+        rebuilt = build_pypsa_network(_part_load_network(50.0))
 
         assert rebuilt.components["Link"].has_piecewise("efficiency")
 
@@ -455,13 +455,13 @@ class TestExportingACurve:
         # pypsa keeps a key in links_t for every attribute that can vary, so the
         # test is that this link has no column in it rather than that the key
         # is absent.
-        rebuilt = export_pypsa_network(_part_load_network(50.0))
+        rebuilt = build_pypsa_network(_part_load_network(50.0))
 
         assert "ccgt" not in rebuilt.links_t.efficiency.columns
 
     @requires_pypsa
     def test_the_breakpoints_arrive_in_order(self) -> None:
-        rebuilt = export_pypsa_network(_part_load_network(50.0))
+        rebuilt = build_pypsa_network(_part_load_network(50.0))
         curve = rebuilt.components["Link"].piecewise["efficiency"]
 
         assert list(curve.xs("p_pu", level="attribute", axis=1)["ccgt"]) == [0.0, 0.5, 1.0]
@@ -471,7 +471,7 @@ class TestExportingACurve:
     def test_the_solve_prices_the_part_load_penalty(self) -> None:
         # 50 MW out of a 100 MW plant sits on the second segment, so the plant
         # burns 85.71 MWh of gas rather than the 83.33 a flat 60% would need.
-        rebuilt = export_pypsa_network(_part_load_network(50.0))
+        rebuilt = build_pypsa_network(_part_load_network(50.0))
         rebuilt.optimize(solver_name="highs", include_objective_constant=False)
 
         assert rebuilt.links_t.p0["ccgt"].iloc[0] == pytest.approx(85.714, abs=0.01)
@@ -479,12 +479,12 @@ class TestExportingACurve:
     def test_a_value_kind_with_no_export_is_refused(self) -> None:
         # The same discipline set_parameter applies: a kind added later fails
         # here rather than being sent as a list and read as a series.
-        from tz_ps_solver_pypsa.statics import _inputs_of
+        from tz_ps_solver_pypsa.statics import _build_pypsa_arguments
 
         with pytest.raises(ValueError, match="no export for value kind"):
             # Deliberately not a ComponentModel: the point is a kind no model
             # can hold yet, which only a stand-in can carry.
-            _inputs_of(_HoldingAnUnknownKind())  # type: ignore[arg-type]
+            _build_pypsa_arguments(_HoldingAnUnknownKind())  # type: ignore[arg-type]
 
 
 class _HoldingAnUnknownKind:

@@ -13,8 +13,8 @@ import pytest
 from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
-    launch,
-    shutdown,
+    start_durable_runtime,
+    stop_durable_runtime,
 )
 from tz_ps_models import NetworkRef, Outcome, VersionId
 from tz_ps_ports import Published, SolveAttempt, SolveSteps, SolveTask
@@ -31,7 +31,7 @@ class RecordingWork:
         self.recorded: list[Published] = []
         self.called = threading.Event()
 
-    def compute(self, task: SolveTask) -> SolveAttempt:
+    def solve(self, task: SolveTask) -> SolveAttempt:
         self.calls.append(task)
         self.called.set()
         return SolveAttempt(Outcome.build_success(), None)
@@ -40,7 +40,7 @@ class RecordingWork:
         self.published.append(job_id)
         return Published(attempt.outcome, None)
 
-    def record(self, job_id: str, published: Published) -> None:
+    def record_outcome(self, job_id: str, published: Published) -> None:
         self.recorded.append(published)
 
 
@@ -49,7 +49,7 @@ class BlockingWork:
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def compute(self, task: SolveTask) -> SolveAttempt:
+    def solve(self, task: SolveTask) -> SolveAttempt:
         self.started.set()
         self.release.wait(timeout=_TIMEOUT_SECONDS)
         return SolveAttempt(Outcome.build_success(), None)
@@ -57,7 +57,7 @@ class BlockingWork:
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         return Published(attempt.outcome, None)
 
-    def record(self, job_id: str, published: Published) -> None:
+    def record_outcome(self, job_id: str, published: Published) -> None:
         return None
 
 
@@ -72,7 +72,7 @@ def blocking_work() -> type[BlockingWork]:
 
 
 @pytest.fixture
-def workflows_url(tmp_path: Path) -> str:
+def build_workflows_url(tmp_path: Path) -> str:
     return f"sqlite:///{tmp_path / 'dbos.sqlite'}"
 
 
@@ -82,7 +82,7 @@ def jobs_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def runtime_for(workflows_url: str) -> RuntimeFactory:
+def runtime_for(build_workflows_url: str) -> RuntimeFactory:
     def _runtime(
         work: SolveSteps,
         *,
@@ -90,7 +90,7 @@ def runtime_for(workflows_url: str) -> RuntimeFactory:
         config: DurableConfig | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
-            system_database_url=url or workflows_url,
+            system_database_url=url or build_workflows_url,
             work=work,
             config=config or DurableConfig(),
         )
@@ -99,15 +99,15 @@ def runtime_for(workflows_url: str) -> RuntimeFactory:
 
 
 @pytest.fixture
-def launch_durable(runtime_for: RuntimeFactory) -> Iterator[Callable[[SolveSteps], None]]:
+def start_durable(runtime_for: RuntimeFactory) -> Iterator[Callable[[SolveSteps], None]]:
     """Teardown is unconditional: DBOS is a process-wide singleton, so a leaked one
     breaks the next test."""
 
-    def _launch(work: SolveSteps) -> None:
-        launch(runtime_for(work))
+    def _start(work: SolveSteps) -> None:
+        start_durable_runtime(runtime_for(work))
 
-    yield _launch
-    shutdown()
+    yield _start
+    stop_durable_runtime()
 
 
 @pytest.fixture

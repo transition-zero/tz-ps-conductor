@@ -13,7 +13,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 from httpx import Response
-from tz_ps_http.app import create_app
+from tz_ps_http.app import build_app
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -95,7 +95,7 @@ def build_client(
 ) -> TestClient:
     """A client over a fresh app. Server exceptions are returned rather than raised, so a
     scenario can read the problem document the catch-all handler writes."""
-    app = create_app()
+    app = build_app()
     for dependency, replacement in (overrides or {}).items():
         app.dependency_overrides[dependency] = replacement
     return stack.enter_context(TestClient(app, raise_server_exceptions=False))

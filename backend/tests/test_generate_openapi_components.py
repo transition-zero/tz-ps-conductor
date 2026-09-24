@@ -74,7 +74,7 @@ class TestBaseSchema:
         assert curve["minProperties"] == 2
 
     def test_piecewise_token_description_names_the_series_option(self, registry_row: Row) -> None:
-        attr = Attribute.from_row(registry_row(type="static or piecewise or series"))
+        attr = Attribute.parse_row(registry_row(type="static or piecewise or series"))
         assert "a per-timestep series is set separately" in gen._description(attr)
 
 
@@ -237,7 +237,7 @@ class TestTheHandWrittenContract:
         # and in the docstring of the function that answers the endpoint. `make
         # openapi-check` validates only the generated half of the contract, so one
         # copy can be corrected and the other left asserting the opposite.
-        from tz_ps_http.vocabulary import every_spelling
+        from tz_ps_http.vocabulary import list_spellings
 
         core = yaml.safe_load(
             (gen.OUTPUT_DEFAULT.parent / "core-api.yaml").read_text(encoding="utf-8")
@@ -250,7 +250,7 @@ class TestTheHandWrittenContract:
         # published half is trimmed to any prefix of the docstring, and the
         # published half is the copy a client actually reads.
         published = _explanation(described, ends_before="`url_token` is the plural")
-        documented = _explanation(str(every_spelling.__doc__), ends_before="Raises")
+        documented = _explanation(str(list_spellings.__doc__), ends_before="Raises")
 
         assert "a framework may pair them any way it likes" in published
         assert published == documented
