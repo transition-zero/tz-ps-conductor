@@ -32,19 +32,21 @@ sequenceDiagram
     participant D as dependencies
     L->>T: start_telemetry(config)
     Note over T: a refused section stops startup here
+    Note over T: a provider set by another component stops startup here
     opt first enabled start in this process
-        T->>G: set tracer, meter and logger providers
+        T->>G: set providers, attach one delegating processor per signal
     end
-    T->>G: attach span processor, log processor, metric reader
+    T->>G: give each delegating processor a batch processor, add metric reader
     L->>D: get_warehouse(), get_runner()
     L->>D: clear_runner()
-    L->>T: stop_telemetry()
-    T->>G: flush, shut down processors, remove metric reader
+    L->>T: stop_telemetry(), in finally
+    T->>G: flush, shut down batch processors, remove metric reader
 ```
 
 - **Start runs first in the lifespan**, before `get_warehouse()`. A refused section stops startup before the warehouse opens or the runner recovers a job.
-- **Stop runs last**, after `clear_runner()`, in a worker thread. The final flush does network I/O, and against an unreachable endpoint it can wait for the exporter timeout, 10 s by default. `clear_dependencies()` also calls it.
-- **The providers are set once per process.** OpenTelemetry ignores a second `set_tracer_provider`, and the same holds for the meter and logger providers. So the first enabled start sets them, and each start attaches a new span processor, log processor and metric reader. Each stop flushes and shuts those down. A shut-down processor stays attached and drops what it receives, so a service that starts, stops and starts again exports each signal exactly once.
+- **Stop always runs.** Everything after start sits in a `try`, and the `finally` stops telemetry in a worker thread, after `clear_runner()` on a normal shutdown. So a warehouse or runner that fails to start does not leave exporters running. The final flush does network I/O, and against an unreachable endpoint it can wait for the exporter timeout, 10 s by default. `clear_dependencies()` also calls it.
+- **The providers are set once per process.** OpenTelemetry ignores a second `set_tracer_provider`, and the same holds for the meter and logger providers. So the first enabled start sets them and attaches one delegating span processor and one delegating log processor, which stay for the life of the process. Each start gives them a fresh batch processor and adds a metric reader. Each stop flushes and shuts those down and clears them. A service that starts, stops and starts again has one processor per signal and exports each signal exactly once. Attaching a new processor per start instead would leave every shut-down one attached, still running for every span.
+- **A provider set by another component stops an enabled start.** If something else, such as `opentelemetry-instrument`, set a global provider first, OpenTelemetry would ignore the backend's. The backend's exporters would then sit on a provider nothing uses. So an enabled start refuses, naming the provider already set. With telemetry off, the backend leaves any existing provider alone.
 
 Library use without the HTTP service, such as a notebook, gets no telemetry. Setup lives in the lifespan, not in `get_warehouse()` or `get_runner()`.
 
@@ -63,29 +65,33 @@ The SDK's tuning variables stay live. They cover timeouts, batching, the metric 
 ## Dependencies
 
 - Runtime: `opentelemetry-api`, `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`, each `>=1.44,<2`. HTTP/protobuf rather than gRPC, because that is the exporter DBOS's `otel` extra pins, so switching DBOS on later adds no second exporter.
-- Dev: `opentelemetry-proto`, to decode what the test receiver gets, and `opentelemetry-test-utils`. The latter pins `opentelemetry-sdk` to one exact version, so SDK bumps must move with it.
+- Dev: `opentelemetry-proto`, to decode what the test receiver gets.
 
 ## Tests
 
 The acceptance scenarios are in `backend/tests/features/telemetry_setup.feature`. They cover:
 
 - telemetry off with no section, and off with a section that names an endpoint;
+- a provider set by another component left alone when telemetry is off, and refused when it is on;
 - a span, a metric and a log record reaching the endpoint after the durable runner has started;
 - the service name and version on all three signals;
 - export on stop, and exactly one export after a restart;
-- a refused section stopping startup;
+- a refused section stopping startup, and a failed startup stopping telemetry;
 - an unreachable endpoint that fails no request.
 
 They run against a test OTLP receiver in `backend/tests/support/otlp_receiver.py`, an HTTP server that decodes each export request. Tests flush the providers rather than sleep.
 
-The providers are set once per process, and a test worker runs many scenarios. So an autouse fixture calls a test-only `clear_telemetry()` and OpenTelemetry's own reset helpers from `opentelemetry-test-utils`, as `clear_logging_handlers()` does for logging. Without it, a telemetry-off scenario that follows a telemetry-on one on the same worker would see recording spans, and would fail depending on test order.
+The providers are set once per process, and a test worker runs many scenarios. The test process never resets them. Resetting OpenTelemetry's globals does not work: `ProxyTracer` caches the first real tracer it resolves, so a tracer taken at module level, the normal way to instrument code, stays bound to the old provider and later scenarios emit nothing. So the four scenarios that need a process where telemetry was never set up, or where another component set a provider, run in a child process, as the crash-recovery test does. The rest share one set of providers per test worker.
 
 ## Rejected alternatives
 
 - **`OTEL_*` variables as the config.** This is what operators expect, but it breaks the rule that the document decides, and the SDK falls back to localhost with no endpoint and ignores unknown variables, so the backend would need its own checks anyway.
 - **A new `tz_ps_telemetry` package.** It adds a layer for one caller. `tz_ps_composer` already controls build order.
-- **A delegating processor swapped at start and stop.** It keeps one processor attached, but this repository would then implement the SDK's processor interfaces and follow them across releases, for no difference a test can see.
-- **Running telemetry-on scenarios in a child process.** No private state is reset, but each scenario pays for a new interpreter and its steps hide the process boundary.
+- **Resetting OpenTelemetry's globals between tests,** with `opentelemetry-test-utils`. It leaves module-level tracers bound to the old provider, and the package offers no stability guarantees.
+- **Running every telemetry-on scenario in a child process.** Each scenario pays for a new interpreter, and its steps hide the process boundary.
+- **Adopting a provider another component set.** Its resource, not the backend's, would name the service, and its owner also exports.
+- **A new batch processor attached at each start.** It needs no processor classes of its own, but the SDK cannot remove a span or log processor, so the shut-down ones pile up and each still runs for every span. The delegating processors are the cost of avoiding that: this repository implements the SDK's processor interfaces and must follow them across releases.
+- **Making stop final for the process.** Every test scenario starts the service, so each would need its own process.
 - **Automatic FastAPI request spans.** These need their own scenarios and a decision on how a trace id relates to the per-request correlation id.
 
 ## Left to later work
