@@ -5,6 +5,7 @@ something the composition root can hold an instance of.
 
 from __future__ import annotations
 
+import concurrent.futures
 import threading
 import uuid
 from collections.abc import Mapping
@@ -72,7 +73,13 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
         if _runtime is None:
             DBOS(config=_dbos_config(runtime.system_database_url))
             DBOS.launch()
-            DBOS.register_queue(QUEUE_NAME, worker_concurrency=runtime.config.worker_concurrency)
+            # register_queue refuses to run on a thread with a running event loop.
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(
+                    DBOS.register_queue,
+                    QUEUE_NAME,
+                    worker_concurrency=runtime.config.worker_concurrency,
+                ).result()
         elif runtime.system_database_url != _runtime.system_database_url:
             # DBOS would go on checkpointing to the first database while its caller
             # reads job records from the second.
