@@ -95,7 +95,7 @@ def list_projects(
     projects = Project.build_factory(warehouse).list_projects()
     return schemas.ProjectPage(
         items=[
-            schemas.Project(name=each.name, description=each.description)
+            schemas.Project(name=each.project.name, description=each.project.description)
             for each in projects[offset : offset + limit]
         ],
         total=len(projects),

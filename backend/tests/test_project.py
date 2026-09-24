@@ -132,16 +132,27 @@ class TestSaveNetwork:
         assert duplicate.project_name == "acme"
 
 
+class TestStamps:
+    def test_a_new_project_reports_equal_stamps(self) -> None:
+        # Act
+        project = Project.create_project("acme")
+
+        # Assert
+        assert project.created_at == project.updated_at
+
+
 class TestUpdateDescription:
-    def test_it_changes_the_description(self) -> None:
+    def test_it_changes_the_description_and_keeps_created_at(self) -> None:
         # Arrange
         project = Project.create_project("acme")
+        created_at = project.created_at
 
         # Act
         project.update_description("2035 pathways")
 
         # Assert
         assert project.description == "2035 pathways"
+        assert project.created_at == created_at
         assert Project.get_project("acme").description == "2035 pathways"
 
 
@@ -177,4 +188,4 @@ class TestList:
         found = Project.build_factory(get_warehouse()).list_projects()
 
         # Assert
-        assert [each.name for each in found] == ["alpha", "zeta"]
+        assert [each.project.name for each in found] == ["alpha", "zeta"]

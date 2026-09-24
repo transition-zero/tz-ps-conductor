@@ -4,6 +4,7 @@ through ``Project.build_factory(warehouse)``."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from tz_ps_datawarehouse import NetworkNotFoundError, Warehouse
 from tz_ps_models import (
@@ -51,6 +52,14 @@ class Project:
     @property
     def description(self) -> str:
         return self._record.project.description
+
+    @property
+    def created_at(self) -> datetime:
+        return self._record.created_at
+
+    @property
+    def updated_at(self) -> datetime:
+        return self._record.updated_at
 
     def update_description(self, text: str) -> None:
         """Raises ProjectNotFoundError if the project no longer exists."""
@@ -261,5 +270,5 @@ class ProjectFactory:
     def get_project(self, name: str) -> Project:
         return Project(self.warehouse.projects.get(name), self.warehouse)
 
-    def list_projects(self) -> list[ProjectModel]:
-        return [each.project for each in self.warehouse.projects.list()]
+    def list_projects(self) -> list[ProjectRecord]:
+        return self.warehouse.projects.list()
