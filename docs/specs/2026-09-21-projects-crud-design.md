@@ -50,13 +50,21 @@ name — where the network listing already sorts by `created_at`.
 
 ## Sequencing
 
-Two pull requests, in order. Each is independently releasable.
+Three pull requests, stacked. Each is independently releasable.
 
-1. **PR A — project records.** Model and persistence only: no change to the published
-   contract. It does change the `ProjectWarehouse` port, so every consumer of
-   `get`/`list`/`create`/`update` moves with it in the same PR — `ProjectFactory`
-   included — rather than waiting for PR B.
-2. **PR B — the CRUD surface.** Routes, contract, Python API.
+1. **#288 — the CRUD surface on today's storage.** Landed first, out of the order this
+   design was written in: `Project` on `main` is already `{name, description}`, so list,
+   read, patch and delete needed no model or warehouse change. It serves the body
+   without stamps and knows nothing of the reserved project. Before anything stacks on
+   it, it rebases onto this branch and takes the vocabulary names `main` now uses
+   (`Project.build_factory(...).get_project(...)`, `_build_path`,
+   `build_problem_responses`).
+2. **PR A — project records.** Model and persistence, plus the reserved-project guards:
+   no change to the published contract. It does change the `ProjectWarehouse` port, so
+   every consumer of `get`/`list`/`create`/`update` moves with it in the same PR —
+   `ProjectFactory` and #288's routes included. **Steps** below is the plan.
+3. **PR B — surface the records.** The stamps in the body, the `_unassigned` token, the
+   `reserved-project` problem, and the listing that materialises the reserved project.
 
 ---
 
@@ -149,16 +157,18 @@ precisely why `_paths._UNASSIGNED_PROJECT_SEGMENT` could take that spelling on d
 
 ## ReservedProjectError
 
-A new error in `tz_ps_datawarehouse.errors`, raised by **both** adapters from `delete`
-and `update` when the name is `""`.
+A new error in `tz_ps_datawarehouse.errors`, raised by **both** adapters from `create`,
+`update` and `delete` when the name is `""`.
 
 It belongs in the port rather than in the route. `NetworkWarehouse.add` documents that
 "an empty `network.project` is the reserved unassigned project and always exists", so an
 adapter that lets a caller delete it contradicts the port's own guarantee — and `project.delete()` from a notebook has to refuse for the same
 reason a request does. `update` is refused with it: the reserved project is not a
-record a user owns, so it has no description to set.
+record a user owns, so it has no description to set. `create` is refused with it too:
+the reserved project exists by definition, so there is nothing for a caller to create,
+and a description written onto it that way could never be changed or removed.
 
-`ProjectWarehouse.delete` and `.update` gain the raise to their docstrings.
+`ProjectWarehouse.create`, `.update` and `.delete` gain the raise to their docstrings.
 
 The guard sits on the **public** methods only. `_json_mirror.ProjectMirror.save_project`
 publishes a git write into the JSON layout by calling `JsonProjectWarehouse.create`
@@ -174,14 +184,280 @@ mirror write's own clock rather than the commit dates git derives its answer fro
 so the same project read back through the JSON adapter would report different times
 than through the git one. The mirror passes the stamps it is publishing.
 
-## Tests
+## Steps
 
-`ProjectWarehouse` contract tests, run against both adapters, covering:
+One pull request, six commits. Every step writes its tests first, then the change, then
+the callers that must move for `make -C backend lint` and `make -C backend test` to pass
+again — and each commit passes both, except where step 3 says otherwise. Names come from
+the verb table in `backend/CLAUDE.md`; the reference implementation in #279 has all of
+this working under the names it had before the vocabulary landed, so lift the bodies
+from there and rename as you go. `#288` is the base, rebased and renamed as
+**Sequencing** says.
 
-- create stamps both; update moves `updated_at` and not `created_at`;
-- a pre-envelope file reads back with stamps rather than raising;
-- `delete("")` and `update("")` raise `ReservedProjectError`;
-- `ProjectModel(name="_unassigned")` raises.
+### Step 1 — `ProjectRecord`, and the name the token reserves
+
+Test first, in a new `backend/libs/tz_ps_models/tests/test_project_model.py`:
+
+- a `ProjectRecord` carries the project and both stamps;
+- `ProjectModel(name="_unassigned")` raises `ValidationError`;
+- `ProjectModel(name="")` is still legal.
+
+Change, in `backend/libs/tz_ps_models/src/tz_ps_models/project.py`:
+
+- `UNASSIGNED_PROJECT_TOKEN = "_unassigned"`, with a one-line docstring saying it is the
+  name HTTP addresses the reserved project by and is refused so exactly one project
+  answers to it. PR B imports it from here rather than spelling the string again.
+- `_validate_name` refuses `UNASSIGNED_PROJECT_TOKEN` before `validate_addressable_name`.
+- `class ProjectRecord(BaseModel)` — frozen, `extra="forbid"`, fields `project:
+  ProjectModel`, `created_at: datetime`, `updated_at: datetime`, exactly as
+  **ProjectRecord** above shows it.
+- Both exported from `tz_ps_models/__init__.py`.
+
+Sweep — three tests exist only to prove a project *can* be named `_unassigned`, and
+now assert the opposite of the model:
+
+- `libs/tz_ps_datawarehouse/tests/test_json_warehouse.py`
+  `TestProjectCreate.test_a_name_resembling_the_reserved_segment_is_an_ordinary_project`
+  — delete;
+- `libs/tz_ps_datawarehouse/tests/test_warehouse_names.py`
+  `TestReservedAndColliding.test_the_unassigned_project_is_distinct_from_one_named_after_its_segment`
+  and `test_creating_a_project_named_after_the_reserved_segment_is_not_a_conflict` —
+  delete, and drop "the reserved unassigned project's own segment" from the module
+  docstring;
+- `test_paths.py` keeps `encode_project_segment("_unassigned") != "_unassigned"`: that
+  is a fact about the encoder, and still true.
+- `backend/CLAUDE.md`, the paragraph on the `_unassigned` segment (under the storage
+  rules, "every other name goes through the digest, so a project actually named
+  `_unassigned` cannot collide with it"): now says `ProjectModel` refuses the name, so
+  nothing can be stored under one that collides with it.
+
+Commit: *Add ProjectRecord, and refuse the reserved token as a project name*.
+
+### Step 2 — The JSON adapter stores an envelope
+
+The port is unchanged here: the adapter still answers a `ProjectModel`, so this step is
+green on its own, and step 3 then only has to *expose* what the file already holds.
+
+Test first, in `libs/tz_ps_datawarehouse/tests/test_json_warehouse.py`, reading the
+file with `json.loads` rather than through the adapter:
+
+- after `create`, the record file holds the keys `created_at`, `updated_at` and
+  `project`, and `project` holds `{name, description}`;
+- after `update`, `updated_at` has moved and `created_at` has not;
+- a pre-envelope file — a bare `ProjectModel.model_dump_json()` written straight to
+  `build_project_record_path(root, "acme")` — reads back through `get` without raising,
+  and an `update` rewrites it into an envelope;
+- `TestACorruptProjectRecord` gains `test_get_raises_on_a_file_it_cannot_open`: the
+  record file `chmod`'d to `0o000` is a `CorruptRecordError`, not an `OSError` (restore
+  the mode in a `finally` so `tmp_path` can be cleaned up). The existing not-UTF-8 and
+  not-JSON cases keep passing.
+
+Change, in `adapters/outbound/json_project_warehouse.py`:
+
+- `_write_record(self, project: ProjectModel, *, created_at: datetime, updated_at:
+  datetime) -> ProjectRecord` — the one envelope write: `{"created_at": …isoformat(),
+  "updated_at": …isoformat(), "project": project.model_dump(mode="json")}` through
+  `write_atomically`, answering the record it wrote. Its docstring carries the
+  constraint from **ReservedProjectError** above: no reserved-project guard here,
+  because the mirror publishes the materialise through it.
+- `_read(self, path) -> ProjectRecord` — parses the envelope; a document with no
+  `project` key is a pre-envelope file whose two stamps are both the file's mtime
+  (`datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)`). `OSError` joins the
+  exceptions folded into `CorruptRecordError`, since the mtime read can now fail.
+- `create` stamps both with one `datetime.now(UTC)`; `update` reads the existing record
+  first and carries its `created_at` forward; `_create_unassigned_project` stamps both.
+  All three write through `_write_record`. For this step their public return types
+  stay as the port declares them — `get` and `list` answer `_read(path).project`.
+
+Commit: *Store a project's stamps in an envelope on the JSON adapter*.
+
+### Step 3 — The port answers records, on both adapters
+
+The port change makes both adapters non-conforming at once, and the composer's
+`ProjectFactory` and every test that reads `.description` off a `get` move with them.
+That cannot be split into green commits: mypy rejects an adapter whose `get` answers a
+`ProjectRecord` while the port still says `ProjectModel`, and rejects the port change
+until both adapters follow. **This is the one step that lands as a single commit**,
+and the one to write the contract tests for before touching anything.
+
+Test first, in a new `libs/tz_ps_datawarehouse/tests/test_project_warehouse_contract.py`
+against the existing `projects` fixture in `conftest.py`, which already runs each test
+against both adapters:
+
+- `create` answers a record whose two stamps are equal;
+- `update` moves `updated_at` and not `created_at`, and answers the new description
+  (sleep 1.1 s between the two writes — git dates a commit to the whole second, which
+  is the invariant **Where the stamps come from** records);
+- `get` reads back the record `create` answered, `project` and `created_at` alike;
+- `get` of an absent name raises `ProjectNotFoundError`;
+- `list` answers records sorted by name, carrying each one's `created_at`.
+
+Two adapter-specific tests beside it:
+
+- `test_git_json_warehouse.py`: the record's `created_at` and `updated_at` both derive
+  from commits — after a create and, one second later, an update, `created_at` is
+  unmoved and `updated_at` is later;
+- `test_json_git_interop.py`: a project written through the git adapter reads the same
+  two stamps back through a `JsonProjectWarehouse` on the same root — the mirror passes
+  the stamps rather than minting its own, as **ReservedProjectError** above requires.
+
+Change:
+
+- `warehouse.py` — `ProjectWarehouse.create` and `.update` return `ProjectRecord`
+  ("answering with the record written"; `created_at` does not move on update); `get`
+  and `list` return `ProjectRecord` / `list[ProjectRecord]`, `list` "sorted by name".
+- `json_project_warehouse.py` — `create`, `update`, `get`, `_create_unassigned_project`
+  answer the record `_write_record` / `_read` gives them; `list` answers records.
+- `git_json_project_warehouse.py` — `_read_record_at_commit(self, segment, commit_sha)
+  -> ProjectRecord`: `project` from `_read_project_at_commit`, `created_at` from
+  `_git.read_root_commit_date(root, commit_sha)`, `updated_at` from
+  `_git.read_commit_metadata(root, commit_sha).created_at`. `_commit_project` answers
+  it, so `create`, `update` and the materialise in `get` do too; `get` and `list` read
+  through it; `_publish` (the reconcile path) hands it to the mirror.
+- `_json_mirror.py` — `ProjectMirror.save_project(self, record: ProjectRecord) -> int`
+  calls `JsonProjectWarehouse._write_record(record.project, created_at=…,
+  updated_at=…)` in place of the public `create`-then-`update`; the docstring says
+  why (the reserved project's materialise publishes through here, and the public
+  methods will refuse it from step 6). `ProjectAlreadyExistsError` import goes.
+- `backend/src/tz_ps_composer/project.py` — `Project` holds `_record: ProjectRecord`;
+  `name` and `description` read through `_record.project`; `ProjectFactory.create_project`
+  and `get_project` pass the record the port answers into `Project(record, warehouse)`.
+  Nothing new is exposed yet — step 5 does that.
+
+Sweep, mechanical — every `.get(name).description` becomes
+`.get(name).project.description`, every `.get(name).name` becomes `.project.name`,
+and every `[p.name for p in ….list()]` becomes `[r.project.name for r in ….list()]`:
+
+- `test_json_warehouse.py` (`TestProjectCreate`, `TestCaseSensitivity`,
+  `TestProjectUpdate`, `TestProjectGet` — where `test_get_returns_the_record` compares
+  `.project` to the model — `TestProjectListing`, `TestPersistsAcrossInstances`,
+  `TestReferentialIntegrity`);
+- `test_git_json_warehouse.py` (`TestProjectConstruction`, `TestProjectCreate`,
+  `TestProjectUpdate`, `TestProjectGet`, `TestProjectListing`);
+- `test_json_git_interop.py` (eight asserts, all `.description` reads and one listing);
+- `test_git_migration.py` (three `.description` reads and the listing in
+  `TestNothingToDo`);
+- `test_concurrent_writes.py` `_read_a_project`;
+- `test_warehouse_names.py` `TestAwkwardNames.test_a_project_round_trips` and
+  `TestReservedAndColliding.test_case_only_project_names_stay_separate`;
+- `backend/tests/test_dependencies.py` is untouched: `list()` on an untouched root
+  is still `[]` after this PR, because the reserved project is materialised in `list`
+  by PR B, not here.
+
+Commit: *Answer a ProjectRecord from the project warehouse, on both adapters*.
+
+### Step 4 — The git import keeps an envelope's stamps
+
+Test first, in `libs/tz_ps_datawarehouse/tests/test_git_migration.py`
+`TestMigratesUnderTheOriginalNames`:
+
+- a JSON record whose envelope says `created_at` 2024-01-01 and `updated_at`
+  2024-01-02, imported by constructing `GitJsonProjectWarehouse` over the root, reads
+  back with exactly those two stamps — not the file's mtime — asserted to the whole
+  second;
+- the same with a *naive* `updated_at` of `2024-01-01T09:00:00`, run with the process
+  timezone pinned east of UTC (monkeypatch `TZ=Asia/Tokyo`, `time.tzset()`): it reads
+  back as 09:00 UTC. This pins the trap **Where the stamps come from** describes — the
+  import skips the second commit when the two stamps fall in the same second, and
+  `datetime.timestamp()` reads a naive stamp as local time, so nine hours east a naive
+  09:00 compares equal to an aware 00:00Z and the update is lost.
+
+Change, in `adapters/outbound/_git.py` `_migrate_project_file`:
+
+- parse the file with `json.loads`; an envelope (a dict holding `project`) gives the
+  model and both stamps, a bare document gives the model and the mtime for both, as
+  `JsonProjectWarehouse._read` does. `json.JSONDecodeError`, `KeyError`, `TypeError`
+  and `ValueError` join the exceptions that become `CorruptRecordError`.
+- the first commit takes `author_date=created_at`; when
+  `_whole_second(updated_at) != _whole_second(created_at)` a second commit follows,
+  parented on the first, at `author_date=updated_at` and
+  `version_number=_MIGRATED_VERSION_NUMBER + 1`, so the tip carries `updated_at`.
+- `_whole_second(value: datetime) -> int` reads a naive stamp as UTC
+  (`value.replace(tzinfo=value.tzinfo or UTC).timestamp()`), with a docstring naming
+  the `datetime.timestamp` trap above — that is the one comment this step earns.
+
+Commit: *Carry a project's stamps through the git import*.
+
+### Step 5 — The Python API, and #288's routes, read the record
+
+Test first, in `backend/tests/test_project.py`:
+
+- `TestStamps`: a new project's `created_at` equals its `updated_at`;
+- `TestUpdateDescription`: it changes the description, keeps `created_at`, and
+  `Project.get_project("acme").description` sees the change;
+- `TestList`: `Project.build_factory(get_warehouse()).list_projects()` answers records,
+  by name.
+
+Change, in `backend/src/tz_ps_composer/project.py`:
+
+- `Project.created_at` and `Project.updated_at` properties, reading `_record`;
+- `update_description(self, text: str) -> None` (from #288) rebinds `_record` to the
+  record `projects.update(...)` answers, rather than building a model of its own;
+- `ProjectFactory.list_projects(self) -> list[ProjectRecord]` replaces #288's
+  `list()`, which answered models — beside `create_project` and `get_project`, the bare
+  verb takes its object.
+
+Sweep, in `backend/libs/tz_ps_http/src/tz_ps_http/routes.py` (#288's routes):
+
+- `list_projects` calls `list_projects()` and builds each item from
+  `each.project.name` / `each.project.description`;
+- `_build_project_resource` is unchanged: the body stays `{name, description}` until
+  PR B, and `api_contract_conformance.feature` keeps proving the contract has not
+  moved.
+
+Commit: *Expose a project's stamps on the Python API*.
+
+### Step 6 — `ReservedProjectError`
+
+Test first:
+
+- `libs/tz_ps_datawarehouse/tests/test_errors.py`: the error names the project and is
+  a `RuntimeError` (present, refused for what it is — not a `KeyError`);
+- `test_project_warehouse_contract.py`: `create(ProjectModel(name=""))`, `update` of
+  the reserved project and `delete("")` each raise `ReservedProjectError`, and the
+  project is still there after the refused delete;
+- `backend/tests/test_project.py`: `Project.get_project("").update_description(...)` and
+  `.delete()` raise it.
+
+Change:
+
+- `errors.py` — `class ReservedProjectError(RuntimeError)` taking `name`, exported from
+  `tz_ps_datawarehouse/__init__.py`;
+- `warehouse.py` — the raise on `create`, `update` and `delete`, worded as
+  **ReservedProjectError** above argues each one;
+- both adapters — `if name == "": raise_logged(logger, ReservedProjectError(name))` as
+  the first line of `create`, `update` and `delete`. The guard sits on the public
+  methods only; `_write_record` and the git `_commit_project` stay unguarded, which is
+  what lets `get("")` and the mirror materialise it;
+- `backend/src/tz_ps_composer/project.py` — `update_description` and `delete` name the
+  error in their docstrings.
+
+Sweep — two tests assert the reserved project *can* be created explicitly, and one
+seeds it that way:
+
+- `test_json_warehouse.py` and `test_git_json_warehouse.py`
+  `test_allows_creating_the_unassigned_project_explicitly` become
+  `test_refuses_creating_the_unassigned_project_explicitly`, asserting the raise and
+  that `get("")` still answers an empty description;
+- `test_json_warehouse.py`
+  `test_a_create_that_lands_first_is_not_overwritten_by_the_read_that_missed_it` seeds
+  through `_write_record` instead of the public `create`, since that is now the only
+  write that reaches the reserved project.
+
+The HTTP mapping to 409 `reserved-project` is PR B's: no route can reach the reserved
+project until the token exists, so nothing can raise it over HTTP yet.
+
+Commit: *Refuse to create, update or delete the reserved project*.
+
+### What PR A leaves to PR B
+
+- The stamps in the HTTP body, and the two page shapes.
+- The `_unassigned` token, inbound and outbound, imported from
+  `UNASSIGNED_PROJECT_TOKEN`.
+- `ReservedProjectError` → 409 `reserved-project` in `_PROBLEM_BY_ERROR`.
+- `list()` materialising the reserved project, on both adapters and in
+  `ProjectFactory.list_projects()`: the collection and the item route must agree, and
+  only PR B has an item route that can name it.
 
 ---
 
@@ -343,7 +619,9 @@ for what it is, and emptying it would not make the delete succeed.
 
 ## Python API
 
-Routes stay thin translators. Every operation the API offers, a notebook offers.
+Routes stay thin translators. Every operation the API offers, a notebook offers. PR A
+(step 5) lands this surface; PR B changes only what `list_projects()` answers, once the
+reserved project is materialised.
 
 ```python
 ProjectFactory.list_projects() -> list[ProjectRecord]
