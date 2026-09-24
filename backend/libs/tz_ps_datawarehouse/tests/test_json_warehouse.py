@@ -975,16 +975,13 @@ class TestACorruptProjectRecord:
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
         # Arrange
-        project_warehouse.create(_project())
         path = build_project_record_path(tmp_path, "acme")
-        path.chmod(0o000)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.mkdir()
 
         # Act / Assert
-        try:
-            with pytest.raises(CorruptRecordError):
-                project_warehouse.get("acme")
-        finally:
-            path.chmod(0o600)
+        with pytest.raises(CorruptRecordError):
+            project_warehouse.get("acme")
 
     def test_get_raises_on_a_file_that_is_not_utf8(
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
