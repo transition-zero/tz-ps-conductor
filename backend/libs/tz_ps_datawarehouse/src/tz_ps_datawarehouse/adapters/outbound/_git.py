@@ -513,6 +513,16 @@ def _parse_written_at(value: str | None) -> datetime | None:
         return None
 
 
+def _whole_second(value: datetime) -> int:
+    """Seconds since the epoch, reading a naive stamp as UTC.
+
+    ``datetime.timestamp`` reads a naive stamp as local time, so east of UTC a naive
+    09:00 compares equal to an aware 00:00Z and the import skips the commit that
+    carries ``updated_at``.
+    """
+    return int(value.replace(tzinfo=value.tzinfo or UTC).timestamp())
+
+
 def _as_utc(value: datetime | None) -> datetime | None:
     # created_at, which this is sorted beside and falls back to, is always aware, and a
     # stored timestamp can be naive: comparing the two raises.
@@ -1042,8 +1052,14 @@ def _migrate_project_file(
             return False
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-            body = raw["project"] if isinstance(raw, dict) and "project" in raw else raw
-            project = ProjectModel.model_validate(body)
+            enveloped = isinstance(raw, dict) and "project" in raw
+            project = ProjectModel.model_validate(raw["project"] if enveloped else raw)
+            created_at = (
+                datetime.fromisoformat(raw["created_at"])
+                if enveloped
+                else datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+            )
+            updated_at = datetime.fromisoformat(raw["updated_at"]) if enveloped else created_at
         except (ValidationError, ValueError, KeyError, TypeError) as unreadable:
             raise CorruptRecordError(path) from unreadable
         segment = encode_project_segment(project.name)
@@ -1073,8 +1089,18 @@ def _migrate_project_file(
                 parent_sha=None,
                 title=_GENERIC_PROJECT_TITLE,
                 version_number=_MIGRATED_VERSION_NUMBER,
-                author_date=datetime.fromtimestamp(path.stat().st_mtime, tz=UTC),
+                author_date=created_at,
             )
+            if _whole_second(updated_at) != _whole_second(created_at):
+                commit_sha = _commit_project(
+                    root,
+                    segment,
+                    project,
+                    parent_sha=commit_sha,
+                    title=_GENERIC_PROJECT_TITLE,
+                    version_number=_MIGRATED_VERSION_NUMBER + 1,
+                    author_date=updated_at,
+                )
             logger.info("imported project %r", project.name)
         else:
             version_number = read_commit_metadata(root, current_sha).version_number + 1
