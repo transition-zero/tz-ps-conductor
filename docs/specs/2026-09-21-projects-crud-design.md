@@ -166,7 +166,10 @@ adapter that lets a caller delete it contradicts the port's own guarantee — an
 reason a request does. `update` is refused with it: the reserved project is not a
 record a user owns, so it has no description to set. `create` is refused with it too:
 the reserved project exists by definition, so there is nothing for a caller to create,
-and a description written onto it that way could never be changed or removed.
+and a description written onto it that way could never be changed or removed. Over HTTP
+the empty name never reaches the port — `schemas.ProjectCreate.name` is an
+`AddressableName`, `min_length=1`, so `POST /projects` refuses it at validation — which
+makes the guard on `create` a rule for the Python API and for the port's own contract.
 
 `ProjectWarehouse.create`, `.update` and `.delete` gain the raise to their docstrings.
 

@@ -241,7 +241,7 @@ when the routes are written, not here.
 | `POST` | `…/networks` | 201 + `Location` + `ETag` | 404, 409, 422 |
 | `GET` | `…/networks` | 200 | 404 |
 | `GET` | `…/networks/{name}` | 200 + `ETag` | 404 |
-| `PUT` | `…/networks/{name}` | 200 + `ETag` | 404, 409, 412, 422 |
+| `PUT` | `…/networks/{name}` | 200 + `ETag` | 404, 409, 412, 422, 501 |
 | `DELETE` | `…/networks/{name}` | 204 | 404 |
 
 One body, from one `NetworkRecord`, for list, get, create and replace alike:
