@@ -33,8 +33,8 @@ Out: component CRUD, runs and solving, network rename, paging for component list
 Five defects fall out of that asymmetry, and this design closes all of them:
 
 1. `list_networks` and `get_network` return the same declared schema at different
-   fidelity: `_network_resource` never sets `metadata`, `get_network` does.
-2. `routes._created_record` synthesises a `NetworkRecord` that its own docstring
+   fidelity: `_build_network_resource` never sets `metadata`, `get_network` does.
+2. `routes._build_created_record` synthesises a `NetworkRecord` that its own docstring
    admits is "only sound for a first version".
 3. `get_network` makes two warehouse reads to compose one body.
 4. Versions are addressable only through a query parameter.
@@ -80,8 +80,9 @@ class NetworkSummary(BaseModel):
 - `NetworkSummary.status` is already redundant. `VersionInfo.status` documents itself
   as "the same fact as `NetworkModel.status`, set once, by the adapter storing the
   network, from that network, so the two cannot be written apart", and both adapters
-  honour that — `_to_version_info` reads `meta.status`, and the JSON adapter's
-  `_version_info(path, created_at, network.status)` takes it from the model. So
+  honour that — `_build_version_info_from_commit` reads `metadata.status`, and the JSON
+  adapter's `_build_version_info(path, created_at, network.status)` takes it from the
+  model. So
   `summary.status == summary.version.status` by construction.
 
 Strip the duplicate and the two types differ by exactly `created_at` and `metadata`.
@@ -91,7 +92,7 @@ Strip the duplicate and the two types differ by exactly `created_at` and `metada
 `metadata` **stays**. Taking it off the record was the obvious saving, and it is the
 one thing the collapse cannot afford: it is reachable nowhere else.
 `NetworkModel.metadata` is where a solver's attributes are stored — the PyPSA solver
-emits `objective` and `solve_time` — and `fold.results_of` only *reads* it, narrowing to
+emits `objective` and `solve_time` — and `fold.build_run_result` only *reads* it, narrowing to
 a `RunResult` and dropping every non-numeric value, which is why `NetworkResults`
 publishes `objective` alone. Dropping it from the response would make every other
 attribute unreachable over HTTP.
@@ -150,15 +151,13 @@ port that no longer exists.
 | `NetworkSummary.status` | `record.version.status` |
 | `NetworkRecord.current_version` | `NetworkRecord.version` |
 | `NetworkWarehouse.get_summary` | `get_record(key, version_id=…)` |
-| `stored_network.summary_of` | `record_of` |
-| `Project.network_summary` | `Project.get_network_record(name, version_id=…)` |
-| `Project.network_record` | `Project.get_network_record` (naming rule, below) |
-| `Project.network_records` | `Project.list_network_records` (same rule) |
-| `routes._created_record` | a real `get_record` after the create |
+| `stored_network.build_summary` | `build_record` |
+| `Project.get_network_summary` | `Project.get_network_record(name, version_id=…)` |
+| `routes._build_created_record` | a real `get_record` after the create |
 | two reads in `routes.get_network` | one |
 | `ProjectWarehouse.list_networks` | `ProjectWarehouse.list_network_records` |
 | `Project.list_networks` | `Project.list_network_records()` |
-| `tests/test_project.py:44`, `:49` | the same, reading `record.key` |
+| `tests/test_project.py:39`, `:44` | the same, reading `record.key` |
 | `docs/examples/pypsa/example-3/import_a_preconstructed_model.ipynb:308` | the same |
 
 One record-bearing listing per level, by the rule this design applies to
@@ -167,7 +166,7 @@ one on the same port is the same strict-subset smell.
 
 The replacement is `ProjectWarehouse.list_network_records`, **not**
 `NetworkWarehouse.list(project)`. `list_networks` does not only delegate — it calls
-`require_existing_project` first, and the port documents the `ProjectNotFoundError` that
+`get_existing_project_name` first, and the port documents the `ProjectNotFoundError` that
 raises. `NetworkWarehouse.list` enforces nothing, so swapping to it would turn that
 error into an empty list. Three tests pin the current behaviour and would have caught
 it: `test_unknown_project_raises`, `test_list_networks_unknown_project_raises` and
@@ -188,18 +187,10 @@ which already returns full `NetworkRecord` bodies. `GET …/networks` pages that
 under the rules in **Paging** below — `limit`, `offset`, newest first with `key` as the
 tiebreak.
 
-## Naming
-
-`backend/CLAUDE.md` now requires a method called with parentheses to carry a verb, and
-names this very method as its example: "`Project.get_network_record(name)` says the
-read that `Project.network_record(name)` hides." PR C is the change that touches both
-noun-named reads, so it renames them — `get_network_record` and `list_network_records`
-— rather than leaving the merged method under the spelling the rules call out.
-
 ## Contract change
 
 `metadata` stays in the `Network` schema and is now populated at every fidelity:
-`_network_resource` never set it, so the listing and the detail read disagreed about
+`_build_network_resource` never set it, so the listing and the detail read disagreed about
 the same declared schema. Closing that is the contract change — a field a client could
 already see on one route appears on the others.
 
@@ -331,11 +322,11 @@ Content-Type: application/json
 implemented in the route either.** The port documents that "a save that names an older
 parent still becomes the current version", so a stale parent branches rather than
 conflicts. A route that read the current version, compared it, and then wrote would be
-worse than useless: `warehouse.py:194-195` already rules that shape out — "checking the
+worse than useless: `warehouse.py:233-234` already rules that shape out — "checking the
 version and then writing it is last-write-wins however each half is locked".
 
 The compare-and-swap that would do the job exists and compares the wrong value. The git
-adapter's `_tip_guard_for` resolves the network's `current` ref **inside** `update`, so
+adapter's `_build_tip_guard` resolves the network's `current` ref **inside** `update`, so
 the swap covers the window from its own read to the write, not from the caller's read.
 A version B written between the route's read and the call is what the swap then expects
 and finds, so it succeeds, the replacement's parent becomes current, B is displaced, and
@@ -348,14 +339,15 @@ instead of the tip the adapter read for itself:
 ```python
 def update(
     self,
-    network: NetworkModel,
+    key: NetworkKey,
+    content: NetworkModel | NetworkHandover | None,
     title: str,
     *,
+    status: NetworkStatus | None = None,
     description: str = "",
     parent_version_id: VersionId = VersionId.LATEST,
     expected_version_id: VersionId | None = None,
     authored_by: RunAttempt | None = None,
-    series: SeriesHandover | None = None,
 ) -> VersionInfo
 ```
 
@@ -393,7 +385,7 @@ A successful solve now advances `current` when it wins the race for the tip, so 
 network's `version_id` moves without anyone editing it. That is the second reason for
 the precondition, and the first one a user will actually meet: a client holding a
 version from before a run finished is stale through no fault of its own. On the Python
-side the answer to a conflict is `Network.get_latest`, which rebinds rather than
+side the answer to a conflict is `Network.get_current_network`, which rebinds rather than
 mutating; over HTTP it is a re-`GET`.
 
 ### What the generated client can reach
@@ -462,9 +454,9 @@ is empty, raises `NetworkNotFoundError` when nothing is filed there, and raises
 `VersionConflictError` when `expected_version_id` is not the current version.
 
 `save_network` keeps its meaning — append a version from a network already in hand,
-parented on `network.version`. `file_network` has exactly one caller
-(`Network._store_before_solving`) and becomes `_file_network` rather than standing as
-a third public save method.
+parented on `network.version`. `save_network_version` has exactly one caller
+(`Network._save_before_solving`) and becomes `_save_network_version` rather than
+standing as a third public save method.
 
 `update_network` comes off the verb table in `backend/CLAUDE.md` rather than being
 coined. `update_` is "change something that already exists; raises when absent", which

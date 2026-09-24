@@ -89,7 +89,7 @@ is the smell `backend/CLAUDE.md` records as the reason there is no plain
 — and **return the `ProjectRecord` they wrote** rather than `None`. `POST /projects`
 has to answer with both stamps, and `NetworkWarehouse.add` already sets the precedent
 that a write returns the record-level fact it minted. The alternative is a
-read-after-write in the route. `routes._created_record` avoids one by synthesising a
+read-after-write in the route. `routes._build_created_record` avoids one by synthesising a
 record from the `VersionInfo` the write returned, and its own docstring gives the price:
 that is "only sound for a first version".
 
@@ -100,8 +100,8 @@ The nesting is for the Python side. The HTTP body flattens it, so a client sees
 
 Each adapter answers the way it already answers `NetworkRecord.created_at`:
 
-- **Git** (`GitJSONProjectWarehouse`) derives both from commit metadata —
-  `_git.root_commit_date` for `created_at`, the tip commit's author date for
+- **Git** (`GitJsonProjectWarehouse`) derives both from commit metadata —
+  `_git.read_root_commit_date` for `created_at`, the tip commit's author date for
   `updated_at`. Nothing is stored, so a project born in git needs no migration. A
   project *imported* from a JSON warehouse does: its envelope carries both stamps, and
   `_git._migrate_project_file` must preserve them or every imported project reports its
@@ -117,7 +117,7 @@ Each adapter answers the way it already answers `NetworkRecord.created_at`:
 **Project timestamps are whole seconds on the git adapter.** Both come from commit
 author dates, which git holds to the second, so a project created and described within
 one second reports equal stamps — natively, not only after a migration, since
-`_record_at` reads the same dates either way. That is the invariant rather than a defect
+`_read_record_at_commit` reads the same dates either way. That is the invariant rather than a defect
 of the import: a JSON envelope's sub-second precision survives on the JSON adapter and is
 truncated on the git one, which is why the migration test asserts to whole-second
 precision. Deriving project stamps from the commit's sub-second `written_at` instead was
@@ -160,7 +160,7 @@ record a user owns, so it has no description to set.
 
 `ProjectWarehouse.delete` and `.update` gain the raise to their docstrings.
 
-The guard sits on the **public** methods only. `_json_mirror.ProjectMirror.put`
+The guard sits on the **public** methods only. `_json_mirror.ProjectMirror.save_project`
 publishes a git write into the JSON layout by calling `JsonProjectWarehouse.create`
 and falling back to `.update` — and the git adapter materializes the reserved project
 through that same path, so a guard inside the shared write would refuse the write that
@@ -168,7 +168,7 @@ brings the reserved project into existence. The mirror is an adapter-internal
 collaborator rather than a port consumer, so it writes through an internal method that
 the guard does not cover.
 
-That internal method is also where the mirror's stamps come from. `ProjectMirror.put`
+That internal method is also where the mirror's stamps come from. `ProjectMirror.save_project`
 currently re-creates the record through the public API, which would stamp it with the
 mirror write's own clock rather than the commit dates git derives its answer from —
 so the same project read back through the JSON adapter would report different times
@@ -307,7 +307,7 @@ exists before anything writes it: both adapters answer `exists("")` from the def
 rather than from storage, while `list()` reads the files or refs that are actually
 there. So **`list()` materialises it when absent**, the way `get("")` already does. A
 listing therefore writes, once, on a warehouse nothing has read it from — which is the
-price of the collection and the item route agreeing, and of `ProjectFactory.list()`
+price of the collection and the item route agreeing, and of `ProjectFactory.list_projects()`
 answering with the same set as `GET /projects`.
 
 The alternative was to synthesise an entry that no adapter stores. That is cheaper and
@@ -346,7 +346,7 @@ for what it is, and emptying it would not make the delete succeed.
 Routes stay thin translators. Every operation the API offers, a notebook offers.
 
 ```python
-ProjectFactory.list() -> list[ProjectRecord]
+ProjectFactory.list_projects() -> list[ProjectRecord]
 
 project.created_at -> datetime
 project.updated_at -> datetime
@@ -363,16 +363,16 @@ is "change something that already exists; raises when absent", which is exactly 
 it does. `set_description` would be wrong — `set_` is for an in-memory slot, and the
 table names storage as what not to use it for.
 
-`ProjectFactory.list()` returns the reserved project too, materialising it on the same
+`ProjectFactory.list_projects()` returns the reserved project too, materialising it on the same
 terms as the route above — the behaviour is the port's, so HTTP and a notebook cannot
 disagree about whether it is there. The filtering question does not arise here: a
 notebook addresses it as `""`, which is the name it is stored under, and only HTTP needs
 a token because only HTTP needs a path segment.
 
-`list()` answers with records, not `Project` handles: a listing is a read, and building
+`list_projects()` answers with records, not `Project` handles: a listing is a read, and building
 a handle per row would cost a wrapper for every project a caller only wanted to display.
 `update_description` and `delete` are methods on `Project`, so acting on a row means
-`Project.using(warehouse).get(record.project.name)` first. That is the same shape as the
+`Project.build_factory(warehouse).get_project(record.project.name)` first. That is the same shape as the
 network side, where `list_network_records` answers with records and `load_network` is
 what hands back something you can save.
 
