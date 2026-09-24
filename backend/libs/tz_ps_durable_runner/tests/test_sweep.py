@@ -25,7 +25,7 @@ class RecordingCompletion:
 
 @pytest.fixture
 def store(tmp_path: Path) -> SqliteRunStore:
-    return SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url())
+    return SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url)
 
 
 def test_a_job_that_was_never_dispatched_is_failed(store: SqliteRunStore) -> None:

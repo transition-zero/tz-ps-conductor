@@ -24,7 +24,7 @@ branch_labels = None
 depends_on = None
 
 
-def _jobs_before_the_drop(*, with_run_id: bool) -> sa.Table:
+def _build_jobs_before_the_drop(*, with_run_id: bool) -> sa.Table:
     """The jobs table as 0001 left it, optionally with the run_id this revision adds.
 
     Batch mode recreates the table, and passing the schema explicitly is what stops it
@@ -66,17 +66,21 @@ def upgrade() -> None:
         sa.UniqueConstraint("run_id"),
     )
     op.create_index("ix_runs_network", "runs", ["network_project", "network_name"])
-    with op.batch_alter_table("jobs", copy_from=_jobs_before_the_drop(with_run_id=False)) as batch:
+    with op.batch_alter_table(
+        "jobs", copy_from=_build_jobs_before_the_drop(with_run_id=False)
+    ) as batch:
         batch.add_column(sa.Column("run_id", sa.String(), nullable=True))
-    _give_every_job_a_run()
-    with op.batch_alter_table("jobs", copy_from=_jobs_before_the_drop(with_run_id=True)) as batch:
+    _create_a_run_per_job()
+    with op.batch_alter_table(
+        "jobs", copy_from=_build_jobs_before_the_drop(with_run_id=True)
+    ) as batch:
         batch.alter_column("run_id", existing_type=sa.String(), nullable=False)
         batch.drop_column("network_json")
         batch.drop_column("idempotency_key")
     op.create_index("ix_jobs_run_id", "jobs", ["run_id"])
 
 
-def _give_every_job_a_run() -> None:
+def _create_a_run_per_job() -> None:
     """One run per existing job: before this revision a job was both the solve asked
     for and the one attempt at it."""
     connection = op.get_bind()
@@ -84,10 +88,10 @@ def _give_every_job_a_run() -> None:
         sa.text("SELECT job_id, network_json, idempotency_key, created_at, outcome_json FROM jobs")
     ).fetchall()
     for job in jobs:
-        _split_a_run_from(connection, job)
+        _create_run_from_job(connection, job)
 
 
-def _split_a_run_from(connection: sa.Connection, job: sa.Row[Any]) -> None:
+def _create_run_from_job(connection: sa.Connection, job: sa.Row[Any]) -> None:
     run_id = uuid.uuid4().hex
     connection.execute(
         sa.text(
@@ -97,7 +101,7 @@ def _split_a_run_from(connection: sa.Connection, job: sa.Row[Any]) -> None:
         ),
         {
             "run_id": run_id,
-            **_network_columns(job.network_json),
+            **_parse_network_columns(job.network_json),
             "created_at": job.created_at,
             "key": job.idempotency_key,
         },
@@ -106,13 +110,13 @@ def _split_a_run_from(connection: sa.Connection, job: sa.Row[Any]) -> None:
         sa.text("UPDATE jobs SET run_id = :run_id, outcome_json = :outcome WHERE job_id = :job_id"),
         {
             "run_id": run_id,
-            "outcome": _outcome_without_its_result_reference(job.outcome_json),
+            "outcome": _build_outcome_without_result_reference(job.outcome_json),
             "job_id": job.job_id,
         },
     )
 
 
-def _outcome_without_its_result_reference(outcome_json: str | None) -> str | None:
+def _build_outcome_without_result_reference(outcome_json: str | None) -> str | None:
     """0001 wrote a ``result_ref`` key on every outcome and the current Outcome forbids
     an unknown field, so an outcome that kept it would read as absent."""
     if outcome_json is None:
@@ -126,7 +130,7 @@ def _outcome_without_its_result_reference(outcome_json: str | None) -> str | Non
     return json.dumps({key: value for key, value in stored.items() if key != "result_ref"})
 
 
-def _network_columns(network_json: str | None) -> dict[str, str | None]:
+def _parse_network_columns(network_json: str | None) -> dict[str, str | None]:
     """A ref this revision cannot parse becomes no ref: the alternative is failing the
     upgrade over one unreadable row."""
     empty: dict[str, str | None] = {"project": None, "name": None, "version_id": None}

@@ -43,7 +43,7 @@ class _RecordingExecutor:
 
 
 class _CompletingDuringTheRead(SqliteRunStore):
-    """Completes the job from a second thread while ``latest_job`` is answering, which is
+    """Completes the job from a second thread while ``get_latest_job`` is answering, which is
     the window a waiter registered after the read would be lost in."""
 
     def __init__(self, url: str) -> None:
@@ -51,8 +51,8 @@ class _CompletingDuringTheRead(SqliteRunStore):
         self.complete: Callable[[], None] = lambda: None
         self._has_completed = False
 
-    def latest_job(self, run_id: str) -> Job:
-        attempt = super().latest_job(run_id)
+    def get_latest_job(self, run_id: str) -> Job:
+        attempt = super().get_latest_job(run_id)
         if not self._has_completed:
             self._has_completed = True
             completion = threading.Thread(target=self.complete)

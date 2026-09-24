@@ -124,7 +124,7 @@ class _InlineExecutor:
 
 def _runner(root: Path) -> Runner:
     """A fresh runner over the storage root, which is what a restarted process builds."""
-    return _runner_storing_in(SqliteRunStore(StorageConfig(root_path=str(root)).jobs_url()), root)
+    return _runner_storing_in(SqliteRunStore(StorageConfig(root_path=str(root)).jobs_url), root)
 
 
 def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
@@ -226,7 +226,7 @@ def test_a_run_is_finished_only_once_its_results_are_readable(solved: _Solved) -
 def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: Path) -> None:
     """The results are published before the outcome, so a redelivery has only the
     record left to write, and it must write it rather than read as a duplicate."""
-    store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url())
+    store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url)
     runner = _runner_storing_in(store, tmp_path)
     run_id = runner.solve(_store_the_baseline(), {})
     assert runner.status(run_id) is JobStatus.RUNNING
@@ -247,7 +247,7 @@ def test_a_repaired_run_still_serves_its_results(tmp_path: Path) -> None:
     """The redelivery left the run naming no version, so the read has to find the one
     whose author is this run. Reporting the run as unfinished instead would leave
     results that exist unreachable for good."""
-    store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url())
+    store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url)
     runner = _runner_storing_in(store, tmp_path)
     run_id = runner.solve(_store_the_baseline(), {})
     runner.update_job_status(runner.latest_attempt(run_id).job_id, Outcome.build_success())

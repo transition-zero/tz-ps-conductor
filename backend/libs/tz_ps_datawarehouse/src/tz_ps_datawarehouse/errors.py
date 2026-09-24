@@ -220,8 +220,8 @@ class GitCommandError(RuntimeError):
     i.e. not one of the specific, anticipated failure modes that map to a
     domain error (NetworkNotFoundError, etc.) instead."""
 
-    def __init__(self, args_: list[str], returncode: int, stderr: str) -> None:
-        super().__init__(f"git command {args_!r} exited {returncode}: {stderr}")
-        self.args_ = args_
+    def __init__(self, command: list[str], returncode: int, stderr: str) -> None:
+        super().__init__(f"git command {command!r} exited {returncode}: {stderr}")
+        self.command = command
         self.returncode = returncode
         self.stderr = stderr

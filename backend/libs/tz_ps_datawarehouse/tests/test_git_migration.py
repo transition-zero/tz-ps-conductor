@@ -21,18 +21,18 @@ import pytest
 from tz_ps_datawarehouse import CorruptRecordError
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
+    build_network_record_path,
+    build_project_record_path,
+    encode_project_segment,
     encode_segment,
-    network_record,
-    network_records,
-    project_record,
-    project_records,
-    project_segment,
+    list_network_record_paths,
+    list_project_record_paths,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
+    GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
@@ -69,15 +69,15 @@ def _seed(root: Path, *, project: str = PROJECT, names: tuple[str, ...] = (NETWO
         )
 
 
-def _migrated_from_a_naive_timestamp(root: Path) -> GitJSONNetworkWarehouse:
+def _migrated_from_a_naive_timestamp(root: Path) -> GitJsonNetworkWarehouse:
     # The migration stamps the version from the stored created_at, which may carry no
     # offset.
     _seed(root)
-    record = network_record(root, PROJECT, NETWORK)
+    record = build_network_record_path(root, PROJECT, NETWORK)
     payload = json.loads(record.read_text(encoding="utf-8"))
     payload["created_at"] = "2024-01-01T00:00:00"
     record.write_text(json.dumps(payload), encoding="utf-8")
-    return GitJSONNetworkWarehouse(root)
+    return GitJsonNetworkWarehouse(root)
 
 
 @pytest.fixture
@@ -117,23 +117,23 @@ class TestMigratesUnderTheOriginalNames:
     def test_the_network_is_found_by_its_original_key(self, tmp_path: Path) -> None:
         _seed(tmp_path)
 
-        assert GitJSONNetworkWarehouse(tmp_path).exists(KEY)
+        assert GitJsonNetworkWarehouse(tmp_path).exists(KEY)
 
     def test_the_network_is_listed_under_its_original_key(self, tmp_path: Path) -> None:
         _seed(tmp_path)
 
-        assert GitJSONNetworkWarehouse(tmp_path).list() == [KEY]
+        assert GitJsonNetworkWarehouse(tmp_path).list() == [KEY]
 
     def test_the_network_is_read_back_under_its_original_key(self, tmp_path: Path) -> None:
         _seed(tmp_path)
 
-        assert GitJSONNetworkWarehouse(tmp_path).get_version(KEY).network.network_key == KEY
+        assert GitJsonNetworkWarehouse(tmp_path).get_version(KEY).network.network_key == KEY
 
     def test_the_project_is_found_by_its_original_name(self, tmp_path: Path) -> None:
         _seed(tmp_path)
 
-        networks = GitJSONNetworkWarehouse(tmp_path)
-        projects = GitJSONProjectWarehouse(tmp_path, networks)
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        projects = GitJsonProjectWarehouse(tmp_path, networks)
 
         assert projects.get(PROJECT).description == "seeded"
         assert projects.list_networks(PROJECT) == [KEY]
@@ -142,7 +142,7 @@ class TestMigratesUnderTheOriginalNames:
         awkward = "a name\\with:everything*"
         _seed(tmp_path, project=awkward, names=(awkward,))
 
-        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        warehouse = GitJsonNetworkWarehouse(tmp_path)
 
         assert warehouse.list() == [NetworkKey(project=awkward, name=awkward)]
 
@@ -152,13 +152,13 @@ class TestMigratesUnderTheOriginalNames:
         # the fixed, empty values - not whatever a caller passed to add().
         _seed(tmp_path)
 
-        history = GitJSONNetworkWarehouse(tmp_path).list_versions(KEY)
+        history = GitJsonNetworkWarehouse(tmp_path).list_versions(KEY)
 
         assert [(info.title, info.description) for info in history] == [("", "")]
 
     def test_the_migrated_file_still_holds_a_readable_record(self, tmp_path: Path) -> None:
         _seed(tmp_path)
-        GitJSONNetworkWarehouse(tmp_path)
+        GitJsonNetworkWarehouse(tmp_path)
 
         assert JsonNetworkWarehouse(tmp_path).get_version(KEY).network.network_key == KEY
 
@@ -169,7 +169,7 @@ class TestMigratesUnderTheOriginalNames:
         _seed(tmp_path)
         before = JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].version_id
 
-        GitJSONNetworkWarehouse(tmp_path)
+        GitJsonNetworkWarehouse(tmp_path)
 
         after = JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].version_id
         assert after == before
@@ -193,10 +193,10 @@ class TestResume:
 
         monkeypatch.setattr(_git, "_migrate_network_file", fails_on_the_second)
         with pytest.raises(RuntimeError):
-            GitJSONNetworkWarehouse(tmp_path)
+            GitJsonNetworkWarehouse(tmp_path)
         monkeypatch.undo()
 
-        assert GitJSONNetworkWarehouse(tmp_path).list() == [
+        assert GitJsonNetworkWarehouse(tmp_path).list() == [
             NetworkKey(project=PROJECT, name=name) for name in ("a", "b", "c")
         ]
 
@@ -206,27 +206,27 @@ class TestResume:
         # still be found - the scan reruns every construction rather than trusting
         # that nothing changed since the last one.
         _seed(tmp_path)
-        GitJSONNetworkWarehouse(tmp_path)
+        GitJsonNetworkWarehouse(tmp_path)
 
         networks = JsonNetworkWarehouse(tmp_path)
         networks.add(
             NetworkModel(project_name=PROJECT, name="late", framework_name="pypsa"), "late"
         )
 
-        assert sorted(GitJSONNetworkWarehouse(tmp_path).list()) == sorted(
+        assert sorted(GitJsonNetworkWarehouse(tmp_path).list()) == sorted(
             [KEY, NetworkKey(project=PROJECT, name="late")]
         )
 
     def test_an_already_imported_record_is_not_imported_twice(self, tmp_path: Path) -> None:
         _seed(tmp_path)
-        GitJSONNetworkWarehouse(tmp_path)
+        GitJsonNetworkWarehouse(tmp_path)
 
-        assert len(GitJSONNetworkWarehouse(tmp_path).list_versions(KEY)) == 1
+        assert len(GitJsonNetworkWarehouse(tmp_path).list_versions(KEY)) == 1
 
 
 def _seeded_via_git(root: Path) -> None:
-    networks = GitJSONNetworkWarehouse(root)
-    projects = GitJSONProjectWarehouse(root, networks)
+    networks = GitJsonNetworkWarehouse(root)
+    projects = GitJsonProjectWarehouse(root, networks)
     projects.create(ProjectModel(name=PROJECT))
     networks.add(
         NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "created baseline"
@@ -249,17 +249,17 @@ class TestAMirrorEditedOutsideGit:
 
         monkeypatch.setattr(StoredNetwork, "load", fails)
 
-        GitJSONNetworkWarehouse(tmp_path)  # a second construction: nothing has changed
+        GitJsonNetworkWarehouse(tmp_path)  # a second construction: nothing has changed
 
     def test_a_diverged_network_edit_becomes_a_new_version(self, tmp_path: Path) -> None:
         _seeded_via_git(tmp_path)
-        assert len(GitJSONNetworkWarehouse(tmp_path).list_versions(KEY)) == 1
+        assert len(GitJsonNetworkWarehouse(tmp_path).list_versions(KEY)) == 1
 
         edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
         edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
         JsonNetworkWarehouse(tmp_path).update(KEY, edited, "edited outside git")
 
-        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        warehouse = GitJsonNetworkWarehouse(tmp_path)
         history = warehouse.list_versions(KEY)
         assert len(history) == 2
         assert history[1].parent_version_id == history[0].version_id
@@ -273,8 +273,8 @@ class TestAMirrorEditedOutsideGit:
             ProjectModel(name=PROJECT, description="edited outside git")
         )
 
-        networks = GitJSONNetworkWarehouse(tmp_path)
-        projects = GitJSONProjectWarehouse(tmp_path, networks)
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        projects = GitJsonProjectWarehouse(tmp_path, networks)
 
         assert projects.get(PROJECT).description == "edited outside git"
 
@@ -291,7 +291,7 @@ class TestAFailedPublishMarker:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         _seeded_via_git(tmp_path)
-        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        warehouse = GitJsonNetworkWarehouse(tmp_path)
         before = len(warehouse.list_versions(KEY))
 
         def fails(*args: object, **kwargs: object) -> None:
@@ -309,22 +309,22 @@ class TestAFailedPublishMarker:
         after_failed_write = len(warehouse.list_versions(KEY))
         assert after_failed_write == before + 1
 
-        reconstructed = GitJSONNetworkWarehouse(tmp_path)
+        reconstructed = GitJsonNetworkWarehouse(tmp_path)
         assert len(reconstructed.list_versions(KEY)) == after_failed_write
         stored = reconstructed.get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
 
         # The marker is refreshed, not left stale: a third construction finds
         # nothing to reconcile either.
-        third = GitJSONNetworkWarehouse(tmp_path)
+        third = GitJsonNetworkWarehouse(tmp_path)
         assert len(third.list_versions(KEY)) == after_failed_write
 
     def test_a_failed_project_marker_publish_does_not_create_a_phantom_version_later(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         _seeded_via_git(tmp_path)
-        networks = GitJSONNetworkWarehouse(tmp_path)
-        projects = GitJSONProjectWarehouse(tmp_path, networks)
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        projects = GitJsonProjectWarehouse(tmp_path, networks)
 
         def fails(*args: object, **kwargs: object) -> None:
             raise RuntimeError("disk full")
@@ -334,23 +334,23 @@ class TestAFailedPublishMarker:
             projects.update(ProjectModel(name=PROJECT, description="v2"))
         monkeypatch.undo()
 
-        ref = GitJSONProjectWarehouse.project_current_ref(project_segment(PROJECT))
-        sha_after_failed_write = _git.resolve_ref(tmp_path, ref)
+        ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(PROJECT))
+        sha_after_failed_write = _git.find_ref_sha(tmp_path, ref)
         assert sha_after_failed_write is not None
         version_after_failed_write = _git.read_commit_metadata(
             tmp_path, sha_after_failed_write
         ).version_number
 
-        GitJSONNetworkWarehouse(tmp_path)  # a reconstruction, triggering the scan
+        GitJsonNetworkWarehouse(tmp_path)  # a reconstruction, triggering the scan
 
-        sha_after_scan = _git.resolve_ref(tmp_path, ref)
+        sha_after_scan = _git.find_ref_sha(tmp_path, ref)
         assert sha_after_scan == sha_after_failed_write
         assert (
             _git.read_commit_metadata(tmp_path, sha_after_scan).version_number
             == version_after_failed_write
         )
         assert (
-            GitJSONProjectWarehouse(tmp_path, GitJSONNetworkWarehouse(tmp_path))
+            GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
             .get(PROJECT)
             .description
             == "v2"
@@ -370,29 +370,29 @@ class TestTheMigrationScanRacesALiveWriter:
         Holding the record lock for the whole scan is what rules out both.
         """
         _seeded_via_git(tmp_path)
-        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        warehouse = GitJsonNetworkWarehouse(tmp_path)
         before = len(warehouse.list_versions(KEY))
         # The mtime pre-filter skips a record whose marker still matches before any
         # lock is taken, so the scan needs a record that looks moved to check at all.
         # Only the mtime moves here, so the check itself still finds git's own content.
-        network_record(tmp_path, PROJECT, NETWORK).touch()
+        build_network_record_path(tmp_path, PROJECT, NETWORK).touch()
 
         entered = threading.Event()
         release = threading.Event()
-        real_check = _git.mirror_unchanged_since_publish
+        real_check = _git.is_mirror_unchanged_since_publish
 
         def blocking_check(root: Path, ref: str, mtime_ns: int) -> bool:
             entered.set()
             release.wait(timeout=5.0)
             return real_check(root, ref, mtime_ns)
 
-        monkeypatch.setattr(_git, "mirror_unchanged_since_publish", blocking_check)
+        monkeypatch.setattr(_git, "is_mirror_unchanged_since_publish", blocking_check)
 
         edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
         edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            constructing = pool.submit(GitJSONNetworkWarehouse, tmp_path)
+            constructing = pool.submit(GitJsonNetworkWarehouse, tmp_path)
             assert entered.wait(timeout=5.0), "the scan did not reach its divergence check"
 
             writing = pool.submit(warehouse.update, KEY, edited, "v2")
@@ -416,7 +416,7 @@ class TestTheScanStaysCheapToRepeat:
 
     def _git_calls_while_constructing(self, root: Path) -> int:
         calls = 0
-        real_run, real_resolve = _git._run_git, _git.resolve_ref
+        real_run, real_resolve = _git._run_git, _git.find_ref_sha
 
         def counting_run(*args: Any, **kwargs: Any) -> bytes:
             nonlocal calls
@@ -430,8 +430,8 @@ class TestTheScanStaysCheapToRepeat:
 
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(_git, "_run_git", counting_run)
-            patch.setattr(_git, "resolve_ref", counting_resolve)
-            GitJSONNetworkWarehouse(root)
+            patch.setattr(_git, "find_ref_sha", counting_resolve)
+            GitJsonNetworkWarehouse(root)
         return calls
 
     def test_reconstructing_costs_the_same_whatever_the_record_count(self, tmp_path: Path) -> None:
@@ -440,39 +440,39 @@ class TestTheScanStaysCheapToRepeat:
         _seed(many, names=tuple(f"n{index}" for index in range(12)))
         # The import itself is the expensive pass; these are its markers being laid
         # down, which is what every construction after it reads instead.
-        GitJSONNetworkWarehouse(few)
-        GitJSONNetworkWarehouse(many)
+        GitJsonNetworkWarehouse(few)
+        GitJsonNetworkWarehouse(many)
 
         assert self._git_calls_while_constructing(many) == self._git_calls_while_constructing(few)
 
 
 class TestNothingToDo:
     def test_does_nothing_for_an_empty_new_repo(self, tmp_path: Path) -> None:
-        _git.ensure_repo(tmp_path)
+        _git.create_repository_if_absent(tmp_path)
 
-        assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.networks_ref()) == []
-        assert _git.list_refs(tmp_path, GitJSONProjectWarehouse.projects_ref()) == []
+        assert _git.list_refs(tmp_path, GitJsonNetworkWarehouse.build_networks_ref()) == []
+        assert _git.list_refs(tmp_path, GitJsonProjectWarehouse.build_projects_ref()) == []
 
     def test_a_network_removed_after_listing_is_skipped_not_crashed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # network_records() lists files before any lock is taken; a concurrent
+        # list_network_record_paths() lists files before any lock is taken; a concurrent
         # delete landing between that listing and this record's own lock
         # acquisition leaves nothing here to import - construction must not
         # crash over it. Removing the file only once listing has already
         # returned its path is what actually reproduces that race, rather than
         # the file simply being absent from the listing itself.
         _seed(tmp_path, names=("a", "b"))
-        target = network_record(tmp_path, PROJECT, "a")
+        target = build_network_record_path(tmp_path, PROJECT, "a")
 
         def racing_network_records(root: Path, project: str | None = None) -> list[Path]:
-            found = network_records(root, project)
+            found = list_network_record_paths(root, project)
             target.unlink()
             return found
 
-        monkeypatch.setattr(_git, "network_records", racing_network_records)
+        monkeypatch.setattr(_git, "list_network_record_paths", racing_network_records)
 
-        warehouse = GitJSONNetworkWarehouse(tmp_path)
+        warehouse = GitJsonNetworkWarehouse(tmp_path)
 
         assert warehouse.list() == [NetworkKey(project=PROJECT, name="b")]
 
@@ -481,17 +481,17 @@ class TestNothingToDo:
     ) -> None:
         _seed(tmp_path, project="acme")
         _seed(tmp_path, project="other", names=("c",))
-        target = project_record(tmp_path, "acme")
+        target = build_project_record_path(tmp_path, "acme")
 
         def racing_project_records(root: Path) -> list[Path]:
-            found = project_records(root)
+            found = list_project_record_paths(root)
             target.unlink(missing_ok=True)
             return found
 
-        monkeypatch.setattr(_git, "project_records", racing_project_records)
+        monkeypatch.setattr(_git, "list_project_record_paths", racing_project_records)
 
-        warehouse = GitJSONNetworkWarehouse(tmp_path)
-        projects = GitJSONProjectWarehouse(tmp_path, warehouse)
+        warehouse = GitJsonNetworkWarehouse(tmp_path)
+        projects = GitJsonProjectWarehouse(tmp_path, warehouse)
 
         assert [project.name for project in projects.list()] == ["other"]
 
@@ -499,20 +499,20 @@ class TestNothingToDo:
         # Matches what the JSON adapter does with the same file: neither backend
         # passes over it.
         _seed(tmp_path)
-        stray = network_record(tmp_path, "acme", "stray")
+        stray = build_network_record_path(tmp_path, "acme", "stray")
         stray.parent.mkdir(parents=True, exist_ok=True)
         stray.write_text(json.dumps({"not": "a record"}), encoding="utf-8")
 
         with pytest.raises(CorruptRecordError):
-            GitJSONNetworkWarehouse(tmp_path)
+            GitJsonNetworkWarehouse(tmp_path)
 
     def test_an_invalid_project_reports_its_record_path(self, tmp_path: Path) -> None:
-        broken = project_record(tmp_path, "acme")
+        broken = build_project_record_path(tmp_path, "acme")
         broken.parent.mkdir(parents=True)
         broken.write_text("{}", encoding="utf-8")
 
         with pytest.raises(CorruptRecordError) as raised:
-            GitJSONNetworkWarehouse(tmp_path)
+            GitJsonNetworkWarehouse(tmp_path)
 
         assert raised.value.at == broken
 
@@ -528,17 +528,17 @@ class TestNothingToDo:
         self._write_a_stray(tmp_path, {"project_name": "acme", "name": held})
 
         with pytest.raises(CorruptRecordError):
-            GitJSONNetworkWarehouse(tmp_path)
+            GitJsonNetworkWarehouse(tmp_path)
 
     def test_a_record_whose_project_is_not_a_string_stops_the_import(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         self._write_a_stray(tmp_path, {"project_name": [], "name": "stray"})
 
         with pytest.raises(CorruptRecordError):
-            GitJSONNetworkWarehouse(tmp_path)
+            GitJsonNetworkWarehouse(tmp_path)
 
     def _write_a_stray(self, root: Path, document: dict[str, object]) -> None:
-        stray = network_record(root, "acme", "stray")
+        stray = build_network_record_path(root, "acme", "stray")
         stray.parent.mkdir(parents=True, exist_ok=True)
         stray.write_text(
             json.dumps({"created_at": "2026-01-01T00:00:00Z", "network": document}),
@@ -549,17 +549,19 @@ class TestNothingToDo:
         # Read before any parsing, so this raises out of `read_text` rather than out
         # of the JSON decode the guard was written for.
         _seed(tmp_path)
-        network_record(tmp_path, PROJECT, NETWORK).write_bytes(b'{"created_at": "\xff\xfe"}')
+        build_network_record_path(tmp_path, PROJECT, NETWORK).write_bytes(
+            b'{"created_at": "\xff\xfe"}'
+        )
 
         with pytest.raises(CorruptRecordError):
-            GitJSONNetworkWarehouse(tmp_path)
+            GitJsonNetworkWarehouse(tmp_path)
 
     def test_a_project_record_that_is_not_utf8_stops_the_import(self, tmp_path: Path) -> None:
         _seed(tmp_path)
-        project_record(tmp_path, PROJECT).write_bytes(b'{"name": "\xff\xfe"}')
+        build_project_record_path(tmp_path, PROJECT).write_bytes(b'{"name": "\xff\xfe"}')
 
         with pytest.raises(CorruptRecordError):
-            GitJSONNetworkWarehouse(tmp_path)
+            GitJsonNetworkWarehouse(tmp_path)
 
 
 class TestAPublishMarkerNothingHereWrote:
@@ -568,27 +570,32 @@ class TestAPublishMarkerNothingHereWrote:
     payload this did not write - the decode in front of it has to let it."""
 
     def test_a_marker_holding_no_valid_utf8_is_treated_as_absent(self, tmp_path: Path) -> None:
-        networks = GitJSONNetworkWarehouse(tmp_path)
-        projects = GitJSONProjectWarehouse(tmp_path, networks)
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        projects = GitJsonProjectWarehouse(tmp_path, networks)
         projects.create(ProjectModel(name=PROJECT))
         networks.add(NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "v1")
-        ref = _git.network_mirror_ref(project_segment(PROJECT), encode_segment(NETWORK))
-        _git.update_refs(tmp_path, [_git.RefUpdate(ref, _git.hash_object(tmp_path, b"\xff\xfe"))])
+        ref = _git.build_network_mirror_ref(
+            encode_project_segment(PROJECT), encode_segment(NETWORK)
+        )
+        _git.update_refs(tmp_path, [_git.RefUpdate(ref, _git.write_object(tmp_path, b"\xff\xfe"))])
 
         # Constructing must not die on the decode; the record is simply republished.
-        back = GitJSONNetworkWarehouse(tmp_path)
-        GitJSONProjectWarehouse(tmp_path, back)
+        back = GitJsonNetworkWarehouse(tmp_path)
+        GitJsonProjectWarehouse(tmp_path, back)
 
         assert back.exists(KEY)
         assert JsonNetworkWarehouse(tmp_path).exists(KEY)
         # Both of those held before the reconstruction too, so they only pin the
         # no-crash half. This is what says the unreadable marker was replaced rather
         # than left to be re-read on every future construction.
-        marker = _git.published_mirror_markers(tmp_path)[
-            (project_segment(PROJECT), encode_segment(NETWORK))
+        marker = _git.read_published_mirror_markers(tmp_path)[
+            (encode_project_segment(PROJECT), encode_segment(NETWORK))
         ]
         assert marker.commit_sha == str(back.get_record(KEY).current_version.version_id)
-        assert marker.mtime_ns == network_record(tmp_path, PROJECT, NETWORK).stat().st_mtime_ns
+        assert (
+            marker.mtime_ns
+            == build_network_record_path(tmp_path, PROJECT, NETWORK).stat().st_mtime_ns
+        )
 
 
 class TestANetworkHoldingALongSeries:
@@ -613,12 +620,12 @@ class TestANetworkHoldingALongSeries:
         would leave the whole warehouse unable to construct."""
         self._seed_with_a_long_series(tmp_path)
 
-        assert GitJSONNetworkWarehouse(tmp_path).exists(KEY)
+        assert GitJsonNetworkWarehouse(tmp_path).exists(KEY)
 
     def test_the_numbers_come_over(self, tmp_path: Path) -> None:
         values = self._seed_with_a_long_series(tmp_path)
 
-        imported = GitJSONNetworkWarehouse(tmp_path).get_version(KEY).network
+        imported = GitJsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = imported.find_component(ComponentKey(name="gas", component_type="Generator"))
 
         assert held is not None
@@ -629,11 +636,11 @@ class TestANetworkHoldingALongSeries:
         value it just read."""
         self._seed_with_a_long_series(tmp_path)
 
-        GitJSONNetworkWarehouse(tmp_path)
-        commit = _git.resolve_ref(
+        GitJsonNetworkWarehouse(tmp_path)
+        commit = _git.find_ref_sha(
             tmp_path,
-            GitJSONNetworkWarehouse.network_current_ref(
-                project_segment(PROJECT), encode_segment(NETWORK)
+            GitJsonNetworkWarehouse.build_network_current_ref(
+                encode_project_segment(PROJECT), encode_segment(NETWORK)
             ),
         )
         assert commit is not None

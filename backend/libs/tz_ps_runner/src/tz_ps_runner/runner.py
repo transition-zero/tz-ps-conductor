@@ -113,7 +113,7 @@ class Runner:
             )
 
     def latest_attempt(self, run_id: str) -> Job:
-        return self.runs.latest_job(run_id)
+        return self.runs.get_latest_job(run_id)
 
     def get_run(self, run_id: str) -> Run:
         return self.runs.get(run_id)

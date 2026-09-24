@@ -17,12 +17,12 @@ from sqlalchemy import Connection, Engine, create_engine, event, inspect
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError, OperationalError
 
-from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
 
 logger = logging.getLogger(__name__)
 
-_BUSY_TIMEOUT_MS = 5000
+_BUSY_TIMEOUT_MILLISECONDS = 5000
 _MIGRATIONS = "_migrations"
 _ALEMBIC_VERSION = "alembic_version"
 _WAL = "wal"
@@ -84,10 +84,10 @@ class UnmanagedJobsDatabaseError(RuntimeError):
 
 
 def build_engine(url: str) -> Engine:
-    location = _locate(url)
+    location = _parse_location(url)
     # The engine opens the file but not the directories above it.
     location.path.parent.mkdir(parents=True, exist_ok=True)
-    engine = _connectable_engine(location.url)
+    engine = _build_connectable_engine(location.url)
     event.listen(engine, "connect", _apply_pragmas)
     return engine
 
@@ -96,7 +96,7 @@ def migrate(engine: Engine) -> None:
     _retry_on_io_error(lambda: _migrate_once(engine))
 
 
-def migration_config() -> Config:
+def build_migration_config() -> Config:
     configuration = Config()
     configuration.set_main_option("script_location", str(Path(__file__).parent / _MIGRATIONS))
     return configuration
@@ -130,15 +130,15 @@ def _migrate_once(engine: Engine) -> None:
         # BEGIN for DML only, so that read and the CREATE TABLE it decides on would
         # otherwise both run unlocked and every process would apply revision 0001.
         connection.exec_driver_sql("BEGIN IMMEDIATE")
-        _refuse_an_unmanaged_database(connection, engine.url)
+        _validate_the_database_is_managed(connection, engine.url)
         _upgrade_to_head(connection)
         connection.commit()
 
 
-def _refuse_an_unmanaged_database(connection: Connection, url: URL) -> None:
+def _validate_the_database_is_managed(connection: Connection, url: URL) -> None:
     tables = inspect(connection).get_table_names()
     if JOBS.name in tables and _ALEMBIC_VERSION not in tables:
-        log_and_raise(logger, UnmanagedJobsDatabaseError(url))
+        raise_logged(logger, UnmanagedJobsDatabaseError(url))
 
 
 def _enable_wal(connection: Connection) -> None:
@@ -147,30 +147,30 @@ def _enable_wal(connection: Connection) -> None:
     the busy timeout, while any other connection holds a lock. A loser is harmless, the
     winner having set the mode for the file.
     """
-    if _journal_mode(connection) == _WAL:
+    if _read_journal_mode(connection) == _WAL:
         return
     with suppress(OperationalError):
         connection.exec_driver_sql(f"PRAGMA journal_mode={_WAL}")
 
 
-def _journal_mode(connection: Connection) -> str:
+def _read_journal_mode(connection: Connection) -> str:
     return str(connection.exec_driver_sql("PRAGMA journal_mode").scalar()).lower()
 
 
 def _upgrade_to_head(connection: Connection) -> None:
-    configuration = migration_config()
+    configuration = build_migration_config()
     configuration.attributes["connection"] = connection
     command.upgrade(configuration, "head")
 
 
-def _locate(url: str) -> SqliteLocation:
-    parsed = _parse(url)
+def _parse_location(url: str) -> SqliteLocation:
+    parsed = _parse_url(url)
     if parsed.get_backend_name() != "sqlite":
-        log_and_raise(logger, NonSqliteUrlError(url, parsed.get_backend_name()))
+        raise_logged(logger, NonSqliteUrlError(url, parsed.get_backend_name()))
     if not parsed.database:
-        log_and_raise(logger, PathlessSqliteUrlError(url))
+        raise_logged(logger, PathlessSqliteUrlError(url))
     if _is_in_memory(parsed):
-        log_and_raise(logger, InMemorySqliteUrlError(url))
+        raise_logged(logger, InMemorySqliteUrlError(url))
     return SqliteLocation(parsed, Path(parsed.database))
 
 
@@ -180,22 +180,22 @@ def _is_in_memory(parsed: URL) -> bool:
     return parsed.database == _MEMORY_DATABASE or parsed.query.get("mode") == _MEMORY_MODE
 
 
-def _parse(url: str) -> URL:
+def _parse_url(url: str) -> URL:
     try:
         return make_url(url)
     except ArgumentError as rejection:
-        log_and_raise(logger, UnusableSqliteUrlError(url, rejection), rejection)
+        raise_logged(logger, UnusableSqliteUrlError(url, rejection), rejection)
 
 
-def _connectable_engine(parsed: URL) -> Engine:
+def _build_connectable_engine(parsed: URL) -> Engine:
     # NoSuchModuleError subclasses ArgumentError, so an unloadable driver lands here.
     try:
         return create_engine(parsed, connect_args={"check_same_thread": False})
     except ArgumentError as rejection:
-        log_and_raise(logger, UnusableSqliteUrlError(str(parsed), rejection), rejection)
+        raise_logged(logger, UnusableSqliteUrlError(str(parsed), rejection), rejection)
 
 
 def _apply_pragmas(connection: Any, _record: object) -> None:
     cursor = connection.cursor()
-    cursor.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
+    cursor.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MILLISECONDS}")
     cursor.close()

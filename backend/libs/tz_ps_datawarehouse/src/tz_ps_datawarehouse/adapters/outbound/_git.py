@@ -37,23 +37,23 @@ from typing import NamedTuple
 from pydantic import ValidationError
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
-from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._paths import (
+    encode_project_segment,
     encode_segment,
-    network_records,
-    network_segments_at,
-    project_records,
-    project_segment,
-    project_segment_at,
+    list_network_record_paths,
+    list_project_record_paths,
+    parse_network_segments,
+    parse_project_segment,
     record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     CarriedSelection,
-    SeriesDataset,
     SplitDocument,
+    StoredSeries,
+    build_restored_document,
+    build_split_document,
     holds_a_partition,
-    restore_long_series,
-    split_long_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -85,15 +85,15 @@ _RECONCILED_TITLE = "Imported an update made outside git"
 newest edit wins, committed as a new version rather than left stale or discarded."""
 
 
-def assert_git_installed() -> None:
+def validate_git_installed() -> None:
     """Raise GitNotInstalledError if the `git` binary isn't on PATH."""
     if shutil.which("git") is None:
-        log_and_raise(logger, GitNotInstalledError())
+        raise_logged(logger, GitNotInstalledError())
     logger.debug("git binary found")
 
 
-def ensure_repo(root: Path) -> bool:
-    """Ensure `root` is a git repository, initializing it if needed.
+def create_repository_if_absent(root: Path) -> bool:
+    """Make `root` a git repository when it is not one already.
 
     Returns True if `root` was newly initialized (no prior `.git`), False
     if it was already a git repository. Checked directly via `.git`
@@ -156,13 +156,13 @@ def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
         ["for-each-ref", "--format=%(refname) %(objectname)", prefix], cwd=root
     ).decode("utf-8")
 
-    return [_split_ref_sha(line) for line in output.splitlines() if line]
+    return [_parse_ref_sha(line) for line in output.splitlines() if line]
 
 
-def resolve_ref(root: Path, ref: str) -> str | None:
+def find_ref_sha(root: Path, ref: str) -> str | None:
     """The SHA `ref` points at, or None if it doesn't exist - a missing
     ref is a normal outcome, so this bypasses _run_git()'s
-    raise-on-nonzero-exit behaviour, like _config_value(). Still logs at
+    raise-on-nonzero-exit behaviour, like _find_config_value(). Still logs at
     DEBUG around the subprocess call like every other git invocation in
     this module."""
     args = ["rev-parse", "--verify", "--quiet", ref]
@@ -210,21 +210,21 @@ def _run_git(
     *,
     cwd: Path,
     input_bytes: bytes | None = None,
-    env: Mapping[str, str] | None = None,
+    environment: Mapping[str, str] | None = None,
     on_error_raise: bool = True,
 ) -> bytes:
     """Run `git <args>` in `cwd`, returning stdout.
 
-    `env`, when given, is merged on top of the current process
+    `environment`, when given, is merged on top of the current process
     environment (not a full replacement) - used to set
     GIT_AUTHOR_*/GIT_COMMITTER_* for commit_tree() without losing PATH
     and everything else a subprocess needs.
     """
-    full_env = {**os.environ, **env} if env is not None else None
+    full_environment = {**os.environ, **environment} if environment is not None else None
 
     logger.debug("running git %s (cwd=%s)", " ".join(args), cwd)
     result = subprocess.run(
-        ["git", *args], cwd=cwd, input=input_bytes, capture_output=True, env=full_env
+        ["git", *args], cwd=cwd, input=input_bytes, capture_output=True, env=full_environment
     )
     if result.returncode != 0 and not on_error_raise:
         logger.debug("git %s exited %d", args[0], result.returncode)
@@ -233,7 +233,7 @@ def _run_git(
     return result.stdout
 
 
-def run_git_into(args: list[str], *, cwd: Path, destination: Path) -> None:
+def write_git_output(args: list[str], *, cwd: Path, destination: Path) -> None:
     """Nothing git writes becomes a Python object, which is what a partition holding a
     year of hourly values needs.
     """
@@ -248,18 +248,18 @@ def _raise_when_git_failed(args: list[str], returncode: int, stderr: bytes) -> N
     logger.debug("git %s exited %d", args[0], returncode)
     if returncode != 0:
         message = stderr.decode("utf-8", errors="replace").strip()
-        log_and_raise(logger, GitCommandError(args, returncode, message))
+        raise_logged(logger, GitCommandError(args, returncode, message))
 
 
-def _resolve_commit_identity(root: Path) -> tuple[str, str]:
+def _read_commit_identity(root: Path) -> tuple[str, str]:
     """The identity to author/commit as: the machine's configured git
     user.name/user.email if both are set, else a fixed bot identity.
 
     Never mixes one real value with a fake one - if either is unset, both
     fall back together.
     """
-    name = _config_value(root, "user.name")
-    email = _config_value(root, "user.email")
+    name = _find_config_value(root, "user.name")
+    email = _find_config_value(root, "user.email")
     if name and email:
         logger.debug("using configured git identity %s <%s>", name, email)
         return name, email
@@ -271,7 +271,7 @@ def _resolve_commit_identity(root: Path) -> tuple[str, str]:
     return _BOT_NAME, _BOT_EMAIL
 
 
-def _config_value(root: Path, key: str) -> str | None:
+def _find_config_value(root: Path, key: str) -> str | None:
     """A single git config value, or None if unset - a missing key is a
     normal outcome here, not a failure, so this bypasses _run_git()'s
     raise-on-nonzero-exit behaviour. Still logs at DEBUG around the
@@ -281,11 +281,11 @@ def _config_value(root: Path, key: str) -> str | None:
     return value or None
 
 
-def hash_object(root: Path, data: bytes) -> str:
+def write_object(root: Path, data: bytes) -> str:
     return _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
 
 
-def hash_file(root: Path, path: Path) -> str:
+def write_object_from_file(root: Path, path: Path) -> str:
     return _run_git(["hash-object", "-w", "--", str(path)], cwd=root).decode().strip()
 
 
@@ -305,7 +305,7 @@ def write_network_tree(
     name_segment: str,
     split: SplitDocument,
     limits: DuckdbLimits,
-    carried_from: SeriesDataset | None = None,
+    carried_from: StoredSeries | None = None,
 ) -> str:
     """A version's document and every partition it names, as one tree.
 
@@ -318,14 +318,18 @@ def write_network_tree(
     why `NetworkModel` orders its components and `indent=2` stays.
     """
     content = json.dumps(split.document, indent=2) + "\n"
-    entries = {f"{name_segment}.json": hash_object(root, content.encode("utf-8"))}
+    entries = {f"{name_segment}.json": write_object(root, content.encode("utf-8"))}
     with tempfile.TemporaryDirectory() as scratch:
-        dataset = SeriesDataset(Path(scratch) / SERIES_DIRECTORY, limits)
-        dataset.write(split.rows, split.handover, CarriedSelection.of(carried_from, split.carried))
+        dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
+        dataset.write(
+            split.rows, split.handover, CarriedSelection.build_if_any(carried_from, split.carried)
+        )
         entries.update(
             {
-                f"{SERIES_DIRECTORY}/{dataset.relative_name_of(file)}": hash_file(root, file)
-                for file in dataset.files()
+                f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}": write_object_from_file(
+                    root, file
+                )
+                for file in dataset.list_files()
             }
         )
         return write_tree(root, entries)
@@ -343,9 +347,9 @@ def write_tree(root: Path, entries: Mapping[str, str]) -> str:
             _run_git(
                 ["update-index", "--add", "--cacheinfo", f"100644,{blob_sha},{name}"],
                 cwd=root,
-                env=environment,
+                environment=environment,
             )
-        return _run_git(["write-tree"], cwd=root, env=environment).decode().strip()
+        return _run_git(["write-tree"], cwd=root, environment=environment).decode().strip()
 
 
 def _build_message(
@@ -388,7 +392,7 @@ def _commit_tree(
     and committer timestamp (used by migration to preserve an imported
     version's original created_at instead of stamping "now"); omitted,
     git stamps the current time as usual."""
-    name, email = _resolve_commit_identity(root)
+    name, email = _read_commit_identity(root)
     pinned = _as_utc(author_date)
     message = _build_message(
         title,
@@ -402,7 +406,7 @@ def _commit_tree(
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
         args += ["-p", parent_sha]
-    env = {
+    environment = {
         "GIT_AUTHOR_NAME": name,
         "GIT_AUTHOR_EMAIL": email,
         "GIT_COMMITTER_NAME": name,
@@ -410,9 +414,13 @@ def _commit_tree(
     }
     if pinned is not None:
         stamp = f"{int(pinned.timestamp())} +0000"
-        env["GIT_AUTHOR_DATE"] = stamp
-        env["GIT_COMMITTER_DATE"] = stamp
-    return _run_git(args, cwd=root, input_bytes=message.encode("utf-8"), env=env).decode().strip()
+        environment["GIT_AUTHOR_DATE"] = stamp
+        environment["GIT_COMMITTER_DATE"] = stamp
+    return (
+        _run_git(args, cwd=root, input_bytes=message.encode("utf-8"), environment=environment)
+        .decode()
+        .strip()
+    )
 
 
 @dataclass(frozen=True)
@@ -469,7 +477,7 @@ class _ParsedMessage:
 
 def _parse_message(message: str) -> _ParsedMessage:
     """Reverse of _build_message()."""
-    body_lines, trailers = _split_trailers(message.rstrip("\n").split("\n"))
+    body_lines, trailers = _parse_trailers(message.rstrip("\n").split("\n"))
     version_number = int(trailers[_VERSION_NUMBER_TRAILER])
     authoring_run_id = trailers.get(_AUTHORING_RUN_TRAILER)
     attempt_id = trailers.get(_AUTHORING_ATTEMPT_TRAILER)
@@ -513,7 +521,7 @@ def _as_utc(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=UTC)
 
 
-def _split_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
+def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
     known = (
         _VERSION_NUMBER_TRAILER,
         _AUTHORING_RUN_TRAILER,
@@ -532,7 +540,7 @@ def _split_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
     return body, found
 
 
-def root_commit_date(root: Path, commit_sha: str) -> datetime:
+def read_root_commit_date(root: Path, commit_sha: str) -> datetime:
     """When the first commit reachable from ``commit_sha`` was authored.
 
     Every version of a network descends from the same first commit, whichever tip is
@@ -548,25 +556,25 @@ def _parse_author_timestamp(author_line: str) -> datetime:
     return datetime.fromtimestamp(int(parts[-2]), tz=UTC)
 
 
-def network_in_commit(
+def load_network_from_commit(
     root: Path, name_segment: str, commit_sha: str, limits: DuckdbLimits
 ) -> NetworkModel:
     """The segments in a ref are one-way, so names come from the stored network."""
     document = json.loads(read_blob_at_path(root, commit_sha, f"{name_segment}.json"))
     if not holds_a_partition(document):
-        return NetworkModel.model_validate(restore_long_series(document, ()))
+        return NetworkModel.model_validate(build_restored_document(document, ()))
     with tempfile.TemporaryDirectory() as scratch:
-        dataset = series_extracted_to(root, commit_sha, Path(scratch), limits)
-        return NetworkModel.model_validate(restore_long_series(document, dataset.read()))
+        dataset = extract_series(root, commit_sha, Path(scratch), limits)
+        return NetworkModel.model_validate(build_restored_document(document, dataset.read()))
 
 
-def series_extracted_to(
+def extract_series(
     root: Path,
     commit_sha: str,
     scratch: Path,
     limits: DuckdbLimits,
     wanted: Collection[tuple[str, str]] | None = None,
-) -> SeriesDataset:
+) -> StoredSeries:
     """Whatever this commit holds under the series directory, as files.
 
     git writes each blob straight to disk, so one partition never has to be held in
@@ -577,16 +585,16 @@ def series_extracted_to(
     them. A pair the caller supplies but the commit does not hold costs nothing, so a
     superset is safe and a subset is not.
     """
-    dataset = SeriesDataset(scratch / SERIES_DIRECTORY, limits)
+    dataset = StoredSeries(scratch / SERIES_DIRECTORY, limits)
     for path in list_paths_under(root, commit_sha, SERIES_DIRECTORY):
         relative = path[len(SERIES_DIRECTORY) + 1 :]
-        if wanted is not None and _partition_pair_of(relative) not in wanted:
+        if wanted is not None and _parse_partition_pair(relative) not in wanted:
             continue
-        extract_blob_to(root, commit_sha, path, dataset.path_for(relative))
+        extract_blob(root, commit_sha, path, dataset.build_path(relative))
     return dataset
 
 
-def _partition_pair_of(relative: str) -> tuple[str, str]:
+def _parse_partition_pair(relative: str) -> tuple[str, str]:
     """``component_type=Generator/attribute=p/part-0.parquet`` names one pair. A layout
     that stops being hive-partitioned answers empty strings and so matches nothing."""
     held = dict(
@@ -599,8 +607,8 @@ def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
     return _run_git(["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root)
 
 
-def extract_blob_to(root: Path, commit_sha: str, entry_name: str, destination: Path) -> None:
-    run_git_into(
+def extract_blob(root: Path, commit_sha: str, entry_name: str, destination: Path) -> None:
+    write_git_output(
         ["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root, destination=destination
     )
 
@@ -616,11 +624,11 @@ def _run_ref_transaction(root: Path, commands: list[str]) -> None:
     _run_git(["update-ref", "--stdin"], cwd=root, input_bytes=stdin.encode("utf-8"))
 
 
-def network_mirror_ref(project_segment: str, name_segment: str) -> str:
+def build_network_mirror_ref(project_segment: str, name_segment: str) -> str:
     return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/mirror"
 
 
-def project_mirror_ref(segment: str) -> str:
+def build_project_mirror_ref(segment: str) -> str:
     return f"{REF_ROOT}/projects/{segment}/mirror"
 
 
@@ -646,7 +654,7 @@ def record_mirror_publish(root: Path, ref: str, mtime_ns: int, commit_sha: str) 
     marker used, not a commit.
     """
     payload = f"{commit_sha} {mtime_ns}"
-    update_refs(root, [RefUpdate(ref, hash_object(root, payload.encode("utf-8")))])
+    update_refs(root, [RefUpdate(ref, write_object(root, payload.encode("utf-8")))])
 
 
 def _parse_mirror_publish(recorded: str) -> MirrorPublish | None:
@@ -659,7 +667,7 @@ def _parse_mirror_publish(recorded: str) -> MirrorPublish | None:
     return MirrorPublish(parts[0], int(parts[1]))
 
 
-def mirror_unchanged_since_publish(root: Path, ref: str, mtime_ns: int) -> bool:
+def is_mirror_unchanged_since_publish(root: Path, ref: str, mtime_ns: int) -> bool:
     """Whether the mirror file's current mtime is the one the last publish left -
     cheap, one ref read and one blob read, never the document itself.
 
@@ -667,7 +675,7 @@ def mirror_unchanged_since_publish(root: Path, ref: str, mtime_ns: int) -> bool:
     mirror since", which is what decides whether there is an edit to import. Whether
     the publish completed for git's current tip is the reverse pass's question.
     """
-    sha = resolve_ref(root, ref)
+    sha = find_ref_sha(root, ref)
     if sha is None:
         return False
     recorded = _parse_mirror_publish(
@@ -692,7 +700,7 @@ class RecordRefs(NamedTuple):
     versions: tuple[tuple[str, str], ...] = ()
 
 
-def network_refs(root: Path) -> dict[tuple[str, str], RecordRefs]:
+def read_network_refs(root: Path) -> dict[tuple[str, str], RecordRefs]:
     """Every network git holds, keyed by its (project, name) path segments, in one
     ``for-each-ref`` rather than a call per record."""
     grouped: dict[tuple[str, str], RecordRefs] = {}
@@ -701,22 +709,24 @@ def network_refs(root: Path) -> dict[tuple[str, str], RecordRefs]:
         if len(parts) < 3:
             continue
         project, name, kind = parts[0], parts[1], parts[2]
-        grouped[project, name] = _with_ref(grouped.get((project, name)), kind, ref, sha)
+        grouped[project, name] = _build_record_refs_with(
+            grouped.get((project, name)), kind, ref, sha
+        )
     return grouped
 
 
-def project_refs(root: Path) -> dict[str, RecordRefs]:
-    """See ``network_refs``: every project git holds, keyed by its path segment."""
+def read_project_refs(root: Path) -> dict[str, RecordRefs]:
+    """See ``read_network_refs``: every project git holds, keyed by its path segment."""
     grouped: dict[str, RecordRefs] = {}
     for ref, sha in list_refs(root, f"{REF_ROOT}/projects/"):
         parts = ref.removeprefix(f"{REF_ROOT}/projects/").split("/")
         if len(parts) < 2:
             continue
-        grouped[parts[0]] = _with_ref(grouped.get(parts[0]), parts[1], ref, sha)
+        grouped[parts[0]] = _build_record_refs_with(grouped.get(parts[0]), parts[1], ref, sha)
     return grouped
 
 
-def _with_ref(held: RecordRefs | None, kind: str, ref: str, sha: str) -> RecordRefs:
+def _build_record_refs_with(held: RecordRefs | None, kind: str, ref: str, sha: str) -> RecordRefs:
     refs = held or RecordRefs()
     if kind == _CURRENT_REF:
         return refs._replace(current=sha)
@@ -727,7 +737,7 @@ def _with_ref(held: RecordRefs | None, kind: str, ref: str, sha: str) -> RecordR
     return refs
 
 
-def published_mirror_markers(
+def read_published_mirror_markers(
     root: Path, records: list[tuple[tuple[str, ...], RecordRefs]] | None = None
 ) -> dict[tuple[str, ...], MirrorPublish]:
     """What each record's last completed mirror publish recorded, keyed by the
@@ -743,7 +753,7 @@ def published_mirror_markers(
     this reads the marker blobs and lists nothing a second time.
     """
     by_marker: dict[str, list[tuple[str, ...]]] = {}
-    for segments, refs in _every_record(root) if records is None else records:
+    for segments, refs in _list_every_record(root) if records is None else records:
         if refs.current is None or refs.mirror is None:
             continue
         by_marker.setdefault(refs.mirror, []).append(segments)
@@ -759,10 +769,10 @@ def published_mirror_markers(
     return markers
 
 
-def _every_record(root: Path) -> list[tuple[tuple[str, ...], RecordRefs]]:
+def _list_every_record(root: Path) -> list[tuple[tuple[str, ...], RecordRefs]]:
     return [
-        *network_refs(root).items(),
-        *(((segment,), refs) for segment, refs in project_refs(root).items()),
+        *read_network_refs(root).items(),
+        *(((segment,), refs) for segment, refs in read_project_refs(root).items()),
     ]
 
 
@@ -809,8 +819,8 @@ def _migrate_if_needed(root: Path) -> None:
     hide those from every later construction. Cheap to repeat regardless - see
     `_migrate_network_file`.
     """
-    network_files = network_records(root)
-    project_files = project_records(root)
+    network_files = list_network_record_paths(root)
+    project_files = list_project_record_paths(root)
     if not network_files and not project_files:
         logger.debug("no pre-existing warehouse files to migrate")
         return
@@ -819,7 +829,7 @@ def _migrate_if_needed(root: Path) -> None:
 
 
 def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path]) -> None:
-    published = published_mirror_markers(root)
+    published = read_published_mirror_markers(root)
     imported_networks = sum(_migrate_network_file(root, path, published) for path in network_files)
     imported_projects = sum(_migrate_project_file(root, path, published) for path in project_files)
     if imported_networks or imported_projects:
@@ -831,7 +841,7 @@ def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path
         )
 
 
-def _a_string(value: object) -> str:
+def _require_string(value: object) -> str:
     """``value`` as the ``str`` the record was supposed to hold, as a TypeError the
     caller's own corrupt-record guard already catches."""
     if not isinstance(value, str):
@@ -839,7 +849,7 @@ def _a_string(value: object) -> str:
     return value
 
 
-def _unchanged_since_publish(
+def _is_unchanged_since_publish(
     path: Path, segments: tuple[str, ...], published: Mapping[tuple[str, ...], MirrorPublish]
 ) -> bool:
     """Whether the batched marker for ``segments`` already accounts for the file as it
@@ -888,7 +898,7 @@ def _migrate_network_file(
     past, and either race that writer's own ref-guard into a spurious failure or,
     worse, succeed and commit that writer's own content again as a phantom version.
     """
-    if _unchanged_since_publish(path, network_segments_at(path), published):
+    if _is_unchanged_since_publish(path, parse_network_segments(path), published):
         return False
 
     with record_lock(path):
@@ -904,21 +914,24 @@ def _migrate_network_file(
             # inside it - iterating a number raises TypeError, but hashing a list
             # raises AttributeError, which no caller of this should have to know.
             key = NetworkKey(
-                project=_a_string(document["project_name"]), name=_a_string(document["name"])
+                project=_require_string(document["project_name"]),
+                name=_require_string(document["name"]),
             )
-            project, name = project_segment(key.project), encode_segment(key.name)
-        except (KeyError, TypeError) as exc:
-            raise CorruptRecordError(path) from exc
+            project, name = encode_project_segment(key.project), encode_segment(key.name)
+        except (KeyError, TypeError) as unreadable:
+            raise CorruptRecordError(path) from unreadable
         current_ref = f"{REF_ROOT}/networks/{project}/{name}/current"
-        mirror_ref = network_mirror_ref(project, name)
+        mirror_ref = build_network_mirror_ref(project, name)
         mtime_ns = path.stat().st_mtime_ns
-        current_sha = resolve_ref(root, current_ref)
-        if current_sha is not None and mirror_unchanged_since_publish(root, mirror_ref, mtime_ns):
+        current_sha = find_ref_sha(root, current_ref)
+        if current_sha is not None and is_mirror_unchanged_since_publish(
+            root, mirror_ref, mtime_ns
+        ):
             logger.debug("network %r (project %r) is already imported", key.name, key.project)
             return False
 
-        stored = StoredNetwork.load(path, DuckdbLimits.under(root))
-        if current_sha is not None and _network_matches_git_tip(
+        stored = StoredNetwork.load(path, DuckdbLimits.build_default(root))
+        if current_sha is not None and _is_network_at_git_tip(
             root, name, current_sha, stored.network
         ):
             # record_mirror_publish is its own ref transaction, separate from the
@@ -972,14 +985,16 @@ def _migrate_network_file(
         return True
 
 
-def _network_matches_git_tip(
+def _is_network_at_git_tip(
     root: Path, name_segment: str, commit_sha: str, network: NetworkModel
 ) -> bool:
     """Whether ``network`` (freshly loaded from the mirror) is exactly what git's
     current tip already holds - true only when a marker update failed on an
     otherwise-successful write, never a real edit made outside git.
     """
-    at_tip = network_in_commit(root, name_segment, commit_sha, DuckdbLimits.under(root))
+    at_tip = load_network_from_commit(
+        root, name_segment, commit_sha, DuckdbLimits.build_default(root)
+    )
     # Serialised rather than compared with ==, which ignores the status and metadata.
     return at_tip.model_dump_json() == network.model_dump_json()
 
@@ -1000,8 +1015,8 @@ def _commit_network(
     no pinned `author_date` - it is dated now, when the reconciliation happened, not
     whenever the file on disk was last touched.
     """
-    split = split_long_series(network.model_dump(mode="json"))
-    tree_sha = write_network_tree(root, name_segment, split, DuckdbLimits.under(root))
+    split = build_split_document(network.model_dump(mode="json"))
+    tree_sha = write_network_tree(root, name_segment, split, DuckdbLimits.build_default(root))
     return _commit_tree(
         root,
         tree_sha,
@@ -1019,7 +1034,7 @@ def _migrate_project_file(
 ) -> bool:
     """See `_migrate_network_file` - same shape, same pre-filter, and the same reason
     to hold the record lock for the whole of the rest of it."""
-    if _unchanged_since_publish(path, (project_segment_at(path),), published):
+    if _is_unchanged_since_publish(path, (parse_project_segment(path),), published):
         return False
 
     with record_lock(path):
@@ -1029,20 +1044,20 @@ def _migrate_project_file(
             # UnicodeDecodeError too: the read happens before any parsing, so a file
             # that is not text at all fails there rather than in the validation.
             project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
-        except (UnicodeDecodeError, ValidationError) as exc:
-            raise CorruptRecordError(path) from exc
-        segment = project_segment(project.name)
+        except (UnicodeDecodeError, ValidationError) as unreadable:
+            raise CorruptRecordError(path) from unreadable
+        segment = encode_project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"
-        mirror_ref = project_mirror_ref(segment)
+        mirror_ref = build_project_mirror_ref(segment)
         mtime_ns = path.stat().st_mtime_ns
-        current_sha = resolve_ref(root, ref)
-        if current_sha is not None and mirror_unchanged_since_publish(root, mirror_ref, mtime_ns):
+        current_sha = find_ref_sha(root, ref)
+        if current_sha is not None and is_mirror_unchanged_since_publish(
+            root, mirror_ref, mtime_ns
+        ):
             logger.debug("project %r is already imported", project.name)
             return False
 
-        if current_sha is not None and _project_matches_git_tip(
-            root, segment, current_sha, project
-        ):
+        if current_sha is not None and _is_project_at_git_tip(root, segment, current_sha, project):
             # See _migrate_network_file: only the marker publish failed on an
             # otherwise-successful write. Refresh it rather than committing a
             # duplicate of what git already holds.
@@ -1083,7 +1098,7 @@ def _migrate_project_file(
         return True
 
 
-def _project_matches_git_tip(
+def _is_project_at_git_tip(
     root: Path, segment: str, commit_sha: str, project: ProjectModel
 ) -> bool:
     """See `_network_matches_git_tip`."""
@@ -1102,12 +1117,12 @@ def _commit_project(
     author_date: datetime | None = None,
 ) -> str:
     content = project.model_dump_json(indent=2) + "\n"
-    tree_sha = write_tree(root, {f"{segment}.json": hash_object(root, content.encode())})
+    tree_sha = write_tree(root, {f"{segment}.json": write_object(root, content.encode())})
     return _commit_tree(
         root, tree_sha, parent_sha, title, "", version_number, author_date=author_date
     )
 
 
-def _split_ref_sha(line: str) -> tuple[str, str]:
+def _parse_ref_sha(line: str) -> tuple[str, str]:
     ref, sha = line.split(" ", 1)
     return ref, sha

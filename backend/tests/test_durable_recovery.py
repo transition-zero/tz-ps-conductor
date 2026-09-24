@@ -62,7 +62,7 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         store = build_object_store(storage)
         solvers = SolverRegistry(SolverDependencies(store))
         solvers.register(CompletingSolver(tmp_path))
-        runs = SqliteRunStore(storage.jobs_url())
+        runs = SqliteRunStore(storage.jobs_url)
         config = DurableConfig()
         runner = Runner(
             run_store=runs,
@@ -108,7 +108,7 @@ def test_a_solve_killed_mid_flight_completes_after_a_restart(
     tmp_path: Path, relaunch: Callable[[], Runner]
 ) -> None:
     run_id = _kill_child_mid_solve(tmp_path)
-    assert SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url()).exists(run_id)
+    assert SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url).exists(run_id)
 
     runner = relaunch()
 
@@ -131,9 +131,9 @@ def test_the_recovered_solve_is_a_second_attempt(
 
 def test_the_job_survives_the_kill_as_non_terminal(tmp_path: Path) -> None:
     run_id = _kill_child_mid_solve(tmp_path)
-    jobs_url = StorageConfig(root_path=str(tmp_path)).jobs_url()
+    jobs_url = StorageConfig(root_path=str(tmp_path)).jobs_url
 
-    attempt = SqliteRunStore(jobs_url).latest_job(run_id)
+    attempt = SqliteRunStore(jobs_url).get_latest_job(run_id)
 
     assert attempt.status is not JobStatus.SUCCEEDED
     assert attempt.outcome is None

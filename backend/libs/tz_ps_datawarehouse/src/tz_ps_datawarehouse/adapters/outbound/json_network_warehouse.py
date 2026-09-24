@@ -46,36 +46,36 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover
 
-from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._authored_document import (
     build_authored_document,
 )
-from tz_ps_datawarehouse.adapters.outbound._diffing import diff_networks
+from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     SERIES_DIRECTORY,
-    atomic_write,
+    build_fresh_series_name,
+    build_network_record_path,
+    build_series_directory,
     discard_series_except,
-    fresh_series_name,
-    network_record,
-    network_records,
-    project_name,
+    list_network_record_paths,
     record_lock,
     record_lock_if_present,
-    series_directory,
+    require_project_name,
+    write_atomically,
 )
-from tz_ps_datawarehouse.adapters.outbound._project_gate import json_project_exists, project_lock
-from tz_ps_datawarehouse.adapters.outbound._series_codec import HandoverReader, SeriesDataset
+from tz_ps_datawarehouse.adapters.outbound._project_gate import has_json_project, project_lock
+from tz_ps_datawarehouse.adapters.outbound._series_codec import HandoverReader, StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     SERIES_KEY,
     SplitRecord,
     StoredNetwork,
-    dump_document,
+    build_split_record,
+    build_summary,
     parse_created_at,
-    summary_of,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -89,7 +89,7 @@ from tz_ps_datawarehouse.errors import (
 from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     build_network_as_written,
-    select_versions,
+    list_selected_versions,
     validate_run_facts,
 )
 
@@ -114,37 +114,39 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> None:
         self._root = root
         self._max_inline_length = max_inline_length
-        self._limits = limits or DuckdbLimits.under(root)
+        self._limits = limits or DuckdbLimits.build_default(root)
 
-    def _path_for(self, key: NetworkKey) -> Path:
-        return network_record(self._root, key.project, key.name)
+    def _build_record_path(self, key: NetworkKey) -> Path:
+        return build_network_record_path(self._root, key.project, key.name)
 
     @contextmanager
-    def _existing(self, key: NetworkKey) -> Iterator[Path]:
+    def _hold_existing_record(self, key: NetworkKey) -> Iterator[Path]:
         """The record's path, with its absence already reported, and the record lock
         held for the whole of the caller's body.
         """
-        path = self._path_for(key)
+        path = self._build_record_path(key)
         with record_lock_if_present(path) as found:
             if not found:
-                log_and_raise(logger, NetworkNotFoundError(key))
+                raise_logged(logger, NetworkNotFoundError(key))
             yield path
 
     def _read(self, path: Path) -> StoredNetwork:
         return StoredNetwork.load(path, self._limits)
 
-    def _key_in(self, path: Path) -> NetworkKey:
+    def _parse_key_from_path(self, path: Path) -> NetworkKey:
         try:
             network = StoredNetwork.payload_in(path)["network"]
             return NetworkKey(project=network["project_name"], name=network["name"])
-        except (KeyError, TypeError) as exc:
-            raise CorruptRecordError(path) from exc
+        except (KeyError, TypeError) as unreadable:
+            raise CorruptRecordError(path) from unreadable
 
-    def _version_info(self, path: Path, created_at: datetime, status: NetworkStatus) -> VersionInfo:
+    def _build_version_info(
+        self, path: Path, created_at: datetime, status: NetworkStatus
+    ) -> VersionInfo:
         """There is no version genealogy for this adapter: version_number, title,
         description and parent_version_id are always the same fixed values."""
         return VersionInfo(
-            version_id=self._version_id_of(path),
+            version_id=self._read_version_id(path),
             version_number=1,
             title="",
             description="",
@@ -153,15 +155,15 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             status=status,
         )
 
-    def _version_id_of(self, path: Path) -> VersionId:
+    def _read_version_id(self, path: Path) -> VersionId:
         """Nothing else distinguishes one write from the next once no genealogy is
         stored."""
         return VersionId(str(path.stat().st_mtime_ns))
 
-    def _record_in(self, path: Path) -> NetworkRecord:
+    def _read_record(self, path: Path) -> NetworkRecord:
         # Off the summary, not the model: a listing of solved networks would otherwise
         # decode every partition of every one of them to report four scalars.
-        summary = self._summary_in(path)
+        summary = self._read_summary(path)
         return NetworkRecord(
             key=summary.key,
             framework_name=summary.framework_name,
@@ -175,7 +177,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         network: NetworkModel,
         created_at: datetime,
     ) -> None:
-        self._write_record(path, StoredNetwork(network, created_at).dump(self._max_inline_length))
+        self._write_record(
+            path, StoredNetwork(network, created_at).serialize(self._max_inline_length)
+        )
 
     def _write_document(
         self,
@@ -183,33 +187,35 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         document: dict[str, Any],
         created_at: datetime,
         handover: HandoverReader | None = None,
-        carried_from: SeriesDataset | None = None,
+        carried_from: StoredSeries | None = None,
     ) -> None:
         """The same write, for a caller that holds the stored document and never builds
         a NetworkModel."""
         self._write_record(
             path,
-            dump_document(document, created_at, self._max_inline_length, handover, carried_from),
+            build_split_record(
+                document, created_at, self._max_inline_length, handover, carried_from
+            ),
         )
 
     def _write_record(self, path: Path, record: SplitRecord) -> None:
-        fresh = fresh_series_name()
-        SeriesDataset(series_directory(path, fresh), self._limits).write(
+        fresh = build_fresh_series_name()
+        StoredSeries(build_series_directory(path, fresh), self._limits).write(
             record.rows, record.handover, record.carried
         )
         # The document names its partitions, so writing it is the only step that can
         # publish them: until it lands, the previous document still names the previous
         # set and nothing has removed those.
-        atomic_write(path, record.text(fresh))
+        write_atomically(path, record.serialize(fresh))
         discard_series_except(path, keep=fresh)
 
     def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
         with project_lock(self._root, network.project_name):
-            if not json_project_exists(self._root, network.project_name):
-                log_and_raise(logger, ProjectNotFoundError(network.project_name))
-            return self._insert(network, title=title, description=description)
+            if not has_json_project(self._root, network.project_name):
+                raise_logged(logger, ProjectNotFoundError(network.project_name))
+            return self._create_the_first_version(network, title=title, description=description)
 
-    def _insert(
+    def _create_the_first_version(
         self,
         network: NetworkModel,
         *,
@@ -222,13 +228,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         Not part of the NetworkWarehouse Protocol: `add()` validates the
         project exists before delegating here.
         """
-        path = self._path_for(network.network_key)
+        path = self._build_record_path(network.network_key)
         with record_lock(path):
             if path.exists():
-                log_and_raise(logger, NetworkAlreadyExistsError(network.network_key))
+                raise_logged(logger, NetworkAlreadyExistsError(network.network_key))
             created_at = created_at or datetime.now(UTC)
             self._write(path, network, created_at)
-            info = self._version_info(path, created_at, network.status)
+            info = self._build_version_info(path, created_at, network.status)
         logger.info(
             "created network %r (project %r) version %d",
             network.network_key.name,
@@ -252,44 +258,44 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         # The lock _existing holds covers the write as well as the read: without that,
         # two writers read one version, both pass the check, and the second rename
         # discards the first's write.
-        with self._existing(key) as path:
-            info = self._replace_the_version(path, _NewVersion(key, content, status))
+        with self._hold_existing_record(key) as path:
+            info = self._write_the_replacement_version(path, _NewVersion(key, content, status))
         self._log_the_write(key, info, authored_by)
         return info
 
-    def _replace_the_version(self, path: Path, new: _NewVersion) -> VersionInfo:
+    def _write_the_replacement_version(self, path: Path, new: _NewVersion) -> VersionInfo:
         # The record's creation time is carried forward, not restamped.
         created_at = StoredNetwork.created_at_in(path)
         payload = StoredNetwork.payload_in(path)
-        document = self._document_for(payload, path, new)
+        document = self._build_document_for_write(payload, path, new)
         self._write_document(
             path,
             document,
             created_at,
-            self._handover_reader_in(new),
-            self._carried_from(payload, path, new),
+            self._build_handover_reader(new),
+            self._build_carried_series(payload, path, new),
         )
-        return self._version_info(path, created_at, NetworkStatus(document["status"]))
+        return self._build_version_info(path, created_at, NetworkStatus(document["status"]))
 
-    def _carried_from(
+    def _build_carried_series(
         self, payload: dict[str, Any], path: Path, new: _NewVersion
-    ) -> SeriesDataset | None:
+    ) -> StoredSeries | None:
         """The parent's parquet, for a version authored onto it. Read before the write,
         which then discards the directory it names. A whole model holds every number it
         names, so it carries nothing forward."""
         if isinstance(new.content, NetworkModel):
             return None
-        return self._series_in(payload, path)
+        return self._build_stored_series(payload, path)
 
-    def _document_for(
+    def _build_document_for_write(
         self, payload: dict[str, Any], path: Path, new: _NewVersion
     ) -> dict[str, Any]:
-        document = self._content_document(payload, path, new)
+        document = self._build_content_document(payload, path, new)
         if new.status is not None:
             document["status"] = new.status.value
         return document
 
-    def _content_document(
+    def _build_content_document(
         self, payload: dict[str, Any], path: Path, new: _NewVersion
     ) -> dict[str, Any]:
         """What the new version holds. Only a whole model builds a NetworkModel; the
@@ -298,15 +304,15 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             return dict(
                 build_network_as_written(new.key, new.content, new.status).model_dump(mode="json")
             )
-        parent = self._document_in(payload, path)
+        parent = self._build_document(payload, path)
         if new.content is None:
             return document_without_results(parent)
         return build_authored_document(parent, read_topology(new.content))
 
-    def _handover_reader_in(self, new: _NewVersion) -> HandoverReader | None:
+    def _build_handover_reader(self, new: _NewVersion) -> HandoverReader | None:
         if not isinstance(new.content, NetworkHandover):
             return None
-        return HandoverReader.of(new.content, self._limits, self._max_inline_length)
+        return HandoverReader.build_if_given(new.content, self._limits, self._max_inline_length)
 
     def _log_the_write(
         self, key: NetworkKey, info: VersionInfo, authored_by: RunAttempt | None
@@ -329,14 +335,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
-        with self._existing(key) as path:
+        with self._hold_existing_record(key) as path:
             self._validate_version(path, key, version_id)
             payload = StoredNetwork.payload_in(path)
             try:
                 write_both_objects(
                     handover,
-                    self._document_in(payload, path),
-                    self._series_in(payload, path),
+                    self._build_document(payload, path),
+                    self._build_stored_series(payload, path),
                     self._limits,
                 )
             except Exception:
@@ -346,31 +352,31 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 raise
         logger.debug("wrote the input handover for network %r (project %r)", key.name, key.project)
 
-    def _document_in(self, payload: dict[str, Any], path: Path) -> dict[str, Any]:
+    def _build_document(self, payload: dict[str, Any], path: Path) -> dict[str, Any]:
         try:
             document: dict[str, Any] = payload["network"]
-        except (KeyError, TypeError) as exc:
-            raise CorruptRecordError(path) from exc
+        except (KeyError, TypeError) as unreadable:
+            raise CorruptRecordError(path) from unreadable
         return document
 
-    def _series_in(self, payload: dict[str, Any], path: Path) -> SeriesDataset:
+    def _build_stored_series(self, payload: dict[str, Any], path: Path) -> StoredSeries:
         name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
-        return SeriesDataset(series_directory(path, name), self._limits)
+        return StoredSeries(build_series_directory(path, name), self._limits)
 
     def _validate_version(self, path: Path, key: NetworkKey, version_id: VersionId) -> None:
         if version_id == VersionId.LATEST:
             return
-        if version_id != self._version_id_of(path):
-            log_and_raise(logger, VersionNotFoundError(key, version_id))
+        if version_id != self._read_version_id(path):
+            raise_logged(logger, VersionNotFoundError(key, version_id))
 
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkVersion:
-        with self._existing(key) as path:
+        with self._hold_existing_record(key) as path:
             stored = self._read(path)
-            info = self._version_info(path, stored.created_at, stored.network.status)
+            info = self._build_version_info(path, stored.created_at, stored.network.status)
         if version_id is not None and version_id != info.version_id:
-            log_and_raise(logger, VersionNotFoundError(key, version_id))
+            raise_logged(logger, VersionNotFoundError(key, version_id))
         logger.debug(
             "read network %r (project %r) version %d",
             key.name,
@@ -382,13 +388,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def get_summary(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkSummary:
-        with self._existing(key) as path:
-            summary = self._summary_in(path)
+        with self._hold_existing_record(key) as path:
+            summary = self._read_summary(path)
         if version_id is not None and version_id != summary.version.version_id:
-            log_and_raise(logger, VersionNotFoundError(key, version_id))
+            raise_logged(logger, VersionNotFoundError(key, version_id))
         return summary
 
-    def _summary_in(self, path: Path) -> NetworkSummary:
+    def _read_summary(self, path: Path) -> NetworkSummary:
         # version_id comes from the file's own mtime, so it is read under the same lock
         # as the document - otherwise a write racing in between pairs this document
         # with the next write's version_id.
@@ -396,45 +402,47 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             payload = StoredNetwork.payload_in(path)
             try:
                 document = payload["network"]
-                return summary_of(
+                return build_summary(
                     document,
-                    self._version_info(
+                    self._build_version_info(
                         path,
                         parse_created_at(payload["created_at"]),
                         NetworkStatus(document.get("status", NetworkStatus.NOT_RUN)),
                     ),
                 )
-            except (KeyError, TypeError, ValueError) as exc:
-                raise CorruptRecordError(path) from exc
+            except (KeyError, TypeError, ValueError) as unreadable:
+                raise CorruptRecordError(path) from unreadable
 
-    def diff(self, network: NetworkModel, *, version_id: VersionId | None = None) -> NetworkDiff:
+    def build_diff(
+        self, network: NetworkModel, *, version_id: VersionId | None = None
+    ) -> NetworkDiff:
         stored = self.get_version(network.network_key, version_id=version_id).network
-        return diff_networks(stored, network, log=logger)
+        return build_network_diff(stored, network, log=logger)
 
     def delete(self, key: NetworkKey) -> None:
-        with self._existing(key) as path:
+        with self._hold_existing_record(key) as path:
             path.unlink()
             discard_series_except(path, keep=None)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
-        with self._existing(key) as path:
+        with self._hold_existing_record(key) as path:
             stored = self._read(path)
-            current = self._version_info(path, stored.created_at, stored.network.status)
+            current = self._build_version_info(path, stored.created_at, stored.network.status)
             if version_id != current.version_id:
-                log_and_raise(logger, VersionNotFoundError(key, version_id))
-        log_and_raise(logger, LastVersionError(key, version_id))
+                raise_logged(logger, VersionNotFoundError(key, version_id))
+        raise_logged(logger, LastVersionError(key, version_id))
 
     def exists(self, key: NetworkKey) -> bool:
-        with record_lock_if_present(self._path_for(key)) as found:
+        with record_lock_if_present(self._build_record_path(key)) as found:
             logger.debug(
                 "exists check for network %r (project %r): %s", key.name, key.project, found
             )
             return found
 
     def get_record(self, key: NetworkKey) -> NetworkRecord:
-        with self._existing(key) as path:
-            record = self._record_in(path)
+        with self._hold_existing_record(key) as path:
+            record = self._read_record(path)
         logger.debug("read record for network %r (project %r)", key.name, key.project)
         return record
 
@@ -450,9 +458,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         # Off the summary, not the model: a version listing reports metadata, and
         # reading it must not decode the partitions of a network holding a year of
         # results.
-        with self._existing(key) as path:
-            info = self._summary_in(path).version
-        found = select_versions(
+        with self._hold_existing_record(key) as path:
+            info = self._read_summary(path).version
+        found = list_selected_versions(
             [info],
             solved=solved,
             status=status,
@@ -464,20 +472,20 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
         return found
 
-    def _files_in(self, name: str | None) -> list[Path]:
-        return network_records(self._root, name)
+    def _list_record_paths(self, name: str | None) -> list[Path]:
+        return list_network_record_paths(self._root, name)
 
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        name = None if project is None else project_name(project)
+        name = None if project is None else require_project_name(project)
         records = sorted(
-            (self._record_in(file) for file in self._files_in(name)),
+            (self._read_record(file) for file in self._list_record_paths(name)),
             key=lambda record: record.key,
         )
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
-        name = None if project is None else project_name(project)
-        keys = sorted(self._key_in(file) for file in self._files_in(name))
+        name = None if project is None else require_project_name(project)
+        keys = sorted(self._parse_key_from_path(file) for file in self._list_record_paths(name))
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys

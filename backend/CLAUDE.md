@@ -169,7 +169,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   nothing has to guess by taking the most recent row. Results key to the run, which is
   also what the API's `/runs/{id}` carries. The run's most recent attempt is what
   `Runner.status`/`outcome` report.
-- **A run is read with the attempt that reports its state.** `RunStore.latest_job`
+- **A run is read with the attempt that reports its state.** `RunStore.get_latest_job`
   answers one run's most recent attempt in one statement, and `RunStore.list` answers
   `RunView` (tz_ps_models: a `Run` with its `latest_attempt`) rather than `Run`. Both
   exist because a run's reported state is its latest attempt's, so a read answering runs
@@ -431,14 +431,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   The git adapter passes the expected old value to `git update-ref --stdin`, then
   re-reads the ref to tell a lost update from git failing for its own reasons — it does
   not parse git's message. The JSON adapters hold `_paths.record_lock` across the read
-  and the write: a `threading.RLock` (re-entrant, because `atomic_write` takes it again)
+  and the write: a `threading.RLock` (re-entrant, because `write_atomically` takes it again)
   outside a `filelock.FileLock`, in that order, because filelock is thread-local by
   default and an OS file lock is held per process, so two threads of one process would
   each take it and neither would exclude the other. The lock file is `<record>.lock`,
   which is why `_paths._LONGEST_SUFFIX` is `.json.lock` rather than `.json.tmp`.
 
   **A read of a JSON record takes that same record lock**, including the `exists` check
-  in front of it, so a read excludes `atomic_write`'s rename. On Windows an open of a
+  in front of it, so a read excludes `write_atomically`'s rename. On Windows an open of a
   delete-pending file fails and `Path.exists` answers `False`, so an unguarded read of a
   network being written raises a raw `PermissionError` or reports the network as
   unknown; on Linux and macOS the reader keeps the old file open and neither happens.
@@ -455,7 +455,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   caller fill the storage root with lock files for records nobody created.
   `_paths.record_lock_if_present` is what every `exists` and every `_existing` guard goes
   through: neither the record nor its `<record>.lock` file present means absent, and
-  nothing is taken. That keeps the Windows guarantee, because `atomic_write` takes the
+  nothing is taken. That keeps the Windows guarantee, because `write_atomically` takes the
   same lock, so the lock file is there for the whole of the rename a read has to be
   excluded from.
 
@@ -466,7 +466,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   unexplained 500 reach the client. Only the acquire is guarded — an `OSError` out of the
   read itself is the read's own failure.
 
-  **`atomic_write` waits out a rename Windows refuses.** Windows refuses a rename while
+  **`write_atomically` waits out a rename Windows refuses.** Windows refuses a rename while
   any handle is open on either file, and a virus scanner opens a file it has just seen
   written, so `Path.replace` can raise `PermissionError` with no other writer of ours
   involved. The record lock cannot exclude a process outside the application, so
@@ -503,7 +503,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   guarding it in git alone would fail a write the JSON adapter accepts.
 - **A record the models cannot read costs its own row, not the query.** The stored
   models forbid unknown fields and unknown enum members, so a row written by a newer
-  vocabulary fails to validate; `_sqlite_records.load_model` logs it with the stored
+  vocabulary fails to validate; `_sqlite_records.parse_model_or_none` logs it with the stored
   value and reports it as absent, rather than letting one row fail a listing of every
   job. The status column is authoritative for what replaces an unreadable outcome: a
   FAILED row still reports a failure, with `UNKNOWN` and fixed wording, and a SUCCEEDED
@@ -884,10 +884,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   lives at `<root>/projects/<project>/networks/<name>/`, holding `network.json` and a
   `series-<hex>` directory of parquet; a project lives at
   `<root>/projects/<project>/project.json`. A save writes a *fresh* partition directory
-  and then the document naming it, so `atomic_write` is the only step that can publish
+  and then the document naming it, so `write_atomically` is the only step that can publish
   new numbers — the previous document goes on naming the previous partitions until it is
   replaced, and nothing removes those until it has been. Do not write the partitions in
-  place: `SeriesDataset.write` clears its location first, so a document write that then
+  place: `StoredSeries.write` clears its location first, so a document write that then
   fails would leave the old document reading the failed save's numbers.
 
 - **A network's stored JSON file carries no version metadata at all** —
@@ -982,8 +982,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   which is where any decision to write is still made.
 
 - **Whether the mirror holds what git holds is reconciled in the other direction**, by
-  `GitJSONNetworkWarehouse._reconcile_a_missing_mirror` and its project twin, run at
-  construction after `ensure_repo`'s scan. The two passes ask different questions and
+  `GitJsonNetworkWarehouse._reconcile_a_missing_mirror` and its project twin, run at
+  construction after `create_repository_if_absent`'s scan. The two passes ask different questions and
   neither can answer the other's: the forward scan asks whether the mirror *file* has
   moved since the last publish, and this one asks whether the mirror holds git's
   current version at all. The publish marker separates three cases.
@@ -1027,11 +1027,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   edit as a new version, and refreshes the marker to it, so this pass then finds a
   marker naming current and does nothing.
 
-  It lives in the adapters rather than in `ensure_repo` because publishing a mirror
+  It lives in the adapters rather than in `create_repository_if_absent` because publishing a mirror
   needs the adapter's own `max_inline_length` and `DuckdbLimits`; built from `root`
   alone, a backfilled record would be split differently from every later write to it.
   The project pass therefore runs after the network one, which the constructor
-  signature already forces — `GitJSONProjectWarehouse` takes the network warehouse as
+  signature already forces — `GitJsonProjectWarehouse` takes the network warehouse as
   an argument, so the network count it reads is current. A project whose networks git
   still holds is kept with a warning instead of deleted: `ProjectHasNetworksError` is
   the rule both adapters' `delete()` enforce, so a `NON_VERSIONED` delete cannot have
@@ -1075,7 +1075,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   interactive edit while it does — but that reasoning covers the commit, not everything
   the lock now holds. An advancing write reads the version straight back from git before
   publishing the mirror, rather than mirroring `save.network`: a solve's per-timestep
-  series reach the stored document through `add_handover_series` and never touch the
+  series reach the stored document through `build_split_with_handover` and never touch the
   caller's model, so mirroring what was passed in would publish a solved network with
   none of its series. `_version_sha_of` stays outside as well, so a parent version a
   concurrent delete removed still reports `VersionNotFoundError` rather than being
@@ -1094,7 +1094,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   absent must not delete anything, and the import that follows is the documented
   answer for a file git holds no ref for.
 
-  `GitJSONProjectWarehouse.update` holds that same lock across its own existence check
+  `GitJsonProjectWarehouse.update` holds that same lock across its own existence check
   and its call into `_commit_project`, for a reason specific to projects:
   `ProjectWarehouse.update` writes unguarded (last-writer-wins, matching the JSON
   adapter), so unlike a network update — whose write is always guarded by the tip it
@@ -1461,7 +1461,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   inside one directory is atomic and a copy is not. The listing filter is not tidiness: a
   caller lists the store while a solve writes to it, so a key that reports as an object but
   is not one is a key that the caller then deletes. The rename does not repeat after a
-  refusal; `_paths.atomic_write` waits one out because Windows refuses a rename while a
+  refusal; `_paths.write_atomically` waits one out because Windows refuses a rename while a
   scanner holds the file, and the layers contract puts the two packages in one layer, so
   this adapter cannot reach that helper.
 - **Every "no object here" reaches a caller as `ObjectNotFoundError`.** A local read maps
@@ -1517,11 +1517,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
 - **The warehouse names no solve.** A handover is how bulk numbers arrive, and who produced
   them is a `RunAttempt`. `HandoverReader` reads a handover's parquet and
-  `add_handover_series` appends it, which are the names the `The series nouns` table below
-  already gave and that no code had applied. The warehouse does still name a *run*, through
-  `RunAttempt` and `VersionInfo.authoring_run_id`, and that is deliberate: the run-to-version
-  edge is held on both sides on purpose. `StoredSeries`, the other name that table gives and
-  that no code applies, is still `SeriesDataset`.
+  `build_split_with_handover` appends it, which are the names the `The series nouns` table
+  below already gave. The warehouse does still name a *run*, through `RunAttempt` and
+  `VersionInfo.authoring_run_id`, and that is deliberate: the run-to-version edge is held
+  on both sides on purpose.
 - **The warehouse writes an input handover with `write_handover(key, handover, version_id)`,
   and never builds a key.** The caller owns where a handover sits, because the location
   comes from the job id and the attempt number and from nothing else. The warehouse reads
@@ -1559,34 +1558,34 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   answer needs that carry, which is the transfer #208 exists to delete. The cost is the
   other way round: results can now be written onto inputs they do not answer for. Only the
   git adapter reads the version the run actually named, so only it pairs the two correctly.
-- **A version's own parquet stays on local disk.** `SeriesDataset` keeps its `location:
+- **A version's own parquet stays on local disk.** `StoredSeries` keeps its `location:
   Path`. The object store is the wire between the warehouse and the solver, and it is not
   where a stored version lives: the git adapter stores its parquet as blobs in a commit,
   and the JSON adapter stores partitions under the warehouse root.
 - **The split reads the `form` tag before it counts anything.** A stored document holds no
   values for a series it sent to parquet: it holds `"form": "parquet"` and a `length`. Both
-  handover methods run `split_long_series` over such a document, so a split that counted
+  handover methods run `build_split_document` over such a document, so a split that counted
   first would find nothing, retag the parameter `inline`, and leave a document claiming a
   length it has no numbers for. A parameter that already says `parquet` keeps its tag and
   its length, produces no row, and is named in `SplitDocument.carried`. The tag is the rule
   and not a `length` with no `values` beside it: it is the field whose one job is to say
-  where a series lives, and `restore_long_series` already treats it as authoritative.
+  where a series lives, and `build_restored_document` already treats it as authoritative.
 
 - **A version authored from a stored document copies the parent's parquet, by name.**
   `SplitDocument.carried` names series with no numbers anywhere in the new write.
   `_write_record` writes a fresh partition directory and then discards the parent's, so the
-  write is the only moment they can cross. `SeriesDataset.write` takes a third source,
+  write is the only moment they can cross. `StoredSeries.write` takes a third source,
   `CarriedSelection`, which joins the statement that already copies the handover's numbers
   as one more `UNION ALL BY NAME` with a `SEMI JOIN`. Parquet to parquet, so no carried
   number becomes a Python object.
 
-  **The caller supplies the parent's `SeriesDataset`; the codec never derives one.** Git
+  **The caller supplies the parent's `StoredSeries`; the codec never derives one.** Git
   keeps its partitions as blobs in a commit rather than as a directory, so only the adapter
   knows how to reach them.
 
   **Never take the parent's directory whole.** It also holds the parent's own results,
   which the merge deliberately dropped, and taking everything would restore numbers the
-  document no longer mentions. `add_handover_series` also drops a name the handover
+  document no longer mentions. `build_split_with_handover` also drops a name the handover
   supplies from both the carried list and the document: kept from both sides, the document
   would hold one identity twice, which saves and then fails to load.
 
@@ -1625,7 +1624,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   31 MB for ten generators over a year of hours, and it runs once per record needing repair
   at construction. It now copies the commit's own document and unpacks the commit's own
   parquet, in the shape a handover write already uses.
-  `test_the_backfill_decodes_no_partition` refuses `SeriesDataset.read`, which is the only
+  `test_the_backfill_decodes_no_partition` refuses `StoredSeries.read`, which is the only
   route a stored number takes into Python.
 
 - **The git adapter's `_Save` carries a document and never a `NetworkModel`.** Both readers
@@ -1636,14 +1635,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
 - **`CarriedSelection.of(dataset, identities)` builds the selection, beside
   `HandoverReader.of`.** Two writers pair a `SplitDocument` with the parent's parquet, the
-  JSON adapter through `dump_document` and the git adapter through `write_network_tree`,
+  JSON adapter through `build_split_record` and the git adapter through `write_network_tree`,
   and the rule answers `None` for two separate reasons. It sits on the type rather than in
   either writer.
 
 - **A handover's format is fixed and a stored version's is not.**
   `_handover_codec.HANDOVER_INLINE_LIMIT` is 0, so every series leaves the handover's
   document whatever its length, while `DEFAULT_MAX_INLINE_SERIES_LENGTH` still governs what
-  a stored version keeps inline. `split_long_series(document, 0)` does all of that split:
+  a stored version keeps inline. `build_split_document(document, 0)` does all of that split:
   `_is_a_series` answers `False` for a constant and for a curve, so both stay in the
   document. **Write no new code that splits a series** (#208 §6).
 - **`tz_ps_ports` is a layer of its own, below `tz_ps_datawarehouse`** (#208 §9 decision
@@ -1692,7 +1691,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   system stops the process. `None` stays on the port for the two cases that mean it:
   `Runner`'s default registry, and a solver that submits its work to a service.
 - **A handover series naming a component the network does not hold is left out.**
-  `add_handover_series` keeps the series of the components the document holds and no
+  `build_split_with_handover` keeps the series of the components the document holds and no
   others. Kept, the version names a component it has not got, and every later read of that
   network answers a refusal that no edit takes back out. Nothing above the warehouse
   filters a solver's series, so this is what stops a solver that breaks the reporting
@@ -1763,6 +1762,7 @@ JSON key all stay until a decision moves them.
 | `hash_` | A digest | no absent case | a value a caller must read back |
 | `import_` | Ingest an external format into a domain model | raises | internal conversion |
 | `migrate_` | Move stored data to a newer layout | raises | a data change with no revision behind it |
+| `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 
@@ -1871,9 +1871,6 @@ Each noun reuses a word this backend already uses. `SeriesHandover` is the hando
 `HandoverSpace` and `HandoverSelection` name. `StoredSeries` matches `StoredNetwork`.
 `OutputSeries` matches the wire alias `OutputsByType`. `HandoverReader` reads the parquet
 that a `NetworkHandover` holds.
-
-**Two of these names are not in the code yet.** `StoredSeries` is `SeriesDataset` today.
-Apply the name with the next change that touches it, rather than writing a third one.
 
 `SeriesRemovalMode` (tz_ps_models) is not one of them. It carries no numbers and it sits at
 no step. It is the policy a caller picks when a field loses its series, so its name ends in

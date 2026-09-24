@@ -68,7 +68,7 @@ def test_the_limits_carry_the_configured_budget(tmp_path: Path) -> None:
 
 def test_the_solve_spills_somewhere_the_warehouse_does_not(tmp_path: Path) -> None:
     """Two processes, so two directories: one must not clear the other's files."""
-    warehouse = StorageConfig(root_path=str(tmp_path)).duckdb_limits()
+    warehouse = StorageConfig(root_path=str(tmp_path)).duckdb_limits
 
     solve = ComputeConfig().build_limits(tmp_path)
 

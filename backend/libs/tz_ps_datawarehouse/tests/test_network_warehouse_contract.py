@@ -599,7 +599,7 @@ class TestGetSummary:
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("a summary must decode no partition")
 
-        monkeypatch.setattr(_series_codec, "_connected", _refuse)
+        monkeypatch.setattr(_series_codec, "_open_connection", _refuse)
         summary = stored.get_summary(KEY)
 
         assert summary.status is NetworkStatus.SUCCEEDED
@@ -771,7 +771,7 @@ class TestListVersionsDecodesNoPartition:
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("listing versions must decode no partition")
 
-        monkeypatch.setattr(_series_codec, "_connected", _refuse)
+        monkeypatch.setattr(_series_codec, "_open_connection", _refuse)
         found = stored.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
 
         assert [each.status for each in found] == [NetworkStatus.SUCCEEDED]

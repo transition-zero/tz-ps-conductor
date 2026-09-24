@@ -11,56 +11,56 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import GitJSONNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import GitJsonNetworkWarehouse
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 
 
 @pytest.fixture()
 def repo(tmp_path: Path) -> Path:
-    _git.ensure_repo(tmp_path)
+    _git.create_repository_if_absent(tmp_path)
     return tmp_path
 
 
 class TestAssertGitInstalled:
     def test_passes_when_git_is_on_path(self) -> None:
-        _git.assert_git_installed()
+        _git.validate_git_installed()
 
     def test_raises_when_git_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             "tz_ps_datawarehouse.adapters.outbound._git.shutil.which", lambda _name: None
         )
         with pytest.raises(GitNotInstalledError):
-            _git.assert_git_installed()
+            _git.validate_git_installed()
 
 
 class TestEnsureRepo:
     def test_initializes_a_missing_repo(self, tmp_path: Path) -> None:
-        assert _git.ensure_repo(tmp_path) is True
+        assert _git.create_repository_if_absent(tmp_path) is True
         assert (tmp_path / ".git").exists()
 
     def test_returns_false_for_an_existing_repo(self, repo: Path) -> None:
-        assert _git.ensure_repo(repo) is False
+        assert _git.create_repository_if_absent(repo) is False
 
     def test_creates_missing_parent_directories(self, tmp_path: Path) -> None:
         nested = tmp_path / "a" / "b"
-        _git.ensure_repo(nested)
+        _git.create_repository_if_absent(nested)
         assert (nested / ".git").exists()
 
     def test_allows_long_paths(self, tmp_path: Path) -> None:
         # A ref nests an encoded project and network segment plus a 40-char
         # commit id, which passes 260 characters on names nowhere near the
         # length the models allow. Windows git refuses those without this.
-        _git.ensure_repo(tmp_path)
-        assert _git._config_value(tmp_path, "core.longpaths") == "true"
+        _git.create_repository_if_absent(tmp_path)
+        assert _git._find_config_value(tmp_path, "core.longpaths") == "true"
 
     def test_sets_long_paths_on_a_repository_it_did_not_create(self, tmp_path: Path) -> None:
         subprocess.run(["git", "init", "--quiet"], cwd=tmp_path)
-        _git.ensure_repo(tmp_path)
-        assert _git._config_value(tmp_path, "core.longpaths") == "true"
+        _git.create_repository_if_absent(tmp_path)
+        assert _git._find_config_value(tmp_path, "core.longpaths") == "true"
 
 
 class TestNoRaiseHelpersLogAtDebug:
-    """_config_value() and resolve_ref() bypass run_git()'s
+    """_find_config_value() and find_ref_sha() bypass run_git()'s
     raise-on-nonzero-exit behaviour (a missing config key / missing ref is
     a normal outcome for them, not an error), but they should still emit
     the same pair of DEBUG lines run_git() emits around every other git
@@ -70,7 +70,7 @@ class TestNoRaiseHelpersLogAtDebug:
         self, repo: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         with caplog.at_level(logging.DEBUG, logger=_git.__name__):
-            _git._config_value(repo, "user.name")
+            _git._find_config_value(repo, "user.name")
         assert any(
             record.levelno == logging.DEBUG and "running git config" in record.message
             for record in caplog.records
@@ -84,7 +84,7 @@ class TestNoRaiseHelpersLogAtDebug:
         self, repo: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         with caplog.at_level(logging.DEBUG, logger=_git.__name__):
-            _git.resolve_ref(repo, "refs/tz-ps-warehouse/networks/acme/baseline/current")
+            _git.find_ref_sha(repo, "refs/tz-ps-warehouse/networks/acme/baseline/current")
         assert any(
             record.levelno == logging.DEBUG and "running git rev-parse" in record.message
             for record in caplog.records
@@ -99,7 +99,7 @@ class TestResolveCommitIdentity:
     def test_uses_configured_name_and_email_when_both_set(self, repo: Path) -> None:
         subprocess.run(["git", "config", "user.name", "Ada Lovelace"], cwd=repo)
         subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
-        name, email = _git._resolve_commit_identity(repo)
+        name, email = _git._read_commit_identity(repo)
         assert name == "Ada Lovelace"
         assert email == "ada@example.com"
 
@@ -112,7 +112,7 @@ class TestResolveCommitIdentity:
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
 
         subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
-        name, email = _git._resolve_commit_identity(repo)
+        name, email = _git._read_commit_identity(repo)
         assert name == "TZ PS Composer"
         assert email == "warehouse@transitionzero.org"
 
@@ -124,7 +124,7 @@ class TestResolveCommitIdentity:
         empty_config.write_text("")
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
 
-        name, email = _git._resolve_commit_identity(repo)
+        name, email = _git._read_commit_identity(repo)
         assert name == "TZ PS Composer"
         assert email == "warehouse@transitionzero.org"
 
@@ -137,13 +137,13 @@ class TestResolveCommitIdentity:
 
         # Create a repo in a different temp directory (no local config)
         repo = tmp_path / "repo"
-        _git.ensure_repo(repo)
+        _git.create_repository_if_absent(repo)
 
         # Point GIT_CONFIG_GLOBAL to our temp config
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
 
         # Verify that resolve_commit_identity picks up the global values
-        name, email = _git._resolve_commit_identity(repo)
+        name, email = _git._read_commit_identity(repo)
         assert name == "Global User"
         assert email == "global@example.com"
 
@@ -153,15 +153,15 @@ class TestWriteTree:
     nested paths. Git builds those nested trees itself, given the paths."""
 
     def test_one_entry_round_trips(self, repo: Path) -> None:
-        blob_sha = _git.hash_object(repo, b'{"name": "baseline"}')
+        blob_sha = _git.write_object(repo, b'{"name": "baseline"}')
 
         tree_sha = _git.write_tree(repo, {"baseline.json": blob_sha})
 
         assert _git.read_blob_at_path(repo, tree_sha, "baseline.json") == b'{"name": "baseline"}'
 
     def test_a_nested_path_needs_no_tree_of_our_own(self, repo: Path) -> None:
-        document = _git.hash_object(repo, b"{}")
-        partition = _git.hash_object(repo, b"PARQUET")
+        document = _git.write_object(repo, b"{}")
+        partition = _git.write_object(repo, b"PARQUET")
         nested = "series/component_type=Generator/attribute=p/data_0.parquet"
 
         tree_sha = _git.write_tree(repo, {"baseline.json": document, nested: partition})
@@ -169,8 +169,8 @@ class TestWriteTree:
         assert _git.read_blob_at_path(repo, tree_sha, nested) == b"PARQUET"
 
     def test_every_entry_is_listed(self, repo: Path) -> None:
-        first = _git.hash_object(repo, b"one")
-        second = _git.hash_object(repo, b"two")
+        first = _git.write_object(repo, b"one")
+        second = _git.write_object(repo, b"two")
 
         tree_sha = _git.write_tree(repo, {"a/b.parquet": first, "a/c.parquet": second})
 
@@ -179,18 +179,18 @@ class TestWriteTree:
 
     def test_a_name_git_cannot_carry_is_refused(self, repo: Path) -> None:
         with pytest.raises(ValueError, match="tree entry name"):
-            _git.write_tree(repo, {"bad\nname.json": _git.hash_object(repo, b"{}")})
+            _git.write_tree(repo, {"bad\nname.json": _git.write_object(repo, b"{}")})
 
 
 class TestTreeAndCommitPlumbing:
     def test_round_trips_content_through_a_commit(self, repo: Path) -> None:
-        blob_sha = _git.hash_object(repo, b'{"name": "baseline"}')
+        blob_sha = _git.write_object(repo, b'{"name": "baseline"}')
         tree_sha = _git.write_tree(repo, {"baseline.json": blob_sha})
         commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "first version", 1)
         assert _git.read_blob_at_path(repo, commit_sha, "baseline.json") == b'{"name": "baseline"}'
 
     def test_commit_metadata_round_trips(self, repo: Path) -> None:
-        tree_sha = _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")})
+        tree_sha = _git.write_tree(repo, {"x.json": _git.write_object(repo, b"{}")})
         parent_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
         child_sha = _git.commit_tree(repo, tree_sha, parent_sha, "v2", "second", 2)
 
@@ -207,7 +207,7 @@ class TestTreeAndCommitPlumbing:
         assert child_meta.parent_sha == parent_sha
 
     def test_author_date_is_honoured_when_given(self, repo: Path) -> None:
-        tree_sha = _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")})
+        tree_sha = _git.write_tree(repo, {"x.json": _git.write_object(repo, b"{}")})
         stamp = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
         commit_sha = _git._commit_tree(repo, tree_sha, None, "v1", "", 1, author_date=stamp)
         meta = _git.read_commit_metadata(repo, commit_sha)
@@ -230,36 +230,36 @@ class TestParseMessage:
 
 class TestRefs:
     def test_update_resolve_and_delete_ref(self, repo: Path) -> None:
-        tree_sha = _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")})
+        tree_sha = _git.write_tree(repo, {"x.json": _git.write_object(repo, b"{}")})
         commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
 
-        ref = GitJSONNetworkWarehouse.network_current_ref("acme", "baseline")
-        assert _git.resolve_ref(repo, ref) is None
+        ref = GitJsonNetworkWarehouse.build_network_current_ref("acme", "baseline")
+        assert _git.find_ref_sha(repo, ref) is None
         _git.update_refs(repo, [_git.RefUpdate(ref, commit_sha)])
-        assert _git.resolve_ref(repo, ref) == commit_sha
+        assert _git.find_ref_sha(repo, ref) == commit_sha
         _git.delete_refs(repo, [ref])
-        assert _git.resolve_ref(repo, ref) is None
+        assert _git.find_ref_sha(repo, ref) is None
 
     def test_list_refs_returns_matching_refs_and_shas(self, repo: Path) -> None:
-        tree_sha = _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")})
+        tree_sha = _git.write_tree(repo, {"x.json": _git.write_object(repo, b"{}")})
         commit_sha = _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
-        ref = GitJSONNetworkWarehouse.network_version_ref("acme", "baseline", commit_sha)
+        ref = GitJsonNetworkWarehouse.build_network_version_ref("acme", "baseline", commit_sha)
         _git.update_refs(repo, [_git.RefUpdate(ref, commit_sha)])
 
-        version_prefix = GitJSONNetworkWarehouse.network_versions_prefix("acme", "baseline")
+        version_prefix = GitJsonNetworkWarehouse.build_network_versions_prefix("acme", "baseline")
         refs = _git.list_refs(repo, version_prefix)
         assert refs == [(ref, commit_sha)]
 
     def test_an_invalid_utf8_publish_marker_is_treated_as_unreadable(self, repo: Path) -> None:
         marker = "refs/tz-ps-warehouse/networks/acme/baseline/mirror"
-        _git.update_refs(repo, [_git.RefUpdate(marker, _git.hash_object(repo, b"\xff"))])
+        _git.update_refs(repo, [_git.RefUpdate(marker, _git.write_object(repo, b"\xff"))])
 
-        assert not _git.mirror_unchanged_since_publish(repo, marker, 1)
+        assert not _git.is_mirror_unchanged_since_publish(repo, marker, 1)
 
 
 class TestRefTransactions:
     def _commit(self, repo: Path) -> str:
-        tree_sha = _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")})
+        tree_sha = _git.write_tree(repo, {"x.json": _git.write_object(repo, b"{}")})
         return _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
 
     def test_update_refs_writes_every_ref(self, repo: Path) -> None:
@@ -267,7 +267,7 @@ class TestRefTransactions:
         refs = ["refs/tz-ps-warehouse/a", "refs/tz-ps-warehouse/b"]
         _git.update_refs(repo, [_git.RefUpdate(ref, commit_sha, _git.UNBORN) for ref in refs])
 
-        assert [_git.resolve_ref(repo, ref) for ref in refs] == [commit_sha, commit_sha]
+        assert [_git.find_ref_sha(repo, ref) for ref in refs] == [commit_sha, commit_sha]
 
     def test_update_refs_writes_nothing_when_one_ref_is_rejected(self, repo: Path) -> None:
         commit_sha = self._commit(repo)
@@ -281,7 +281,7 @@ class TestRefTransactions:
                 ],
             )
 
-        assert _git.resolve_ref(repo, good) is None
+        assert _git.find_ref_sha(repo, good) is None
 
     def test_update_refs_refuses_a_ref_that_already_exists(self, repo: Path) -> None:
         commit_sha = self._commit(repo)
@@ -298,7 +298,7 @@ class TestRefTransactions:
         _git.update_refs(repo, [_git.RefUpdate(ref, first, _git.UNBORN)])
         moved = _git.commit_tree(
             repo,
-            _git.write_tree(repo, {"x.json": _git.hash_object(repo, b"{}")}),
+            _git.write_tree(repo, {"x.json": _git.write_object(repo, b"{}")}),
             first,
             "v2",
             "",
@@ -309,7 +309,7 @@ class TestRefTransactions:
         with pytest.raises(GitCommandError):
             _git.update_refs(repo, [_git.RefUpdate(ref, first, first)])
 
-        assert _git.resolve_ref(repo, ref) == moved
+        assert _git.find_ref_sha(repo, ref) == moved
 
     def test_delete_refs_removes_every_ref(self, repo: Path) -> None:
         commit_sha = self._commit(repo)
@@ -318,7 +318,7 @@ class TestRefTransactions:
 
         _git.delete_refs(repo, refs)
 
-        assert [_git.resolve_ref(repo, ref) for ref in refs] == [None, None]
+        assert [_git.find_ref_sha(repo, ref) for ref in refs] == [None, None]
 
     def test_delete_refs_removes_nothing_when_one_ref_is_rejected(self, repo: Path) -> None:
         commit_sha = self._commit(repo)
@@ -328,7 +328,7 @@ class TestRefTransactions:
         with pytest.raises(GitCommandError):
             _git.delete_refs(repo, [present, "refs/tz-ps-warehouse/bad name"])
 
-        assert _git.resolve_ref(repo, present) == commit_sha
+        assert _git.find_ref_sha(repo, present) == commit_sha
 
     def test_deleting_an_absent_ref_is_not_an_error(self, repo: Path) -> None:
         # git verifies an old value only when one is given, so a delete of
@@ -354,10 +354,10 @@ class TestTheStatusTrailer:
 def test_series_extracted_to_leaves_out_a_partition_no_caller_wants(tmp_path: Path) -> None:
     # A parent's output partitions are gone from the merged document, so extracting them
     # costs a full disk copy for a dataset the write then leaves out again.
-    from tz_ps_datawarehouse.adapters.outbound._git import _partition_pair_of
+    from tz_ps_datawarehouse.adapters.outbound._git import _parse_partition_pair
 
-    assert _partition_pair_of("component_type=Generator/attribute=p/part-0.parquet") == (
+    assert _parse_partition_pair("component_type=Generator/attribute=p/part-0.parquet") == (
         "Generator",
         "p",
     )
-    assert _partition_pair_of("part-0.parquet") == ("", "")
+    assert _parse_partition_pair("part-0.parquet") == ("", "")

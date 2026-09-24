@@ -54,7 +54,7 @@ def test_diffing_a_network_against_the_version_just_saved_reports_no_change(
     network = _network_with_an_edited_component()
     network_warehouse.add(network, "v1")
 
-    difference = network_warehouse.diff(network)
+    difference = network_warehouse.build_diff(network)
 
     assert difference.changed_components == ()
     assert difference.added_components == ()

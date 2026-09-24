@@ -19,10 +19,10 @@ from tz_ps_datawarehouse import (
     Warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
+    GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
@@ -384,8 +384,8 @@ def _(problem_context: ProblemContext) -> None:
     """The other adapter behind the same routes. Nothing else exercises it over HTTP,
     and it is the one whose duplicate creates answered with the wrong problem type."""
     root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
-    networks = GitJSONNetworkWarehouse(root)
-    warehouse = Warehouse(networks=networks, projects=GitJSONProjectWarehouse(root, networks))
+    networks = GitJsonNetworkWarehouse(root)
+    warehouse = Warehouse(networks=networks, projects=GitJsonProjectWarehouse(root, networks))
     problem_context.client = build_client(
         problem_context.stack, {warehouse_dependency: lambda: warehouse}
     )
