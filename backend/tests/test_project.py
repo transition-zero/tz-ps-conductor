@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_datawarehouse import NetworkAlreadyExistsError, ProjectNotFoundError
+from tz_ps_datawarehouse import (
+    NetworkAlreadyExistsError,
+    ProjectHasNetworksError,
+    ProjectNotFoundError,
+)
 from tz_ps_models import NetworkKey
 
+from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -125,3 +130,51 @@ class TestSaveNetwork:
         with pytest.raises(NetworkAlreadyExistsError):
             project.save_network(duplicate, title="v1 again")
         assert duplicate.project_name == "acme"
+
+
+class TestUpdateDescription:
+    def test_it_changes_the_description(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+
+        # Act
+        project.update_description("2035 pathways")
+
+        # Assert
+        assert project.description == "2035 pathways"
+        assert Project.get_project("acme").description == "2035 pathways"
+
+
+class TestDelete:
+    def test_a_deleted_project_is_gone(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+
+        # Act
+        project.delete()
+
+        # Assert
+        with pytest.raises(ProjectNotFoundError):
+            Project.get_project("acme")
+
+    def test_a_project_holding_networks_refuses_it(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+        project.save_network(_network(name="baseline"), title="v1")
+
+        # Act / Assert
+        with pytest.raises(ProjectHasNetworksError):
+            project.delete()
+
+
+class TestList:
+    def test_it_returns_every_project_by_name(self) -> None:
+        # Arrange
+        Project.create_project("zeta")
+        Project.create_project("alpha")
+
+        # Act
+        found = Project.build_factory(get_warehouse()).list_projects()
+
+        # Assert
+        assert [each.name for each in found] == ["alpha", "zeta"]

@@ -51,6 +51,16 @@ class Project:
     def description(self) -> str:
         return self._model.description
 
+    def update_description(self, text: str) -> None:
+        """Raises ProjectNotFoundError if the project no longer exists."""
+        updated = ProjectModel(name=self.name, description=text)
+        self._warehouse.projects.update(updated)
+        self._model = updated
+
+    def delete(self) -> None:
+        """Raises ProjectHasNetworksError if any networks are still filed under it."""
+        self._warehouse.projects.delete(self.name)
+
     def list_networks(self) -> list[NetworkKey]:
         return self._warehouse.projects.list_networks(self.name)
 
@@ -250,3 +260,6 @@ class ProjectFactory:
 
     def get_project(self, name: str) -> Project:
         return Project(self.warehouse.projects.get(name), self.warehouse)
+
+    def list_projects(self) -> list[ProjectModel]:
+        return self.warehouse.projects.list()
