@@ -260,7 +260,9 @@ def when_the_network_import_is_attempted(
         series_context.network = Network.import_network(
             FRAMEWORK_NAME, series_context.pypsa_network
         )
-    except Exception as error:  # noqa: BLE001 - the refusal is what a scenario asserts
+    # Every composer error subclasses ValueError, so this catches each refusal a
+    # scenario asserts on and lets anything else fail the scenario where it happened.
+    except ValueError as error:
         series_context.import_error = error
     series_context.log_records = list(caplog.records)
 
