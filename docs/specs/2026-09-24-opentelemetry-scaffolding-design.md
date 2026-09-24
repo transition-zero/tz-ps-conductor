@@ -2,27 +2,51 @@
 
 Date: 2026-09-24
 
-This change gives the backend OpenTelemetry tracer, meter and logger providers that export over OTLP to an endpoint named in the config document. It records no signal of its own. Later changes, starting with runner-stack logging and NetCDF-import logging, record spans, metrics and log records through the OpenTelemetry API, and those reach the collector with no further setup.
+## Summary
 
-Telemetry is off unless the config document turns it on. An unconfigured service opens no connection and answers every request as it does now.
+This change configures OpenTelemetry tracer, meter, and logger providers for the backend. When enabled, they export over OTLP/HTTP to an endpoint specified in the config document.
 
-## Turning it on
+The scaffolding does not produce telemetry itself. Later changes, beginning with runner-stack and NetCDF-import logging, can record spans, metrics, and log records through the OpenTelemetry API without any further provider setup.
 
-A new `telemetry` section of the config document:
+Telemetry is disabled by default. When it is not enabled, the service opens no telemetry connections and handles requests as it does today.
+
+## Configuration
+
+The config document gains a `telemetry` section:
 
 ```json
 {"telemetry": {"enabled": true, "endpoint": "http://collector:4318"}}
 ```
 
-- `enabled` defaults to `false`. A section that names only an endpoint sends nothing.
-- `endpoint` is the base URL of an OTLP/HTTP receiver. An exporter given an explicit endpoint uses it exactly as given, so the backend builds each signal's URL itself. It keeps the scheme, host, port and any path prefix, removes trailing slashes from the path, and appends `/v1/traces`, `/v1/metrics` or `/v1/logs`. So `http://collector:4318`, `http://collector:4318/` and `http://collector:4318/tenant/otlp/` give `http://collector:4318/v1/traces` and `http://collector:4318/tenant/otlp/v1/traces`. Plain concatenation would give `//v1/traces`, because pydantic adds a trailing slash to a URL with no path, and `urljoin` would drop the prefix.
-- The section refuses `enabled` without an endpoint, an endpoint that is not an HTTP URL, an endpoint with a query string or a fragment, and any key it does not know. A refused section stops the service starting, with an error that names the problem.
+- `enabled` defaults to `false`. Supplying an endpoint alone does not enable telemetry.
+- `endpoint` is the base URL of an OTLP/HTTP receiver. The service refuses to start if telemetry is enabled without an endpoint, the endpoint is not an HTTP URL, the endpoint has a query string or a fragment, or the section contains an unknown key. The startup error identifies the invalid setting.
 
-Every signal carries `service.name = "tz-ps-composer"`, the name the durable runner already gives DBOS, and `service.version` from the installed `tz-ps-composer-backend` distribution.
+### Signal URLs
 
-## How it works
+An exporter given an explicit endpoint uses it unchanged, so the backend builds each signal's URL itself:
 
-`backend/src/tz_ps_composer/telemetry.py` holds `TelemetryConfig`, `start_telemetry(config)` and `stop_telemetry()`.
+1. Keep the endpoint's scheme, host, port, and path.
+2. Remove trailing slashes from the path.
+3. Append `/v1/traces`, `/v1/metrics`, or `/v1/logs`.
+
+| Endpoint | Trace URL |
+|---|---|
+| `http://collector:4318` | `http://collector:4318/v1/traces` |
+| `http://collector:4318/` | `http://collector:4318/v1/traces` |
+| `http://collector:4318/tenant/otlp/` | `http://collector:4318/tenant/otlp/v1/traces` |
+
+Plain concatenation would produce `//v1/traces`, because pydantic adds a trailing slash to a URL with no path. `urljoin` would drop a path prefix such as `/tenant/otlp`.
+
+### Resource attributes
+
+Every exported signal includes these resource attributes:
+
+- `service.name = "tz-ps-composer"`, matching the application name already supplied to DBOS;
+- `service.version`, read from the installed `tz-ps-composer-backend` distribution.
+
+## Lifecycle
+
+`backend/src/tz_ps_composer/telemetry.py` defines `TelemetryConfig`, `start_telemetry(config)`, and `stop_telemetry()`.
 
 ```mermaid
 sequenceDiagram
@@ -31,74 +55,129 @@ sequenceDiagram
     participant G as OpenTelemetry globals
     participant D as dependencies
     L->>T: start_telemetry(config)
-    Note over T: a refused section or a provider set by another component stops startup here
-    Note over T: build every exporter, processor and reader, and shut them down on failure
-    opt first enabled start in this process
-        T->>G: set providers, attach one delegating processor per signal
+    Note over T: Invalid config stops startup
+    Note over T: A provider owned by another component stops startup
+    Note over T: Build every exporter, processor, and reader, and shut them down if one fails
+    opt First enabled start in this process
+        T->>G: Set providers and attach one delegating processor per signal
     end
-    T->>G: give each delegating processor a batch processor, add metric reader
+    T->>G: Install fresh batch processors and a metric reader
     L->>D: get_warehouse(), get_runner()
     L->>D: clear_runner()
-    L->>T: stop_telemetry(), in finally
-    T->>G: flush, shut down batch processors, remove metric reader
+    L->>T: stop_telemetry() in finally
+    T->>G: Flush and shut down batch processors, and remove the metric reader
 ```
 
-- **Start runs first in the lifespan**, before `get_warehouse()`. A refused section stops startup before the warehouse opens or the runner recovers a job.
-- **Start sets nothing until everything is built.** Building can fail: an exporter raises when built if `OTEL_EXPORTER_OTLP_TIMEOUT` is not a number, and each batch processor and the metric reader starts a thread when built. A global provider cannot be unset once set. So start first checks for a provider another component set, then builds every exporter, batch processor and the metric reader, and on the first start the providers and the delegating processors. If any step fails, it shuts down what it built and raises. Only then does it set the globals and attach, which cannot fail once the check has passed. A failed start sets no global and leaves no export thread.
-- **Stop always runs once start has succeeded.** Everything after start sits in a `try`, and the `finally` stops telemetry in a worker thread, after `clear_runner()` on a normal shutdown. So a warehouse or runner that fails to start does not leave exporters running. The final flush does network I/O, and against an unreachable endpoint it can wait for the exporter timeout, 10 s by default. `clear_dependencies()` also calls it.
-- **The providers are set once per process.** OpenTelemetry ignores a second `set_tracer_provider`, and the same holds for the meter and logger providers. So the first enabled start sets them and attaches one delegating span processor and one delegating log processor, which stay for the life of the process. Each start gives them a fresh batch processor and adds a metric reader. Each stop flushes and shuts those down and clears them. A service that starts, stops and starts again has one processor per signal and exports each signal exactly once. Attaching a new processor per start instead would leave every shut-down one attached, still running for every span.
-- **A provider set by another component stops an enabled start.** If something else, such as `opentelemetry-instrument`, set a global provider first, OpenTelemetry would ignore the backend's. The backend's exporters would then sit on a provider nothing uses. So an enabled start refuses, naming the provider already set. With telemetry off, the backend leaves any existing provider alone.
+### Startup
 
-Library use without the HTTP service, such as a notebook, gets no telemetry. Setup lives in the lifespan, not in `get_warehouse()` or `get_runner()`.
+Telemetry starts before `get_warehouse()`. Invalid telemetry configuration therefore stops startup before the warehouse opens or the runner recovers a job.
+
+OpenTelemetry providers can be set only once per process. On the first enabled start, the backend installs its tracer, meter, and logger providers. It also attaches one delegating span processor and one delegating log processor, both of which remain attached for the lifetime of the process.
+
+Each enabled start supplies fresh batch processors to the delegates and registers a fresh metric reader. This supports a start-stop-start lifecycle without accumulating processors or exporting a signal more than once.
+
+### Atomic start
+
+Building the export components can fail. An exporter raises when it is built if `OTEL_EXPORTER_OTLP_TIMEOUT` is not a number, and each batch processor and the metric reader starts a thread when it is built. A global provider cannot be unset once it is set.
+
+Start therefore sets nothing until everything is built:
+
+1. Check that no other component has installed a global provider.
+2. Build every exporter, batch processor, and the metric reader, and on the first start the providers and the delegating processors.
+3. If any step fails, shut down what was built and raise.
+4. Set the global providers and hand the batch processors to the delegates. These steps cannot fail once the first check has passed.
+
+A start that fails sets no global provider and leaves no export thread running.
+
+### Provider ownership
+
+An enabled start refuses to proceed if another component, such as `opentelemetry-instrument`, has already installed any global provider. OpenTelemetry would ignore the backend's attempt to replace that provider, leaving the backend's exporters attached to a provider that no instrumentation uses.
+
+The error identifies the provider that is already installed. When telemetry is disabled, the backend leaves existing providers untouched.
+
+### Shutdown
+
+Everything after startup runs inside a `try` block whose `finally` calls `stop_telemetry()` in a worker thread. Telemetry therefore stops even if the warehouse or runner fails to start.
+
+On a normal shutdown, the runner is cleared before telemetry stops, so that telemetry produced during runner shutdown can still be exported. Stopping telemetry flushes and shuts down the current batch processors, clears the delegates, and removes the metric reader. `clear_dependencies()` also stops telemetry.
+
+The final flush performs network I/O. With an unreachable endpoint, it may wait for the exporter's timeout, which defaults to 10 seconds.
+
+Library use outside the HTTP service, including notebooks, does not configure telemetry. Setup belongs to the HTTP lifespan rather than `get_warehouse()` or `get_runner()`.
 
 ## DBOS
 
-DBOS has its own optional OpenTelemetry support, switched on by `enable_otlp`. This change leaves it off, and adds no `dbos[otel]` dependency. With the flag unset, DBOS reads and writes no OpenTelemetry state, so it cannot replace the backend's providers.
+DBOS provides optional OpenTelemetry support through `enable_otlp`. This change leaves it disabled and does not add the `dbos[otel]` dependency. With the flag unset, DBOS does not read or modify OpenTelemetry state and cannot replace the backend's providers.
 
-Switching it on would make DBOS export a span for each workflow and step and the records of its own logger. Nothing in this change tests those, so they belong with runner-stack logging. The way to switch it on is already known: set the backend's providers first, then pass `enable_otlp=True` with empty endpoint lists. DBOS then reuses the providers already set and adds no exporter. Giving DBOS the same endpoint instead would export every span twice.
+Enabling DBOS telemetry belongs to the later runner-stack logging change, which will test its workflow spans, step spans, and log records. The intended setup is:
+
+1. Install the backend's providers.
+2. Pass `enable_otlp=True` to DBOS with empty endpoint lists.
+
+DBOS then uses the existing providers without adding exporters. Passing the same endpoint to DBOS would instead add a second exporter to the shared tracer provider, and every span would be exported twice.
 
 ## Environment variables
 
-`backend/CLAUDE.md` says individual environment variables never override the config document. This change keeps that for what the document names: the endpoint and the service name and version are passed explicitly, so no `OTEL_*` variable changes where telemetry goes or what it is called.
+`backend/CLAUDE.md` states that individual environment variables do not override the config document. This remains true for values owned by the document: the backend passes the endpoint, service name, and service version explicitly.
 
-The SDK's tuning variables stay live. They cover timeouts, batching, the metric export interval, headers and `OTEL_SDK_DISABLED`. `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it. Passing every tuning value explicitly would copy SDK defaults into this repository and add config fields nothing tests. `backend/CLAUDE.md` gains a sentence naming this exception.
+OpenTelemetry SDK tuning variables remain active. They control exporter timeouts, batching, metric export intervals, headers, and `OTEL_SDK_DISABLED`. In particular, `OTEL_SDK_DISABLED=true` disables telemetry even when the config document enables it.
+
+Passing every tuning value explicitly would duplicate SDK defaults and introduce untested config fields. `backend/CLAUDE.md` therefore documents SDK tuning variables as an explicit exception to the general environment-variable rule.
 
 ## Dependencies
 
-- Runtime: `opentelemetry-api`, `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`, each `>=1.44,<1.45`. The cap is one minor series because the delegating log processor implements the SDK's `LogRecordProcessor`, and that interface changed within 1.x: `emit` became `on_emit` by 1.36, and its argument changed type by 1.39. A bump moves all of them together and reruns the tests. HTTP/protobuf rather than gRPC, because that is the exporter DBOS's `otel` extra pins, so switching DBOS on later adds no second exporter.
-- Dev: `opentelemetry-proto` `>=1.44,<1.45`, to decode what the test receiver gets.
+Runtime dependencies:
+
+- `opentelemetry-api>=1.44,<1.45`
+- `opentelemetry-sdk>=1.44,<1.45`
+- `opentelemetry-exporter-otlp-proto-http>=1.44,<1.45`
+
+The range is one minor series because the delegating log processor implements the SDK's `LogRecordProcessor`, and that interface has changed within 1.x: `emit` became `on_emit` by 1.36, and its argument changed type by 1.39. A version bump moves all the OpenTelemetry packages together and reruns the tests.
+
+The backend uses HTTP/protobuf rather than gRPC because DBOS's `otel` extra pins the same exporter. Enabling DBOS telemetry later therefore does not introduce a second exporter implementation.
+
+The development dependency `opentelemetry-proto>=1.44,<1.45` is used to decode requests received by the test OTLP server.
 
 ## Tests
 
-The acceptance scenarios are in `backend/tests/features/telemetry_setup.feature`. They cover:
+Acceptance scenarios live in `backend/tests/features/telemetry_setup.feature`. They check that:
 
-- telemetry off with no section, and off with a section that names an endpoint;
-- a provider set by another component left alone when telemetry is off, and refused when it is on;
-- a span, a metric and a log record reaching the endpoint after the durable runner has started, including under a path prefix and with a trailing slash;
-- the service name and version on all three signals;
-- export on stop, and exactly one export after a restart;
-- a refused section stopping startup, a failed startup stopping telemetry, and a start that fails part-way leaving no provider set and no export thread;
-- an unreachable endpoint that fails no request.
+- telemetry remains off when the section is absent or switches telemetry off;
+- a provider installed by another component is left untouched when telemetry is off and causes startup to fail when telemetry is on;
+- a span, metric, and log record reach the receiver after the durable runner starts;
+- signals reach the receiver under the endpoint's path prefix, with or without a trailing slash;
+- all three signals carry the expected service name and version;
+- stopping the service exports pending telemetry;
+- restarting the service exports each signal exactly once;
+- invalid configuration, including a query string or fragment in the endpoint, prevents startup;
+- a start that fails part-way leaves no provider set and no export thread running;
+- a later startup failure still stops telemetry; and
+- an unreachable endpoint does not fail an application request.
 
-They run against a test OTLP receiver in `backend/tests/support/otlp_receiver.py`, an HTTP server that decodes each export request. Tests flush the providers rather than sleep.
+The scenarios use a test OTLP receiver in `backend/tests/support/otlp_receiver.py`. It runs an HTTP server, accepts any path ending in `/v1/traces`, `/v1/metrics`, or `/v1/logs`, and decodes each export request. Tests explicitly flush providers instead of sleeping.
 
-The providers are set once per process, and a test worker runs many scenarios. The test process never resets them. Resetting OpenTelemetry's globals does not work: `ProxyTracer` caches the first real tracer it resolves, so a tracer taken at module level, the normal way to instrument code, stays bound to the old provider and later scenarios emit nothing. So the five scenarios that need a process where telemetry was never set up, or where another component set a provider, run in a child process, as the crash-recovery test does. The rest share one set of providers per test worker.
+### Process isolation
+
+OpenTelemetry providers are process-global and can be installed only once. Tests must not reset them between scenarios: `ProxyTracer` caches the first concrete tracer it resolves, so a module-level tracer would remain bound to the old provider and later scenarios would emit nothing.
+
+The five scenarios that require a process with no backend provider, or with a provider installed by another component, run in child processes, following the existing crash-recovery test. All remaining scenarios share one backend-owned provider set per test worker.
 
 ## Rejected alternatives
 
-- **`OTEL_*` variables as the config.** This is what operators expect, but it breaks the rule that the document decides, and the SDK falls back to localhost with no endpoint and ignores unknown variables, so the backend would need its own checks anyway.
-- **A new `tz_ps_telemetry` package.** It adds a layer for one caller. `tz_ps_composer` already controls build order.
-- **Resetting OpenTelemetry's globals between tests,** with `opentelemetry-test-utils`. It leaves module-level tracers bound to the old provider, and the package offers no stability guarantees.
-- **Running every telemetry-on scenario in a child process.** Each scenario pays for a new interpreter, and its steps hide the process boundary.
-- **Adopting a provider another component set.** Its resource, not the backend's, would name the service, and its owner also exports.
-- **A new batch processor attached at each start.** It needs no processor classes of its own, but the SDK cannot remove a span or log processor, so the shut-down ones pile up and each still runs for every span. The delegating processors are the cost of avoiding that: this repository implements the SDK's processor interfaces and must follow them across releases.
-- **Making stop final for the process.** Every test scenario starts the service, so each would need its own process.
-- **Automatic FastAPI request spans.** These need their own scenarios and a decision on how a trace id relates to the per-request correlation id.
+- **Use `OTEL_*` variables as the primary configuration.** Operators may expect this convention, but it conflicts with the rule that the config document is authoritative. The SDK also defaults to localhost when no endpoint is supplied and ignores unknown variables, so the backend would still need its own validation.
+- **Create a `tz_ps_telemetry` package.** Telemetry currently has one caller, and `tz_ps_composer` already owns composition and startup order.
+- **Reset OpenTelemetry globals between tests.** Resetting them leaves module-level instrumentation handles bound to the old providers. The proposed `opentelemetry-test-utils` package also provides no stability guarantees for use outside OpenTelemetry's own test suite.
+- **Run every telemetry-enabled scenario in a child process.** This isolates global state, but every scenario pays for a new interpreter and its steps obscure the process boundary.
+- **Adopt providers installed by another component.** Those providers carry the other component's resource attributes and may already export independently.
+- **Attach new batch processors on every start.** The SDK cannot remove span or log processors. Shut-down processors would therefore accumulate and continue receiving every signal. The delegating processors avoid this at a cost: this repository implements the SDK's processor interfaces and must follow them across releases.
+- **Make shutdown final for the process.** Every test scenario starts and stops the service, so this would require a separate process for each scenario.
+- **Allow any 1.x release of the OpenTelemetry packages.** The lock file freezes the installed version, but the declared range would claim compatibility with minor releases that have changed the log processor interface.
+- **Add automatic FastAPI request spans.** These require separate acceptance scenarios and a decision about how OpenTelemetry trace IDs relate to the existing per-request correlation ID.
 
-## Left to later work
+## Deferred work
 
-- **DBOS export, and a bridge from Python `logging` to OTLP**, with runner-stack logging and NetCDF-import logging.
-- **HTTP request spans**, with the correlation-id decision.
-- **A bound on stop time with an unreachable endpoint.** It needs a number, and the number depends on the stop grace period of whatever runs the container. `backend/Dockerfile` sets none. Each signal with data pending can hold a stop for the exporter timeout.
-- **The SDK's own warnings go to plain stderr.** An export failure is logged under the `opentelemetry` logger, which `logging_config.py` does not configure.
-- **What a signal may carry.** No signal carries data yet. The first change that records a real span or log record decides what fields it may carry, because the endpoint is a new place data leaves the process.
+- Enable DBOS export and bridge Python `logging` to OTLP as part of runner-stack and NetCDF-import logging.
+- Add HTTP request spans after deciding how trace IDs and correlation IDs relate.
+- Bound shutdown time for an unreachable endpoint. The appropriate limit depends on the container runtime's shutdown grace period, and `backend/Dockerfile` currently defines none. Each signal with pending data may wait for its exporter timeout.
+- Decide how to route OpenTelemetry SDK warnings. Export failures currently go to the `opentelemetry` logger, which `logging_config.py` does not configure, and therefore appear on plain stderr.
+- Define what application data telemetry may contain. The first change that emits a real span or log record must establish this policy, because telemetry introduces a new path by which data leaves the process.
