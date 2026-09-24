@@ -34,6 +34,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    ReservedProjectError,
 )
 from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 
@@ -49,6 +50,8 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return build_project_record_path(self._root, name)
 
     def create(self, project: ProjectModel) -> ProjectRecord:
+        if project.name == "":
+            raise_logged(logger, ReservedProjectError(project.name))
         path = self._build_record_path(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.
         with record_lock(path):
@@ -71,6 +74,8 @@ class JsonProjectWarehouse(ProjectWarehouse):
             yield path
 
     def update(self, project: ProjectModel) -> ProjectRecord:
+        if project.name == "":
+            raise_logged(logger, ReservedProjectError(project.name))
         with self._hold_existing_record(project.name) as path:
             existing = self._read(path)
             record = self._write_record(
@@ -148,6 +153,8 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 raise_logged(logger, CorruptRecordError(path), unreadable)
 
     def delete(self, name: str) -> None:
+        if name == "":
+            raise_logged(logger, ReservedProjectError(name))
         # JsonNetworkWarehouse.add and GitJsonNetworkWarehouse.add also nest a network
         # record lock inside a project's, reached through _create_the_first_version.
         # Anything that nests the two must take the project lock first — with two sites

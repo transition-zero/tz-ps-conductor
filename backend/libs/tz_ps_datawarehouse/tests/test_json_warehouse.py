@@ -25,6 +25,7 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    ReservedProjectError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import json_network_warehouse
@@ -137,11 +138,12 @@ class TestProjectCreate:
         assert {file.parent.parent for file in written} == {tmp_path / "projects"}
         assert project_warehouse.get(traversal).project.name == traversal
 
-    def test_allows_creating_the_unassigned_project_explicitly(
+    def test_refuses_creating_the_unassigned_project_explicitly(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        project_warehouse.create(_project(name="", description="catch-all"))
-        assert project_warehouse.get("").project.description == "catch-all"
+        with pytest.raises(ReservedProjectError):
+            project_warehouse.create(_project(name="", description="catch-all"))
+        assert project_warehouse.get("").project.description == ""
 
 
 class TestProjectEnvelope:
@@ -324,9 +326,12 @@ class TestProjectGet:
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
         # get() finds "" absent before it takes the lock, so the materialize behind it
-        # is what a create landing in between has to survive. Driven directly, because
+        # is what a write landing in between has to survive. Driven directly, because
         # the two cannot be interleaved from outside.
-        project_warehouse.create(_project(name="", description="catch-all"))
+        stamped = datetime.now(UTC)
+        project_warehouse._write_record(
+            _project(name="", description="catch-all"), created_at=stamped, updated_at=stamped
+        )
 
         materialized = project_warehouse._create_unassigned_project(
             project_warehouse._build_record_path("")

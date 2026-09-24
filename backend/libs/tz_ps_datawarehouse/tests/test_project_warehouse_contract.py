@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 
 import pytest
-from tz_ps_datawarehouse import ProjectNotFoundError, ProjectWarehouse
+from tz_ps_datawarehouse import ProjectNotFoundError, ProjectWarehouse, ReservedProjectError
 from tz_ps_models import ProjectModel
 
 
@@ -62,3 +62,32 @@ def test_list_answers_records_sorted_by_name(projects: ProjectWarehouse) -> None
     # Assert
     assert [each.project.name for each in found] == ["alpha", "zeta"]
     assert [each.created_at for each in found] == [alpha.created_at, zeta.created_at]
+
+
+def test_creating_the_reserved_project_is_refused(projects: ProjectWarehouse) -> None:
+    # Act / Assert
+    with pytest.raises(ReservedProjectError):
+        projects.create(ProjectModel(name="", description="mine now"))
+
+
+def test_updating_the_reserved_project_is_refused(projects: ProjectWarehouse) -> None:
+    # Arrange
+    projects.get("")
+
+    # Act / Assert
+    with pytest.raises(ReservedProjectError):
+        projects.update(ProjectModel(name="", description="mine now"))
+
+
+def test_deleting_the_reserved_project_is_refused_and_leaves_it(
+    projects: ProjectWarehouse,
+) -> None:
+    # Arrange
+    projects.get("")
+
+    # Act
+    with pytest.raises(ReservedProjectError):
+        projects.delete("")
+
+    # Assert
+    assert projects.get("").project.name == ""
