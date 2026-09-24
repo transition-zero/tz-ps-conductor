@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -28,11 +29,12 @@ class CurveContext:
     attached: ComponentModel | None = None
     refusal: Exception | None = None
     curve: tuple[tuple[float, ...], tuple[float, ...]] = ((), ())
-    # Curves to import, gathered before the When builds them into the real
-    # pypsa.Network's own piecewise store: attribute -> {component name: (x, y)}.
+    # Every curve written so far, so a second Given can rewrite the file with both:
+    # attribute -> {component name: (x, y)}.
     curve_entries: dict[str, dict[str, tuple[tuple[float, ...], tuple[float, ...]]]] = field(
         default_factory=dict
     )
+    path: Path | None = None
     log_records: list[logging.LogRecord] = field(default_factory=list)
 
 
@@ -241,42 +243,13 @@ def _curve_pypsa_network(curve_context: CurveContext) -> pypsa.Network:
     return curve_context.pypsa_network
 
 
-def _record_curve(
-    curve_context: CurveContext,
-    attribute: str,
-    name: str,
-    x_values: tuple[float, ...],
-    values: tuple[float, ...],
-) -> None:
+def _write_curve_file(curve_context: CurveContext, tmp_path: Path) -> None:
+    """Write every curve recorded so far onto the network and export it.
+
+    Called by each Given rather than once at the end: a curve's frame is padded to the
+    longest curve in it, so the shape is only settled once the last Given has run.
+    """
     network = _curve_pypsa_network(curve_context)
-    network.add("Generator", name, bus="z1", p_nom=100)
-    curve_context.curve_entries.setdefault(attribute, {})[name] = (x_values, values)
-
-
-@given(parsers.parse('a pypsa.Network whose generator "{name}" carries a {attribute} curve'))
-def _(curve_context: CurveContext, name: str, attribute: str) -> None:
-    _record_curve(curve_context, attribute, name, (0.0, 1.0), (0.0, 75.0))
-
-
-@given(
-    parsers.parse(
-        'a pypsa.Network whose generator "{name}" carries a {attribute} curve '
-        "of {count:d} breakpoints"
-    )
-)
-@given(
-    parsers.parse('whose generator "{name}" carries a {attribute} curve of {count:d} breakpoints')
-)
-def _(curve_context: CurveContext, name: str, attribute: str, count: int) -> None:
-    x_values = tuple(float(index) for index in range(count))
-    values = tuple(float(10 * (index + 1)) for index in range(count))
-    _record_curve(curve_context, attribute, name, x_values, values)
-
-
-@when("that network is imported")
-def _(curve_context: CurveContext, caplog: pytest.LogCaptureFixture) -> None:
-    pypsa_network = curve_context.pypsa_network
-    assert pypsa_network is not None
     for attribute, curves in curve_context.curve_entries.items():
         x_attribute = _X_ATTRIBUTE[attribute]
         columns = [pair for name in curves for pair in ((name, x_attribute), (name, attribute))]
@@ -292,8 +265,56 @@ def _(curve_context: CurveContext, caplog: pytest.LogCaptureFixture) -> None:
             index=pd.Index(range(length), name="breakpoint"),
             columns=pd.MultiIndex.from_tuples(columns, names=["name", "attribute"]),
         )
-        pypsa_network.components["Generator"].piecewise[attribute] = frame
-    curve_context.network = Network.import_network(tz_ps_pypsa.FRAMEWORK_NAME, pypsa_network)
+        network.components["Generator"].piecewise[attribute] = frame
+    curve_context.path = tmp_path / "curves.nc"
+    network.export_to_netcdf(str(curve_context.path))
+
+
+def _record_curve(
+    curve_context: CurveContext,
+    attribute: str,
+    name: str,
+    x_values: tuple[float, ...],
+    values: tuple[float, ...],
+    tmp_path: Path,
+) -> None:
+    network = _curve_pypsa_network(curve_context)
+    network.add("Generator", name, bus="z1", p_nom=100)
+    curve_context.curve_entries.setdefault(attribute, {})[name] = (x_values, values)
+    _write_curve_file(curve_context, tmp_path)
+
+
+@given(
+    parsers.parse(
+        'a NetCDF file written by PyPSA whose generator "{name}" carries a {attribute} curve'
+    )
+)
+def _(curve_context: CurveContext, name: str, attribute: str, tmp_path: Path) -> None:
+    _record_curve(curve_context, attribute, name, (0.0, 1.0), (0.0, 75.0), tmp_path)
+
+
+@given(
+    parsers.parse(
+        'a NetCDF file written by PyPSA whose generator "{name}" carries a {attribute} '
+        "curve of {count:d} breakpoints"
+    )
+)
+@given(
+    parsers.parse('whose generator "{name}" carries a {attribute} curve of {count:d} breakpoints')
+)
+def _(curve_context: CurveContext, name: str, attribute: str, count: int, tmp_path: Path) -> None:
+    x_values = tuple(float(index) for index in range(count))
+    values = tuple(float(10 * (index + 1)) for index in range(count))
+    _record_curve(curve_context, attribute, name, x_values, values, tmp_path)
+
+
+@when("the curve file is passed to the file-import entrypoint")
+def _(curve_context: CurveContext, caplog: pytest.LogCaptureFixture) -> None:
+    assert curve_context.path is not None
+    # PyPSA warns when it writes a curve whose first breakpoint spans zero width, and
+    # that happens in the Given. A scenario asserts on what the import reported.
+    caplog.clear()
+    curve_context.network = Network.import_file(tz_ps_pypsa.FRAMEWORK_NAME, curve_context.path)
     curve_context.log_records = list(caplog.records)
 
 
@@ -335,18 +356,19 @@ def _(curve_context: CurveContext, name: str, attribute: str, count: int) -> Non
 
 @given(
     parsers.parse(
-        'a pypsa.Network whose generator "{name}" carries a {attribute} curve that does not rise'
+        'a NetCDF file written by PyPSA whose generator "{name}" carries a {attribute} '
+        "curve that does not rise"
     )
 )
-def _(curve_context: CurveContext, name: str, attribute: str) -> None:
+def _(curve_context: CurveContext, name: str, attribute: str, tmp_path: Path) -> None:
     # Not sorted first: the x values arrive in this row order, exactly as a
     # real curve read off a fork or an older writer would.
-    _record_curve(curve_context, attribute, name, (0.0, 1.0, 0.5), (0.0, 50.0, 90.0))
+    _record_curve(curve_context, attribute, name, (0.0, 1.0, 0.5), (0.0, 50.0, 90.0), tmp_path)
 
 
 @given(parsers.parse('whose generator "{name}" carries a {attribute} curve that does'))
-def _(curve_context: CurveContext, name: str, attribute: str) -> None:
-    _record_curve(curve_context, attribute, name, (0.0, 1.0), (10.0, 75.0))
+def _(curve_context: CurveContext, name: str, attribute: str, tmp_path: Path) -> None:
+    _record_curve(curve_context, attribute, name, (0.0, 1.0), (10.0, 75.0), tmp_path)
 
 
 @then(parsers.parse('"{name}" holds no {attribute} curve'))

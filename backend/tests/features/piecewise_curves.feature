@@ -32,15 +32,15 @@ Feature: Piecewise conversion curves
     And its efficiency is still the curve it held
 
   Scenario: An imported curve is the attribute's value, not its default
-    Given a pypsa.Network whose generator "solar" carries a marginal_cost curve
-    When that network is imported
+    Given a NetCDF file written by PyPSA whose generator "solar" carries a marginal_cost curve
+    When the curve file is passed to the file-import entrypoint
     Then "solar" holds the marginal_cost curve it was given
     And "solar" reports no single marginal_cost
 
   Scenario: Two curves of different lengths each keep their own breakpoints
-    Given a pypsa.Network whose generator "solar" carries a marginal_cost curve of 3 breakpoints
+    Given a NetCDF file written by PyPSA whose generator "solar" carries a marginal_cost curve of 3 breakpoints
     And whose generator "wind" carries a marginal_cost curve of 2 breakpoints
-    When that network is imported
+    When the curve file is passed to the file-import entrypoint
     Then "solar" holds a marginal_cost curve of 3 breakpoints
     And "wind" holds a marginal_cost curve of 2 breakpoints
 
@@ -61,9 +61,9 @@ Feature: Piecewise conversion curves
     And its efficiency is still the curve it held
 
   Scenario: A curve the framework refuses is reported and costs only itself
-    Given a pypsa.Network whose generator "solar" carries a marginal_cost curve that does not rise
+    Given a NetCDF file written by PyPSA whose generator "solar" carries a marginal_cost curve that does not rise
     And whose generator "wind" carries a marginal_cost curve that does
-    When that network is imported
+    When the curve file is passed to the file-import entrypoint
     Then "wind" holds the marginal_cost curve it was given
     And "solar" holds no marginal_cost curve
     And the import reports "solar" and the rule its curve broke
