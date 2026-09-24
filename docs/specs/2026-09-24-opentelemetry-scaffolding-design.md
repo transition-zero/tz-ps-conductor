@@ -59,22 +59,22 @@ sequenceDiagram
     Note over T: A provider owned by another component stops startup
     Note over T: Build every exporter, processor, and reader, and shut them down if one fails
     opt First enabled start in this process
-        T->>G: Set providers and attach one delegating processor per signal
+        T->>G: Set providers, attach delegating processors, and build the one metric reader
     end
-    T->>G: Install fresh batch processors and a metric reader
+    T->>G: Give the delegates fresh batch processors and a fresh metric exporter
     L->>D: get_warehouse(), get_runner()
     L->>D: clear_runner()
     L->>T: stop_telemetry() in finally
-    T->>G: Flush and shut down batch processors, and remove the metric reader
+    T->>G: Flush and shut down batch processors and the metric exporter, and clear the delegates
 ```
 
 ### Startup
 
 Telemetry starts before `get_warehouse()`. Invalid telemetry configuration therefore stops startup before the warehouse opens or the runner recovers a job.
 
-OpenTelemetry providers can be set only once per process. On the first enabled start, the backend installs its tracer, meter, and logger providers. It also attaches one delegating span processor and one delegating log processor, both of which remain attached for the lifetime of the process.
+OpenTelemetry providers can be set only once per process. On the first enabled start, the backend installs its tracer, meter, and logger providers. It also attaches one delegating span processor and one delegating log processor, and builds one metric reader that reports through a delegating metric exporter. All three remain for the lifetime of the process.
 
-Each enabled start supplies fresh batch processors to the delegates and registers a fresh metric reader. This supports a start-stop-start lifecycle without accumulating processors or exporting a signal more than once.
+Each enabled start supplies fresh batch processors and a fresh metric exporter to the delegates. The metric reader is not added and removed per start, because `MeterProvider.force_flush` flushes only the readers passed to its constructor: a reader added later would never be flushed. This supports a start-stop-start lifecycle without accumulating processors or exporting a signal more than once.
 
 ### Atomic start
 
@@ -83,7 +83,7 @@ Building the export components can fail. An exporter raises when it is built if 
 Start therefore sets nothing until everything is built:
 
 1. Check that no other component has installed a global provider.
-2. Build every exporter, batch processor, and the metric reader, and on the first start the providers and the delegating processors.
+2. Build every exporter and batch processor, and on the first start the providers, the delegates and the metric reader.
 3. If any step fails, shut down what was built and raise.
 4. Set the global providers and hand the batch processors to the delegates. These steps cannot fail once the first check has passed.
 
@@ -99,7 +99,7 @@ The error identifies the provider that is already installed. When telemetry is d
 
 Everything after startup runs inside a `try` block whose `finally` calls `stop_telemetry()` in a worker thread. Telemetry therefore stops even if the warehouse or runner fails to start.
 
-On a normal shutdown, the runner is cleared before telemetry stops, so that telemetry produced during runner shutdown can still be exported. Stopping telemetry flushes and shuts down the current batch processors, clears the delegates, and removes the metric reader. `clear_dependencies()` also stops telemetry.
+On a normal shutdown, the runner is cleared before telemetry stops, so that telemetry produced during runner shutdown can still be exported. Stopping telemetry flushes and shuts down the current batch processors, flushes the metric reader and shuts down its exporter, and clears the delegates. `clear_dependencies()` also stops telemetry.
 
 The final flush performs network I/O. With an unreachable endpoint, it may wait for the exporter's timeout, which defaults to 10 seconds.
 

@@ -1,0 +1,289 @@
+from __future__ import annotations
+
+import importlib.metadata
+import threading
+from dataclasses import dataclass
+from typing import Any, ClassVar, Literal, Self
+
+from opentelemetry import metrics, trace
+from opentelemetry._logs import get_logger_provider, set_logger_provider
+from opentelemetry.context import Context
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk._logs import LoggerProvider, LogRecordProcessor, ReadWriteLogRecord
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import (
+    MetricExporter,
+    MetricExportResult,
+    MetricsData,
+    PeriodicExportingMetricReader,
+)
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.trace import Span
+from pydantic import ConfigDict, HttpUrl, field_validator, model_validator
+from tz_ps_durable_runner import APP_NAME
+from tz_ps_models import Config
+
+from tz_ps_composer.errors import TelemetryProviderAlreadySetError
+
+# The proxy types the API hands out before any real provider is set (checked against
+# opentelemetry-api/-sdk 1.44.0). Two of the three live under a private module, so this
+# checks the class name rather than importing it.
+_PROXY_TRACER_PROVIDER = "ProxyTracerProvider"
+_PROXY_METER_PROVIDER = "_ProxyMeterProvider"
+_PROXY_LOGGER_PROVIDER = "ProxyLoggerProvider"
+
+
+class TelemetryConfig(Config):
+    key: ClassVar[str] = "telemetry"
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    endpoint: HttpUrl | None = None
+
+    @field_validator("endpoint")
+    @classmethod
+    def _validate_no_query_or_fragment(cls, value: HttpUrl | None) -> HttpUrl | None:
+        if value is not None and value.query is not None:
+            raise ValueError(f"the endpoint must not carry a query string: {value.query!r}")
+        if value is not None and value.fragment is not None:
+            raise ValueError(f"the endpoint must not carry a fragment: {value.fragment!r}")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_endpoint_when_enabled(self) -> Self:
+        if self.enabled and self.endpoint is None:
+            raise ValueError("telemetry is enabled, but the endpoint is missing")
+        return self
+
+    def build_signal_url(self, signal: Literal["traces", "metrics", "logs"]) -> str:
+        # An exporter given an explicit endpoint uses it exactly as given and appends
+        # no path, so each signal's URL has to be built here. Plain concatenation is
+        # wrong: pydantic turns "http://c:4318" into "http://c:4318/", so appending
+        # "/v1/traces" would give "//v1/traces". urljoin is also wrong: it drops a
+        # path prefix such as "/tenant/otlp" instead of keeping it.
+        assert self.endpoint is not None  # the model validator refuses enabled without one
+        url = self.endpoint
+        port = f":{url.port}" if url.port is not None else ""
+        path = (url.path or "").rstrip("/")
+        return f"{url.scheme}://{url.host}{port}{path}/v1/{signal}"
+
+
+class _DelegatingSpanProcessor(SpanProcessor):
+    """Attached to the tracer provider exactly once per process: the SDK gives a
+    provider no way to remove a processor, so a start after a stop swaps the delegate
+    here instead of attaching a fresh processor that would keep receiving every span
+    even once shut down."""
+
+    def __init__(self) -> None:
+        self._delegate: BatchSpanProcessor | None = None
+
+    def set_delegate(self, processor: BatchSpanProcessor | None) -> None:
+        self._delegate = processor
+
+    def on_start(self, span: Span, parent_context: Context | None = None) -> None:
+        if self._delegate is not None:
+            # BatchSpanProcessor's own signature narrows this to the SDK's Span, a
+            # subtype of the API's Span this override's contract is declared with.
+            self._delegate.on_start(span, parent_context)  # type: ignore[arg-type]
+
+    def on_end(self, span: ReadableSpan) -> None:
+        if self._delegate is not None:
+            self._delegate.on_end(span)
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return True if self._delegate is None else self._delegate.force_flush(timeout_millis)
+
+    def shutdown(self) -> None:
+        if self._delegate is not None:
+            self._delegate.shutdown()  # type: ignore[no-untyped-call]
+
+
+class _DelegatingLogRecordProcessor(LogRecordProcessor):
+    """The log processor's counterpart to `_DelegatingSpanProcessor`, for the same
+    reason: `LoggerProvider.add_log_record_processor` has no remove."""
+
+    def __init__(self) -> None:
+        self._delegate: BatchLogRecordProcessor | None = None
+
+    def set_delegate(self, processor: BatchLogRecordProcessor | None) -> None:
+        self._delegate = processor
+
+    def on_emit(self, log_record: ReadWriteLogRecord) -> None:
+        if self._delegate is not None:
+            self._delegate.on_emit(log_record)
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return True if self._delegate is None else self._delegate.force_flush(timeout_millis)
+
+    def shutdown(self) -> None:
+        if self._delegate is not None:
+            self._delegate.shutdown()  # type: ignore[no-untyped-call]
+
+
+class _DelegatingMetricExporter(MetricExporter):
+    """The one metric reader is built with the provider and kept for the life of the
+    process, and each start swaps the exporter it reports through. A reader added later
+    with `add_metric_reader` would not be flushed: `MeterProvider.force_flush` flushes
+    only the readers passed to its constructor (checked against SDK 1.44.0)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._delegate: OTLPMetricExporter | None = None
+
+    def set_delegate(self, exporter: OTLPMetricExporter | None) -> None:
+        self._delegate = exporter
+
+    def export(
+        self, metrics_data: MetricsData, timeout_millis: float = 10000, **kwargs: Any
+    ) -> MetricExportResult:
+        if self._delegate is None:
+            return MetricExportResult.SUCCESS
+        return self._delegate.export(metrics_data, timeout_millis=timeout_millis, **kwargs)
+
+    def force_flush(self, timeout_millis: float = 10000) -> bool:
+        return True if self._delegate is None else self._delegate.force_flush(timeout_millis)
+
+    def shutdown(self, timeout_millis: float = 30000, **kwargs: Any) -> None:
+        if self._delegate is not None:
+            self._delegate.shutdown(timeout_millis=timeout_millis, **kwargs)
+
+
+@dataclass
+class _State:
+    started: bool = False
+    tracer_provider: TracerProvider | None = None
+    logger_provider: LoggerProvider | None = None
+    meter_provider: MeterProvider | None = None
+    span_delegate: _DelegatingSpanProcessor | None = None
+    log_delegate: _DelegatingLogRecordProcessor | None = None
+    metric_delegate: _DelegatingMetricExporter | None = None
+    metric_reader: PeriodicExportingMetricReader | None = None
+
+
+_state = _State()
+# Reentrant is not needed: nothing start_telemetry or stop_telemetry calls re-enters it.
+_lock = threading.Lock()
+
+
+def _build_resource() -> Resource:
+    return Resource.create(
+        {
+            "service.name": APP_NAME,
+            "service.version": importlib.metadata.version("tz-ps-composer-backend"),
+        }
+    )
+
+
+def _check_provider_not_foreign(current: object, ours: object | None, proxy_type_name: str) -> None:
+    if current is ours or type(current).__name__ == proxy_type_name:
+        return
+    raise TelemetryProviderAlreadySetError(
+        f"telemetry cannot start: a {type(current).__name__} is already installed by "
+        "another component"
+    )
+
+
+def _check_no_foreign_provider() -> None:
+    _check_provider_not_foreign(
+        trace.get_tracer_provider(), _state.tracer_provider, _PROXY_TRACER_PROVIDER
+    )
+    _check_provider_not_foreign(
+        metrics.get_meter_provider(), _state.meter_provider, _PROXY_METER_PROVIDER
+    )
+    _check_provider_not_foreign(
+        get_logger_provider(), _state.logger_provider, _PROXY_LOGGER_PROVIDER
+    )
+
+
+def start_telemetry(config: TelemetryConfig) -> None:
+    if not config.enabled:
+        return
+    with _lock:
+        if _state.started:
+            return
+        _check_no_foreign_provider()
+
+        # Nothing is set until everything below has been built: a global provider
+        # cannot be unset once set, so a failure here must not leave one behind.
+        built: list[Any] = []
+        try:
+            span_batch_processor = BatchSpanProcessor(
+                OTLPSpanExporter(endpoint=config.build_signal_url("traces"))
+            )
+            built.append(span_batch_processor)
+            log_batch_processor = BatchLogRecordProcessor(
+                OTLPLogExporter(endpoint=config.build_signal_url("logs"))
+            )
+            built.append(log_batch_processor)
+            metric_exporter = OTLPMetricExporter(endpoint=config.build_signal_url("metrics"))
+
+            first_start = _state.tracer_provider is None
+            if first_start:
+                resource = _build_resource()
+                tracer_provider = TracerProvider(resource=resource)
+                logger_provider = LoggerProvider(resource=resource)
+                span_delegate = _DelegatingSpanProcessor()
+                log_delegate = _DelegatingLogRecordProcessor()
+                metric_delegate = _DelegatingMetricExporter()
+                metric_reader = PeriodicExportingMetricReader(metric_delegate)
+                built.append(metric_reader)
+                meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
+                tracer_provider.add_span_processor(span_delegate)
+                logger_provider.add_log_record_processor(log_delegate)
+        except Exception:
+            for item in built:
+                item.shutdown()
+            raise
+
+        if first_start:
+            trace.set_tracer_provider(tracer_provider)
+            set_logger_provider(logger_provider)
+            metrics.set_meter_provider(meter_provider)
+            _state.tracer_provider = tracer_provider
+            _state.logger_provider = logger_provider
+            _state.meter_provider = meter_provider
+            _state.span_delegate = span_delegate
+            _state.log_delegate = log_delegate
+            _state.metric_delegate = metric_delegate
+            _state.metric_reader = metric_reader
+
+        assert _state.span_delegate is not None
+        assert _state.log_delegate is not None
+        assert _state.metric_delegate is not None
+        _state.span_delegate.set_delegate(span_batch_processor)
+        _state.log_delegate.set_delegate(log_batch_processor)
+        _state.metric_delegate.set_delegate(metric_exporter)
+        _state.started = True
+
+
+def stop_telemetry() -> None:
+    with _lock:
+        if not _state.started:
+            return
+
+        # Each flush and shutdown goes through the delegate, not the concrete
+        # processor it currently holds: the delegate is what stays reachable across a
+        # restart, and forwarding through it is what its own contract is for.
+        assert _state.span_delegate is not None
+        _state.span_delegate.force_flush()
+        _state.span_delegate.shutdown()
+        _state.span_delegate.set_delegate(None)
+
+        assert _state.log_delegate is not None
+        _state.log_delegate.force_flush()
+        _state.log_delegate.shutdown()
+        _state.log_delegate.set_delegate(None)
+
+        assert _state.metric_reader is not None
+        assert _state.metric_delegate is not None
+        _state.metric_reader.force_flush()
+        _state.metric_delegate.shutdown()
+        _state.metric_delegate.set_delegate(None)
+
+        _state.started = False

@@ -40,10 +40,12 @@ from tz_ps_composer import (
     ProjectNotFoundError,
     VersionNotFoundError,
     clear_runner,
+    get_config,
     get_runner,
     get_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.telemetry import TelemetryConfig, start_telemetry, stop_telemetry
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
     AmbiguousComponentTypeError,
@@ -298,14 +300,25 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     synchronous API, which raises where an event loop is running, and blocks on
     database work besides.
     """
-    # First: a versioned backend opens its storage here, so an unusable root stops
-    # startup before the runner recovers jobs against it.
-    get_warehouse()
-    # Also what registers the frameworks: discovering a solver imports its framework
-    # package, so a create-component request cannot arrive before the vocabulary exists.
-    await asyncio.to_thread(get_runner)
-    yield
-    await asyncio.to_thread(clear_runner)
+    # Before the warehouse: invalid telemetry configuration, or a provider another
+    # component already installed, then stops startup before the warehouse opens or
+    # the runner recovers a job.
+    start_telemetry(get_config(TelemetryConfig))
+    try:
+        # A versioned backend opens its storage here, so an unusable root stops
+        # startup before the runner recovers jobs against it.
+        get_warehouse()
+        # Also what registers the frameworks: discovering a solver imports its
+        # framework package, so a create-component request cannot arrive before the
+        # vocabulary exists.
+        await asyncio.to_thread(get_runner)
+        yield
+        await asyncio.to_thread(clear_runner)
+    finally:
+        # A worker thread: the flush this performs is network I/O and must not run on
+        # the event loop. Runs even if get_warehouse() or get_runner() raised, so
+        # telemetry never outlives a failed startup.
+        await asyncio.to_thread(stop_telemetry)
 
 
 def build_app() -> FastAPI:

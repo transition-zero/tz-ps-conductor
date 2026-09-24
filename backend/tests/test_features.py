@@ -11,6 +11,7 @@ from tests.steps.framework_vocabulary import *  # noqa: F401, F403
 from tests.steps.multi_port_components import *  # noqa: F401, F403
 from tests.steps.netcdf_file_import import *  # noqa: F401, F403
 from tests.steps.pypsa_time_series import *  # noqa: F401, F403
+from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403
 
 scenarios("features")

@@ -1,0 +1,560 @@
+from __future__ import annotations
+
+import importlib.metadata
+import json
+import re
+import socket
+import subprocess
+import sys
+from collections.abc import Callable, Generator
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
+from opentelemetry import metrics, trace
+from opentelemetry._logs import LogRecord, get_logger
+from pytest_bdd import given, parsers, then, when
+from tz_ps_http.app import build_app
+
+from tests.support.otlp_receiver import OtlpReceiver
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+
+_CHILD = Path(__file__).resolve().parent.parent / "support" / "telemetry_child.py"
+
+# The proxy types the API hands out before any real provider is set (checked against
+# opentelemetry-api/-sdk 1.44.0). Two of the three live under a private module, so this
+# checks the class name rather than importing it.
+_PROXY_PROVIDER_TYPE_NAMES = frozenset(
+    {"ProxyTracerProvider", "_ProxyMeterProvider", "ProxyLoggerProvider"}
+)
+
+_PROVIDER_TYPE_BY_SIGNAL = {
+    "tracer": "TracerProvider",
+    "meter": "MeterProvider",
+    "logger": "LoggerProvider",
+}
+
+_FAULT_BUILDERS: dict[str, Callable[[TelemetryContext], None]] = {
+    "enables telemetry and gives no endpoint": lambda c: c.pending_config.update({"enabled": True}),
+    'gives the endpoint "not a url"': lambda c: c.pending_config.update({"endpoint": "not a url"}),
+    'holds a telemetry setting the backend does not know, "endpiont"': (
+        lambda c: c.pending_config.update({"endpiont": "x"})
+    ),
+    'gives the endpoint "http://localhost:4318/?tenant=a"': lambda c: c.pending_config.update(
+        {"enabled": True, "endpoint": "http://localhost:4318/?tenant=a"}
+    ),
+    'gives the endpoint "http://localhost:4318/#otlp"': lambda c: c.pending_config.update(
+        {"enabled": True, "endpoint": "http://localhost:4318/#otlp"}
+    ),
+}
+
+_NAMED_SUBSTRINGS: dict[str, tuple[str, ...]] = {
+    "the missing endpoint": ("endpoint", "missing"),
+    'the endpoint value "not a url"': ("not a url",),
+    'the setting "endpiont"': ("endpiont",),
+    "the query string in the endpoint": ("query string",),
+    "the fragment in the endpoint": ("fragment",),
+}
+
+_PROVIDER_ALREADY_SET = re.compile(r"^the (tracer|meter|logger) provider that is already set$")
+
+
+@dataclass
+class TelemetryContext:
+    stack: ExitStack
+    storage_root: Path
+    client: TestClient | None = None
+    response: Response | None = None
+    receiver: OtlpReceiver | None = None
+    pending_config: dict[str, object] = field(default_factory=dict)
+    run_in_child_process: bool = False
+    foreign_providers: set[str] = field(default_factory=set)
+    env_overrides: dict[str, str] = field(default_factory=dict)
+    started: bool | None = None
+    error: str | None = None
+    child_result: dict[str, Any] | None = None
+    last_span_is_recording: bool | None = None
+    reference_body: object = None
+
+
+@pytest.fixture
+def telemetry_context(tmp_path: Path) -> Generator[TelemetryContext, None, None]:
+    context = TelemetryContext(stack=ExitStack(), storage_root=tmp_path / "storage")
+    yield context
+    context.stack.close()
+    if context.receiver is not None:
+        context.receiver.close()
+
+
+def _tracer() -> trace.Tracer:
+    return trace.get_tracer("telemetry_setup")
+
+
+def _meter() -> metrics.Meter:
+    return metrics.get_meter("telemetry_setup")
+
+
+def _logger() -> Any:
+    return get_logger("telemetry_setup")
+
+
+def _flush_providers() -> None:
+    for provider in (trace.get_tracer_provider(), metrics.get_meter_provider(), _logger_provider()):
+        flush = getattr(provider, "force_flush", None)
+        if flush is not None:
+            flush()
+
+
+def _logger_provider() -> Any:
+    from opentelemetry._logs import get_logger_provider
+
+    return get_logger_provider()
+
+
+def _record_all_three(context: TelemetryContext) -> None:
+    with _tracer().start_as_current_span("telemetry-check") as span:
+        context.last_span_is_recording = span.is_recording()
+    # Not the counter name the metric scenario checks: a counter is cumulative for the
+    # life of the process, because providers are never reset between tests, so a shared
+    # name would carry an earlier scenario's count into that one.
+    _meter().create_counter("telemetry.generic-check").add(1)
+    _logger().emit(LogRecord(body="telemetry-check"))
+
+
+def _build_env_config(context: TelemetryContext) -> dict[str, object]:
+    sections: dict[str, object] = {"storage": {"root_path": str(context.storage_root)}}
+    if context.pending_config:
+        sections["telemetry"] = context.pending_config
+    return sections
+
+
+def _attempt_start_in_process(context: TelemetryContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_VAR, json.dumps(_build_env_config(context)))
+    for key, value in context.env_overrides.items():
+        monkeypatch.setenv(key, value)
+    clear_dependencies()
+    try:
+        context.client = context.stack.enter_context(TestClient(build_app()))
+        context.started = True
+        context.error = None
+    except Exception as exc:  # the scenario's own Then narrows this
+        context.started = False
+        context.error = str(exc)
+
+
+def _start_via_child(context: TelemetryContext) -> None:
+    manifest = {
+        "config": _build_env_config(context),
+        "foreign_providers": sorted(context.foreign_providers),
+        "env": context.env_overrides,
+    }
+    work_dir = context.storage_root.parent
+    work_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = work_dir / "manifest.json"
+    result_path = work_dir / "result.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, str(_CHILD), str(manifest_path), str(result_path)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if result_path.exists():
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+    else:
+        result = {"started": False, "error": (completed.stderr or completed.stdout).strip()}
+    context.child_result = result
+    context.started = bool(result.get("started", False))
+    context.error = result.get("error")
+    context.last_span_is_recording = result.get("span_is_recording")
+
+
+def _dispatch_start(context: TelemetryContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    if context.run_in_child_process:
+        _start_via_child(context)
+    else:
+        _attempt_start_in_process(context, monkeypatch)
+
+
+def _closed_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("localhost", 0))
+        return int(sock.getsockname()[1])
+
+
+# --- Given ------------------------------------------------------------------
+
+
+@given("no telemetry configuration")
+def _(telemetry_context: TelemetryContext) -> None:
+    telemetry_context.run_in_child_process = True
+
+
+@given("an OTLP receiver listening on the OTLP/HTTP port 4318 on localhost")
+def _(telemetry_context: TelemetryContext) -> None:
+    telemetry_context.receiver = OtlpReceiver(port=4318)
+
+
+@given(
+    "telemetry configuration that names the endpoint of an OTLP receiver and switches telemetry off"
+)
+def _(telemetry_context: TelemetryContext) -> None:
+    telemetry_context.receiver = OtlpReceiver()
+    telemetry_context.pending_config = {
+        "enabled": False,
+        "endpoint": telemetry_context.receiver.endpoint,
+    }
+    telemetry_context.run_in_child_process = True
+
+
+@given(
+    parsers.parse("another component has already set the global OpenTelemetry {signal} provider")
+)
+def _(telemetry_context: TelemetryContext, signal: str) -> None:
+    telemetry_context.foreign_providers.add(signal)
+    telemetry_context.run_in_child_process = True
+
+
+@given("telemetry is enabled with the endpoint of an OTLP receiver")
+def _(telemetry_context: TelemetryContext) -> None:
+    from pydantic import HttpUrl
+
+    from tz_ps_composer.telemetry import TelemetryConfig
+
+    telemetry_context.receiver = OtlpReceiver()
+    telemetry_context.pending_config = TelemetryConfig(
+        enabled=True, endpoint=HttpUrl(telemetry_context.receiver.endpoint)
+    ).model_dump(mode="json")
+
+
+@given(parsers.parse('telemetry is enabled with the endpoint "{endpoint}" of an OTLP receiver'))
+def _(telemetry_context: TelemetryContext, endpoint: str) -> None:
+    from pydantic import HttpUrl
+
+    from tz_ps_composer.telemetry import TelemetryConfig
+
+    telemetry_context.receiver = OtlpReceiver()
+    resolved = endpoint.replace("<port>", str(telemetry_context.receiver.port))
+    telemetry_context.pending_config = TelemetryConfig(
+        enabled=True, endpoint=HttpUrl(resolved)
+    ).model_dump(mode="json")
+
+
+@given("telemetry is enabled with an OTLP endpoint on localhost where nothing listens")
+def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from pydantic import HttpUrl
+
+    from tz_ps_composer.telemetry import TelemetryConfig
+
+    reference_root = tmp_path / "reference-storage"
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(reference_root)}}))
+    clear_dependencies()
+    with TestClient(build_app()) as client:
+        telemetry_context.reference_body = client.get("/component-types").json()
+    clear_dependencies()
+
+    telemetry_context.pending_config = TelemetryConfig(
+        enabled=True, endpoint=HttpUrl(f"http://localhost:{_closed_port()}")
+    ).model_dump(mode="json")
+
+
+@given(parsers.parse('the OpenTelemetry exporter timeout variable is set to "{value}"'))
+def _(telemetry_context: TelemetryContext, value: str) -> None:
+    telemetry_context.env_overrides["OTEL_EXPORTER_OTLP_TIMEOUT"] = value
+    telemetry_context.run_in_child_process = True
+
+
+@given("a storage root that cannot be opened")
+def _(telemetry_context: TelemetryContext, tmp_path: Path) -> None:
+    blocked = tmp_path / "blocked-storage"
+    blocked.write_text("", encoding="utf-8")
+    telemetry_context.storage_root = blocked
+
+
+@given(parsers.re(r"^telemetry configuration that (?P<fault>.+)$"))
+def _(telemetry_context: TelemetryContext, fault: str) -> None:
+    _FAULT_BUILDERS[fault](telemetry_context)
+
+
+@given("the service has started")
+def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    _dispatch_start(telemetry_context, monkeypatch)
+    assert telemetry_context.started, telemetry_context.error
+
+
+@given("the service has started, which builds the durable runner")
+def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    _dispatch_start(telemetry_context, monkeypatch)
+    assert telemetry_context.started, telemetry_context.error
+
+
+@given("the service has started, stopped and started again in this process")
+def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    _attempt_start_in_process(telemetry_context, monkeypatch)
+    assert telemetry_context.started, telemetry_context.error
+    telemetry_context.stack.close()
+    telemetry_context.stack = ExitStack()
+    _attempt_start_in_process(telemetry_context, monkeypatch)
+    assert telemetry_context.started, telemetry_context.error
+
+
+@given(
+    "a span, a metric data point and a log record have been recorded through the "
+    "OpenTelemetry API with no flush asked for"
+)
+def _(telemetry_context: TelemetryContext) -> None:
+    _record_all_three(telemetry_context)
+
+
+@given("a span has been ended through the OpenTelemetry API")
+def _(telemetry_context: TelemetryContext) -> None:
+    with _tracer().start_as_current_span("unreachable-endpoint-check"):
+        pass
+
+
+# --- When ---------------------------------------------------------------------
+
+
+@when("the service starts")
+def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    _dispatch_start(telemetry_context, monkeypatch)
+
+
+@when("a span, a metric data point and a log record are recorded through the OpenTelemetry API")
+def _(telemetry_context: TelemetryContext) -> None:
+    if telemetry_context.run_in_child_process:
+        return  # the child already recorded these as part of starting
+    _record_all_three(telemetry_context)
+
+
+@when(parsers.parse('a span named "{name}" is ended through the OpenTelemetry API'))
+def _(telemetry_context: TelemetryContext, name: str) -> None:
+    with _tracer().start_as_current_span(name):
+        pass
+
+
+@when(
+    parsers.parse(
+        'a counter named "{name}" is incremented by 1 through the OpenTelemetry metrics API'
+    )
+)
+def _(telemetry_context: TelemetryContext, name: str) -> None:
+    _meter().create_counter(name).add(1)
+
+
+@when(
+    parsers.parse(
+        'a log record with the body "{body}" is emitted through the OpenTelemetry logs API'
+    )
+)
+def _(telemetry_context: TelemetryContext, body: str) -> None:
+    _logger().emit(LogRecord(body=body))
+
+
+@when("the service stops")
+def _(telemetry_context: TelemetryContext) -> None:
+    telemetry_context.stack.close()
+
+
+@when("a client requests GET /component-types")
+def _(telemetry_context: TelemetryContext) -> None:
+    assert telemetry_context.client is not None
+    telemetry_context.response = telemetry_context.client.get("/component-types")
+
+
+# --- Then -----------------------------------------------------------------
+
+
+@then("the span reports that it is not recording")
+def _(telemetry_context: TelemetryContext) -> None:
+    assert telemetry_context.last_span_is_recording is False
+
+
+@then("the service answers GET /component-types with 200")
+def _(telemetry_context: TelemetryContext) -> None:
+    assert telemetry_context.child_result is not None
+    assert telemetry_context.child_result.get("status_code") == 200, telemetry_context.child_result
+
+
+@then("the receiver has received no telemetry after the service stops")
+def _(telemetry_context: TelemetryContext) -> None:
+    assert telemetry_context.receiver is not None
+    assert telemetry_context.receiver.has_received_nothing()
+
+
+@then("the global tracer provider is still the one the other component set")
+def _(telemetry_context: TelemetryContext) -> None:
+    result = telemetry_context.child_result or {}
+    resource = result.get("tracer_provider_resource") or {}
+    assert resource.get("service.name") == "foreign-tracer", result
+
+
+@then(
+    parsers.parse(
+        'the receiver receives exactly one span named "{name}" once pending telemetry is flushed'
+    )
+)
+def _(telemetry_context: TelemetryContext, name: str) -> None:
+    _flush_providers()
+    assert telemetry_context.receiver is not None
+    matching = [span for span in telemetry_context.receiver.spans if span.name == name]
+    assert len(matching) == 1, telemetry_context.receiver.spans
+
+
+@then(parsers.parse('that span carries the service.name resource attribute "{value}"'))
+def _(telemetry_context: TelemetryContext, value: str) -> None:
+    assert telemetry_context.receiver is not None
+    span = telemetry_context.receiver.spans[-1]
+    assert span.resource_attributes.get("service.name") == value, span
+
+
+@then(
+    parsers.parse(
+        'the receiver receives a data point for counter "{name}" with the value '
+        "{value:d} once pending telemetry is flushed"
+    )
+)
+def _(telemetry_context: TelemetryContext, name: str, value: int) -> None:
+    _flush_providers()
+    assert telemetry_context.receiver is not None
+    matching = [
+        point for point in telemetry_context.receiver.data_points if point.metric_name == name
+    ]
+    assert matching and matching[-1].value == value, telemetry_context.receiver.data_points
+
+
+@then(
+    parsers.parse(
+        'the receiver receives exactly one log record with the body "{body}" '
+        "once pending telemetry is flushed"
+    )
+)
+def _(telemetry_context: TelemetryContext, body: str) -> None:
+    _flush_providers()
+    assert telemetry_context.receiver is not None
+    matching = [record for record in telemetry_context.receiver.log_records if record.body == body]
+    assert len(matching) == 1, telemetry_context.receiver.log_records
+
+
+@then(
+    parsers.parse(
+        "all three signals the receiver receives once pending telemetry is flushed "
+        'carry the service.name resource attribute "{value}"'
+    )
+)
+def _(telemetry_context: TelemetryContext, value: str) -> None:
+    _flush_providers()
+    receiver = telemetry_context.receiver
+    assert receiver is not None
+    assert receiver.spans and receiver.data_points and receiver.log_records
+    for record in (*receiver.spans, *receiver.data_points, *receiver.log_records):
+        assert record.resource_attributes.get("service.name") == value, record
+
+
+@then(
+    "all three carry a service.version resource attribute equal to the installed "
+    "version of the tz-ps-composer-backend distribution"
+)
+def _(telemetry_context: TelemetryContext) -> None:
+    expected = importlib.metadata.version("tz-ps-composer-backend")
+    receiver = telemetry_context.receiver
+    assert receiver is not None
+    for record in (*receiver.spans, *receiver.data_points, *receiver.log_records):
+        assert record.resource_attributes.get("service.version") == expected, record
+
+
+@then("the receiver has received all three by the time the stop completes")
+def _(telemetry_context: TelemetryContext) -> None:
+    receiver = telemetry_context.receiver
+    assert receiver is not None
+    assert receiver.spans and receiver.data_points and receiver.log_records
+
+
+@then(
+    parsers.re(
+        r'^the receiver receives them at "(?P<traces_path>[^"]*)", '
+        r'"(?P<metrics_path>[^"]*)" and "(?P<logs_path>[^"]*)" once pending telemetry is flushed$'
+    )
+)
+def _(
+    telemetry_context: TelemetryContext, traces_path: str, metrics_path: str, logs_path: str
+) -> None:
+    _flush_providers()
+    receiver = telemetry_context.receiver
+    assert receiver is not None
+    assert [span.path for span in receiver.spans] == [traces_path]
+    # Membership, not equality: a counter is cumulative for the life of the process,
+    # so an earlier scenario's counter is reported again on every later collection.
+    assert metrics_path in {point.path for point in receiver.data_points}
+    assert [record.path for record in receiver.log_records] == [logs_path]
+
+
+@then("the service does not start")
+def _(telemetry_context: TelemetryContext) -> None:
+    assert telemetry_context.started is False, (
+        telemetry_context.child_result or telemetry_context.error
+    )
+
+
+@then(parsers.re(r"^the startup error names (?P<rest>.+)$"))
+def _(telemetry_context: TelemetryContext, rest: str) -> None:
+    error = telemetry_context.error or ""
+    already_set = _PROVIDER_ALREADY_SET.match(rest)
+    if already_set is not None:
+        expected_type = _PROVIDER_TYPE_BY_SIGNAL[already_set.group(1)]
+        assert expected_type in error, error
+        return
+    substrings = _NAMED_SUBSTRINGS.get(rest)
+    assert substrings is not None, f"no expectation registered for {rest!r}"
+    for substring in substrings:
+        assert substring in error, error
+
+
+@then("the service answers 200")
+def _(telemetry_context: TelemetryContext) -> None:
+    assert telemetry_context.response is not None
+    assert telemetry_context.response.status_code == 200
+
+
+@then("the response body is the same as an unconfigured service answers")
+def _(telemetry_context: TelemetryContext) -> None:
+    assert telemetry_context.response is not None
+    assert telemetry_context.response.json() == telemetry_context.reference_body
+
+
+@then(
+    parsers.parse(
+        'a span named "{name}" ended through the OpenTelemetry API afterwards is not '
+        "received once pending telemetry is flushed"
+    )
+)
+def _(telemetry_context: TelemetryContext, name: str) -> None:
+    with _tracer().start_as_current_span(name):
+        pass
+    _flush_providers()
+    assert telemetry_context.receiver is not None
+    assert not any(span.name == name for span in telemetry_context.receiver.spans)
+
+
+@then(
+    "the global tracer, meter and logger providers are still the OpenTelemetry API's "
+    "proxy providers"
+)
+def _(telemetry_context: TelemetryContext) -> None:
+    result = telemetry_context.child_result or {}
+    for key in (
+        "final_tracer_provider_type",
+        "final_meter_provider_type",
+        "final_logger_provider_type",
+    ):
+        assert result.get(key) in _PROXY_PROVIDER_TYPE_NAMES, result
+
+
+@then("no OpenTelemetry export thread is running")
+def _(telemetry_context: TelemetryContext) -> None:
+    result = telemetry_context.child_result or {}
+    assert result.get("export_threads_running") is False, result

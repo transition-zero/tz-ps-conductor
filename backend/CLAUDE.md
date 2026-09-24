@@ -62,6 +62,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   resolves every `tests/` directory to the bare module `tests`, so no member can import
   another's conftest. Consumers put `tz-ps-testing` in a dev group, never in
   `[project.dependencies]`; import-linter enforces that no shipped module imports it.
+  The test process never resets or replaces an OpenTelemetry global provider: OpenTelemetry
+  lets each one be set only once per process, and `ProxyTracer` caches the first real
+  tracer it resolves, so a reset would leave a module-level tracer bound to the provider
+  that came before it. A scenario that needs a process with no backend-owned provider, or
+  one where another component set a provider first, runs in a child process instead,
+  through `tests/support/telemetry_child.py`, which follows `tests/support/durable_child.py`'s
+  pattern of a JSON-file handoff rather than shared state. Every other telemetry scenario
+  shares one set of providers per test worker.
 - **BDD acceptance tests:** use executable Gherkin for app-level behaviour that crosses
   components or represents a user-visible workflow. Describe the behaviour before
   implementing it.
@@ -540,7 +548,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   config file go quiet. `scripts/serve.sh` sets the variable to a workspace-local
   `root_path` when it is unset, so parallel checkouts do not write one warehouse and one
   jobs database; setting it yourself turns that off. Only that script does this — the
-  default in `StorageConfig` is what a deployment gets.
+  default in `StorageConfig` is what a deployment gets. `telemetry` is a section like any
+  other: `enabled` defaults to `false`, and `enabled` with no `endpoint` is refused, so
+  an endpoint alone sends nothing. Individual environment variables still never override what the document
+  decides for `telemetry` - the endpoint, the service name and the service version - but
+  the OpenTelemetry SDK's own tuning variables (`OTEL_EXPORTER_OTLP_TIMEOUT`,
+  `OTEL_SDK_DISABLED`, batch sizes, the metric export interval) stay live: passing every
+  one of them explicitly would only copy the SDK's own defaults with no scenario behind
+  them. `OTEL_SDK_DISABLED=true` therefore switches telemetry off even when the document
+  enables it.
 - **A closed set of values is a `StrEnum`, not a `Literal`:** a field whose value comes
   from a fixed vocabulary — `WarehouseKind`, `RunStatus`, `ValueType` — declares that
   vocabulary as a `StrEnum`, and callers compare with `is` against a member rather than
@@ -740,8 +756,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   needs one; the warehouse goes first so an unopenable storage root stops startup
   before the runner recovers in-flight jobs against it.
   A dependency that starts something process-wide also gets a `stop_x()`, called from
-  the transport's shutdown path and from `clear_dependencies()` — `clear_runner()` is
-  the only one so far.
+  the transport's shutdown path and from `clear_dependencies()` — `clear_runner()` and
+  `stop_telemetry()` are the two so far. Telemetry starts before the warehouse, in the
+  lifespan's own `try/finally`, so invalid telemetry configuration stops startup before
+  the warehouse opens, and a later startup failure still stops telemetry.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A caller with its own

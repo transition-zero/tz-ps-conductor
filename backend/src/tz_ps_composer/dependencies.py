@@ -37,6 +37,7 @@ from tz_ps_composer.durability import (
 )
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
+from tz_ps_composer.telemetry import stop_telemetry
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +186,7 @@ def clear_dependencies() -> None:
     global _sections, _warehouse, _frameworks_discovered
     with _lock:
         clear_runner()
+        stop_telemetry()
         _frameworks_discovered = False
         _sections = None
         _warehouse = None
