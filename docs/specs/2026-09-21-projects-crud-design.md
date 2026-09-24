@@ -60,9 +60,10 @@ Three pull requests, stacked. Each is independently releasable.
    (`Project.build_factory(...).get_project(...)`, `_build_path`,
    `build_problem_responses`).
 2. **PR A — project records.** Model and persistence, plus the reserved-project guards:
-   no change to the published contract. It does change the `ProjectWarehouse` port, so
-   every consumer of `get`/`list`/`create`/`update` moves with it in the same PR —
-   `ProjectFactory` and #288's routes included. **Steps** below is the plan.
+   no change to the published contract. Six stacked pull requests, one per step of
+   **Steps** below, each on the one before, so a reviewer reads one change at a time.
+   The port change (step 3) moves every consumer of `get`/`list`/`create`/`update`
+   with it in the same PR — `ProjectFactory` and #288's routes included.
 3. **PR B — surface the records.** The stamps in the body, the `_unassigned` token, the
    `reserved-project` problem, and the listing that materialises the reserved project.
 
@@ -124,8 +125,10 @@ Each adapter answers the way it already answers `NetworkRecord.created_at`:
 
 **Project timestamps are whole seconds on the git adapter.** Both come from commit
 author dates, which git holds to the second, so a project created and described within
-one second reports equal stamps — natively, not only after a migration, since
-`_read_record_at_commit` reads the same dates either way. That is the invariant rather than a defect
+one second reports equal stamps — natively, not only after a migration, since the record
+read step 3 adds (`GitJsonProjectWarehouse._read_record_at_commit`, mirroring the
+network adapter's method of that name) takes both stamps from commit author dates
+either way. That is the invariant rather than a defect
 of the import: a JSON envelope's sub-second precision survives on the JSON adapter and is
 truncated on the git one, which is why the migration test asserts to whole-second
 precision. Deriving project stamps from the commit's sub-second `written_at` instead was
@@ -154,6 +157,14 @@ the one stored under `""`.
 Existing data cannot collide. `_paths.encode_segment` always ends a segment with `-`
 followed by hex, so no stored project directory is named `_unassigned` — which is
 precisely why `_paths._UNASSIGNED_PROJECT_SEGMENT` could take that spelling on disk.
+
+A record already *named* `_unassigned` is another matter: `ProjectModel` accepts the name
+today, so a warehouse can hold one, and after the reservation its file fails validation
+on read — which `JsonProjectWarehouse._read` reports as `CorruptRecordError`, so
+`list()` fails as a whole, and `_git._migrate_project_file` stops the import the same
+way. There is no migration for it. Nothing is released, so only a local warehouse can
+hold such a record, and the owner of one deletes or renames the file by hand; a rename
+on read would be code for a case that cannot occur in production.
 
 ## ReservedProjectError
 
@@ -189,9 +200,10 @@ than through the git one. The mirror passes the stamps it is publishing.
 
 ## Steps
 
-One pull request, six commits. Every step writes its tests first, then the change, then
-the callers that must move for `make -C backend lint` and `make -C backend test` to pass
-again — and each commit passes both, except where step 3 says otherwise. Names come from
+Six stacked pull requests, one per step, each based on the one before. Every step writes
+its tests first, then the change, then the callers that must move for `make -C backend
+lint` and `make -C backend test` to pass again — and each step passes both on its own,
+except where step 3 says otherwise. Names come from
 the verb table in `backend/CLAUDE.md`; the reference implementation in #279 has all of
 this working under the names it had before the vocabulary landed, so lift the bodies
 from there and rename as you go. `#288` is the base, rebased and renamed as
@@ -229,6 +241,7 @@ now assert the opposite of the model:
   docstring;
 - `test_paths.py` keeps `encode_project_segment("_unassigned") != "_unassigned"`: that
   is a fact about the encoder, and still true.
+- No migration for a record already named `_unassigned`: **The reserved name** says why.
 - `backend/CLAUDE.md`, the paragraph on the `_unassigned` segment (under the storage
   rules, "every other name goes through the digest, so a project actually named
   `_unassigned` cannot collide with it"): now says `ProjectModel` refuses the name, so
@@ -487,7 +500,7 @@ when the routes are written, not here.
 | Method | Path | Success | Problems |
 | --- | --- | --- | --- |
 | `POST` | `/projects` | 201 + `Location` | 409 `project-exists`, 422, 503 |
-| `GET` | `/projects` | 200 | 503 |
+| `GET` | `/projects` | 200 | 422, 503 |
 | `GET` | `/projects/{project}` | 200 | 404, 503 |
 | `PATCH` | `/projects/{project}` | 200 | 404, 409 `reserved-project`, 422, 503 |
 | `DELETE` | `/projects/{project}` | 204 | 404, 409 `project-has-networks`, 409 `reserved-project`, 503 |
