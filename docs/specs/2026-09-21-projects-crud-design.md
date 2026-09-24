@@ -267,10 +267,12 @@ file with `json.loads` rather than through the adapter:
 - a pre-envelope file — a bare `ProjectModel.model_dump_json()` written straight to
   `build_project_record_path(root, "acme")` — reads back through `get` without raising,
   and an `update` rewrites it into an envelope;
-- `TestACorruptProjectRecord` gains `test_get_raises_on_a_file_it_cannot_open`: the
-  record file `chmod`'d to `0o000` is a `CorruptRecordError`, not an `OSError` (restore
-  the mode in a `finally` so `tmp_path` can be cleaned up). The existing not-UTF-8 and
-  not-JSON cases keep passing.
+- `TestACorruptProjectRecord` gains `test_get_raises_on_a_file_it_cannot_open`: a
+  *directory* standing where the record file should be is a `CorruptRecordError`, not
+  an `OSError`. A directory, not a `chmod(0o000)`: on Windows `chmod` only sets the
+  read-only flag and the file stays readable, so a mode-based test cannot fail there,
+  while opening a directory raises `OSError` on every platform. The existing not-UTF-8
+  and not-JSON cases keep passing.
 
 Change, in `adapters/outbound/json_project_warehouse.py`:
 
@@ -283,7 +285,9 @@ Change, in `adapters/outbound/json_project_warehouse.py`:
 - `_read(self, path) -> ProjectRecord` — parses the envelope; a document with no
   `project` key is a pre-envelope file whose two stamps are both the file's mtime
   (`datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)`). `OSError` joins the
-  exceptions folded into `CorruptRecordError`, since the mtime read can now fail.
+  exceptions folded into `CorruptRecordError`, since the mtime read can now fail;
+  `json.JSONDecodeError` and `UnicodeDecodeError` are both `ValueError`, which is
+  already caught.
 - `create` stamps both with one `datetime.now(UTC)`; `update` reads the existing record
   first and carries its `created_at` forward; `_create_unassigned_project` stamps both.
   All three write through `_write_record`. For this step their public return types
@@ -292,8 +296,8 @@ Change, in `adapters/outbound/json_project_warehouse.py`:
 And in `adapters/outbound/_git.py` `_migrate_project_file`: parse the file with
 `json.loads`; an envelope (a dict holding `project`) gives the model under `project`, a
 bare document *is* the model. Only the model is taken here — the stamps come through in
-step 4. `json.JSONDecodeError`, `KeyError`, `TypeError` and `ValueError` join the
-exceptions that become `CorruptRecordError`. The existing `test_git_migration.py` and
+step 4. `KeyError`, `TypeError` and `ValueError` (which covers `json.JSONDecodeError`)
+join the exceptions that become `CorruptRecordError`. The existing `test_git_migration.py` and
 `test_json_git_interop.py` suites pin this: they fail without it.
 
 Commit: *Store a project's stamps in an envelope on the JSON adapter*.
@@ -348,8 +352,10 @@ Change:
   methods will refuse it from step 6). `ProjectAlreadyExistsError` import goes.
 - `backend/src/tz_ps_composer/project.py` — `Project` holds `_record: ProjectRecord`;
   `name` and `description` read through `_record.project`; `ProjectFactory.create_project`
-  and `get_project` pass the record the port answers into `Project(record, warehouse)`.
-  Nothing new is exposed yet — step 5 does that.
+  and `get_project` pass the record the port answers into `Project(record, warehouse)`;
+  `update_description` rebinds `_record` to the record `projects.update(...)` answers,
+  since a model of its own no longer type-checks. `list_projects()` keeps answering
+  `list[ProjectModel]` for now. Nothing new is exposed yet — step 5 does that.
 
 Sweep, mechanical — every `.get(name).description` becomes
 `.get(name).project.description`, every `.get(name).name` becomes `.project.name`,
@@ -417,11 +423,8 @@ Test first, in `backend/tests/test_project.py`:
 Change, in `backend/src/tz_ps_composer/project.py`:
 
 - `Project.created_at` and `Project.updated_at` properties, reading `_record`;
-- `update_description(self, text: str) -> None` (from #288) rebinds `_record` to the
-  record `projects.update(...)` answers, rather than building a model of its own;
-- `ProjectFactory.list_projects(self) -> list[ProjectRecord]` replaces #288's
-  `list()`, which answered models — beside `create_project` and `get_project`, the bare
-  verb takes its object.
+- `ProjectFactory.list_projects(self) -> list[ProjectRecord]` — the return type moves
+  from the models #288 answered to the records the port now answers.
 
 Sweep, in `backend/libs/tz_ps_http/src/tz_ps_http/routes.py` (#288's routes):
 
